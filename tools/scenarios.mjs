@@ -9164,7 +9164,7 @@ scenario("그림 방 and 애니메이션 방 on phone and tablet sizes: the draw
 // The owner (3 December): "방 꾹 눌렀을 때… 떼고 다시 누르거나 꾹 누르고 스크롤하는데 갑자기 끊긴다던가 그리고서 또
 // 같은 거 누르거나… 햇살을 창으로 변경했을 때에는 행성이 안 나와야 하는데… 행성이 나오고서… 그다음으로부터는 안
 // 되네.. 아예 그게.. 그 방을 터치하는 거". A room held again and again keeps working, whatever came before.
-scenario("home 꾹 again and again: held, let go and held again, the planet comes each time; a room low on the list too; a hold the list took for a scroll leaves nothing stuck; with 햇살's window floating no planet rises (its houses take the room) and every hold after still works", async ({ open, out }) => {
+scenario("home 꾹 again and again: held, let go and held again, the planet comes each time (let go, the room shines and shakes a little; carried, it shimmers; put in a house, it shines a second); a room low on the list too; a hold the list took for a scroll leaves nothing stuck; with 햇살's window floating no planet rises (its houses take the room) and every hold after still works", async ({ open, out }) => {
   const page = await open({ width: 390, height: 844 });
   await page.eval(`(() => { const st = window.__app.store; const now = Date.now(); st.set("rooms", Array.from({ length: 10 }, (_, i) => ({ id: "rm" + i, kind: "daily-text", name: "방 " + i, memberId: "me" + i, local: true, at: now - i * 60000 }))); st.set("houses", ["가족", "친구", "일", "취미"].map((name, i) => ({ id: "h" + i, name, color: ["coral", "blue", "green", "violet"][i], icon: "home", rooms: [], at: i }))); location.reload(); return true; })()`);
   await pause(300);
@@ -9183,6 +9183,8 @@ scenario("home 꾹 again and again: held, let go and held again, the planet come
   assert.equal(await planet(), "up", "held: the planet");
   await page.touch("end");
   await page.waitFor(q("#house-dock.choosing"), 2000);
+  // Let go where it was: the room shines once in my colour and gives a little shake.
+  await page.waitFor(q(".room-row.back-home"), 1000);
   await hold(await centre("방 2"));
   assert.equal(await planet(), "up", "held again: the planet is up for it");
   assert.equal(await lifted(), 1, "and the room is held");
@@ -9209,6 +9211,7 @@ scenario("home 꾹 again and again: held, let go and held again, the planet come
   await page.waitFor(`!document.getElementById("house-dock")`, 2000);
   await click(page, "#home-more");
   await page.waitFor(q("#home-panel"), 2000);
+  await pause(500); // its slide in comes to rest
   await click(page, "#panel-float");
   await page.waitFor(q("#home-panel.floating"), 2000);
   await pause(400);
@@ -9228,8 +9231,12 @@ scenario("home 꾹 again and again: held, let go and held again, the planet come
   assert.equal(await lifted(), 1, "the room is held all the same");
   const tile = await page.eval(`(() => { const t = document.querySelector('#home-panel .house-tile[data-house="h1"]'); const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
   for (let i = 1; i <= 12; i++) await page.touch("move", [[p[0] + ((tile[0] - p[0]) * i) / 12, p[1] + ((tile[1] - p[1]) * i) / 12]]);
+  // Carried, the small room shimmers in my colour.
+  assert.equal(await page.eval(`getComputedStyle(document.querySelector(".room-ghost")).animationName`), "ghost-shimmer", "the carried room shimmers");
   await page.touch("end");
   await page.waitFor(`(window.__app.store.get("houses", []).find((h) => h.id === "h1")?.rooms || []).length === 1`, 3000);
+  // Put into the house: it shines in my colour for a second where it stands.
+  await page.waitFor(q(".room-row.put-glow"), 1000);
   [name, p] = await free();
   await hold(p);
   assert.equal(await lifted(), 1, "the next hold still works");

@@ -293,6 +293,8 @@ export function showHome(app) {
       buzz(app, 14);
       draw();
       panelCtl?.isOpen() && panelCtl.refresh();
+      // It shines in my colour for a second where it now stands, so it is seen to have gone in.
+      shine(room.id, "put-glow", 1000);
       toast(root, `'${houses(app.store).find((x) => x.id === id)?.name || "집"}'에 넣었어요`);
     };
     const dragTo = (x, y) => {
@@ -358,8 +360,9 @@ export function showHome(app) {
       const board = lift.board;
       if (!moved) {
         // Let go where it was held: the world stays for a tap on a house (or + for a new one); on a
-        // board, a grip at its corner sizes it.
+        // board, a grip at its corner sizes it. The room shines once and gives a little shake.
         endLift({ keep: true });
+        shine(room.id, "back-home", 650);
         // A room pressed meanwhile closes it and goes on as that room's press (held: a planet for it).
         // (A board's size grip goes on as itself too.)
         if (dock) dock.choose(putRoom, { pass: (e) => {
@@ -375,12 +378,14 @@ export function showHome(app) {
       }
       endLift();
       if (!target) {
-        // Let go on the board: it stands there, and what it lands on goes down below it.
+        // Let go on the board: it stands there (on others too, the last put on top).
         if (to && board) {
           keepSpots(moveSpot(board.layout, room.id, to.x, to.y, board.cols));
           buzz(app, 8);
           draw();
         }
+        // Back where it was (or where it now stands): it shines once and gives a little shake.
+        shine(room.id, "back-home", 650);
         return;
       }
       putRoom(target.dataset.house || target.dataset.dropHouse || (target.id === "house-new" ? "new" : null));
@@ -542,6 +547,18 @@ export function showHome(app) {
       }
     }
     return best;
+  }
+
+  /** A room's row (as drawn now, after any redraw) shines in my colour: `kind` "put-glow" or "back-home". */
+  function shine(id, kind, ms) {
+    requestAnimationFrame(() => {
+      const row = root.querySelector(`.room-row[data-id="${CSS.escape(id)}"]`);
+      if (!row) return;
+      row.classList.remove("put-glow", "back-home");
+      void row.offsetWidth;
+      row.classList.add(kind);
+      setTimeout(() => row.classList.remove(kind), ms + 50);
+    });
   }
 
   /** The world of houses that rises while a room is held (ui/house-arc.js). */

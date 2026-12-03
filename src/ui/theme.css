@@ -1801,6 +1801,16 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .room-star[aria-pressed="true"] svg { fill: currentColor; }
 .room-row.lifted { scale: 1.035; box-shadow: var(--glass-shine), 0 18px 38px color-mix(in srgb, var(--tint) 34%, transparent); transition: scale 0.18s var(--ease), box-shadow 0.18s var(--ease); }
 .room-ghost { position: fixed; left: 0; top: 0; z-index: 85; pointer-events: none; transform: translate(-50%, -135%); display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.5rem 0.85rem; border-radius: 999px; border: 1px solid var(--glass-edge); background: var(--glass-bg), color-mix(in srgb, var(--paper) 80%, transparent); box-shadow: var(--glass-shine), 0 14px 30px rgb(20 30 60 / 0.22); font-size: 0.86rem; font-weight: 700; white-space: nowrap; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+/* Held and carried, the small room shimmers in my colour (the owner, 3 December: "나와 같이 가고 있는 작은 그 방
+   아이콘은 반짝이고"); let go where it was, the room itself shines once and gives a little shake ("그 원래 방이
+   반짝이고 좀 흔들리거나"); put into a house, it shines in my colour for a second ("방들이 1초 동안… 반짝이면"). */
+.room-ghost { animation: ghost-shimmer 1.1s ease-in-out infinite; }
+@keyframes ghost-shimmer { 0%, 100% { box-shadow: var(--glass-shine), 0 14px 30px rgb(20 30 60 / 0.22), 0 0 0 2px color-mix(in srgb, var(--accent-ink) 35%, transparent); } 50% { box-shadow: var(--glass-shine), 0 14px 30px rgb(20 30 60 / 0.22), 0 0 0 2px var(--accent-ink), 0 0 1.1rem color-mix(in srgb, var(--accent-ink) 70%, transparent); } }
+.room-row.back-home { animation: back-home 0.62s cubic-bezier(0.3, 0.7, 0.3, 1); }
+@keyframes back-home { 0% { rotate: 0deg; box-shadow: var(--glass-shine), 0 0 0 2px var(--accent-ink), 0 0 1.2rem color-mix(in srgb, var(--accent-ink) 70%, transparent); } 20% { rotate: -2.2deg; } 40% { rotate: 1.8deg; } 60% { rotate: -1deg; } 80% { rotate: 0.4deg; } 100% { rotate: 0deg; } }
+.room-row.put-glow { animation: put-glow 1s ease-out; }
+@keyframes put-glow { 0% { box-shadow: var(--glass-shine), 0 0 0 3px var(--accent-ink), 0 0 1.6rem color-mix(in srgb, var(--accent-ink) 80%, transparent); } 100% { box-shadow: var(--glass-shine), 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .room-ghost { animation: none; box-shadow: var(--glass-shine), 0 0 0 2px var(--accent-ink); } .room-row.back-home { animation: put-glow 0.62s ease-out; } }
 .room-ghost svg { width: 1rem; height: 1rem; }
 .in-houses { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.35rem; margin-top: 0.8rem; padding: 0.45rem 0.8rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; color: var(--soft); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .in-houses svg { width: 1rem; height: 1rem; }
