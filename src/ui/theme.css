@@ -295,7 +295,9 @@ h1, h2, p { margin: 0; }
 .half + .half { box-shadow: var(--split); }
 /* The unseen spot on the line, a little above the middle: nothing shows until it is held; then a thin
    mark of my colour runs along the line and the line follows the finger. */
-.home-split { position: absolute; z-index: 3; top: 38%; left: 50%; width: 1.75rem; height: 7.5rem; translate: -50% 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: col-resize; }
+/* The whole line takes the hold, from under the titles to above the buttons at the foot (the owner, 3
+   December: "반으로 나눈 거 이동하는 거 다른 쪽을 눌러도 되게끔"); narrow enough to stay in the gap between the halves. */
+.home-split { position: absolute; z-index: 3; top: 7.6rem; bottom: 8.6rem; left: 50%; width: 1.25rem; translate: -50% 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: col-resize; }
 .home-split-mark { position: absolute; left: 50%; top: 0; bottom: 0; width: 0.22rem; translate: -50% 0; border-radius: 999px; background: var(--accent-ink); box-shadow: 0 0 0.6rem color-mix(in srgb, var(--tint) 55%, transparent); opacity: 0; scale: 1 0.6; transition: opacity 0.2s var(--ease), scale 0.25s var(--ease); pointer-events: none; }
 .home-wrap.splitting .home-split-mark { opacity: 1; scale: 1 1; }
 .home-wrap.splitting .half { transition: none; }
@@ -1661,7 +1663,9 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* An icon: the room's look in a small rounded square (its kind's logo on it), its name under it. */
 .home-board .tile-icon .room-row { align-items: center; justify-content: flex-start; gap: 0.25rem; padding: 0.15rem 0 0; border: 0; background: none; box-shadow: none; }
 .home-board .tile-icon .room-thumb { order: -1; flex: none; width: min(100%, 3.1rem); height: auto; aspect-ratio: 1; border-radius: 0.95rem; box-shadow: var(--glass-shine), 0 4px 12px color-mix(in srgb, var(--tint) 22%, transparent); }
-.home-board .tile-icon .room-thumb .room-preview { opacity: 0.35; }
+/* No picture in an icon: squeezed into its small square it stood as an odd strip at the right (the owner, 3
+   December, with a photo: "크기 줄이면 무슨 이상한 색깔 같은 게"). Only its kind's logo on the glass. */
+.home-board .tile-icon .room-thumb .room-preview, .home-board .tile-icon .room-thumb > :not(.room-logo) { display: none; }
 .home-board .tile-icon .room-logo { left: 50%; top: 50%; translate: -50% -50%; width: 1.9rem; height: 1.9rem; }
 .home-board .tile-icon .room-name { width: 100%; padding: 0; text-align: center; font-size: 0.7rem; font-weight: 600; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .home-board .tile-icon .room-meta, .home-board .tile-icon .room-star { display: none; }
