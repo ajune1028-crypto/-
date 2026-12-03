@@ -361,7 +361,9 @@ export function showHome(app) {
         // board, a grip at its corner sizes it.
         endLift({ keep: true });
         // A room pressed meanwhile closes it and goes on as that room's press (held: a planet for it).
+        // (A board's size grip goes on as itself too.)
         if (dock) dock.choose(putRoom, { pass: (e) => {
+          if (e.target.closest?.(".tile-grip")) return true;
           const other = e.target.closest?.(".room-row");
           if (!other) return false;
           other.dataset.quiet = String(Date.now());
