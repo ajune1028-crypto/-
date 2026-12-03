@@ -165,13 +165,13 @@ export function openHouseArc({ houses, shapeOf }) {
     if (!holdAt) settle(turn);
   }
 
-  let catcher = null;
+  let stopOutside = null;
   let closed = false;
   function close() {
     if (closed) return;
     closed = true;
     cancelAnimationFrame(spin);
-    catcher?.remove();
+    stopOutside?.();
     if (reduced || !box.animate) return void box.remove();
     box.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${Math.round(g.cap * 0.4)}px)` }], { duration: 220, easing: "ease-in", fill: "forwards" })
       .finished.then(() => box.remove(), () => box.remove());
@@ -270,15 +270,27 @@ export function openHouseArc({ houses, shapeOf }) {
     }
   }
 
-  /** Stays for a tap: a house or + picks it, a slide along it turns it, anywhere else closes it. */
-  function choose(onPick) {
+  /**
+   * Stays for a tap: a house or + picks it, a slide along it turns it, anywhere else closes it. A press
+   * that pass(e) takes on (a room on home) closes it and goes on as that room's own press, so the room
+   * held again raises the planet again (the owner, 3 December: "떼고 다시 누르거나… 같은 거 누르거나…
+   * 그다음으로부터는 안 되네": a sheet over the whole screen ate that press, and the next). Anything else
+   * is only for putting it away (it reaches nothing underneath).
+   */
+  function choose(onPick, { pass = null } = {}) {
     if (closed) return;
     box.classList.add("choosing");
     unpick();
     hint.textContent = more ? "넣을 집을 눌러요 · 옆으로 밀면 행성이 돌아요" : "넣을 집을 눌러요";
-    catcher = h("div", { class: "arc-catcher", "aria-hidden": "true" });
-    catcher.addEventListener("pointerdown", (e) => { swallowPress(e); close(); });
-    document.body.insertBefore(catcher, box);
+    const outside = (e) => {
+      if (closed || box.contains(e.target)) return;
+      if (e.pointerType === "touch" && !e.isPrimary) return;
+      if (pass?.(e)) return void close();
+      swallowPress(e);
+      close();
+    };
+    window.addEventListener("pointerdown", outside, true);
+    stopOutside = () => window.removeEventListener("pointerdown", outside, true);
     for (const { tile } of slots) {
       tile.addEventListener("click", () => {
         // A slide that began on a house turned the planet; it is not a pick.

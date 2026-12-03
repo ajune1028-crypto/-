@@ -221,7 +221,8 @@ export function showHome(app) {
     let start = null;
     const pic = ["creative-draw", "creative-anim", "creative-board"].includes(room.kind) ? pictureOf(app.store, room.id) : null;
     const row = h("button", { class: "room-row" + (isStarred ? " starred" : ""), type: "button", data: { id: room.id, roomKind: room.kind || "daily-text" }, onclick: (e) => {
-      if (held) {
+      // A tap that put the planet away (a room pressed while it waited) only does that.
+      if (held || Date.now() - Number(row.dataset.quiet || 0) < 700) {
         held = false;
         e.preventDefault();
         return;
@@ -263,7 +264,10 @@ export function showHome(app) {
       // The world of houses rises from below, always (the same on a phone and an iPad: the owner, 27
       // November, "아이패드에서 꾹 누르니까 행성이 안 나와" - with 햇살 left out, as a big screen keeps it,
       // it never came); 햇살's own houses take the room too while it is out.
-      lift = { x: start.x, y: start.y, moved: false, over: null, ghost: null, dock: houseArc() };
+      // With 햇살 out as its own window, its houses take the room and no planet rises (the owner, 3
+      // December: "햇살을 창으로 변경했을 때에는 행성이 안 나와야 하는데").
+      const floats = !!(panelCtl?.isOpen() && panelCtl.floating);
+      lift = { x: start.x, y: start.y, moved: false, over: null, ghost: null, dock: floats ? null : houseArc() };
       if (lift.dock) lift.dock.onSpin = () => { if (lift?.moved && lift.at) overAt(...lift.at); };
       row.classList.add("lifted");
       try { row.setPointerCapture(start.id); } catch { /* the pointer may be gone already */ }
@@ -356,8 +360,14 @@ export function showHome(app) {
         // Let go where it was held: the world stays for a tap on a house (or + for a new one); on a
         // board, a grip at its corner sizes it.
         endLift({ keep: true });
-        if (dock) dock.choose(putRoom);
-        else toast(root, "집 위로 끌어다 놓아요 · 방의 자세한 것은 두 손가락으로 톡", 2600);
+        // A room pressed meanwhile closes it and goes on as that room's press (held: a planet for it).
+        if (dock) dock.choose(putRoom, { pass: (e) => {
+          const other = e.target.closest?.(".room-row");
+          if (!other) return false;
+          other.dataset.quiet = String(Date.now());
+          return true;
+        } });
+        else toast(root, panelCtl?.isOpen() ? "햇살 창의 집 위로 끌어다 놓아요" : "집 위로 끌어다 놓아요 · 방의 자세한 것은 두 손가락으로 톡", 2600);
         if (spot && boardView()) offerSize(cell, side, () => dock?.close());
         return;
       }

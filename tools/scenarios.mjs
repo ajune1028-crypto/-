@@ -9150,3 +9150,86 @@ scenario("그림 방 and 애니메이션 방 on phone and tablet sizes: the draw
   }
 });
 
+
+// The owner (3 December): "방 꾹 눌렀을 때… 떼고 다시 누르거나 꾹 누르고 스크롤하는데 갑자기 끊긴다던가 그리고서 또
+// 같은 거 누르거나… 햇살을 창으로 변경했을 때에는 행성이 안 나와야 하는데… 행성이 나오고서… 그다음으로부터는 안
+// 되네.. 아예 그게.. 그 방을 터치하는 거". A room held again and again keeps working, whatever came before.
+scenario("home 꾹 again and again: held, let go and held again, the planet comes each time; a room low on the list too; a hold the list took for a scroll leaves nothing stuck; with 햇살's window floating no planet rises (its houses take the room) and every hold after still works", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await page.eval(`(() => { const st = window.__app.store; const now = Date.now(); st.set("rooms", Array.from({ length: 10 }, (_, i) => ({ id: "rm" + i, kind: "daily-text", name: "방 " + i, memberId: "me" + i, local: true, at: now - i * 60000 }))); st.set("houses", ["가족", "친구", "일", "취미"].map((name, i) => ({ id: "h" + i, name, color: ["coral", "blue", "green", "violet"][i], icon: "home", rooms: [], at: i }))); location.reload(); return true; })()`);
+  await pause(300);
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".room-row").length >= 10`, 5000);
+  const centre = (name) => page.eval(`(() => { const r = [...document.querySelectorAll(".room-row")].find((x) => x.querySelector(".room-name").firstChild.textContent === ${JSON.stringify(name)}); r.scrollIntoView({ block: "center" }); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+  const planet = () => page.eval(`(() => { const d = document.getElementById("house-dock"); return d ? (d.classList.contains("choosing") ? "choosing" : "up") : "none"; })()`);
+  const lifted = () => page.eval(`document.querySelectorAll(".room-row.lifted").length`);
+  const hold = async (at) => {
+    await page.front();
+    await page.touch("start", [at]);
+    await pause(750);
+  };
+  // 1. Held and let go: the planet stays for a tap. Held again on the same room: up again, for it.
+  let at = await centre("방 2");
+  await hold(at);
+  assert.equal(await planet(), "up", "held: the planet");
+  await page.touch("end");
+  await page.waitFor(q("#house-dock.choosing"), 2000);
+  await hold(await centre("방 2"));
+  assert.equal(await planet(), "up", "held again: the planet is up for it");
+  assert.equal(await lifted(), 1, "and the room is held");
+  await page.touch("end");
+  await page.waitFor(q("#house-dock.choosing"), 2000);
+  // 2. A room low on the list.
+  await hold(await centre("방 9"));
+  assert.equal(await planet(), "up", "a room low on the list: the planet");
+  await page.touch("end");
+  await page.waitFor(q("#house-dock.choosing"), 2000);
+  // 3. A finger that went down on a room and moved at once is a scroll; let go, the next hold works.
+  at = await centre("방 5");
+  await page.touch("start", [at]);
+  for (let i = 1; i <= 6; i++) await page.touch("move", [[at[0], at[1] - i * 12]]);
+  await page.touch("end");
+  await pause(300);
+  await hold(await centre("방 4"));
+  assert.equal(await planet(), "up", "after a scroll, a hold still raises the planet");
+  await page.touch("end");
+  await page.waitFor(q("#house-dock.choosing"), 2000);
+  // 4. 햇살 as its own window: a held room raises no planet (its houses take it), and every hold after works.
+  await page.touch("start", [[60, 120]]);
+  await page.touch("end");
+  await page.waitFor(`!document.getElementById("house-dock")`, 2000);
+  await click(page, "#home-more");
+  await page.waitFor(q("#home-panel"), 2000);
+  await click(page, "#panel-float");
+  await page.waitFor(q("#home-panel.floating"), 2000);
+  await pause(400);
+  const free = async () => {
+    // A room not under the window.
+    const box = await page.eval(`(() => { const r = document.getElementById("home-panel").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()`);
+    for (const name of ["방 0", "방 1", "방 3", "방 6", "방 7", "방 8"]) {
+      const p = await centre(name);
+      if (p[1] < box[1] - 10 || p[1] > box[3] + 10 || p[0] < box[0] - 10 || p[0] > box[2] + 10) return [name, p];
+    }
+    return [null, null];
+  };
+  let [name, p] = await free();
+  assert.ok(name, "a room beside the window");
+  await hold(p);
+  assert.equal(await planet(), "none", "no planet while 햇살's window floats");
+  assert.equal(await lifted(), 1, "the room is held all the same");
+  const tile = await page.eval(`(() => { const t = document.querySelector('#home-panel .house-tile[data-house="h1"]'); const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  for (let i = 1; i <= 12; i++) await page.touch("move", [[p[0] + ((tile[0] - p[0]) * i) / 12, p[1] + ((tile[1] - p[1]) * i) / 12]]);
+  await page.touch("end");
+  await page.waitFor(`(window.__app.store.get("houses", []).find((h) => h.id === "h1")?.rooms || []).length === 1`, 3000);
+  [name, p] = await free();
+  await hold(p);
+  assert.equal(await lifted(), 1, "the next hold still works");
+  assert.equal(await planet(), "none");
+  await page.touch("end");
+  await pause(300);
+  // The window put away: the planet comes again.
+  await click(page, "#float-close");
+  await page.waitFor(`!document.getElementById("home-panel")`, 2000);
+  await hold(await centre("방 8"));
+  assert.equal(await planet(), "up", "the window gone, the planet again");
+  await page.touch("end");
+});
