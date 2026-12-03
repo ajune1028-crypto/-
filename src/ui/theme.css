@@ -1670,6 +1670,10 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .home-board .tile-icon .room-name { width: 100%; padding: 0; text-align: center; font-size: 0.7rem; font-weight: 600; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .home-board .tile-icon .room-meta, .home-board .tile-icon .room-star { display: none; }
 .home-board .tile-icon.room-cell .room-name { padding-right: 0; }
+/* A room put by hand may lie on another: it is solid, so nothing underneath shows through its glass. */
+.home-board .room-cell.piled > .room-row { background-color: color-mix(in srgb, var(--paper) 94%, transparent); }
+.home-board .room-cell.piled.tile-icon > .room-row { background-color: transparent; }
+.home-board .room-cell.piled.tile-icon .room-thumb { background-color: color-mix(in srgb, var(--paper) 94%, transparent); }
 /* Where a held room would stand if let go. */
 .board-spot { border: 2px dashed color-mix(in srgb, var(--accent-ink) 60%, transparent); border-radius: 1.1rem; background: color-mix(in srgb, var(--tint) 10%, transparent); pointer-events: none; }
 /* Held still and let go: its corner grip (as 햇살's window has) sizes it cell by cell. */

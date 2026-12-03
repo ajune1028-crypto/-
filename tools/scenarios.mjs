@@ -8476,7 +8476,7 @@ scenario("설정 in pages and 방 보기: the first page is short with the rest 
 
 // 방 보기 '보드' (the owner, 27 November: "방을 내가 원하는 그거로 해 놓고 내가 원하는 위치에 넣을 수 있게…
 // 크기를 많이 줄이면은 제목은 아래에 나오고 아이콘"): rooms stand on a board of cells where they are put.
-scenario("home 보드: rooms stand where I put them on a board of cells - held and drawn onto another's place it takes it and the other goes below; held still, a corner grip sizes it, and one column wide it is an icon with its name below; kept after a reload", async ({ open, out }) => {
+scenario("home 보드: rooms stand where I put them on a board of cells - held and drawn onto another's place it lies over it, a cell aside so both show, on top (the other stays); held still, a corner grip sizes it, and one column wide it is an icon with its name below; kept after a reload", async ({ open, out }) => {
   const page = await open({ width: 390, height: 844 });
   await page.eval(`(() => { const now = Date.now(); window.__app.store.set("rooms", [
     { id: "boardaaaaaaa", kind: "daily-text", name: "첫 방", memberId: "m1", at: now - 1000, local: true },
@@ -8496,17 +8496,21 @@ scenario("home 보드: rooms stand where I put them on a board of cells - held a
   const second = await spot("boardbbbbbbb");
   assert.deepEqual([first.x, first.y, first.look], [0, 0, "card"]);
   assert.ok(second.y >= first.y + first.h, "the second below the first: " + JSON.stringify(second));
-  // Held and drawn up onto the first's place: a mark shows where it will stand; let go, it takes it
-  // and the first goes below it.
+  // Held and drawn up onto the first's place: a mark shows where it will stand; let go, it lies there on
+  // the first (the owner, 3 December: "겹치게도… 완벽히 겹치면 안 되니까 그건 알아서 조금 빠져서"): right on
+  // it, it would hide it, so it goes a cell aside; it is on top, and the first stays where it was.
   await page.front();
   await page.touch("start", [[second.cx, second.cy]]);
   await pause(650);
   for (let i = 1; i <= 10; i++) await page.touch("move", [[second.cx, second.cy + ((first.cy - second.cy) * i) / 10]]);
   await page.waitFor(q(".half.daily .board-spot"), 1500);
   await page.touch("end");
-  await page.waitFor(`document.querySelector('.room-cell[data-room="boardbbbbbbb"]')?.dataset.y === "0"`, 2000);
-  const pushed = await spot("boardaaaaaaa");
-  assert.ok(pushed.y >= 2, "the first went below it: " + JSON.stringify(pushed));
+  await page.waitFor(`document.querySelector('.room-cell[data-room="boardbbbbbbb"]')?.dataset.y === "1"`, 2000);
+  const stayed = await spot("boardaaaaaaa");
+  assert.equal(stayed.y, 0, "the first stays where it was: " + JSON.stringify(stayed));
+  const zs = await page.eval(`["boardaaaaaaa", "boardbbbbbbb"].map((id) => Number(getComputedStyle(document.querySelector('.room-cell[data-room="' + id + '"]')).zIndex) || 0)`);
+  assert.ok(zs[1] > zs[0], "the one put last lies on top: " + zs);
+  await page.shot(out("home-board-overlap.png"));
   // Held still and let go: a grip at its corner; drawn in to one column, it is an icon, its name below.
   const b = await spot("boardbbbbbbb");
   await page.touch("start", [[b.cx, b.cy]]);

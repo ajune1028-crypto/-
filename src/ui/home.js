@@ -448,6 +448,10 @@ export function showHome(app) {
     Object.assign(cell.dataset, { x: String(spot.x), y: String(spot.y), w: String(spot.w), h: String(spot.h), look });
     cell.style.gridColumn = `${spot.x + 1} / span ${spot.w}`;
     cell.style.gridRow = `${spot.y + 1} / span ${spot.h}`;
+    // Rooms may lie on one another (3 December): the last put on top, and solid (glass on glass, the words
+    // underneath showed through).
+    cell.style.zIndex = spot.z ? String(spot.z) : "";
+    cell.classList.toggle("piled", !!spot.z);
     cell.classList.remove("tile-icon", "tile-line", "tile-card");
     cell.classList.add("tile-" + look);
   }
