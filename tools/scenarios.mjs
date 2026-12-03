@@ -2440,7 +2440,7 @@ scenario("text room: today's sheet runs to the bottom of the screen, and a tap l
   await page.waitFor(`window.__app.session.sheet(${TODAY}.dataset.day).text() === "첫 줄 이어서"`);
 });
 
-scenario("text room: a photo hidden in words sparkles; held 0.6 second it grows out of the word (not before, nothing chosen meanwhile), for the friend too; drawn down it follows the finger, closed it goes back into the word; a tap puts the caret there; it can be taken out", async ({ open, out, fixtures }) => {
+scenario("text room: a photo hidden in words sparkles; held 0.6 second it grows out of the word (not before, nothing chosen meanwhile) over the page as it is (no dark, no blur, no buttons), for the friend too; drawn down it follows the finger, a tap beside it sends it back into the word; a tap puts the caret there; 사진 빼기 from the chosen words", async ({ open, out, fixtures }) => {
   const [a, b] = await together(open);
   await focusEnd(a);
   await a.type("우리 바다 갔던 날");
@@ -2480,6 +2480,11 @@ scenario("text room: a photo hidden in words sparkles; held 0.6 second it grows 
   const centreOf = () => b.eval(`(() => { const img = document.querySelector("#photo-reveal .reveal-img"); if (!img) return null; const r = img.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, innerWidth]; })()`);
   const full = await centreOf();
   assert.ok(full[2] > 150 && Math.abs(full[0] - full[3] / 2) < 40, "large, in the middle: " + full);
+  // The owner (3 December): "사진 빼기는 말고… 뒤에가 흐려지는데 그거 없애면": the page behind stays as it
+  // is (nothing dark, no blurred copy of the photo), no buttons; the first times, how it goes away.
+  const look = await b.eval(`(() => { const box = document.querySelector("#photo-reveal"); const cs = getComputedStyle(box); return { bg: cs.backgroundColor, filter: cs.backdropFilter, blurred: box.querySelectorAll("img").length, buttons: box.querySelectorAll("button").length, hint: box.querySelector(".reveal-hint")?.textContent || "" }; })()`);
+  assert.ok(/rgba\(0, 0, 0, 0\)|transparent/.test(look.bg) && (!look.filter || look.filter === "none") && look.blurred === 1 && look.buttons === 0, "only the photo over the page: " + JSON.stringify(look));
+  assert.match(look.hint, /아래로 내리거나 옆을 누르면 닫혀요/);
   await b.shot(out("text-photo-reveal.png"));
   // Drawn down a little it follows the finger; let go, it goes back up.
   await b.front();
@@ -2491,8 +2496,10 @@ scenario("text room: a photo hidden in words sparkles; held 0.6 second it grows 
   await pause(500);
   const back = await centreOf();
   assert.ok(Math.abs(back[1] - full[1]) < 6 && Math.abs(back[2] - full[2]) < 4, "back where it was: " + JSON.stringify({ back, full }));
-  // 닫기: it goes back into the word the way it came, then the window is gone.
-  await click(b, "#photo-close");
+  // A tap beside it: it goes back into the word the way it came, then the window is gone.
+  const beside = await b.eval(`[24, innerHeight - 90]`);
+  await b.touch("start", [beside]);
+  await b.touch("end");
   await pause(120);
   const closing = await centreOf();
   assert.ok(closing && closing[2] < full[2] && Math.hypot(closing[0] - wordAt[0], closing[1] - wordAt[1]) < Math.hypot(full[0] - wordAt[0], full[1] - wordAt[1]), "on its way into the word: " + JSON.stringify({ closing, full, wordAt }));
@@ -2515,11 +2522,13 @@ scenario("text room: a photo hidden in words sparkles; held 0.6 second it grows 
   assert.ok(!(await b.eval(q("#photo-reveal"))), "a tap brings out nothing");
   const caret = await b.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); return [document.activeElement === ta, ta.selectionStart, ta.selectionEnd, ta.value.indexOf("바다")]; })()`);
   assert.ok(caret[0] && caret[1] === caret[2] && caret[1] === caret[3], "the caret at the start of 바다: " + JSON.stringify(caret));
-  // The one who hid it takes it out: no sparkle on either screen.
+  // It is still there to be seen again; the one who hid it takes it out from the chosen words (사진 빼기):
+  // no sparkle on either screen.
+  assert.ok(await b.eval(`!!${TODAY}.querySelector(".draw .w.sparkle")`), "it stays in the words");
   await a.front();
-  await hold(a, 1250);
-  await a.waitFor(q("#photo-remove"));
-  await click(a, "#photo-remove");
+  await a.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); const i = ta.value.indexOf("바다"); ta.focus(); ta.setSelectionRange(i, i + 2); document.dispatchEvent(new Event("selectionchange")); return true; })()`);
+  await a.waitFor(`${q("#sel-unattach")} && !${q("#sel-unattach")}.hidden && ${q("#sel-unattach")}.textContent.includes("사진 빼기")`);
+  await click(a, "#sel-unattach");
   await a.waitFor(`!${TODAY}.querySelector(".draw .w.sparkle")`);
   await b.waitFor(`!${TODAY}.querySelector(".draw .w.sparkle")`, 8000);
 });
@@ -2573,9 +2582,19 @@ scenario("text room 선택 도구: chosen words get 표시·사진·녹음·잠�
   await b.waitFor(q("#sound-reveal .sound-orb.on"), 4000);
   await b.release(at[0], at[1]);
   assert.match(await text(b, "#sound-who"), /가람 님이 숨겨 둔 녹음/);
+  assert.equal(await b.eval(`document.querySelectorAll("#sound-reveal button:not(.sound-orb)").length`), 0, "only the player");
   await b.shot(out("text-sound-reveal.png"));
-  await click(b, "#sound-remove");
+  // A tap beside it stops it and puts it back; 녹음 빼기 is under the chosen words.
+  const beside = await b.eval(`[24, innerHeight - 90]`);
+  await b.touch("start", [beside]);
+  await b.touch("end");
+  await b.waitFor(`!${q("#sound-reveal")}`, 2000);
+  await a.front();
+  await choose(a, 0, 3);
+  await a.waitFor(`${shown("#sel-unattach")} && ${q("#sel-unattach")}.textContent.includes("녹음 빼기")`);
+  await click(a, "#sel-unattach");
   await a.waitFor(`!${sheet(a)}.attachments().some((x) => x.kind === "sound")`);
+  await b.waitFor(`!${TODAY}.querySelector(".w.sparkle.sound")`, 8000);
 });
 
 scenario("text room 옮기기: chosen words are lifted and go where the next tap puts the caret; they keep their writer's colour on both screens; one undo puts them back; locked words cannot be lifted", async ({ open, out }) => {

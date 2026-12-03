@@ -1313,21 +1313,24 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .w.sparkle.charging::after { animation: sparkle-charge 0.6s linear forwards; }
 @keyframes sparkle-breathe { 0%, 100% { text-shadow: 0 0 4px rgb(var(--spark) / 0.7); } 50% { text-shadow: 0 0 9px rgb(var(--spark) / 1), 0 0 2px rgb(255 245 215 / 0.9); } }
 @keyframes sparkle-charge { from { box-shadow: 0 0 0 0 rgb(255 196 70 / 0); background-color: rgb(255 236 170 / 0); } to { box-shadow: 0 0 26px 10px rgb(255 196 70 / 0.95); background-color: rgb(255 236 170 / 0.7); } }
-.reveal { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 0.8rem; padding: 1.2rem; background: rgb(8 8 14 / 0.64); animation: reveal-fade 0.3s var(--ease); }
+/* A hidden photo or recording comes out over the page as it is (the owner, 3 December: "뒤에가 흐려지는데
+   그거 없애면"): no dark and no blur behind; the photo floats on its own shadow and the sparkle's light. */
+.reveal { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 0.7rem; padding: 1.2rem; background: transparent; }
 .reveal-burst { position: fixed; left: 50%; top: 50%; width: 1px; height: 1px; pointer-events: none; }
 .reveal-burst::before { content: ""; position: absolute; left: -40vmin; top: -40vmin; width: 80vmin; height: 80vmin; border-radius: 50%; background: radial-gradient(circle, rgb(255 240 190 / 0.95), rgb(255 200 80 / 0.45) 32%, transparent 66%); animation: reveal-burst 0.9s var(--ease) forwards; }
-.reveal-img { position: relative; max-width: min(86vw, 30rem); max-height: 62vh; width: auto; height: auto; border-radius: 1.2rem; box-shadow: 0 0 0 3px rgb(255 255 255 / 0.85), 0 0 46px rgb(255 210 110 / 0.85); touch-action: none; will-change: transform; }
-/* Out of the word and back into it: text-room.js (revealBox) moves the photo; the dark and the rest only fade. */
+.reveal-img { position: relative; max-width: min(86vw, 30rem); max-height: 62vh; width: auto; height: auto; border-radius: 1.2rem; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.9), 0 18px 44px rgb(0 0 0 / 0.28), 0 0 34px rgb(255 210 110 / 0.7); touch-action: none; will-change: transform; }
+/* Out of the word and back into it: text-room.js (revealBox) moves the photo; the words under it only
+   fade (also while it is drawn down: --pull from 0 to 1). */
 .reveal { touch-action: none; }
+.reveal > .reveal-who, .reveal > .reveal-hint { opacity: calc(1 - 1.8 * var(--pull, 0)); }
 .reveal.closing > :not(.reveal-img):not(.sound-orb) { opacity: 0; transition: opacity 0.18s ease-out; }
-.reveal-who { position: relative; margin: 0; color: #fff; font-size: 0.85rem; font-weight: 700; text-shadow: 0 1px 3px rgb(0 0 0 / 0.6); }
-.reveal-actions { position: relative; display: flex; gap: 0.5rem; }
-.reveal-actions .btn { width: auto; padding: 0 1.2rem; }
-@keyframes reveal-fade { from { background: rgb(8 8 14 / 0); } }
+/* Who hid it, on a small glass pill that reads on any page (light or dark, any background). */
+.reveal-who { position: relative; margin: 0; padding: 0.3rem 0.8rem; border-radius: 999px; color: var(--ink); font-size: 0.8rem; font-weight: 700;
+  background: color-mix(in srgb, var(--paper) 82%, transparent); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent), 0 6px 18px rgb(0 0 0 / 0.14); }
+.reveal-hint { position: relative; margin: 0; font-size: 0.72rem; font-weight: 700; color: var(--soft); text-shadow: 0 0 8px var(--paper), 0 0 2px var(--paper); animation: reveal-fade-in 0.6s 0.5s var(--ease) both; }
 @keyframes reveal-burst { from { transform: scale(0.1); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .w.sparkle, .w.sparkle::after, .w.sparkle.charging::after, .reveal, .reveal-img, .reveal-burst::before, .sound-orb { animation: none; } }
-/* A photo comes out over a soft, wide glow of itself, so any photo sits well. */
-.reveal-glow { position: fixed; inset: -10%; width: 120%; height: 120%; object-fit: cover; filter: blur(38px) saturate(1.3) brightness(0.8); opacity: 0.75; pointer-events: none; animation: reveal-fade-in 0.6s var(--ease) both; }
+@media (prefers-reduced-motion: reduce) { .w.sparkle, .w.sparkle::after, .w.sparkle.charging::after, .reveal, .reveal-img, .reveal-burst::before, .reveal-hint, .sound-orb { animation: none; } }
 @keyframes reveal-fade-in { from { opacity: 0; } }
 /* A recording hidden in words sparkles blue; it comes out as a round player. */
 .w.sparkle.sound { --spark: 90 170 255; text-shadow: 0 0 6px rgb(var(--spark) / 0.95); }

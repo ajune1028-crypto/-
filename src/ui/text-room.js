@@ -458,6 +458,7 @@ export function mountTextRoom(body, app, session) {
   let selRow = null;
   let selFrame = null;
   const marksNow = () => (sel ? touching(sel.editor.sheet.marks(), sel) : []);
+  const attsNow = () => (sel ? touching(sel.editor.sheet.attachments(), sel) : []);
   const freeableNow = () => (sel ? touching(sel.editor.sheet.locks(), sel).filter((l) => l.by === session.memberId || isOwner()) : []);
   // The row's first line says who wrote the chosen words and when (the owner, 28 November: who and when
   // "더 효율적인 것"; and the phone's own menu over the words, ours under them, never on one spot). 섞기
@@ -473,6 +474,9 @@ export function mountTextRoom(body, app, session) {
       unlock: h("button", { class: "chip", id: "sel-unlock", type: "button", onclick: () => undoRanges("lock", freeableNow()) }, icon("lock"), "잠금 풀기"),
       lock: h("button", { class: "chip", id: "sel-lock", type: "button", onclick: () => lockSel() }, icon("lock"), "잠금"),
       move: h("button", { class: "chip", id: "sel-move", type: "button", onclick: () => liftSel() }, icon("move"), "옮기기"),
+      // A hidden photo or recording is taken out of the words here, never from its own view (the owner:
+      // "사진 빼기는 말고 그냥 내가 내리면… 계속 보게").
+      unattach: h("button", { class: "chip", id: "sel-unattach", type: "button", onclick: () => unattachSel() }),
     };
     row.marks = h("div", { class: "sel-row" },
       h("span", { class: "sel-label", text: "표시" }),
@@ -482,7 +486,7 @@ export function mountTextRoom(body, app, session) {
       row.mix,
       h("label", { class: "chip", id: "sel-photo", for: "photo-file", role: "button" }, icon("photo"), "사진"),
       h("button", { class: "chip", id: "sel-sound", type: "button", onclick: () => openSoundSheet(sel) }, icon("record"), "녹음"),
-      row.move, row.unlock, row.lock);
+      row.move, row.unattach, row.unlock, row.lock);
     selTools.replaceChildren(row.who, row.marks, row.acts);
     // The words stay chosen while a button here is pressed.
     for (const b of selTools.querySelectorAll("button, label")) b.addEventListener("pointerdown", (e) => e.preventDefault());
@@ -512,6 +516,13 @@ export function mountTextRoom(body, app, session) {
     set(selRow.lock, locks.length > 0);
     set(selRow.unlock, !(locks.length && freeable.length));
     set(selRow.move, locks.length > 0 || !!sel.editor.sheet.dayLock());
+    const atts = attsNow();
+    set(selRow.unattach, !atts.length || locks.length > 0 || !!sel.editor.sheet.dayLock());
+    if (atts.length) {
+      const kinds = new Set(atts.map((a) => a.kind));
+      const word = kinds.size > 1 ? "사진·녹음 빼기" : kinds.has("sound") ? "녹음 빼기" : "사진 빼기";
+      if (selRow.unattach.textContent !== word) selRow.unattach.replaceChildren(icon(kinds.has("photo") ? "photo" : "record"), word);
+    }
   }
   function drawSel() {
     // Shown or put away at once (a finger may go straight for a button); words moving within it, next frame.
@@ -651,6 +662,22 @@ export function mountTextRoom(body, app, session) {
   const onEscape = (e) => { if (e.key === "Escape" && lifted) dropLifted(); };
   document.addEventListener("keydown", onEscape);
 
+  /** 사진 빼기 · 녹음 빼기: what is hidden in the chosen words comes out of them (once undone, back). */
+  function unattachSel() {
+    const atts = attsNow();
+    if (!sel || readOnlyNow() || !atts.length) return;
+    const target = sel;
+    const ops = [];
+    const atoms = [];
+    for (const a of atts) {
+      const made = unrangeOps(target.editor.sheet, session.clock, "att", a.id);
+      ops.push(...made.ops);
+      atoms.push(...made.atoms);
+    }
+    const kinds = new Set(atts.map((a) => a.kind));
+    commitRange(target, { ops, atoms }, kinds.size > 1 ? "사진과 녹음을 뺐어요" : kinds.has("sound") ? "녹음을 뺐어요" : "사진을 뺐어요");
+  }
+
   function undoRanges(t, list) {
     if (!sel || readOnlyNow()) return;
     const target = sel;
@@ -758,17 +785,14 @@ export function mountTextRoom(body, app, session) {
   }
 
   /**
-   * A reveal closes on a tap around it (not the lift of the finger that held the word,
-   * whose press began before it was there), on a swipe down, and on Escape.
-   */
-  /**
    * The window a hidden photo or recording comes out in (the owner, 28 November: "그 사진은 어떤 식으로
-   * 나올지… 애니메이션에 대해서 설명한 게 있었을 텐데"; apple-design: what comes out of something goes back
-   * into it, a material arrives with its blur and size together, no bounce unless thrown, and a drag
-   * follows the finger the whole way). The photo (or the round player) grows out of the sparkling word's
-   * own place and size while the dark comes up; closed, it goes back into the word the same way; drawn
-   * down it follows the finger, smaller as it goes and the dark lighter, and let go far enough (or
-   * thrown down) it goes into the word, else back up. Returns shut().
+   * 나올지… 애니메이션에 대해서 설명한 게 있었을 텐데"; 3 December: no buttons and nothing dimmed or
+   * blurred behind, "내리면 따라 내려서 없어지고… 계속 보게"; apple-design: what comes out of something goes
+   * back into it, no bounce unless thrown, and a drag follows the finger the whole way). The photo (or the
+   * round player) grows out of the sparkling word's own place and size over the page as it is; drawn
+   * down it follows the finger, smaller as it goes, and let go far enough (or thrown down) it goes back
+   * into the word, else back up. A tap beside it or Escape does the same. It stays in the words, to be
+   * seen again. Returns shut().
    */
   function revealBox(id, label, from, children, onShut = () => {}) {
     for (const old of document.querySelectorAll(".reveal")) old.remove();
@@ -801,12 +825,11 @@ export function mountTextRoom(body, app, session) {
       const now = getComputedStyle(el).transform;
       el.animate([{ transform: now === "none" ? "none" : now, opacity: 1, filter: "blur(0px)" },
         { transform: `translate(${w[0]}px, ${w[1]}px) scale(${w[2]})`, opacity: 0, filter: "blur(6px)" }],
-      { duration: 320, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "forwards" });
-      box.animate([{ backgroundColor: getComputedStyle(box).backgroundColor }, { backgroundColor: "rgb(8 8 14 / 0)" }], { duration: 320, easing: "ease-out", fill: "forwards" })
+      { duration: 320, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "forwards" })
         .finished.then(() => box.remove(), () => box.remove());
     };
     const onKey = (e) => { if (e.key === "Escape") shut(); };
-    // A tap on the dark closes it; a drag (from anywhere but a button) draws the photo down.
+    // A tap beside it closes it; a drag (from anywhere but a button) draws the photo down.
     box.addEventListener("pointerdown", (e) => {
       if (gone || grab || e.target.closest?.("button, a, label, input")) return;
       const el = hero();
@@ -824,7 +847,7 @@ export function mountTextRoom(body, app, session) {
       const down = Math.max(0, dy);
       const k = Math.min(1, down / 420);
       if (grab.el) grab.el.style.transform = `translate(${dx}px, ${dy}px) scale(${1 - 0.3 * k})`;
-      box.style.backgroundColor = `rgb(8 8 14 / ${(0.64 * (1 - k)).toFixed(3)})`;
+      box.style.setProperty("--pull", k.toFixed(3));
     });
     const letGo = (e) => {
       if (!grab || e.pointerId !== grab.id) return;
@@ -844,13 +867,13 @@ export function mountTextRoom(body, app, session) {
         el.style.transform = "";
         if (!still && now) el.animate([{ transform: now }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(0.2, 0.9, 0.25, 1)" });
       }
-      box.style.backgroundColor = "";
+      box.style.removeProperty("--pull");
     };
     box.addEventListener("pointerup", letGo);
     box.addEventListener("pointercancel", letGo);
     app.root.append(box);
     document.addEventListener("keydown", onKey);
-    // Out of the word: its place and size first, the blur clearing as it grows (no bounce).
+    // Out of the word: its place and size first, the light clearing as it grows (no bounce).
     const el = hero();
     if (el && !still) {
       el.style.opacity = "0";
@@ -874,7 +897,6 @@ export function mountTextRoom(body, app, session) {
   /** The recording hidden in sparkling words: a round player that plays at once; a tap pauses. */
   function revealSound(day, att, from) {
     const who = session.room.member(att.by)?.name || "누군가";
-    const editor = editors.get(day);
     const ring = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     ring.setAttribute("viewBox", "0 0 100 100");
     ring.setAttribute("class", "orb-ring");
@@ -886,17 +908,8 @@ export function mountTextRoom(body, app, session) {
     let buffer = null;
     let paused = false;
     let frame = 0;
-    const shut = revealBox("sound-reveal", "숨겨 둔 녹음", from, [
-      h("span", { class: "reveal-burst", "aria-hidden": "true" }), orb, line,
-      h("div", { class: "reveal-actions" },
-        !readOnlyNow() && editor && h("button", { class: "btn quiet small", id: "sound-remove", type: "button", text: "녹음 빼기", onclick: () => {
-          const made = unrangeOps(editor.sheet, session.clock, "att", att.id);
-          session.commit(editor.doc, made.ops);
-          record(made.atoms.map((atom) => ({ ...atom, doc: editor.doc })), false);
-          shut();
-          toast(app.root, "녹음을 뺐어요");
-        } }),
-        h("button", { class: "btn small", id: "sound-close", type: "button", text: "닫기", onclick: () => shut() })),
+    revealBox("sound-reveal", "숨겨 둔 녹음", from, [
+      h("span", { class: "reveal-burst", "aria-hidden": "true" }), orb, line, downHint(),
     ], () => stop());
     const done = ring.querySelector(".orb-done");
     const show = (f) => done.setAttribute("stroke-dasharray", `${Math.round(Math.min(1, f) * 1000) / 10} 100`);
@@ -975,25 +988,27 @@ export function mountTextRoom(body, app, session) {
     });
   }
 
-  /** The photo hidden in sparkling words comes out of them, over a soft glow of itself. */
+  /** The photo hidden in sparkling words comes out of them, over the page as it is. */
   function revealPhoto(day, att, from) {
     const who = session.room.member(att.by)?.name || "누군가";
-    const editor = editors.get(day);
-    const shut = revealBox("photo-reveal", "숨겨 둔 사진", from, [
-      h("img", { class: "reveal-glow", src: att.data, alt: "", "aria-hidden": "true" }),
+    // Only the photo (the owner, 3 December: "사진 빼기는 말고 그냥 내가 내리면 따라 내려서 없어지고… 계속 보게…
+    // 뒤에가 흐려지는데 그거 없애면"): the page stays as it is behind it, no buttons; drawn down (or a tap
+    // beside it) it goes back into its word, and it stays in the words to be seen again. 사진 빼기 is in the
+    // row under the words when they are chosen.
+    revealBox("photo-reveal", "숨겨 둔 사진", from, [
       h("span", { class: "reveal-burst", "aria-hidden": "true" }),
       h("img", { class: "reveal-img", src: att.data, alt: "숨겨 둔 사진", width: att.w, height: att.h }),
       h("p", { class: "reveal-who", text: `${who} 님이 숨겨 둔 사진` }),
-      h("div", { class: "reveal-actions" },
-        !readOnlyNow() && editor && h("button", { class: "btn quiet small", id: "photo-remove", type: "button", text: "사진 빼기", onclick: () => {
-          const made = unrangeOps(editor.sheet, session.clock, "att", att.id);
-          session.commit(editor.doc, made.ops);
-          record(made.atoms.map((atom) => ({ ...atom, doc: editor.doc })), false);
-          shut();
-          toast(app.root, "사진을 뺐어요");
-        } }),
-        h("button", { class: "btn small", id: "photo-close", type: "button", text: "닫기", onclick: () => shut() })),
+      downHint(),
     ]);
+  }
+
+  /** The first times a hidden photo or recording comes out: how it goes away (three times on this device). */
+  function downHint() {
+    const seen = Number(app.store.get("revealHint", 0)) || 0;
+    if (seen >= 3) return null;
+    app.store.set("revealHint", seen + 1);
+    return h("p", { class: "reveal-hint", text: "아래로 내리거나 옆을 누르면 닫혀요" });
   }
 
   const close = () => {
