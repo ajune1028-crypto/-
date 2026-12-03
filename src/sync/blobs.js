@@ -31,14 +31,16 @@ export class BlobStore {
    * views (sandboxed frames) never answer at all, neither yes nor no, and whatever waited on them
    * stopped with them (the whiteboard's ▶ never played).
    */
-  constructor(name = "hamkke-files", { waitMs = 2500 } = {}) {
+  constructor(name = "hamkke-files", { waitMs = 2500, off = false } = {}) {
     this.name = name;
     this.waitMs = waitMs;
+    this.off = off;
     this.memory = new Map();
     this.opening = null;
   }
 
   db() {
+    if (this.off) return Promise.resolve(null);
     if (!this.opening) {
       const open = new Promise((resolve) => {
         try {
@@ -55,6 +57,11 @@ export class BlobStore {
       this.opening = within(open, this.waitMs, null);
     }
     return this.opening;
+  }
+
+  /** True when what is kept here outlasts this page (the device's database answers). */
+  async lasting() {
+    return !!(await this.db());
   }
 
   /** Keeps bytes under an id. Never throws and never waits long: memory always works. */

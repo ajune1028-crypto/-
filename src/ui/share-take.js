@@ -59,12 +59,15 @@ async function run(app, session, q) {
       if (files.namedProgress(key) >= 1) { q.sent.add(key); continue; } // it is there
       const kept = await app.blobs.get(key).catch(() => null);
       const wav = kept && decodeWav(kept.data);
-      if (!wav) continue; // not here (yet): asked again later
+      // Not on this device (a view that keeps nothing, or made on another of my devices): my place's copy.
+      const mine = wav ? null : await app.mySounds?.sound(key);
+      if (!wav && !mine) continue; // not here (yet): asked again later
       q.sent.add(key);
-      const mono = toMono(wav.channels);
-      const rate = shareRateFor(mono.length / wav.rate);
+      const mono = wav ? toMono(wav.channels) : mine.samples;
+      const from = wav ? wav.rate : mine.rate;
+      const rate = shareRateFor(mono.length / from);
       if (!rate) continue;
-      const low = wav.rate === rate ? mono : resample(mono, wav.rate, rate);
+      const low = from === rate ? mono : resample(mono, from, rate);
       const data = toBase64(encodeAdpcm(low, rate));
       // Begun before (this device left the room halfway): the parts still missing, under the same file.
       // Otherwise (looked again just before sending, so two of my devices open at once send it once) whole.
@@ -87,7 +90,8 @@ async function run(app, session, q) {
 }
 
 /**
- * A take's sound: this device's own copy if it has one, else the room's. { samples, rate } or null.
+ * A take's sound: this device's own copy if it has one, else the room's, else my place's (a take of
+ * mine that this device lost or never had). { samples, rate } or null.
  * `files` is the room's files document (already loaded).
  */
 export async function takeSound(app, files, key) {
@@ -96,7 +100,8 @@ export async function takeSound(app, files, key) {
   const wav = kept && decodeWav(kept.data);
   if (wav) return { samples: toMono(wav.channels), rate: wav.rate, own: true };
   const shared = files?.named(key);
-  if (!shared || shared.type !== "audio/adpcm") return null;
-  const sound = decodeAdpcm(fromBase64(shared.data));
-  return sound ? { samples: sound.samples, rate: sound.rate, own: false } : null;
+  const sound = shared?.type === "audio/adpcm" ? decodeAdpcm(fromBase64(shared.data)) : null;
+  if (sound) return { samples: sound.samples, rate: sound.rate, own: false };
+  const mine = await app.mySounds?.sound(key);
+  return mine ? { samples: mine.samples, rate: mine.rate, own: false } : null;
 }

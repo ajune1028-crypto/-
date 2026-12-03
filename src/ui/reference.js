@@ -25,6 +25,8 @@ import { encodeWav } from "../audio/wav.js";
 import { resample, louder } from "../audio/dsp.js";
 import { toBase64 } from "../audio/peaks.js";
 import { newBlobId } from "../sync/blobs.js";
+import { takeBytes, isExample } from "./my-sounds.js";
+import { warnIfFleeting } from "./keep-take.js";
 import { solfege } from "../audio/notes.js";
 
 /**
@@ -140,7 +142,13 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
           insertSound && h("button", { class: "chip primary", type: "button", data: { putSound: s.id }, onclick: () => { stopHearing(); insertSound(s); toast(app.root, "여기에 놓았어요"); } }, icon("plus"), "여기에 놓기"),
           h("button", { class: "chip", type: "button", data: { sendSound: s.id }, text: "보내기", onclick: () => sendSound(s) }),
           s.blob && h("button", { class: "chip", type: "button", data: { saveSound: s.id }, text: "폰에 저장", onpointerdown: () => fileOf(s), onclick: () => saveToPhone(s) }),
-          h("button", { class: "chip danger", type: "button", "aria-label": "지우기", onclick: () => { if (audio?.id === s.id) stopHearing(); removeRefSound(app.store, s.id); drawSounds(); } }, "지우기"))))
+          h("button", { class: "chip danger", type: "button", "aria-label": "지우기", onclick: () => {
+            if (audio?.id === s.id) stopHearing();
+            removeRefSound(app.store, s.id);
+            // Out of 비서 on my other devices too (an example is each device's own).
+            if (!isExample(s)) app.mySounds?.forget(s.blob);
+            drawSounds();
+          } }, "지우기"))))
         : [h("p", { class: "help ref-empty", text: "흥얼거림을 모아 두면, 노래 방이나 화이트보드에 바로 놓을 수 있어요." }),
           h("button", { class: "chip", type: "button", id: "ref-example", text: "예시 녹음 넣어 보기", onclick: () => addExample() })]));
     }
@@ -154,7 +162,7 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       busy = true;
       try {
         app.store.set("exampleTake", true);
-        await keep(exampleTake(KEEP_RATE), KEEP_RATE, "예시 녹음 · 도레미파솔미도");
+        await keep(exampleTake(KEEP_RATE), KEEP_RATE, "예시 녹음 · 도레미파솔미도", { example: true });
       } finally {
         busy = false;
       }
@@ -169,8 +177,11 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
     const files = new Map();
     function fileOf(s) {
       if (!files.has(s.id)) {
-        files.set(s.id, app.blobs.get(s.blob).then((kept) => {
-          if (!kept?.data) return null;
+        files.set(s.id, soundOf(s).then((kept) => {
+          if (!kept?.data) {
+            files.delete(s.id);
+            return null;
+          }
           const type = kept.type || "audio/wav";
           const ext = /wav/.test(type) ? "wav" : /mp4|m4a|aac/.test(type) ? "m4a" : /mpeg|mp3/.test(type) ? "mp3" : /webm/.test(type) ? "webm" : /ogg/.test(type) ? "ogg" : "wav";
           const name = String(s.name || "녹음").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60);
@@ -181,7 +192,7 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
     }
     async function saveToPhone(s) {
       const file = await fileOf(s);
-      if (!file) return void toast(app.root, "이 기기에 원본이 없어요", 2400);
+      if (!file) return void missing(s);
       try {
         if (navigator.canShare?.({ files: [file] })) {
           await navigator.share({ files: [file], title: s.name || "녹음" });
@@ -228,12 +239,30 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       drawSounds();
     }
 
+    /**
+     * A take's sound wherever it is (the owner, 3 December: "원본이 없다고 뜬다고"): this device, else my
+     * place (ui/my-sounds.js). The app's own 예시 녹음 is simply made again.
+     */
+    async function soundOf(s) {
+      const kept = await takeBytes(app, s.blob);
+      if (kept?.data) return kept;
+      if (!isExample(s) || !s.blob) return null;
+      const wav = encodeWav(exampleTake(KEEP_RATE), KEEP_RATE);
+      await app.blobs.put(s.blob, wav, "audio/wav");
+      return { data: wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength), type: "audio/wav" };
+    }
+    /** Not found anywhere: still on its way from my place, or truly gone (kept before there was one). */
+    function missing(s) {
+      const part = app.mySounds?.progress(s.blob);
+      toast(app.root, part !== null && part !== undefined && part < 1 ? `아직 받는 중이에요 ${Math.round(part * 100)}%` : "이 녹음의 소리가 남아 있지 않아요", 2600);
+    }
+
     async function hear(s) {
       const again = audio?.id === s.id;
       stopHearing();
       if (again) return;
-      const kept = await app.blobs.get(s.blob);
-      if (!kept) return void toast(app.root, "이 녹음의 소리를 찾지 못했어요");
+      const kept = await soundOf(s);
+      if (!kept) return void missing(s);
       const url = URL.createObjectURL(new Blob([kept.data], { type: kept.type || "audio/wav" }));
       const el = new Audio(url);
       audio = { id: s.id, el, url };
@@ -242,15 +271,19 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       drawSounds();
     }
 
-    /** Notes found, the sound kept on this device, a line in the list. */
-    async function keep(samples, rate, name) {
+    /** Notes found, the sound kept on this device and in my place, a line in the list. */
+    async function keep(samples, rate, name, { example = false } = {}) {
       samples = louder(samples).samples;
       say("음을 찾는 중…");
       const result = await analyzeSamples(samples, rate, { onProgress: (p) => say(`음을 찾는 중… ${Math.round(p * 100)}%`) });
       const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
       const blob = newBlobId();
       await app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
-      addRefSound(app.store, { name, dur: result.duration, notes: result.notes, peaks: toBase64(result.peaks), blob });
+      addRefSound(app.store, { name, dur: result.duration, notes: result.notes, peaks: toBase64(result.peaks), blob, example });
+      if (!example) {
+        app.mySounds?.keep(blob);
+        warnIfFleeting(app);
+      }
       say(null);
       drawSounds();
     }
@@ -444,7 +477,10 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
           f.text && h("button", { class: "chip", type: "button", text: "노트에", onclick: () => { addToNote(app.store, f.text); drawNotes(); toast(app.root, "노트에 적었어요"); } }));
       }) : [h("p", { class: "help", text: "가져올 것이 아직 없어요" })]));
     }
+    // Takes made on my other devices arrive (or leave) while it is open.
+    const offSounds = app.events?.on("ref-sounds", () => drawSounds());
     onClose(() => {
+      offSounds?.();
       offBasket();
       clearTimeout(saving);
       setRefNote(app.store, sheet.value);

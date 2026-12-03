@@ -452,7 +452,7 @@ export function mountSongRoom(body, app, session, frame) {
         }
       });
     }
-    return localBlobs.get(src.blob) || !!roomFiles?.named(src.blob);
+    return localBlobs.get(src.blob) || !!roomFiles?.named(src.blob) || !!app.mySounds?.has(src.blob);
   }
 
   /** Every take this device made (or holds) goes to the room once; asked for each sound as it is seen. */
@@ -460,13 +460,16 @@ export function mountSongRoom(body, app, session, frame) {
     for (const src of song.sources.values()) if (src.blob) hasLocalBlob(src.id);
   }
 
-  /** A sound's recording as samples at KEEP_RATE, or null when this device does not have it. */
+  /** A sound's recording as samples at KEEP_RATE: this device's, else the room's or my place's copy; or null. */
   async function samplesOf(srcId) {
     const src = song.source(srcId);
     if (!src?.blob) return null;
     const kept = await app.blobs.get(src.blob);
     const wav = kept && decodeWav(kept.data);
-    if (!wav) return null;
+    if (!wav) {
+      const sound = await takeSound(app, roomFiles, src.blob);
+      return sound ? (sound.rate === KEEP_RATE ? sound.samples : resample(sound.samples, sound.rate, KEEP_RATE)) : null;
+    }
     const mono = toMono(wav.channels);
     return wav.rate === KEEP_RATE ? mono : resample(mono, wav.rate, KEEP_RATE);
   }

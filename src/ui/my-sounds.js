@@ -1,0 +1,269 @@
+// 나의 자리의 녹음 (the owner, 3 December: "녹음되거나 어떤 거 들어보려고 할 때… 완성된 거 지금까지 한 거
+// 들어가 보려고 할 때 나오게끔… 녹음이 저장되는 방식… 원본이 없다고 뜬다고").
+//
+// A take lives in three places: this device (whole, sync/blobs.js), the room it went into (a smaller
+// copy for friends, share-take.js) and my place (a smaller copy sealed with my code, core/my-sounds.js).
+// The device alone was not enough: in some views (the Claude app's page) the device store never
+// answers, so a take lived in memory and was gone when the page opened again, and 비서 said
+// "이 기기에 원본이 없어요". Now whatever I keep goes to my place too (in the background, part by part),
+// 비서's list of takes is the same on every device with my code, and a take's sound is looked for here,
+// then in my place.
+
+import { MySounds, cardOp, partOps, goneOp, cutParts, MAX_SOUND_PARTS } from "../core/my-sounds.js";
+import { sealFor, openFor } from "../core/me.js";
+import { myCodeOf } from "../identity.js";
+import { refSounds, addRefSound, removeRefSound } from "../reference.js";
+import { encodeAdpcm, decodeAdpcm } from "../audio/adpcm.js";
+import { decodeWav, encodeWav } from "../audio/wav.js";
+import { toMono, resample } from "../audio/dsp.js";
+import { toBase64, fromBase64 } from "../core/b64.js";
+import { shareRateFor } from "./share-take.js";
+
+const DOC = "sounds";
+const PART_PAUSE_MS = 120; // between parts: the store takes them one by one
+const CARD_MAX = 150000; // a card's sealed size; a very long take's notes beyond it stay on its device
+const GONE = "mySoundsGone"; // takes taken out of 비서 here that my place has not heard of yet
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What 비서 shows of a take, as it travels (no device-only parts). */
+export function cardOf(s) {
+  const card = { name: s.name || "녹음", dur: s.dur || 0, notes: Array.isArray(s.notes) ? s.notes : [], peaks: s.peaks || "", at: s.at || Date.now() };
+  if (s.scale) card.scale = s.scale;
+  if (s.from) card.from = s.from;
+  return card;
+}
+
+/** An example take (the app's own 도레미파솔미도) is made again on each device and never travels. */
+export const isExample = (s) => !!s && (s.example === true || s.name === "예시 녹음 · 도레미파솔미도");
+
+/**
+ * Starts keeping takes in my place while the app runs. `me` is my place (sync/me-place.js). Returns
+ * { keep(key), forget(key), sound(key), progress(key), has(key), ready() }; every call is safe without a
+ * place (nothing happens, nothing is found).
+ */
+export function startMySounds({ app, me }) {
+  const store = app.store;
+  let doc = null;
+  let docOf = null; // the channel the doc was read from
+  let loading = null;
+  const decoded = new Map(); // key → Promise<{ samples, rate } | null>
+  const queue = [];
+  let sending = null;
+
+  const channel = () => me?.channel?.() || null;
+  const code = () => myCodeOf(store).code;
+  const deviceId = () => {
+    let id = store.get("meDevice", null);
+    if (typeof id !== "string" || !id) store.set("meDevice", (id = "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)));
+    return id;
+  };
+
+  /** My place's sounds, read once for each channel and then kept up to date by what arrives. */
+  async function current() {
+    const ch = channel();
+    if (!ch) return null;
+    if (doc && docOf === ch) return doc;
+    if (!loading || loading.ch !== ch) {
+      loading = { ch, done: ch.load(DOC).then((ops) => {
+        const fresh = new MySounds();
+        fresh.applyAll(ops);
+        if (channel() === ch) {
+          doc = fresh;
+          docOf = ch;
+        }
+        return fresh;
+      }) };
+    }
+    return loading.done;
+  }
+
+  app.events?.on("me-ops", ({ doc: id, ops }) => {
+    if (id !== DOC || !doc || docOf !== channel()) return;
+    if (doc.applyAll(ops)) {
+      decoded.clear();
+      pull();
+    }
+  });
+  app.events?.on("me-status", (state) => {
+    if (state?.kind === "ok") sweep();
+  });
+
+  async function append(ops) {
+    const ch = channel();
+    if (!ch) throw new Error("no place");
+    await ch.append(DOC, ops);
+    const d = await current();
+    d?.applyAll(ops);
+  }
+
+  /** The take's sound from this device, as 16 kHz (or 8 kHz for a very long one) ADPCM, base64. */
+  async function packed(key) {
+    const kept = await app.blobs.get(key).catch(() => null);
+    const wav = kept && decodeWav(kept.data);
+    if (!wav) return null;
+    const mono = toMono(wav.channels);
+    const rate = shareRateFor(mono.length / wav.rate);
+    if (!rate) return null;
+    return toBase64(encodeAdpcm(wav.rate === rate ? mono : resample(mono, wav.rate, rate), rate));
+  }
+
+  async function send(key) {
+    const d = await current();
+    if (!d) return false;
+    const entry = refSounds(store).find((s) => s.blob === key);
+    if (!entry || isExample(entry) || d.isGone(key)) return false;
+    const secret = code();
+    if (!d.cards.has(key)) {
+      let card = cardOf(entry);
+      let sealed = await sealFor(secret, card);
+      if (sealed.length > CARD_MAX) sealed = await sealFor(secret, (card = { ...card, notes: [] }));
+      await append([cardOp(key, sealed, { at: card.at, dev: deviceId() })]);
+    }
+    if (d.progress(key) === 1) return true;
+    const data = await packed(key);
+    if (data === null) return false; // not on this device: another of my devices may send it
+    const parts = cutParts(data);
+    if (parts.length > MAX_SOUND_PARTS) return false;
+    const begun = d.sounds.get(key);
+    const missing = begun && begun.n === parts.length ? parts.map((_, i) => i).filter((i) => !begun.parts.has(i)) : parts.map((_, i) => i);
+    if (begun && begun.n !== parts.length) return false;
+    const all = partOps(key, parts.map(() => ""));
+    for (const i of missing) {
+      if (!channel()) return false;
+      await append([{ ...all[i], sealed: await sealFor(secret, parts[i]) }]);
+      await pause(PART_PAUSE_MS);
+    }
+    return true;
+  }
+
+  /** One take at a time, in the order asked; a take asked again while waiting is asked once. */
+  function enqueue(key) {
+    if (!key || queue.includes(key)) return;
+    queue.push(key);
+    if (sending) return;
+    sending = (async () => {
+      while (queue.length) {
+        const key = queue.shift();
+        try {
+          await send(key);
+        } catch (err) {
+          console.warn(err);
+        }
+      }
+    })().finally(() => {
+      sending = null;
+    });
+  }
+
+  /** What only this device knew (takes kept before, taken out while my place was away) goes there now. */
+  async function sweep() {
+    const d = await current().catch(() => null);
+    if (!d) return;
+    const gone = store.get(GONE, []);
+    const still = [];
+    for (const key of gone) {
+      if (d.isGone(key)) continue;
+      try {
+        await append([goneOp(key, Date.now())]);
+      } catch {
+        still.push(key);
+      }
+    }
+    if (still.length !== gone.length) store.set(GONE, still);
+    for (const s of refSounds(store)) if (s.blob && !isExample(s) && !d.isGone(s.blob) && d.progress(s.blob) !== 1) enqueue(s.blob);
+    await pull();
+  }
+
+  /** Takes made on my other devices join 비서's list here; takes taken out elsewhere leave it. */
+  let pulling = null;
+  function pull() {
+    if (pulling) return pulling.then(() => pull());
+    pulling = (async () => {
+      const d = await current().catch(() => null);
+      if (!d) return;
+      const secret = code();
+      const forgotten = new Set(store.get(GONE, []));
+      let changed = false;
+      for (const s of refSounds(store)) {
+        if (s.blob && d.isGone(s.blob)) {
+          removeRefSound(store, s.id);
+          changed = true;
+        }
+      }
+      const here = new Set(refSounds(store).map((s) => s.blob));
+      for (const c of d.list().reverse()) {
+        if (here.has(c.k) || forgotten.has(c.k)) continue;
+        const card = await openFor(secret, c.sealed);
+        if (!card || typeof card !== "object") continue;
+        addRefSound(store, { name: card.name, dur: card.dur, notes: card.notes || [], peaks: card.peaks, blob: c.k, from: card.from || null, scale: card.scale || null }, Number.isSafeInteger(card.at) ? card.at : c.at);
+        changed = true;
+      }
+      if (changed) {
+        // Newest first, as they were made.
+        store.set("reference-sounds", [...refSounds(store)].sort((a, b) => (b.at || 0) - (a.at || 0)));
+        app.events?.emit("ref-sounds", {});
+      }
+    })().catch((err) => console.warn(err)).finally(() => {
+      pulling = null;
+    });
+    return pulling;
+  }
+
+  return {
+    /** A take now in 비서 goes to my place too (its card at once, its sound in the background). */
+    keep(key) {
+      if (!key) return;
+      if (channel()) enqueue(key);
+    },
+    /** Taken out of 비서 here: out of it on my other devices too. */
+    forget(key) {
+      if (!key) return;
+      store.set(GONE, [...new Set([...store.get(GONE, []), key])].slice(-200));
+      if (channel()) sweep();
+    },
+    /** A take's sound from my place: { samples, rate } or null (not there, or not whole yet). */
+    sound(key) {
+      if (!key) return Promise.resolve(null);
+      if (!decoded.has(key)) {
+        const p = (async () => {
+          const d = await current().catch(() => null);
+          const parts = d?.whole(key);
+          if (!parts) return null;
+          const secret = code();
+          const plain = await Promise.all(parts.map((s) => openFor(secret, s)));
+          if (plain.some((x) => typeof x !== "string")) return null;
+          const pcm = decodeAdpcm(fromBase64(plain.join("")));
+          return pcm ? { samples: pcm.samples, rate: pcm.rate } : null;
+        })().catch(() => null);
+        decoded.set(key, p);
+        p.then((v) => { if (!v) decoded.delete(key); });
+      }
+      return decoded.get(key);
+    },
+    /** How much of a take's sound my place has (0 to 1), or null. */
+    progress: (key) => (doc && docOf === channel() ? doc.progress(key) : null),
+    /** My place has all of this take's sound. */
+    has: (key) => !!(doc && docOf === channel() && doc.progress(key) === 1),
+    /** My place is there (a take kept now will outlast this page). */
+    ready: () => !!channel(),
+    /** For the scenarios: everything asked has gone. */
+    settled: async () => {
+      while (sending || pulling) await (sending || pulling);
+    },
+    sweep,
+  };
+}
+
+/**
+ * A take's sound as a file's bytes: this device's own (whole), else my place's copy as a WAV.
+ * { data: ArrayBuffer, type } or null.
+ */
+export async function takeBytes(app, key) {
+  if (!key) return null;
+  const kept = await app.blobs.get(key).catch(() => null);
+  if (kept?.data) return kept;
+  const sound = await app.mySounds?.sound(key);
+  if (!sound) return null;
+  const wav = encodeWav(sound.samples, sound.rate);
+  return { data: wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength), type: "audio/wav" };
+}

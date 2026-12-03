@@ -11,10 +11,12 @@ import { showRoom } from "./ui/room-shell.js";
 import { roomLink } from "./core/room.js";
 import { BlobStore } from "./sync/blobs.js";
 import { startMyPlace } from "./sync/me-place.js";
+import { startMySounds } from "./ui/my-sounds.js";
 import { sealedTransport } from "./sync/sealed.js";
 import { keyFromText } from "./core/lock.js";
 import { offerShareIn, takeShared } from "./ui/share-in.js";
 import { openReference } from "./ui/reference.js";
+import { toast } from "./ui/dom.js";
 
 export const APP_VERSION = "0.1.0";
 const ROOM_ROUTE = /^r-([a-z2-7]{12})$/;
@@ -80,7 +82,8 @@ export function boot(root) {
   const app = {
     version: APP_VERSION, root, store, events: new Emitter(),
     // Recordings kept on this device. Test devices get their own.
-    blobs: new BlobStore(dev ? `hamkke-files-${dev}-${ns}` : "hamkke-files"),
+    // ?blobs=none plays a view whose device store never answers (the Claude app's page), for the scenarios.
+    blobs: new BlobStore(dev ? `hamkke-files-${dev}-${ns}` : "hamkke-files", { off: params.get("blobs") === "none" }),
     transport: null, limited: false, connecting: true, session: null, handoff: null, fresh: null, booted: false,
     // 나의 고유 코드 is handed over on the first open; test devices (?dev) skip it unless ?welcome=1.
     welcome: !dev || params.get("welcome") === "1",
@@ -137,6 +140,10 @@ export function boot(root) {
 
   // 나의 고유 코드's place: my rooms, houses, stars and settings from every device with the code.
   app.me = startMyPlace({ store, ready: app.ready, events: app.events, isLimited: () => app.limited });
+  // Every take I keep goes to my place too, so it plays again anywhere I have my code (ui/my-sounds.js).
+  app.mySounds = startMySounds({ app, me: app.me });
+  // A take that cannot outlast this page (no device store, no place): said once, while it can still be saved.
+  app.events.on("fleeting", () => toast(app.root, "이 화면은 녹음을 오래 남기지 못해요 · 비서 녹음의 '폰에 저장'으로 남겨 두세요", 6000));
   app.events.on("me-changed", ({ settings }) => {
     if (!settings?.length) return;
     const now = getSettings(store);

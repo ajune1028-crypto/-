@@ -114,8 +114,10 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
       return say("error");
     }
     if (mine !== run || !channel) return say(channel ? "starting" : "error");
-    unsubscribe = channel.subscribe((docId) => {
+    unsubscribe = channel.subscribe((docId, ops) => {
       if (docId === DOC) later(150);
+      // What else my place keeps (my takes, ui/my-sounds.js) hears its own ops.
+      else events?.emit("me-ops", { doc: docId, ops });
     });
     poll = setInterval(() => {
       const now = JSON.stringify([...thingsOf(store)]);
@@ -197,6 +199,8 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
   begin();
   return {
     status: () => state,
+    /** My place's channel while it is open (null before, and where there is no place). */
+    channel: () => channel,
     restart: () => begin(),
     syncNow: () => sync(myCodeOf(store).code),
     stop: () => {

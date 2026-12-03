@@ -22,9 +22,25 @@ export function takeWhere(app, roomId) {
 export function keepTake(app, { name, result, blob, where }) {
   try {
     addRefSound(app.store, { name: name || "녹음", dur: result.duration, notes: result.notes, peaks: toBase64(result.peaks), blob, from: where, scale: result.scale });
+    // And in my place, so it plays again after this page is gone, and on my other devices (ui/my-sounds.js).
+    app.mySounds?.keep(blob);
+    warnIfFleeting(app);
   } catch (err) {
     console.warn(err);
   }
+}
+
+/**
+ * Kept and read back (save-systems: a save is only a save once it can be read): where neither this
+ * device nor my place can keep a take beyond this page, say so once, while it can still be saved.
+ */
+let warned = false;
+export async function warnIfFleeting(app) {
+  if (warned || app.mySounds?.ready()) return;
+  if (await app.blobs?.lasting?.()) return;
+  if (app.mySounds?.ready()) return;
+  warned = true;
+  app.events?.emit("fleeting", {});
 }
 
 /** A take only the room has in its own form (a recording hidden in words): stored and analysed for 레퍼런스. */

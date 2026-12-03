@@ -4520,6 +4520,73 @@ scenario("home 녹음 → 보내기: the take's original goes into the room righ
   assert.ok(await a.eval(`!!document.getElementById("home") || !!document.querySelector(".home")`), "the sender never opened the room");
 });
 
+// 녹음이 저장되는 방식 (the owner, 3 December: "녹음되거나 어떤 거 들어보려고 할 때… 나오게끔… 원본이 없다고
+// 뜬다고"): in a view whose device store never answers (the Claude app's page), a take lived only in memory and
+// was gone when the page opened again. Now it is kept in my place too (sealed with my code).
+scenario("녹음이 남는다: where the device keeps no files a take made in 비서 plays after the page opens again (my place keeps it, sealed), and so does the example; on another device with my code it is in 비서 and plays; taken out there, it leaves here", async ({ open, out }) => {
+  const phone = await open({ dev: "a", query: "blobs=none" });
+  await phone.waitFor(q("#home"));
+  await click(phone, "#home-reference");
+  await phone.waitFor(q("#ref-tab-sounds"));
+  await click(phone, "#ref-tab-sounds");
+  await phone.waitFor(`document.querySelectorAll(".ref-sound").length === 1`, 20000);
+  await click(phone, "#ref-record");
+  await phone.waitFor(q("#ref-stop"));
+  await pause(2500);
+  await click(phone, "#ref-stop");
+  await phone.waitFor(`document.querySelectorAll(".ref-sound").length === 2`, 20000);
+  const take = await phone.eval(`window.__app.store.get("reference-sounds", []).find((s) => !s.example)`);
+  // My place has it whole, and what it keeps is sealed (no name, nothing readable).
+  await phone.waitFor(`window.__app.mySounds.has(${JSON.stringify(take.blob)})`, 20000);
+  const stored = await phone.eval(`(async () => JSON.stringify(await window.__app.me.channel().load("sounds")))()`);
+  assert.ok(!stored.includes(take.name) && /"sealed":"v1\./.test(stored), "sealed: " + stored.slice(0, 120));
+  // Opened again: the device kept nothing, yet both play (the example is simply made again).
+  await phone.eval(`location.reload(), true`);
+  await phone.waitFor(`window.__app && window.__app.booted`, 10000);
+  await phone.waitFor(q("#home"));
+  assert.equal(await phone.eval(`window.__app.blobs.memory.size`), 0, "nothing on the device");
+  await click(phone, "#home-reference");
+  await phone.waitFor(q("#ref-tab-sounds"));
+  await click(phone, "#ref-tab-sounds");
+  const example = await phone.eval(`window.__app.store.get("reference-sounds", []).find((s) => s.example)`);
+  for (const id of [take.id, example.id]) {
+    await phone.waitFor(q(`#ref-play-${id}`));
+    await click(phone, `#ref-play-${id}`);
+    await phone.waitFor(`${q(`#ref-play-${id}`)}.textContent === "■ 멈춤"`, 10000);
+    await click(phone, `#ref-play-${id}`);
+    await phone.waitFor(`${q(`#ref-play-${id}`)}.textContent === "▶ 듣기"`);
+  }
+  await phone.key("Escape");
+
+  // My iPad, given my code: the take is in its 비서 and plays; the phone's example is not sent.
+  const code = await phone.eval(`window.__app.store.get("me", null).code`);
+  const pad = await open({ dev: "b", width: 820, height: 1180 });
+  await pad.waitFor(q("#home-settings"));
+  await click(pad, "#home-settings");
+  await click(pad, "#my-code-other");
+  await click(pad, "#my-code-field");
+  await pad.type(code);
+  await pad.waitFor(`document.getElementById("my-code-use").disabled === false`, 3000);
+  await click(pad, "#my-code-use");
+  await pad.waitFor(`window.__app.store.get("reference-sounds", []).some((s) => s.blob === ${JSON.stringify(take.blob)})`, 15000);
+  assert.ok(await pad.eval(`!window.__app.store.get("reference-sounds", []).some((s) => s.blob === ${JSON.stringify(example.blob)})`), "the example stays on its device");
+  await pad.key("Escape");
+  await pad.waitFor(q("#home-reference"));
+  await click(pad, "#home-reference");
+  await pad.waitFor(q("#ref-tab-sounds"));
+  await click(pad, "#ref-tab-sounds");
+  const there = await pad.eval(`window.__app.store.get("reference-sounds", []).find((s) => s.blob === ${JSON.stringify(take.blob)})`);
+  assert.equal(there.name, take.name);
+  await pad.waitFor(q(`#ref-play-${there.id}`));
+  await click(pad, `#ref-play-${there.id}`);
+  await pad.waitFor(`${q(`#ref-play-${there.id}`)}.textContent === "■ 멈춤"`, 10000);
+  await pad.shot(out("my-sounds-other-device.png"));
+  await click(pad, `#ref-play-${there.id}`);
+  // Taken out on the iPad: it leaves the phone too.
+  await click(pad, `.ref-sound[data-id="${there.id}"] .chip.danger`);
+  await phone.waitFor(`!window.__app.store.get("reference-sounds", []).some((s) => s.blob === ${JSON.stringify(take.blob)})`, 15000);
+});
+
 scenario("레퍼런스 floats over the room (no dark around it), moves by its head and opens there again; 내 방 shows my other rooms, and 가져오기 brings their words and clips into this room", async ({ open, fixtures }) => {
   const page = await open();
   await createRoom(page, { room: "글 방" });
