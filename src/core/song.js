@@ -524,6 +524,31 @@ const ms = (seconds) => Math.max(0, Math.round(seconds * 1000));
  * The op that adds a sound. `notes` come from the analysis in seconds
  * ({ t, d, p, v }); they are stored in whole milliseconds.
  */
+/**
+ * Two lengths (ms) of one recording: the same file read again on another device or by another
+ * decoder differs by a little padding, never by more than 0.4 s or 3% of it.
+ */
+export function sameLength(a, b) {
+  if (!(a > 0 && b > 0)) return false;
+  return Math.abs(a - b) <= Math.max(400, 0.03 * Math.max(a, b));
+}
+
+/**
+ * The sound a file put in again is the original of: one of the same name and length whose original
+ * is nowhere (`hasOriginal(key)` false: not on this device, not in the room, not in my place), and
+ * that has a key to keep one under. Of several, the first put in. Null when there is none, and the
+ * file is a new recording (the owner, 4 December: "이거 그 올리면 누구나 볼 수 있게끔… 이 방에").
+ */
+export function missingOriginal(song, { name, ms }, hasOriginal) {
+  if (!name) return null;
+  let found = null;
+  for (const src of song.sources.values()) {
+    if (!src.blob || src.name !== String(name).slice(0, 60) || !sameLength(src.dur, ms) || hasOriginal(src.blob)) continue;
+    if (!found || cmpId(src.id, found.id) < 0) found = src;
+  }
+  return found;
+}
+
 export function sourceOp(clock, song, { duration, notes, peaks, by, at, blob, name, scale }) {
   clock.atLeast(song.maxN);
   const kept = notes.slice(0, MAX_NOTES);

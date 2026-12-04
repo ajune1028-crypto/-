@@ -19,7 +19,7 @@ import { memberColor, personColor, INK, PALETTE } from "../core/paint.js";
 import {
   MAX_ROWS, MAX_TAKE_MS, SongDoc, sourceOp, addClipOps, setClipOps, removeClipOps, splitClipOps, invertSongOps, tempoOps, CLIP_SPEEDS, clipSpan,
   joinClipOps, joinWithSourceOps, combinedSource,
-  packMs, noteInSeconds,
+  packMs, noteInSeconds, missingOriginal, sameLength,
 } from "../core/song.js";
 import { getSettings, setSetting, roomEntry } from "../identity.js";
 import { stepMs, beatMs, barMs, barBeat, snapMs, estimateTempo, tapTempo, countIn, METERS, GRIDS, MIN_BPM, MAX_BPM } from "../core/beat.js";
@@ -35,9 +35,9 @@ import { newBlobId } from "../sync/blobs.js";
 import { keepTake, takeWhere } from "./keep-take.js";
 import { soundTitle } from "./names.js";
 import { buzz } from "./chime.js";
-import { shareTake, takeSound } from "./share-take.js";
+import { shareTake, takeSound, sendingShare } from "./share-take.js";
 import { reachableRooms, meIn } from "./room-actions.js";
-import { KEEP_RATE, soundPickers, waysIn as soundWays, pickerHelp as noChooserHelp, micRefused, micReason, importLabel, importHelp, isApple } from "./sound-in.js";
+import { KEEP_RATE, RECORDING_TYPES, soundPickers, waysIn as soundWays, pickerHelp as noChooserHelp, micRefused, micReason, importLabel, importHelp, isApple } from "./sound-in.js";
 import { shareInHint } from "./share-in.js";
 import { RoomSession } from "../sync/session.js";
 import { addItemOps, cardFromClip, keptFields, setItemOps, cardNotes, cardScale } from "../core/board.js";
@@ -147,7 +147,7 @@ export function mountSongRoom(body, app, session, frame) {
   // open the recorder and get the take back (sound-in.js), so ● chosen this way says what it does: it opens
   // the file chooser at once (a <label>: a picker opened from script is refused on some phones), and the
   // take made in the recorder app (or 음성 메모) comes in as a clip where the playhead is.
-  const recordImport = h("label", { class: "icon-btn rec-btn", id: "record-import", for: "song-file", "aria-label": "녹음 (" + importLabel() + ")", data: { cap: "녹음" } }, icon("record"));
+  const recordImport = h("label", { class: "icon-btn rec-btn", id: "record-import", for: "song-rec-file", "aria-label": "녹음 (" + importLabel() + ")", data: { cap: "녹음" } }, icon("record"));
   // "app" or "import"; ways kept from before (the recorder app, a voice memo) are "import" now.
   const recordWay = () => { const way = getSettings(app.store).recordWith; return way === "app" ? "app" : way ? "import" : null; };
   const onPhone = () => matchMedia("(pointer: coarse)").matches && (isApple() || /Android/i.test(navigator.userAgent || ""));
@@ -160,6 +160,20 @@ export function mountSongRoom(body, app, session, frame) {
     onSilent: () => { if (alive) { closeAdd?.(); noChooserHelp({ app, roomId: session.roomId, root, mic }); } },
   });
   body.append(...pickers);
+  // ●'s own door: the same, sounds only (sound-in.js RECORDING_TYPES).
+  const { inputs: recPickers, stop: stopRecWatch } = soundPickers("song-rec", {
+    accept: RECORDING_TYPES,
+    onFile: (file) => { closeAdd?.(); importFile(file); },
+    onSilent: () => { if (alive) noChooserHelp({ app, roomId: session.roomId, root, mic }); },
+  });
+  body.append(...recPickers);
+  // 원본 넣기: the same file again, for a sound whose original is nowhere (putOriginal).
+  let originalFor = null; // the sound the picker was opened for
+  const { inputs: originalPickers, stop: stopOriginalWatch } = soundPickers("song-original", {
+    onFile: (file) => { const id = originalFor; originalFor = null; if (id) putOriginal(id, file); },
+    onSilent: () => { if (alive) noChooserHelp({ app, roomId: session.roomId, root, mic }); },
+  });
+  body.append(...originalPickers);
   const status = h("div", { class: "song-status", id: "song-status", role: "status", hidden: true });
   const start = h("div", { class: "song-start", id: "song-start", hidden: true });
   body.append(status, start);
@@ -317,6 +331,7 @@ export function mountSongRoom(body, app, session, frame) {
       selected, selectedRow, peers: peerSelections(), rows: Math.max(song.rowCount(), rec ? rec.row + 1 : 1, ...[...peerRecs.values()].map((r) => r.row + 1)),
       end: Math.max(song.end(), rec ? rec.start + rec.ms : 0), hasAudio: (id) => !!audio.get(id) || hasLocalBlob(id),
       arriving: (id) => { const blob = song.source(id)?.blob; return blob ? roomFiles?.namedProgress(blob) || 0 : 0; },
+      sending: (id) => sendingOf(id), canPutOriginal: (id) => canPutOriginal(id),
       recording: rec && { row: rec.row, start: rec.start, ms: rec.ms, notes: rec.notes },
       others: [...peerRecs.values()].map((r) => ({ row: r.row, start: r.at, ms: performance.now() - r.since, name: r.name, color: r.color })),
       playhead, empty, tempo: song.tempo(), heads: rowHeads(),
@@ -406,7 +421,9 @@ export function mountSongRoom(body, app, session, frame) {
     recordButton.classList.toggle("no-mic", !mic.ok);
     recordButton.disabled = readOnly() || (!!busy && !rec && !counting);
     const way = recordWay();
-    const showing = rec || counting || readOnly() || !way || way === "app" ? recordButton : recordImport;
+    // Where this view has no microphone (inside Claude), ● is the door to the recordings at once: there is
+    // nothing to ask, since '여기서 바로 녹음' cannot be (the owner, 4 December: "녹음 어플로 들어가는 것도").
+    const showing = rec || counting || readOnly() || (mic.ok && (!way || way === "app")) ? recordButton : recordImport;
     for (const b of [recordButton, recordImport]) if (b !== showing && b.isConnected) b.replaceWith(showing);
     addButton.disabled = readOnly() || !!busy || !!rec;
     undoButton.disabled = !undo.canUndo || !!rec;
@@ -452,7 +469,37 @@ export function mountSongRoom(body, app, session, frame) {
         }
       });
     }
+    // Kept only in my place (made on a view of mine that is gone): the room gets it from there.
+    if (!localBlobs.get(src.blob) && roomFiles && !roomFiles.named(src.blob) && app.mySounds?.has(src.blob)) shareTake(app, session, src.blob);
     return localBlobs.get(src.blob) || !!roomFiles?.named(src.blob) || !!app.mySounds?.has(src.blob);
+  }
+
+  /** The original of this sound is somewhere it can reach the room from: here, in the room, or in my place. */
+  const originalKept = (key) => !!localBlobs.get(key) || !!roomFiles?.named(key) || !!app.mySounds?.has(key);
+
+  /**
+   * 원본 넣기 is offered for a sound that came from a file (it has a name and a key) whose original is
+   * nowhere: the view that put it in kept nothing and is gone, so nobody hears the voice, only piano.
+   * A joined sound ("이은 소리") has no one file to be its original.
+   */
+  function canPutOriginal(srcId) {
+    const src = song.source(srcId);
+    return !readOnly() && !!src?.blob && !!src.name && src.name !== "이은 소리" && !audio.get(srcId) && !originalKept(src.blob);
+  }
+
+  /**
+   * How much of this sound's original the room has taken from this device while it is being sent
+   * (0 to 1), or null. Once all of it is there, it says so once (the owner wants to know it reached
+   * everyone, not to keep the page open on faith).
+   */
+  const uploading = new Set(); // keys being sent from here
+  function sendingOf(srcId) {
+    const key = song.source(srcId)?.blob;
+    if (!key || !localBlobs.get(key)) return null;
+    const share = sendingShare(session, roomFiles, key);
+    if (share !== null) uploading.add(key);
+    else if (uploading.delete(key) && roomFiles?.named(key)) toast(root, "원본이 방에 다 올라갔어요 · 이제 모두 원본으로 들어요", 3200);
+    return share;
   }
 
   /** Every take this device made (or holds) goes to the room once; asked for each sound as it is seen. */
@@ -668,8 +715,8 @@ export function mountSongRoom(body, app, session, frame) {
       h("p", { class: "record-way-title", text: "어떻게 녹음할까요?" }),
       h("button", { type: "button", class: "btn quiet", id: "record-way-app", text: "여기서 바로 녹음", onclick: () => { pick("app"); toggleRecord(); } }),
       !mic.ok && h("p", { class: "help small warn", id: "record-way-mic", text: micReason(mic.reason) }),
-      h("label", { class: "btn quiet", id: "record-way-import", for: "song-file", onclick: () => pick("import") }, importLabel()),
-      h("p", { class: "help small", text: importHelp() + " 고른 녹음은 지금 자리에 들어와요." }),
+      h("label", { class: "btn quiet", id: "record-way-import", for: "song-rec-file", onclick: () => pick("import") }, importLabel()),
+      h("p", { class: "help small", text: importHelp({ videos: false }) + " 고른 녹음은 지금 자리에 들어와요." }),
       ...(apple || !shareInHint() ? [] : [h("p", { class: "help small", id: "record-way-share", text: shareInHint() })]),
       h("p", { class: "help small", text: "고른 대로 기억해요. ● 를 꾹 누르면 다시 골라요." }));
     body.append(menu);
@@ -865,12 +912,20 @@ export function mountSongRoom(body, app, session, frame) {
     drawButtons();
     showStatus("소리를 읽는 중…");
     try {
-      let { samples, rate } = await decodeAudioFile(ctx, file);
-      if (samples.length > (rate * MAX_TAKE_MS) / 1000) {
-        samples = samples.subarray(0, Math.round((rate * MAX_TAKE_MS) / 1000));
-        toast(root, "앞의 3분만 가져왔어요", 3200);
+      const { samples, rate } = await readSound(ctx, file);
+      // The same file as a sound whose original is nowhere (put in on a view that kept nothing):
+      // it becomes that sound's original, for everyone, instead of a second clip of it.
+      const lost = await lostOriginalOf(file.name, (samples.length / rate) * 1000);
+      if (lost) {
+        await keepOriginal(lost, samples, rate, ctx);
+        const clip = song.layout().find((c) => c.src === lost.id);
+        if (clip) {
+          select(clip.id);
+          timeline.revealClip(clip.id);
+        }
+        toast(root, "이 녹음의 원본이 들어왔어요 · 이제 모두 원본으로 들어요", 3600);
+        return;
       }
-      samples = louder(samples).samples;
       const result = await analyzeSamples(samples, rate, { onProgress: (p) => showStatus(`음을 찾는 중… ${Math.round(p * 100)}%`) });
       const row = song.freeRow(playhead, Math.max(1, Math.round(result.duration * 1000)), selectedRow);
       if (row === null) throw Object.assign(new Error("no room"), { reason: "rows" });
@@ -879,6 +934,69 @@ export function mountSongRoom(body, app, session, frame) {
     } catch (err) {
       console.warn(err);
       toast(root, err?.reason === "rows" ? "이 자리에는 줄이 더 없어요" : "이 파일은 읽을 수 없어요", 3600);
+    } finally {
+      busy = null;
+      showStatus(null);
+      draw();
+    }
+  }
+
+  /** A file's sound as it is put in: its first three minutes, made louder when it is quiet. */
+  async function readSound(ctx, file) {
+    let { samples, rate } = await decodeAudioFile(ctx, file);
+    if (samples.length > (rate * MAX_TAKE_MS) / 1000) {
+      samples = samples.subarray(0, Math.round((rate * MAX_TAKE_MS) / 1000));
+      toast(root, "앞의 3분만 가져왔어요", 3200);
+    }
+    return { samples: louder(samples).samples, rate };
+  }
+
+  /** The sound in this room a file of this name and length is the lost original of (missingOriginal), or null. */
+  async function lostOriginalOf(name, ms) {
+    // This device's own copies are looked up first: a sound whose original is here is not lost.
+    const same = [...song.sources.values()].filter((src) => src.blob && src.name && src.name === String(name || "").slice(0, 60));
+    await Promise.all(same.map((src) => app.blobs.get(src.blob).then((kept) => { if (kept) localBlobs.set(src.blob, true); }, () => {})));
+    return missingOriginal(song, { name, ms }, originalKept);
+  }
+
+  /**
+   * A sound's original from here on: kept on this device under the sound's own key, heard at once, sent
+   * to the room like any take (so friends hear the voice, not the piano) and kept in my place.
+   */
+  async function keepOriginal(src, samples, rate, ctx) {
+    const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
+    await app.blobs.put(src.blob, encodeWav(kept, KEEP_RATE), "audio/wav");
+    localBlobs.set(src.blob, true);
+    if (ctx) for (const s of song.sources.values()) if (s.blob === src.blob) audio.set(s.id, bufferFromSamples(ctx, samples, rate));
+    shareTake(app, session, src.blob);
+    app.mySounds?.keep(src.blob);
+  }
+
+  /**
+   * 원본 넣기 (the owner, 4 December: "이거 그 올리면 누구나 볼 수 있게끔 해 달라고 이 방에"): a sound put in
+   * on a view that kept nothing has no original anywhere, and everyone hears only piano. The same file
+   * chosen again becomes its original, if it is as long as the sound (another file is said so, not taken).
+   */
+  async function putOriginal(srcId, file) {
+    const src = song.source(srcId);
+    if (!src?.blob || busy || readOnly()) return;
+    const ctx = await audioContext({ wake: false });
+    if (!ctx) return void toast(root, "이 브라우저는 소리 파일을 읽을 수 없어요");
+    makePlayer(ctx);
+    busy = "import";
+    drawButtons();
+    showStatus("원본을 읽는 중…");
+    try {
+      const { samples, rate } = await readSound(ctx, file);
+      const ms = (samples.length / rate) * 1000;
+      if (!sameLength(src.dur, ms)) {
+        return void toast(root, `길이가 달라요 (고른 파일 ${timeText(ms)} · 이 녹음 ${timeText(src.dur)}). 같은 파일을 골라 주세요`, 4600);
+      }
+      await keepOriginal(src, samples, rate, ctx);
+      toast(root, "원본을 넣었어요 · 이제 모두 원본으로 들어요", 3200);
+    } catch (err) {
+      console.warn(err);
+      toast(root, "이 파일은 읽을 수 없어요", 3600);
     } finally {
       busy = null;
       showStatus(null);
@@ -1381,6 +1499,10 @@ export function mountSongRoom(body, app, session, frame) {
     } else menu.replaceChildren(...[
       // What it is: its name, what it came from, who put it in.
       h("p", { class: "menu-info", id: "clip-info", text: [named.title, named.long, named.who && named.who + "이(가) 넣음"].filter(Boolean).join(" · ") }),
+      // Its original is nowhere (put in on a view that kept nothing): the same file brings it back, first of
+      // all (a <label>: a chooser opened from script is refused on some phones).
+      canPutOriginal(clip.src) && h("label", { class: "menu-act" + (docked ? " side-btn wide" : ""), id: "clip-original", for: "song-original-file", onclick: (e) => { e.stopPropagation(); originalFor = clip.src; } },
+        docked ? [icon("upload"), h("span", { class: "side-btn-word", text: "원본 넣기" })] : "원본 넣기"),
       item("clip-play", soloClip === clip.id ? "■ 멈춤" : "▶ 듣기", () => playClipAlone(clip.id), !rec, soloClip === clip.id ? "stop" : "play"),
       item("clip-split", "분할", () => splitClip(clip.id), !locked && insideClip(clip.id), "scissors"),
       item("clip-copy", "복사", () => copyClip(clip.id), true, "copy"),
@@ -1753,7 +1875,7 @@ export function mountSongRoom(body, app, session, frame) {
       presenceTimer = setTimeout(draw, PRESENCE_EVERY_MS);
     }),
     session.on("status", drawButtons),
-    session.on("sent", drawButtons),
+    session.on("sent", () => { drawButtons(); if (uploading.size) draw(); }),
     app.events.on("settings", draw),
     onThemeChange(draw),
   ];
@@ -1822,6 +1944,8 @@ export function mountSongRoom(body, app, session, frame) {
       editor?.close();
       closeAdd?.();
       stopPickerWatch();
+      stopOriginalWatch();
+      stopRecWatch();
       for (const off of offs) off();
       document.removeEventListener("visibilitychange", onVisibility);
       document.removeEventListener("keydown", onKey);

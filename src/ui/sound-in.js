@@ -28,13 +28,20 @@ export function isApple() {
 }
 export const KEEP_RATE = 24000; // recordings are kept at this rate: clear voice, a quarter of CD size
 
+/**
+ * What ● takes when it is the door to the recordings: sounds only. A chooser asked for sounds alone lists
+ * recordings (the take just made in the recorder app on top of 최근) and offers no camera or videos; Chrome
+ * on Android also lists a recorder app that answers its "record a sound" call (Chromium's SelectFileDialog).
+ */
+export const RECORDING_TYPES = "audio/*";
+
 /** The one button for sounds made elsewhere, as this phone calls them. */
 export const importLabel = () => (isApple() ? "음성 메모·파일에서 가져오기" : "녹음 앱·파일에서 가져오기");
 
-/** What that button does, in one line. */
-export const importHelp = () => (isApple()
+/** What that button does, in one line (● 's door shows sounds only: `videos` false). */
+export const importHelp = ({ videos = true } = {}) => (isApple()
   ? "음성 메모에서 녹음 → 공유 → '파일에 저장' 한 뒤 여기서 골라요. 아이폰·아이패드는 웹에서 음성 메모를 바로 열 수 없어요(애플이 막아 둠)."
-  : "폰의 녹음 앱(삼성 녹음 등)에서 녹음해 두고, 여기서 골라요(파일 창이 열려요). 녹음은 그 앱에도 그대로 남아요. m4a·mp3·wav, 영상(소리만)도 돼요.");
+  : "폰의 녹음 앱(삼성 녹음 등)에서 녹음해 두고, 여기서 골라요(파일 창이 열려요). 녹음은 그 앱에도 그대로 남아요. " + (videos ? "m4a·mp3·wav, 영상(소리만)도 돼요." : "소리 파일만 보여서 방금 녹음이 맨 위에 있어요."));
 
 /** Why this page cannot record in the app, in words a person can act on. */
 export function micReason(reason) {
@@ -48,9 +55,9 @@ export function micReason(reason) {
  * The hidden picker (id `${name}-file`), watched for taps that open nothing. onFile(file) gets
  * what was picked. Returns { inputs, stop }; put the inputs in the page once.
  */
-export function soundPickers(name, { onFile, onSilent }) {
+export function soundPickers(name, { onFile, onSilent, accept = AUDIO_TYPES }) {
   const inputs = [
-    h("input", { type: "file", accept: AUDIO_TYPES, id: name + "-file", class: "vh", tabindex: "-1" }),
+    h("input", { type: "file", accept, id: name + "-file", class: "vh", tabindex: "-1" }),
   ];
   for (const input of inputs) {
     input.addEventListener("change", () => {

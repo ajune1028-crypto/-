@@ -969,6 +969,9 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
   backdrop-filter: var(--glass-blur);
 }
 .clip-menu button { padding: 0.4rem 0.5rem; border-radius: 999px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+/* 원본 넣기 (a <label> opening the chooser): a button like the rest, first and in my colour, since it is what the clip lacks. */
+.clip-menu .menu-act { display: inline-flex; align-items: center; padding: 0.4rem 0.6rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 0.74rem; font-weight: 800; white-space: nowrap; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.clip-menu .menu-act:active { scale: 0.95; }
 .clip-menu button:disabled { opacity: 0.35; cursor: default; }
 .clip-menu #clip-delete { color: var(--danger); }
 .song-status { position: absolute; top: 2.6rem; left: 50%; z-index: 9; padding: 0.45rem 0.95rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 86%, transparent); color: var(--paper); font-size: 0.78rem; white-space: nowrap; transform: translateX(-50%); }
@@ -1412,6 +1415,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* ---- cover less (the owner: "많이 가리지 말자", the background shows, no heavy margins) ---- */
 .clip-menu { gap: 0; padding: 0.12rem 0.18rem; background: color-mix(in srgb, var(--paper) 70%, transparent); }
 .clip-menu button { padding: 0.3rem 0.42rem; font-size: 0.7rem; }
+.clip-menu .menu-act { padding: 0.3rem 0.55rem; font-size: 0.7rem; }
 .board-hint { left: 50%; right: auto; width: max-content; max-width: min(80%, 21rem); transform: translateX(-50%); padding: 0.25rem 0.75rem; border: 1px solid var(--glass-edge); background: color-mix(in srgb, var(--paper) 72%, transparent); color: var(--soft); font-size: 0.68rem; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); animation: hint-fade 8s ease-in forwards; }
 @keyframes hint-fade { 0%, 82% { opacity: 1; } 100% { opacity: 0; } }
 .board-rail { grid-template-rows: repeat(auto-fill, 2.5rem); gap: 0.28rem; right: 0.9rem; }

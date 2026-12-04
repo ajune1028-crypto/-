@@ -90,6 +90,24 @@ async function run(app, session, q) {
 }
 
 /**
+ * How much of a take's sound the room's store has taken from here while it is being sent (0 to 1): its
+ * parts in the room less the ones still waiting to go (the session's outbox, kept until the store takes
+ * them). Null when none of it is on its way: not begun, or all of it taken.
+ */
+export function sendingShare(session, files, key) {
+  const f = key && files?.names.get(key);
+  const file = f && files.files.get(f);
+  if (!file) return null;
+  let waiting = 0;
+  for (const entry of session.outbox || []) {
+    if (entry.doc !== "files") continue;
+    for (const op of entry.ops) if (op.f === f) waiting++;
+  }
+  const taken = file.parts.size - waiting;
+  return taken >= file.n ? null : Math.max(0, taken) / file.n;
+}
+
+/**
  * A take's sound: this device's own copy if it has one, else the room's, else my place's (a take of
  * mine that this device lost or never had). { samples, rate } or null.
  * `files` is the room's files document (already loaded).

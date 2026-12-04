@@ -2135,9 +2135,9 @@ scenario("song: the tone button switches the piano between 밝게 and 어둡게 
 scenario("song: where the page may not use the microphone, the record button says why and offers what the recorder app keeps", async ({ open, fixtures }) => {
   const page = await open({ init: "Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });" });
   await createSongRoom(page);
-  assert.equal(await page.eval(`${q("#record")}.hidden`), false, "the record button is always there");
+  assert.ok(await page.eval(`!!${q("#song-tools .rec-btn")} && !${q("#song-tools .rec-btn")}.hidden`), "the record button is always there");
   assert.match(await text(page, "#start-mic-reason"), /녹음 앱·파일에서 가져오기/);
-  await click(page, "#record");
+  await click(page, "#import");
   await page.waitFor(q("#add-sound"));
   assert.match(await text(page, "#add-mic-reason"), /녹음 앱·파일에서 가져오기/);
   assert.equal(await page.eval(`${q("#add-record")}.disabled`), true);
@@ -2146,6 +2146,25 @@ scenario("song: where the page may not use the microphone, the record button say
   await page.setFiles("#song-file", [fixtures.doremi]);
   await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1 && ${q("#song-status")}.hidden`, 20000);
   await page.waitFor(`!document.querySelector("#add-sound")`, 2000); // the sheet closed by itself (it slides away first)
+  assert.equal((await noteNames(page)).length, 5);
+});
+
+// The owner (4 December): "녹음 어플로 들어가는 것도 1도 안 고쳐". Where the page has no microphone (inside
+// Claude), '여기서 바로 녹음' cannot be, so ● asks nothing: it is at once the door to the recordings, and the
+// door shows sounds only (no videos or photos), so the take just made in the recorder app is on top.
+scenario("song ● where the microphone is closed (inside Claude): ● is at once the door to the recordings (sounds only), no question first; the take comes in", async ({ open, fixtures }) => {
+  const page = await open({ width: 390, height: 844, init: "Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });" });
+  await createSongRoom(page);
+  await page.waitFor(q("#song-tools #record-import"), 3000);
+  assert.ok(!(await page.eval(q("#song-tools #record"))), "no ● that could only say it cannot");
+  assert.equal(await page.eval(`${q("#record-import")}.htmlFor`), "song-rec-file");
+  const door = await page.eval(`(() => { const i = document.getElementById("song-rec-file"); return { accept: i.accept, capture: i.hasAttribute("capture") }; })()`);
+  assert.deepEqual(door, { accept: "audio/*", capture: false }, "sounds only");
+  await page.interceptChooser(true);
+  await click(page, "#record-import");
+  assert.ok(!(await page.eval(q("#record-way"))), "no question first");
+  await page.setFiles("#song-rec-file", [fixtures.doremi]);
+  await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1 && ${q("#song-status")}.hidden`, 20000);
   assert.equal((await noteNames(page)).length, 5);
 });
 
@@ -2340,6 +2359,98 @@ scenario("song: a friend's device shows the same clips, plays them as piano, and
   await choose(a, ".clip[data-id]");
   await click(a, "#clip-mute");
   await b.waitFor(`document.querySelector(".clip[data-id]").classList.contains("muted")`);
+});
+
+// ---- 원본 넣기 (the owner, 4 December: "이거 그 올리면 누구나 볼 수 있게끔 해달라고 이 방에") ------------------
+
+/** The length of a WAV fixture, in ms. */
+const wavMs = (file) => {
+  const b = readFileSync(file);
+  return ((b.length - 44) / b.readUInt16LE(32) / b.readUInt32LE(24)) * 1000;
+};
+
+/**
+ * A sound put in on a view that kept nothing and is gone (the owner's clip of 15 November): in the song,
+ * under a key no device, room or place of anyone's has a sound for.
+ */
+const lostSound = (page, { name, ms }) => page.eval(`(() => {
+  const s = window.__app.session, song = s.doc("song");
+  s.clock.atLeast(song.maxN);
+  const src = { t: "src", id: s.clock.next(), dur: ${Math.round(ms)}, peaks: "", by: s.memberId, at: Date.now(), notes: [], blob: "blost" + Math.random().toString(36).slice(2, 10), name: ${JSON.stringify(name)} };
+  const clip = { t: "clip", id: s.clock.next(), src: src.id, row: 0, start: 0, offset: 0, length: ${Math.round(ms)}, by: s.memberId, at: Date.now() };
+  s.commit("song", [src, clip]);
+  return { src: src.id, blob: src.blob, clip: clip.id };
+})()`);
+
+const toastSays = (text) => `[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes(${JSON.stringify(text)}))`;
+
+scenario("song: a sound whose original is nowhere says so; 원본 넣기 takes the same file (not another one) and a friend hears the voice", async ({ open, fixtures, out }) => {
+  const a = await open({ dev: "a", width: 390, height: 844 });
+  const id = await createSongRoom(a, { room: "원본 없는 방" });
+  const lost = await lostSound(a, { name: "doremi.wav", ms: wavMs(fixtures.doremi) });
+  await a.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
+  await click(a, "#mode-original");
+  // Said as it is, with how it can come (no promise that the device which put it in will send it).
+  await a.waitFor(`${q(".clip[data-id] .clip-note")}?.textContent === "원본이 아직 방에 없어요 · 눌러서 원본 넣기"`);
+  await choose(a, ".clip[data-id]");
+  assert.equal(await a.eval(`${q("#clip-menu")}.children[1]?.id`), "clip-original", "first, right after what it is");
+  await settled(a);
+  await a.shot(out("song-original-missing.png"));
+  await a.interceptChooser(true);
+  // Another recording (another length) is refused, not taken.
+  await click(a, "#clip-original");
+  await a.setFiles("#song-original-file", [fixtures.mic]);
+  await a.waitFor(toastSays("길이가 달라요"), 10000);
+  assert.equal(await a.eval(`window.__app.blobs.get(${JSON.stringify(lost.blob)}).then((k) => !!k)`), false, "nothing kept");
+  // The same file: kept here under the sound's key, heard here, sent to the room.
+  await choose(a, ".clip[data-id]");
+  await click(a, "#clip-original");
+  await a.setFiles("#song-original-file", [fixtures.doremi]);
+  await a.waitFor(toastSays("원본을 넣었어요"), 10000);
+  await a.waitFor(`!!window.__app.session.doc("files").named(${JSON.stringify(lost.blob)})`, 15000);
+  await a.waitFor(`!${q(".clip[data-id] .clip-note")}`, 10000);
+  assert.equal(await a.eval(`document.querySelectorAll(".clip[data-id]").length`), 1, "no second clip");
+  assert.ok(!(await a.eval(q("#clip-original"))), "nothing more to put in");
+  // A friend hears the voice itself.
+  const b = await open({ dev: "b" });
+  await b.goto(await localLink(a, "b", id));
+  await b.waitFor("window.__app && window.__app.booted");
+  await joinNew(b, { name: "나래" });
+  await b.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
+  await click(b, "#mode-original");
+  await b.waitFor(`!!window.__app.session.doc("files").named(${JSON.stringify(lost.blob)})`, 15000);
+  await b.waitFor(`!${q(".clip[data-id] .clip-note")}`, 10000);
+  await click(b, "#play");
+  await b.waitFor(`!!window.__app.player?.audioFor(${JSON.stringify(lost.src)})`, 10000);
+  const rms = await b.eval(`(() => { const x = window.__app.player.audioFor(${JSON.stringify(lost.src)}).getChannelData(0); let e = 0; for (const v of x) e += v * v; return Math.sqrt(e / x.length); })()`);
+  assert.ok(rms > 0.01, "the voice itself: rms " + rms);
+});
+
+scenario("song: the same file put in again gives a lost sound its original (no second clip); once it has one, the same file is a clip of its own", async ({ open, fixtures }) => {
+  const a = await open({ dev: "a" });
+  await createSongRoom(a, { room: "다시 넣는 방" });
+  const lost = await lostSound(a, { name: "doremi.wav", ms: wavMs(fixtures.doremi) });
+  await a.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
+  await a.setFiles("#song-file", [fixtures.doremi]);
+  await a.waitFor(toastSays("원본이 들어왔어요"), 20000);
+  await a.waitFor(`${q("#song-status")}.hidden`);
+  assert.equal(await a.eval(`document.querySelectorAll(".clip[data-id]").length`), 1, "no second clip");
+  assert.equal(await a.eval(`window.__app.blobs.get(${JSON.stringify(lost.blob)}).then((k) => !!k)`), true, "kept here under its key");
+  await a.waitFor(`!!window.__app.session.doc("files").named(${JSON.stringify(lost.blob)})`, 15000);
+  await importSound(a, fixtures.doremi, 2);
+});
+
+scenario("song: whoever puts a recording in sees how much of its original the room has taken, and is told when all of it is there", async ({ open, fixtures }) => {
+  const a = await open({ dev: "a" });
+  await createSongRoom(a, { room: "올리는 방" });
+  await click(a, "#mode-original");
+  // The room's store answers only when let (a slow network).
+  await a.eval(`(() => { const s = window.__app.session, real = s.channel.append.bind(s.channel); window.__real = real; window.__held = []; s.channel.append = (doc, ops) => new Promise((ok, no) => window.__held.push(() => real(doc, ops).then(ok, no))); return true; })()`);
+  await importSound(a, fixtures.doremi);
+  await a.waitFor(`${q(".clip[data-id] .clip-note")}?.textContent === "원본 올리는 중 0%"`, 10000);
+  await a.eval(`(() => { window.__app.session.channel.append = window.__real; for (const go of window.__held.splice(0)) go(); return true; })()`);
+  await a.waitFor(toastSays("원본이 방에 다 올라갔어요"), 15000);
+  await a.waitFor(`!${q(".clip[data-id] .clip-note")}`);
 });
 
 // ---- look: black, glass, your own colour, text size ------------------------------------------------
@@ -8952,7 +9063,7 @@ scenario("song ● held asks how to record: '녹음 앱·파일에서 가져오�
   await page.waitFor(q("#record-way"), 2000);
   assert.equal(await page.eval(`!!window.__app.player?.recording`), false, "held, ● did not start a take");
   assert.equal(await text(page, "#record-way-import"), "녹음 앱·파일에서 가져오기");
-  assert.equal(await page.eval(`document.getElementById("record-way-import").htmlFor`), "song-file");
+  assert.equal(await page.eval(`document.getElementById("record-way-import").htmlFor`), "song-rec-file");
   assert.ok(!(await page.eval(`/폰 녹음 앱으로/.test(document.getElementById("record-way").innerText)`)), "nothing promises the recorder app opens");
   await page.shot(out("song-record-way.png"));
   // 가져오기: the chooser opens (Chrome holds it open for the test) and the take comes in.
@@ -8960,10 +9071,10 @@ scenario("song ● held asks how to record: '녹음 앱·파일에서 가져오�
   await click(page, "#record-way-import");
   await page.waitFor(`!document.getElementById("record-way") && !!document.getElementById("record-import")`, 2000);
   assert.equal(await page.eval(`window.__app.store.get("settings", {}).recordWith`), "import");
-  await page.setFiles("#song-file", [fixtures.doremi]);
+  await page.setFiles("#song-rec-file", [fixtures.doremi]);
   await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`, 20000);
   // From now on ● itself is that door.
-  assert.equal(await page.eval(`document.getElementById("record-import").htmlFor`), "song-file");
+  assert.equal(await page.eval(`document.getElementById("record-import").htmlFor`), "song-rec-file");
   // A way chosen before (the old '폰 녹음 앱으로') is the same door now.
   await page.eval(`(() => { const st = window.__app.store; st.set("settings", { ...st.get("settings", {}), recordWith: "phone" }); })()`);
   // Held again: back to recording here.
