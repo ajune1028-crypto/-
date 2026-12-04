@@ -98,7 +98,7 @@ export async function launch({ port = 9333, args = [] } = {}) {
     socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
 
-  async function page(target, { width = 360, height = 760, dark = false, reducedMotion = false, init = null } = {}) {
+  async function page(target, { width = 360, height = 760, dark = false, reducedMotion = false, init = null, scale = 2 } = {}) {
     const { targetId } = await send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const s = (method, params) => send(method, params, sessionId);
@@ -110,7 +110,8 @@ export async function launch({ port = 9333, args = [] } = {}) {
     });
     await s("Page.enable");
     await s("Runtime.enable");
-    await s("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
+    // scale: the screen's pixels per CSS px (2 by default; Android phones are near 3).
+    await s("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
     const media = (isDark, reduce) => s("Emulation.setEmulatedMedia", { features: [
       { name: "prefers-color-scheme", value: isDark ? "dark" : "light" },
       { name: "prefers-reduced-motion", value: reduce ? "reduce" : "no-preference" },
@@ -139,7 +140,7 @@ export async function launch({ port = 9333, args = [] } = {}) {
       eval: evaluate,
       waitFor,
       // The screen's size changed (a keyboard taking height, a phone turned): width × height in CSS px.
-      resize: (w, hgt) => s("Emulation.setDeviceMetricsOverride", { width: w, height: hgt, deviceScaleFactor: 2, mobile: false }),
+      resize: (w, hgt) => s("Emulation.setDeviceMetricsOverride", { width: w, height: hgt, deviceScaleFactor: scale, mobile: false }),
       goto: async (u) => { await s("Page.navigate", { url: u }); await waitFor("document.readyState === 'complete'"); },
       reload: async () => { await s("Page.reload", {}); await sleep(50); await waitFor("document.readyState === 'complete'"); },
       type: (text) => s("Input.insertText", { text }),

@@ -353,10 +353,12 @@ const XRAY_CELL = 8; // px: one spot
 const XRAY_LINE = 0.5; // how much a line near the pen shows through
 const XRAY_INSIDE = 0.55; // how much the inside shows through right by its line (the glass stays half: "편한 정도")
 const XRAY_BAND = 5; // spots inward from the line until the inside shows nothing (the middle keeps the glass)
-const XRAY_LOOK = 90; // ms between two looks at what lies round the pen (the pen's own window follows every move)
-const XRAY_PAINT = 80; // ms between two paintings of what shows through while it comes and goes
-const XRAY_IN = 220; // ms for a spot to come in all the way
-const XRAY_OUT = 340; // ms for it to go again
+const XRAY_FINE = 4; // looks per spot side, each the average of the 2 × 2 px it stands for
+const XRAY_ALPHA = 20; // how much of a look must be ink (of 255) for it to count: a thin line averaged in still does
+const XRAY_LOOK = 50; // ms between two looks at what lies round the pen (the pen's own window follows every move)
+const XRAY_PAINT = 50; // ms between two paintings of what shows through while it comes and goes
+const XRAY_IN = 180; // ms for a spot to come in all the way
+const XRAY_OUT = 200; // ms for it to go again (the owner, 3 December: "비침이 자꾸 남고")
 
 /** A glass's see-through mask taken off. */
 function unmapGlass(el) {
@@ -617,6 +619,9 @@ export class InkLayer {
    */
   cancelTouch() {
     if (!this.live || this.live.kind === "pen") return;
+    // The glass the finger opened closes with its line (its lift is no longer the line's: the owner, 3
+    // December, "비침이 자꾸 남고": the bars stayed see-through until the next line).
+    this.xrayEnd();
     clearTimeout(this.live.timer);
     this.live.hold?.end(false);
     if (this.live.pts && this.live.brush !== "erase") this.share?.end("ink", null);
@@ -1217,17 +1222,20 @@ export class InkLayer {
       }
     }
     if (!this.xrWide || this.live?.moving) return;
-    // A look a few times a second, and one more just after the pen stops (a line closed and held still).
+    // A look many times a second, and one more just after the pen stops (a line closed and held still).
+    // A screen where a look takes long looks less often, so the line being drawn never waits for it.
     clearTimeout(this.xrLookTimer);
-    const wait = XRAY_LOOK - (performance.now() - this.xrLookAt);
+    const wait = Math.max(XRAY_LOOK, (this.xrCost || 0) * 8) - (performance.now() - this.xrLookAt);
     if (wait <= 0) this.xrayLook(x, y);
     else this.xrLookTimer = setTimeout(() => this.xr && !this.xrUp && this.xrayLook(x, y), wait);
   }
 
   /** What lies round the pen now, as how much each spot shows through (xrayCells); the spots go there softly. */
   xrayLook(x, y) {
-    this.xrLookAt = performance.now();
+    const t0 = (this.xrLookAt = performance.now());
     const cells = this.xrayCells(x, y);
+    const took = performance.now() - t0;
+    this.xrCost = this.xrCost ? this.xrCost * 0.7 + took * 0.3 : took;
     for (const [key, cell] of cells) {
       const was = this.xrSpots.get(key);
       if (was) was.to = cell.to;
@@ -1323,8 +1331,11 @@ export class InkLayer {
    * screen, so a spot keeps its name from one look to the next). The colour being painted now is the
    * measure: a spot holding it (or one a little different: "비슷한 류의 아주 조금 차이 나는 거") is a line.
    * Lines near the pen show through by half. Lines that close round something (a gap of a spot or so
-   * still closes) show their inside: most by the line, less inward, none past XRAY_BAND spots (the
-   * middle of a wide shape keeps the glass). Map key → { i, j, to }.
+   * still closes) show their inside: most at the line itself, less inward, none past XRAY_BAND spots
+   * (the middle of a wide shape keeps the glass). The line round an inside that shows is that inside's
+   * brightest edge, near the pen or not (the owner, 3 December: "뒤에 거를 비춰 주는 게 아니라 오히려 안
+   * 비춰 주고 옆에 거를 비추어 준다": the inside by a line far from the pen showed, the line itself stayed
+   * under the glass). Map key → { i, j, to }.
    */
   xrayCells(x, y) {
     const cells = new Map();
@@ -1332,23 +1343,15 @@ export class InkLayer {
     const rect = c.getBoundingClientRect();
     if (!rect.width || !rect.height || !c.width) return cells;
     const cell = XRAY_CELL;
-    const fine = 2; // looks per spot side: a thin line is never missed between them
+    const fine = XRAY_FINE;
     const half = Math.ceil(XRAY_REACH / cell);
     const i0 = Math.floor(x / cell) - half;
     const j0 = Math.floor(y / cell) - half;
     const n = 2 * half + 1;
     const N = n * fine;
-    const probe = (this.xrProbe ||= document.createElement("canvas"));
-    if (probe.width !== N) { probe.width = N; probe.height = N; }
-    const g = probe.getContext("2d", { willReadFrequently: true });
-    g.clearRect(0, 0, N, N);
-    g.imageSmoothingEnabled = false;
-    const sx = c.width / rect.width;
-    const sy = c.height / rect.height;
     let data;
     try {
-      g.drawImage(c, (i0 * cell - rect.left) * sx, (j0 * cell - rect.top) * sy, n * cell * sx, n * cell * sy, 0, 0, N, N);
-      data = g.getImageData(0, 0, N, N).data;
+      data = this.xrayProbe(c, rect, i0 * cell, j0 * cell, n * cell, N);
     } catch {
       return cells;
     }
@@ -1362,13 +1365,13 @@ export class InkLayer {
         for (let v = 0; v < fine && !hit; v++) {
           for (let u = 0; u < fine && !hit; u++) {
             const at = ((j * fine + v) * N + i * fine + u) * 4;
-            hit = data[at + 3] >= 60 && Math.hypot(data[at] - want[0], data[at + 1] - want[1], data[at + 2] - want[2]) <= 72;
+            hit = data[at + 3] >= XRAY_ALPHA && Math.hypot(data[at] - want[0], data[at + 1] - want[1], data[at + 2] - want[2]) <= 72;
           }
         }
         line[j * n + i] = hit ? 1 : 0;
       }
     }
-    const { inside, depth } = enclosedSpots(line, n);
+    const { inside, depth, edge } = enclosedSpots(line, n);
     const near = XRAY_WIDE / cell;
     const px = x / cell - i0 - 0.5;
     const py = y / cell - j0 - 0.5;
@@ -1376,12 +1379,59 @@ export class InkLayer {
       for (let i = 0; i < n; i++) {
         const k = j * n + i;
         let to = 0;
-        if (line[k] && Math.hypot(i - px, j - py) <= near) to = XRAY_LINE;
-        else if (inside[k]) to = XRAY_INSIDE * Math.max(0, 1 - (depth[k] - 1) / XRAY_BAND);
+        if (inside[k]) to = XRAY_INSIDE * Math.max(0, 1 - (depth[k] - 1) / XRAY_BAND);
+        else if (edge[k]) to = XRAY_INSIDE;
+        if (line[k] && Math.hypot(i - px, j - py) <= near) to = Math.max(to, XRAY_LINE);
         if (to > 0.01) cells.set(i0 + i + "," + (j0 + j), { i: i0 + i, j: j0 + j, to });
       }
     }
     return cells;
+  }
+
+  /**
+   * The window round the pen (left, top, span: CSS px of the screen) as N × N pixels, each the average of
+   * what it stands for: halved and halved again on the way down, never more than two to one, so no pixel
+   * is skipped and a thin line or a grainy brush still tints its probe pixels (the owner, 3 December,
+   * "이상하게 끊겨": one pixel looked at in 36 on a phone's screen missed a third of a line and more of a
+   * thin one). RGBA data.
+   */
+  xrayProbe(c, rect, left, top, span, N) {
+    let src = c;
+    let x0 = (left - rect.left) * (c.width / rect.width);
+    let y0 = (top - rect.top) * (c.height / rect.height);
+    let w = span * (c.width / rect.width);
+    let hgt = span * (c.height / rect.height);
+    const steps = (this.xrSteps ||= []);
+    for (let k = 0; w > 2 * N || hgt > 2 * N; k++) {
+      const W = Math.ceil(w / 2);
+      const H = Math.ceil(hgt / 2);
+      const cv = (steps[k] ||= document.createElement("canvas"));
+      if (cv.width !== W || cv.height !== H) {
+        cv.width = W;
+        cv.height = H;
+      }
+      const g = cv.getContext("2d");
+      g.clearRect(0, 0, W, H);
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = "low";
+      g.drawImage(src, x0, y0, w, hgt, 0, 0, W, H);
+      src = cv;
+      x0 = 0;
+      y0 = 0;
+      w = W;
+      hgt = H;
+    }
+    const probe = (this.xrProbe ||= document.createElement("canvas"));
+    if (probe.width !== N || probe.height !== N) {
+      probe.width = N;
+      probe.height = N;
+    }
+    const g = probe.getContext("2d", { willReadFrequently: true });
+    g.clearRect(0, 0, N, N);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = "low";
+    g.drawImage(src, x0, y0, w, hgt, 0, 0, N, N);
+    return g.getImageData(0, 0, N, N).data;
   }
 
   /** Pen up: the pen's own window closes at once (as before); what showed through goes out gently. */

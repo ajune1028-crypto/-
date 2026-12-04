@@ -282,6 +282,47 @@ test("lines that close round something have an inside (a small gap still closes)
   assert.ok(!enclosedSpots(open, n).inside.some(Boolean), "a plain line closes nothing");
 });
 
+// The owner (3 December): "뒤에 거를 비춰 주는 게 아니라 오히려 안 비춰 주고 옆에 거를 비추어 준다". The inside of
+// a closed line showed through while the line itself stayed under the glass. The line round an inside,
+// and the spot between them, are that inside's edge; the outside past the line is not.
+test("the edge of an inside is the line round it and the spot between, never the outside past the line; an open line has none", () => {
+  const n = 24;
+  const g = new Uint8Array(n * n);
+  for (let t = 4; t <= 19; t++) {
+    g[4 * n + t] = 1;
+    g[19 * n + t] = 1;
+    g[t * n + 4] = 1;
+    g[t * n + 19] = 1;
+  }
+  const { edge } = enclosedSpots(g, n);
+  assert.ok(edge, "an edge is given");
+  for (let t = 6; t <= 17; t++) {
+    assert.equal(edge[4 * n + t], 1, "the top line at " + t);
+    assert.equal(edge[t * n + 19], 1, "the right line at " + t);
+    assert.equal(edge[5 * n + t], 1, "the spot between the top line and the inside at " + t);
+  }
+  assert.equal(edge[3 * n + 12], 0, "the spot just outside the top line");
+  assert.equal(edge[2 * n + 12], 0, "further out");
+  assert.equal(edge[12 * n + 12], 0, "the middle is inside, not edge");
+  const open = new Uint8Array(n * n);
+  for (let t = 4; t <= 19; t++) open[10 * n + t] = 1;
+  assert.ok(!enclosedSpots(open, n).edge.some(Boolean), "a plain line has no inside and no edge");
+  // A diagonal ring: its outer side stays out too.
+  const d = new Uint8Array(n * n);
+  const put = (i, j) => { d[j * n + i] = 1; };
+  for (let t = 0; t <= 8; t++) {
+    put(12 + t, 3 + t);
+    put(20 - t, 11 + t);
+    put(12 - t, 19 - t);
+    put(4 + t, 11 - t);
+  }
+  const dd = enclosedSpots(d, n);
+  assert.equal(dd.inside[11 * n + 12], 1, "the diamond has an inside");
+  assert.equal(dd.edge[3 * n + 12], 1, "its top corner is edge");
+  assert.equal(dd.edge[2 * n + 12], 0, "above the top corner is not");
+  assert.equal(dd.edge[7 * n + 17], 0, "outside the upper right side is not");
+});
+
 import { carryStrokes, landStrokesOps } from "../src/core/ink.js";
 // 비서's 바구니 for drawings (the day's plan 6.8): strokes carried to another room keep the size they
 // were seen at - points as screen px from their own corner - and land in the middle of where they go.

@@ -9349,39 +9349,84 @@ scenario("home 꾹 again and again: held, let go and held again, the planet come
   await page.touch("end");
 });
 
-// ---- 엑스레이 자리 (measuring, 3 December) ----
-const XRAY_AUDIT = `async (sel, inkSel) => {
+// ---- 엑스레이 자리 (3 and 4 December) ----
+// What a glass shows through, read back from the mask it wears (ui/ink.js xrayPaint): each 8 px screen
+// spot see-through by more than a fifth is "lit". Over ink = the drawing is in that spot or right by it;
+// beside = lit with no ink anywhere near. Near = the spots with ink (a visible amount, in the pen's
+// colour: the only colour drawn here) within `reach` px of the pen, and how many of them are lit.
+const XRAY_SEEN = `async (sel, inkSel, pen, reach) => {
   const el = document.querySelector(sel);
   if (!el) return { none: "no glass" };
   const r = el.getBoundingClientRect();
-  const url = el.style.getPropertyValue("--xr-map").trim().replace(/^url\\(["']?/, "").replace(/["']?\\)$/, "");
-  if (!url || !el.classList.contains("xray-map")) return { none: "no map", cls: el.className };
-  const [px, py] = el.style.getPropertyValue("--xr-pos").trim().split(/\\s+/).map(parseFloat);
-  const img = new Image(); img.src = url; await img.decode();
-  const m = document.createElement("canvas"); m.width = img.width; m.height = img.height;
-  const mg = m.getContext("2d"); mg.drawImage(img, 0, 0);
-  const md = mg.getImageData(0, 0, m.width, m.height).data;
+  const cell = 8;
+  const lit = new Map();
+  const url = el.classList.contains("xray-map") ? el.style.getPropertyValue("--xr-map").trim().replace(/^url\\(["']?/, "").replace(/["']?\\)$/, "") : "";
+  if (url) {
+    const [px, py] = el.style.getPropertyValue("--xr-pos").trim().split(/\\s+/).map(parseFloat);
+    const img = new Image(); img.src = url; await img.decode();
+    const m = document.createElement("canvas"); m.width = img.width; m.height = img.height;
+    const mg = m.getContext("2d"); mg.drawImage(img, 0, 0);
+    const md = mg.getImageData(0, 0, m.width, m.height).data;
+    const c0 = Math.round((r.left + px) / cell), r0 = Math.round((r.top + py) / cell);
+    for (let j = 0; j < m.height; j++) for (let i = 0; i < m.width; i++) {
+      const a = md[(j * m.width + i) * 4 + 3] / 255;
+      if (a < 0.8) lit.set((c0 + i) + "," + (r0 + j), a);
+    }
+  }
   const ink = document.querySelector(inkSel);
   const ir = ink.getBoundingClientRect();
   const id = ink.getContext("2d").getImageData(0, 0, ink.width, ink.height).data;
   const sx = ink.width / ir.width, sy = ink.height / ir.height;
-  const inkAt = (x, y, rad) => {
-    for (let dy = -rad; dy <= rad; dy += 2) for (let dx = -rad; dx <= rad; dx += 2) {
-      const cx = Math.floor((x + dx - ir.left) * sx), cy = Math.floor((y + dy - ir.top) * sy);
-      if (cx < 0 || cy < 0 || cx >= ink.width || cy >= ink.height) continue;
-      if (id[(cy * ink.width + cx) * 4 + 3] > 40) return true;
+  // How much of a screen spot holds ink: the share of its pixels with alpha over 40; and whether any
+  // paint at all is there (a soft brush's faint edge).
+  const share = (i, j) => {
+    let n = 0, hit = 0, faint = 0;
+    for (let y = Math.floor((j * cell - ir.top) * sy); y < Math.floor(((j + 1) * cell - ir.top) * sy); y++) {
+      for (let x = Math.floor((i * cell - ir.left) * sx); x < Math.floor(((i + 1) * cell - ir.left) * sx); x++) {
+        if (x < 0 || y < 0 || x >= ink.width || y >= ink.height) continue;
+        n++;
+        const a = id[(y * ink.width + x) * 4 + 3];
+        if (a > 40) hit++;
+        if (a > 8) faint++;
+      }
     }
-    return false;
+    return [n ? hit / n : 0, faint > 0];
   };
-  let on = 0, off = 0; const offs = [];
-  for (let j = 0; j < m.height; j++) for (let i = 0; i < m.width; i++) {
-    const a = md[(j * m.width + i) * 4 + 3] / 255;
-    if (a >= 0.8) continue;
-    const x = r.left + px + (i + 0.5) * 8, y = r.top + py + (j + 0.5) * 8;
-    if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-    if (inkAt(x, y, 8)) on++; else { off++; if (offs.length < 8) offs.push([Math.round(x), Math.round(y), +a.toFixed(2)]); }
+  const i0 = Math.floor(r.left / cell), i1 = Math.ceil(r.right / cell), j0 = Math.floor(r.top / cell), j1 = Math.ceil(r.bottom / cell);
+  const has = new Map();
+  const paint = new Map();
+  for (let j = j0 - 1; j <= j1; j++) for (let i = i0 - 1; i <= i1; i++) {
+    const [sh, any] = share(i, j);
+    has.set(i + "," + j, sh);
+    paint.set(i + "," + j, any);
   }
-  return { on, off, offs, rect: [r.left, r.top, r.width, r.height].map(Math.round) };
+  let over = 0, beside = 0, near = 0, nearLit = 0, darkEdge = 0;
+  const besides = [], gaps = [], darks = [];
+  for (const [key] of lit) {
+    const [i, j] = key.split(",").map(Number);
+    let any = false;
+    for (let dj = -1; dj <= 1 && !any; dj++) for (let di = -1; di <= 1 && !any; di++) any = !!paint.get((i + di) + "," + (j + dj));
+    if (any) over++; else { beside++; if (besides.length < 6) besides.push([i * cell + 4, j * cell + 4]); }
+  }
+  for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+    const x = i * cell + 4, y = j * cell + 4;
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+    if (Math.hypot(x - pen[0], y - pen[1]) > reach) continue;
+    if ((has.get(i + "," + j) || 0) < 0.08) continue;
+    near++;
+    if (lit.has(i + "," + j)) nearLit++; else if (gaps.length < 8) gaps.push([x, y]);
+  }
+  // The light stopping beside a line: a line spot left under the glass next to a lit spot with no ink.
+  for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+    const x = i * cell + 4, y = j * cell + 4;
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+    if ((has.get(i + "," + j) || 0) < 0.08 || lit.has(i + "," + j)) continue;
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([di, dj]) => lit.has((i + di) + "," + (j + dj)) && !paint.get((i + di) + "," + (j + dj)))) {
+      darkEdge++;
+      if (darks.length < 6) darks.push([x, y]);
+    }
+  }
+  return { lit: lit.size, over, beside, besides, near, nearLit, gaps, darkEdge, darks, mapped: !!url };
 }`;
 
 async function strokeLine(page, from, to, { steps = 16, hold = false } = {}) {
@@ -9404,28 +9449,102 @@ async function strokePath(page, path, { steps = 12, hold = false } = {}) {
   if (!hold) await page.stylus("up", ...path.at(-1));
 }
 
-scenario("엑스레이 자리: what shows through a bar lies over the drawing in my colour under it, not beside it", async ({ open, out }) => {
-  const page = await open({ width: 390, height: 844 });
+// The owner (3 December): "어떤 거는 뒤에 거를 비춰 주는 게 아니라… 옆에 거를 비추어 준다", "비침이 자꾸 남고
+// 이상하게 끊겨". On a phone's screen (3 pixels a px), with brushes with grain and a thin pen, and on a
+// board zoomed in: a line of the colour being painted that runs under the bar shows through the bar
+// all along it near the pen (no gaps), and nothing shows through where nothing is drawn.
+scenario("엑스레이 자리: on a phone's screen, with grain brushes, a thin pen and a zoomed board, the bar shows the line under it all along near the pen and nothing beside it", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844, scale: 3 });
   await createBoard(page);
   await click(page, "#board-pen");
   const bar = await page.eval(`(() => { const t = document.querySelector(".room .toolbar").getBoundingClientRect(); return { left: t.left, right: t.right, top: t.top, bottom: t.bottom }; })()`);
   const y = (bar.top + bar.bottom) / 2;
-  // A U whose bottom runs under the bar (begun above it: a press on the bar presses its buttons).
-  await strokePath(page, [[bar.left + 30, bar.top - 24], [bar.left + 30, y], [bar.right - 30, y + 4], [bar.right - 30, bar.top - 24]]);
-  await page.waitFor(`window.__app.session.doc("k:board").strokes().length === 1 && !document.querySelector(".xray-map")`, 3000);
-  const report = async (label) => {
-    await strokeLine(page, [bar.left + 150, bar.top - 50], [bar.left + 170, bar.top - 30], { steps: 6, hold: true });
+  const results = {};
+  const board = await page.eval(`(() => { const r = document.getElementById("room-body").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const trial = async (label, { brush = null, thin = false, zoom = 0, shape = false } = {}) => {
+    if (brush) await pickBrush(page, brush);
+    if (thin) {
+      const rail = await page.eval(`(() => { const r = document.getElementById("size-rail").getBoundingClientRect(); return { x: r.left + r.width / 2, bottom: r.bottom }; })()`);
+      await page.press(rail.x, rail.bottom - 6);
+      await page.release(rail.x, rail.bottom - 2);
+    }
+    for (let i = 0; i < zoom; i++) await page.wheel(board[0], board[1], -200);
+    if (zoom) await pause(400);
+    const scale = await page.eval(`(() => { const m = /scale\\(([0-9.]+)\\)/.exec(document.getElementById("board-content").style.transform); return m ? Number(m[1]) : 1; })()`);
+    const before = await page.eval(`window.__app.session.doc("k:board").strokes().length`);
+    let pen = [Math.round((bar.left + bar.right) / 2), Math.round(bar.top - 30)];
+    if (shape) {
+      // A box whose lower part lies under the bar, its far side well away from the pen: its inside shows
+      // through by its lines, and so do the lines themselves, the far ones too.
+      const L = bar.left + 40, R = bar.left + 200, T = bar.top - 50, B = y + 10;
+      await strokePath(page, [[L, T], [R, T], [R, B], [L, B], [L, T - 2]]);
+      pen = [Math.round(bar.left + 24), Math.round(bar.top - 40)];
+    } else {
+      // A U whose bottom runs under the bar, a little aslant (begun above it: a press on the bar presses its buttons).
+      await strokePath(page, [[bar.left + 30, bar.top - 24], [bar.left + 30, y - 6], [bar.right - 30, y + 6], [bar.right - 30, bar.top - 24]]);
+    }
+    await page.waitFor(`window.__app.session.doc("k:board").strokes().length === ${before + 1} && !document.querySelector(".xray-map")`, 3000);
+    await strokeLine(page, [pen[0] - 16, pen[1] - 20], pen, { steps: 6, hold: true });
     await page.waitFor(`document.querySelector(".room .toolbar").classList.contains("xray-map")`, 3000).catch(() => {});
-    await pause(500);
-    const seen = await page.eval(`(${XRAY_AUDIT})(".room .toolbar", "#board canvas.ink")`);
-    console.log("     " + label + ": " + JSON.stringify(seen));
+    await pause(450);
+    const seen = await page.eval(`(${XRAY_SEEN})(".room .toolbar", "#board canvas.ink", ${JSON.stringify(pen)}, 84)`);
+    results[label] = { ...seen, scale };
+    console.log("     " + label + ": " + JSON.stringify(results[label]));
     await page.front();
     await page.shot(out("xray-place-" + label + ".png"));
-    await page.stylus("up", bar.left + 170, bar.top - 30);
-    await page.waitFor(`!document.querySelector(".xray-map")`, 3000).catch(() => {});
-    await pause(300);
+    await page.stylus("up", ...pen);
+    await page.waitFor(`!document.querySelector(".xray-map, .xray")`, 3000).catch(() => {});
+    // Off the board again for the next one.
+    await click(page, "#board-undo");
+    await click(page, "#board-undo");
+    await page.waitFor(`window.__app.session.doc("k:board").strokes().length === ${before}`, 3000);
+    for (let i = 0; i < zoom; i++) await page.wheel(board[0], board[1], 200);
+    if (zoom) await pause(400);
   };
-  await report("plain");
+  await trial("pen");
+  await trial("shape", { shape: true });
+  await trial("zoomed", { zoom: 3 });
+  await trial("pencil", { brush: "pencil" });
+  await trial("crayon", { brush: "crayon" });
+  await trial("airbrush", { brush: "airbrush" });
+  await trial("thin", { brush: "pen", thin: true });
+  assert.ok(results.zoomed.scale > 1.5, "the board was zoomed in: " + results.zoomed.scale);
+  for (const [label, seen] of Object.entries(results)) {
+    assert.ok(seen.mapped, label + ": the bar shows something through: " + JSON.stringify(seen));
+    assert.ok(seen.near > 0 && seen.nearLit >= seen.near * 0.9, label + ": the line shows through all along near the pen: " + JSON.stringify(seen));
+    assert.ok(seen.darkEdge <= 1, label + ": no line stays under the glass beside what shows through: " + JSON.stringify(seen));
+    if (label !== "shape") assert.ok(seen.beside <= Math.max(1, seen.lit * 0.05), label + ": nothing shows through beside the line: " + JSON.stringify(seen));
+  }
+  assert.ok(results.shape.lit > results.shape.over, "the box's inside shows through: " + JSON.stringify(results.shape));
+});
+
+// The owner (3 December): "비침이 자꾸 남고". A finger drawing by a bar, then a second finger (a zoom, a
+// resting palm): the finger's line is dropped, and the bars were left see-through until the next line.
+scenario("엑스레이 never stays: a finger drawing by the bar, then a second finger on the board: once the fingers lift, no bar is see-through", async ({ open }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createBoard(page);
+  await click(page, "#board-pen");
+  const bar = await page.eval(`(() => { const t = document.querySelector(".room .toolbar").getBoundingClientRect(); return { left: t.left, right: t.right, top: t.top, bottom: t.bottom }; })()`);
+  const x = bar.left + 60;
+  const y = bar.top - 16;
+  await page.touch("start", [[x, y]]);
+  for (let i = 1; i <= 8; i++) {
+    await page.touch("move", [[x + i * 8, y]]);
+    await pause(16);
+  }
+  await page.waitFor(`document.querySelector(".room .toolbar").classList.contains("xray")`, 2000);
+  await page.touch("start", [[x + 64, y], [x + 120, y - 260]]);
+  for (let i = 1; i <= 6; i++) {
+    await page.touch("move", [[x + 64, y + i * 4], [x + 120 + i * 6, y - 260 - i * 6]]);
+    await pause(16);
+  }
+  await page.touch("end", []);
+  await page.waitFor(`!document.querySelector(".xray, .xray-map")`, 1500);
+  // And the next line by the bar opens it and closes it again as ever.
+  await strokeLine(page, [x, y], [x + 40, y], { steps: 6, hold: true });
+  await page.waitFor(`document.querySelector(".room .toolbar").classList.contains("xray")`, 2000);
+  await page.stylus("up", x + 40, y);
+  await page.waitFor(`!document.querySelector(".xray, .xray-map")`, 1500);
 });
 
 // The owner (3 December, on an Android phone in the Claude app): "그 방은 망했어… 안 움직이고 작동도 안 하고…

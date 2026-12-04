@@ -335,6 +335,9 @@ export function invertInkOps(ink, clock, atoms, dir) {
  * lines are made a spot thicker first, so a gap of a spot or so still closes; whatever cannot be
  * reached from the grid's edge without crossing a line is inside. depth[k] is how many spots an inside
  * spot lies from the (thickened) line, 1 right by it. (엑스레이: the owner, 27 November.)
+ * edge[k] = 1 on the line round an inside and the spots between them: the thickened line's spots nearer
+ * the inside than the outside (a line's own spot also when it is as near, or one more: a sharp corner's
+ * tip), so the outside past the line is never edge (the owner, 3 December: "옆에 거를 비추어 준다").
  */
 export function enclosedSpots(line, n) {
   const size = n * n;
@@ -393,7 +396,33 @@ export function enclosedSpots(line, n) {
       queue[tail++] = m;
     }
   }
-  return { inside, depth };
+  // The edge: through the thickened line, steps from the inside and from the outside.
+  const far = (from) => {
+    const d = new Uint16Array(size).fill(65535);
+    let h = 0;
+    let t = 0;
+    for (let k = 0; k < size; k++) if (from[k]) { d[k] = 0; queue[t++] = k; }
+    while (h < t) {
+      const k = queue[h++];
+      const i = k % n;
+      for (const m of [i > 0 ? k - 1 : -1, i < n - 1 ? k + 1 : -1, k >= n ? k - n : -1, k < size - n ? k + n : -1]) {
+        if (m < 0 || !wall[m] || d[m] <= d[k] + 1) continue;
+        d[m] = d[k] + 1;
+        queue[t++] = m;
+      }
+    }
+    return d;
+  };
+  const edge = new Uint8Array(size);
+  if (inside.some(Boolean)) {
+    const fromIn = far(inside);
+    const fromOut = far(outside);
+    for (let k = 0; k < size; k++) {
+      if (!wall[k] || fromIn[k] === 65535) continue;
+      if (fromIn[k] < fromOut[k] || (line[k] && fromIn[k] <= fromOut[k] + 1)) edge[k] = 1;
+    }
+  }
+  return { inside, depth, edge };
 }
 
 /** Stroke units per whiteboard pixel (as on a sheet: hundredths of a 16 px rem). */
