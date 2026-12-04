@@ -1794,9 +1794,9 @@ scenario("song: a hummed recording becomes a clip whose bars are the notes sung,
   for (const dark of [false, true]) {
     const page = await open({ dark, dev: dark ? "d" : "a" });
     await createSongRoom(page);
-    // An empty room offers every way in at once: record here, the phone's recorder app, a file.
+    // An empty room offers every way in at once: record here, and bring in what the recorder app keeps.
     await page.waitFor(`!${q("#song-start")}.hidden`);
-    assert.equal(await page.eval(`[${q("#start-record")}, ${q("#start-capture")}, ${q("#start-file")}].every((e) => e && e.getBoundingClientRect().height > 30)`), true);
+    assert.equal(await page.eval(`[${q("#start-record")}, ${q("#start-file")}].every((e) => e && e.getBoundingClientRect().height > 30)`), true);
     await importSound(page, fixtures.doremi);
     assert.equal(await page.eval(`${q("#song-start")}.hidden`), true, "the start card goes once there is a clip");
     assert.deepEqual(await noteNames(page), ["도", "레", "미", "파", "솔"]);
@@ -2132,31 +2132,38 @@ scenario("song: the tone button switches the piano between 밝게 and 어둡게 
   assert.equal(await page.eval(`${q("#tone")}.dataset.tone`), "bright");
 });
 
-scenario("song: where the page may not use the microphone, the record button says why and offers the phone's recorder app", async ({ open, fixtures }) => {
+scenario("song: where the page may not use the microphone, the record button says why and offers what the recorder app keeps", async ({ open, fixtures }) => {
   const page = await open({ init: "Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });" });
   await createSongRoom(page);
   assert.equal(await page.eval(`${q("#record")}.hidden`), false, "the record button is always there");
-  assert.match(await text(page, "#start-mic-reason"), /폰 녹음 앱/);
+  assert.match(await text(page, "#start-mic-reason"), /녹음 앱·파일에서 가져오기/);
   await click(page, "#record");
   await page.waitFor(q("#add-sound"));
-  assert.match(await text(page, "#add-mic-reason"), /폰 녹음 앱/);
+  assert.match(await text(page, "#add-mic-reason"), /녹음 앱·파일에서 가져오기/);
   assert.equal(await page.eval(`${q("#add-record")}.disabled`), true);
-  assert.equal(await page.eval(`${q("#add-capture")}.htmlFor + "|" + ${q("#add-file")}.htmlFor`), "song-capture|song-file");
-  // What the phone's recorder app hands back comes in like any file.
-  await page.setFiles("#song-capture", [fixtures.doremi]);
+  assert.equal(await page.eval(`${q("#add-file")}.htmlFor`), "song-file");
+  // A take from the phone's recorder app comes in like any file.
+  await page.setFiles("#song-file", [fixtures.doremi]);
   await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1 && ${q("#song-status")}.hidden`, 20000);
   await page.waitFor(`!document.querySelector("#add-sound")`, 2000); // the sheet closed by itself (it slides away first)
   assert.equal((await noteNames(page)).length, 5);
 });
 
-scenario("song: the phone's recorder app is asked for with an audio capture picker, opened by a tap on a label", async ({ open }) => {
+// The owner (28 November, 3 December): "녹음 앱이 아니라 파일 앱이 열림", "폰 녹음 앱으로 녹음하기 누르면 파일 앱이
+// 뜬다… 그것부터 고쳐 줘". No page can open the recorder app and get the take back, so no button says it does:
+// one picker, named for what it opens, takes what the recorder app keeps (m4a and the rest).
+scenario("song: sounds made elsewhere come in by one honest button, 녹음 앱·파일에서 가져오기 (a file chooser that takes the recorder app's m4a); no button promises the recorder app", async ({ open }) => {
   const page = await open();
   await createSongRoom(page);
-  const picker = await page.eval(`(() => { const i = document.getElementById("song-capture"); return { type: i.type, accept: i.accept, capture: i.getAttribute("capture"), shown: getComputedStyle(i).display !== "none" }; })()`);
-  assert.deepEqual(picker, { type: "file", accept: "audio/*", capture: "user", shown: true }, "a real (if invisible) input, so the label can open it");
-  const file = await page.eval(`document.getElementById("song-file").accept`);
-  assert.match(file, /audio\/\*/);
-  assert.match(file, /\.m4a/);
+  const picker = await page.eval(`(() => { const i = document.getElementById("song-file"); return { type: i.type, shown: getComputedStyle(i).display !== "none", accept: i.accept }; })()`);
+  assert.equal(picker.type, "file");
+  assert.ok(picker.shown, "a real (if invisible) input, so the label can open it");
+  assert.match(picker.accept, /audio\/\*/);
+  assert.match(picker.accept, /\.m4a/);
+  assert.equal(await page.eval(`document.querySelectorAll("input[capture]").length`), 0, "no capture picker (Android answered it with the Files app)");
+  assert.equal(await text(page, "#start-file"), "녹음 앱·파일에서 가져오기");
+  assert.match(await text(page, "#start-import-help"), /녹음 앱\(삼성 녹음 등\)에서 녹음해 두고/);
+  assert.ok(!(await page.eval(`/폰 녹음 앱으로/.test(document.body.innerText)`)), "nothing says the recorder app opens");
 });
 
 // The owner pressed 크롬에서 열기 inside Claude and got Claude's "페이지를 찾을 수 없습니다" (the page wants its owner's
@@ -2172,7 +2179,7 @@ scenario("song: inside Claude, 크롬에서 열기 opens the public build (no lo
   assert.ok(await page.eval(q("#start-public-note")), "it says where rooms are kept there");
 });
 
-scenario("song: in an app view that opens no file chooser (the Claude app), a tap on 폰 녹음 앱 offers the same room in Chrome; a file that arrives needs no help", async ({ open, out, fixtures }) => {
+scenario("song: in an app view that opens no file chooser (the Claude app), a tap on 녹음 앱·파일에서 가져오기 offers the same room in Chrome; a file that arrives needs no help", async ({ open, out, fixtures }) => {
   // Like the Claude app: the frame keeps the microphone, and a tap on a picker opens nothing.
   const page = await open({ init: `Object.defineProperty(Document.prototype, "permissionsPolicy", { configurable: true, get() { return { allowsFeature: (f) => f !== "microphone" }; } });` });
   const id = await createSongRoom(page);
@@ -2182,10 +2189,10 @@ scenario("song: in an app view that opens no file chooser (the Claude app), a ta
   assert.equal(await page.eval(`document.getElementById("start-open-browser").target`), "_blank");
   assert.ok(await page.eval(q("#start-copy-link")), "and the link can be copied");
   await page.shot(out("song-start-in-claude.png"));
-  // A real tap on 폰 녹음 앱: no chooser comes, so after a moment the page says so and offers the way out.
+  // A real tap on 가져오기: no chooser comes, so after a moment the page says so and offers the way out.
   const centre = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
   // (Headless Chrome answers a chooser it cannot show with an instant cancel, as an app view that ignores pickers does.)
-  await page.tap(...(await centre("#start-capture")));
+  await page.tap(...(await centre("#start-file")));
   await page.waitFor(q("#picker-help"), 6000);
   assert.ok(await page.eval(`!!document.querySelector("#picker-help #help-open-browser") && !!document.querySelector("#picker-help #help-copy-link")`));
   await settled(page);
@@ -8810,9 +8817,10 @@ scenario("song 원본 to a friend: the maker leaves the room right after putting
 });
 
 // The owner (26 November): "녹음이 왜 거기서밖에 안 되지? 다른 진짜 녹음 어플로 들어가서 녹음, 거기도 저장되고
-// 여기로 또 옮겨지고". ● held chooses how to record; chosen '폰 녹음 앱으로', ● itself opens the phone's recorder
-// (the capture picker) and the take comes back as a clip; '여기서 바로 녹음' records here again.
-scenario("song ● with the phone's recorder app: held, ● asks how to record; '폰 녹음 앱으로' makes ● open the recorder (the capture picker) and the take comes in as a clip; '여기서 바로' records here again", async ({ open, fixtures, out }) => {
+// 여기로 또 옮겨지고"; (3 December) "폰 녹음 앱으로 녹음하기 누르면 파일 앱이 뜬다… 그것부터 고쳐 줘". ● held chooses
+// how to record: here at once, or 녹음 앱·파일에서 가져오기 (what the recorder app keeps, by the one file chooser,
+// which is what Android opens anyway). Chosen, ● itself is that door; '여기서 바로 녹음' records here again.
+scenario("song ● held asks how to record: '녹음 앱·파일에서 가져오기' makes ● the file chooser's door and the take comes in as a clip; '여기서 바로' records here again", async ({ open, fixtures, out }) => {
   const page = await open({ width: 390, height: 844 });
   await createSongRoom(page);
   const centre = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
@@ -8823,19 +8831,23 @@ scenario("song ● with the phone's recorder app: held, ● asks how to record; 
   await page.release(at[0], at[1]);
   await page.waitFor(q("#record-way"), 2000);
   assert.equal(await page.eval(`!!window.__app.player?.recording`), false, "held, ● did not start a take");
-  assert.ok(await page.eval(`!!document.getElementById("record-way-phone") || !!document.getElementById("record-way-memo")`));
+  assert.equal(await text(page, "#record-way-import"), "녹음 앱·파일에서 가져오기");
+  assert.equal(await page.eval(`document.getElementById("record-way-import").htmlFor`), "song-file");
+  assert.ok(!(await page.eval(`/폰 녹음 앱으로/.test(document.getElementById("record-way").innerText)`)), "nothing promises the recorder app opens");
   await page.shot(out("song-record-way.png"));
-  // 폰 녹음 앱으로: the recorder opens (Chrome holds the picker open for the test) and the take comes in.
+  // 가져오기: the chooser opens (Chrome holds it open for the test) and the take comes in.
   await page.interceptChooser(true);
-  await click(page, "#record-way-phone");
-  await page.waitFor(`!document.getElementById("record-way") && !!document.getElementById("record-phone")`, 2000);
-  assert.equal(await page.eval(`window.__app.store.get("settings", {}).recordWith`), "phone");
-  await page.setFiles("#song-capture", [fixtures.doremi]);
+  await click(page, "#record-way-import");
+  await page.waitFor(`!document.getElementById("record-way") && !!document.getElementById("record-import")`, 2000);
+  assert.equal(await page.eval(`window.__app.store.get("settings", {}).recordWith`), "import");
+  await page.setFiles("#song-file", [fixtures.doremi]);
   await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`, 20000);
-  // From now on ● itself is the recorder app's door.
-  assert.equal(await page.eval(`document.getElementById("record-phone").htmlFor`), "song-capture");
+  // From now on ● itself is that door.
+  assert.equal(await page.eval(`document.getElementById("record-import").htmlFor`), "song-file");
+  // A way chosen before (the old '폰 녹음 앱으로') is the same door now.
+  await page.eval(`(() => { const st = window.__app.store; st.set("settings", { ...st.get("settings", {}), recordWith: "phone" }); })()`);
   // Held again: back to recording here.
-  at = await centre("#record-phone");
+  at = await centre("#record-import");
   await page.press(at[0], at[1]);
   await pause(650);
   await page.release(at[0], at[1]);
@@ -9335,4 +9347,283 @@ scenario("home 꾹 again and again: held, let go and held again, the planet come
   await hold(await centre("방 8"));
   assert.equal(await planet(), "up", "the window gone, the planet again");
   await page.touch("end");
+});
+
+// ---- 엑스레이 자리 (measuring, 3 December) ----
+const XRAY_AUDIT = `async (sel, inkSel) => {
+  const el = document.querySelector(sel);
+  if (!el) return { none: "no glass" };
+  const r = el.getBoundingClientRect();
+  const url = el.style.getPropertyValue("--xr-map").trim().replace(/^url\\(["']?/, "").replace(/["']?\\)$/, "");
+  if (!url || !el.classList.contains("xray-map")) return { none: "no map", cls: el.className };
+  const [px, py] = el.style.getPropertyValue("--xr-pos").trim().split(/\\s+/).map(parseFloat);
+  const img = new Image(); img.src = url; await img.decode();
+  const m = document.createElement("canvas"); m.width = img.width; m.height = img.height;
+  const mg = m.getContext("2d"); mg.drawImage(img, 0, 0);
+  const md = mg.getImageData(0, 0, m.width, m.height).data;
+  const ink = document.querySelector(inkSel);
+  const ir = ink.getBoundingClientRect();
+  const id = ink.getContext("2d").getImageData(0, 0, ink.width, ink.height).data;
+  const sx = ink.width / ir.width, sy = ink.height / ir.height;
+  const inkAt = (x, y, rad) => {
+    for (let dy = -rad; dy <= rad; dy += 2) for (let dx = -rad; dx <= rad; dx += 2) {
+      const cx = Math.floor((x + dx - ir.left) * sx), cy = Math.floor((y + dy - ir.top) * sy);
+      if (cx < 0 || cy < 0 || cx >= ink.width || cy >= ink.height) continue;
+      if (id[(cy * ink.width + cx) * 4 + 3] > 40) return true;
+    }
+    return false;
+  };
+  let on = 0, off = 0; const offs = [];
+  for (let j = 0; j < m.height; j++) for (let i = 0; i < m.width; i++) {
+    const a = md[(j * m.width + i) * 4 + 3] / 255;
+    if (a >= 0.8) continue;
+    const x = r.left + px + (i + 0.5) * 8, y = r.top + py + (j + 0.5) * 8;
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+    if (inkAt(x, y, 8)) on++; else { off++; if (offs.length < 8) offs.push([Math.round(x), Math.round(y), +a.toFixed(2)]); }
+  }
+  return { on, off, offs, rect: [r.left, r.top, r.width, r.height].map(Math.round) };
+}`;
+
+async function strokeLine(page, from, to, { steps = 16, hold = false } = {}) {
+  await page.stylus("down", from[0], from[1]);
+  for (let i = 1; i <= steps; i++) {
+    await page.stylus("move", from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps);
+    await pause(10);
+  }
+  if (!hold) await page.stylus("up", to[0], to[1]);
+}
+
+async function strokePath(page, path, { steps = 12, hold = false } = {}) {
+  await page.stylus("down", path[0][0], path[0][1]);
+  for (let k = 1; k < path.length; k++) {
+    for (let i = 1; i <= steps; i++) {
+      await page.stylus("move", path[k - 1][0] + ((path[k][0] - path[k - 1][0]) * i) / steps, path[k - 1][1] + ((path[k][1] - path[k - 1][1]) * i) / steps);
+      await pause(8);
+    }
+  }
+  if (!hold) await page.stylus("up", ...path.at(-1));
+}
+
+scenario("엑스레이 자리: what shows through a bar lies over the drawing in my colour under it, not beside it", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createBoard(page);
+  await click(page, "#board-pen");
+  const bar = await page.eval(`(() => { const t = document.querySelector(".room .toolbar").getBoundingClientRect(); return { left: t.left, right: t.right, top: t.top, bottom: t.bottom }; })()`);
+  const y = (bar.top + bar.bottom) / 2;
+  // A U whose bottom runs under the bar (begun above it: a press on the bar presses its buttons).
+  await strokePath(page, [[bar.left + 30, bar.top - 24], [bar.left + 30, y], [bar.right - 30, y + 4], [bar.right - 30, bar.top - 24]]);
+  await page.waitFor(`window.__app.session.doc("k:board").strokes().length === 1 && !document.querySelector(".xray-map")`, 3000);
+  const report = async (label) => {
+    await strokeLine(page, [bar.left + 150, bar.top - 50], [bar.left + 170, bar.top - 30], { steps: 6, hold: true });
+    await page.waitFor(`document.querySelector(".room .toolbar").classList.contains("xray-map")`, 3000).catch(() => {});
+    await pause(500);
+    const seen = await page.eval(`(${XRAY_AUDIT})(".room .toolbar", "#board canvas.ink")`);
+    console.log("     " + label + ": " + JSON.stringify(seen));
+    await page.front();
+    await page.shot(out("xray-place-" + label + ".png"));
+    await page.stylus("up", bar.left + 170, bar.top - 30);
+    await page.waitFor(`!document.querySelector(".xray-map")`, 3000).catch(() => {});
+    await pause(300);
+  };
+  await report("plain");
+});
+
+// The owner (3 December, on an Android phone in the Claude app): "그 방은 망했어… 안 움직이고 작동도 안 하고…
+// 다시 들어가도… 화이트보드 모드가 아니라 걍 이미지 확대축소같이". Two fingers that came down on a bar (the
+// size bar, the tools) zoomed the whole page as the browser does: the bars went off the screen and the
+// board kept every touch, so nothing could bring them back. Only the app's own zoom may ever happen.
+scenario("browser zoom never: two fingers spread on any bar of a room leave the page at its own size (only the app zooms)", async ({ open }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createBoard(page);
+  await click(page, "#board-pen");
+  const spots = await page.eval(`[".room > .bar", ".board-modes", ".room .toolbar", ".ink-tools.rail", "#size-rail"].map((sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { sel, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }).filter(Boolean)`);
+  assert.ok(spots.length >= 4, "the bars are there: " + JSON.stringify(spots));
+  for (const { sel, x, y } of spots) {
+    await page.pinch([[x - 6, y - 6], [x + 6, y + 6]], [[x - 90, y - 120], [x + 90, y + 120]]);
+    await pause(250);
+    const scale = await page.eval(`window.visualViewport ? visualViewport.scale : 1`);
+    assert.ok(Math.abs(scale - 1) < 0.01, "two fingers spread on " + sel + " zoomed the page: " + scale);
+  }
+  // Zoomed anyway (as on home, before the room opened): the page knows, and two fingers on the board
+  // bring it back out to its own size, where the board is the board's again.
+  await page.eval(`(() => { document.querySelector(".room").style.touchAction = "auto"; return 1; })()`);
+  const bar = spots.find((s) => s.sel === ".room > .bar");
+  await page.pinch([[bar.x - 6, bar.y], [bar.x + 6, bar.y]], [[bar.x - 150, bar.y + 40], [bar.x + 150, bar.y + 40]]);
+  await page.eval(`(() => { document.querySelector(".room").style.touchAction = ""; return 1; })()`);
+  await page.waitFor(`document.documentElement.classList.contains("browser-zoomed")`, 3000);
+  assert.ok((await page.eval(`visualViewport.scale`)) > 1.5, "zoomed for the test");
+  await page.pinch([[195 - 160, 422 - 260], [195 + 160, 422 + 260]], [[195 - 4, 422 - 6], [195 + 4, 422 + 6]]);
+  await page.waitFor(`!document.documentElement.classList.contains("browser-zoomed")`, 3000);
+  assert.ok(Math.abs((await page.eval(`visualViewport.scale`)) - 1) < 0.02, "whole again");
+  // Whole again, the room is the room's: two fingers on a bar zoom nothing.
+  await page.pinch([[bar.x - 6, bar.y], [bar.x + 6, bar.y]], [[bar.x - 150, bar.y + 40], [bar.x + 150, bar.y + 40]]);
+  await pause(250);
+  assert.ok(Math.abs((await page.eval(`visualViewport.scale`)) - 1) < 0.01, "the room keeps its size again");
+});
+
+// The owner (3 December, an Android phone): "화이트보드 방에서 무슨 브러쉬로 그 크기 줄였다가 키웠다가 하더니만 그
+// 방은 망했어… 안 움직이고 작동도 안 하고", "특정 브러시로 했더니 그렇게 됨". 스케치 at its biggest joined every
+// point of a line to every other: one line took 45 s to draw, and each step of a zoom after held the
+// page for 4 to 7 s (every line drawn again at every step). Now no brush at any size holds the room.
+scenario("no brush at its biggest holds a whiteboard: each brush draws a line at the biggest size, the board zooms all the way in and out, and the page never stops for long; leaving and coming back draws it all again quickly", async ({ open }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createBoard(page);
+  await click(page, "#board-pen");
+  await page.eval(`(() => { window.__long = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push(Math.round(e.duration)); }).observe({ type: "longtask", buffered: false }); return 1; })()`);
+  const rail = await page.eval(`(() => { const r = document.getElementById("size-rail").getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top }; })()`);
+  const brushes = ["pen", "fountain", "brushpen", "pencil", "sketch", "crayon", "marker", "airbrush", "highlighter", "smudge"];
+  let row = 0;
+  const report = [];
+  for (const brush of brushes) {
+    await pickBrush(page, brush);
+    // The size bar pulled to its top: the biggest.
+    await page.press(rail.x, rail.top + 4);
+    await page.moveTo(rail.x, rail.top + 2);
+    await page.release(rail.x, rail.top + 2);
+    assert.equal(await page.eval(`document.getElementById("size-rail").getAttribute("aria-valuenow")`), "40", brush + " at the biggest size");
+    await page.eval(`(window.__long = [], 1)`);
+    const y = 200 + (row++ % 6) * 70;
+    const t0 = Date.now();
+    await page.stylus("down", 80, y);
+    for (let i = 1; i <= 40; i++) await page.stylus("move", 80 + i * 6, y + Math.sin(i / 3) * 30);
+    await page.stylus("up", 320, y);
+    await pause(200);
+    const draw = { ms: Date.now() - t0, long: await page.eval(`window.__long.slice()`) };
+    await page.eval(`(window.__long = [], 1)`);
+    const z0 = Date.now();
+    for (let i = 0; i < 8; i++) await page.wheel(200, 400, -300, { ctrl: true });
+    await pause(300);
+    for (let i = 0; i < 8; i++) await page.wheel(200, 400, 300, { ctrl: true });
+    await pause(300);
+    const zoom = { ms: Date.now() - z0, long: await page.eval(`window.__long.slice()`) };
+    report.push(`${brush} draw ${draw.ms}ms ${JSON.stringify(draw.long)} zoom ${zoom.ms}ms ${JSON.stringify(zoom.long)}`);
+    assert.ok(draw.ms < 6000 && Math.max(0, ...draw.long) < 1500, `${brush}: drawing a line held the page: ` + report.at(-1));
+    assert.ok(zoom.ms < 8000 && Math.max(0, ...zoom.long) < 1500, `${brush}: zooming held the page: ` + report.at(-1));
+  }
+  assert.equal(await page.eval(`window.__app.session.doc("k:board").strokes().length`), brushes.length, "every line is kept");
+  // Leave and come back: the whole picture is drawn again, quickly.
+  const hash = await page.eval("location.hash");
+  await click(page, "#back");
+  await page.waitFor(q("#home"));
+  await page.eval(`(window.__long = [], 1)`);
+  const r0 = Date.now();
+  await page.eval(`(location.hash = ${JSON.stringify(hash)}, 1)`);
+  await page.waitFor(q("#board"), 20000);
+  await pause(800);
+  const again = await page.eval(`window.__long.slice()`);
+  assert.ok(Date.now() - r0 < 6000 && Math.max(0, ...again) < 1500, "coming back held the page: " + JSON.stringify(again));
+});
+
+// The owner (4 December): "먼저 크기조절 누르고 브러쉬 이동하면 이상하게" — a finger held on the size bar and
+// another one drawing were read as two fingers on the paper, and the whiteboard zoomed to twice its size.
+// A finger on a bar is not on the paper: the other finger draws one line, at the size the bar says.
+scenario("a finger held on the size bar is no second finger on the paper: another finger draws one whole line at that size, and the whiteboard and the text room stay as they were", async ({ open }) => {
+  const page = await open({ width: 390, height: 844 });
+  const holdAndDraw = async (from, to) => {
+    const bar = await page.eval(`(() => { const r = document.getElementById("size-rail").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.3]; })()`);
+    await page.touchIds("start", [[0, ...bar]]);
+    await pause(80);
+    await page.touchIds("start", [[0, ...bar], [1, ...from]]);
+    for (let i = 1; i <= 14; i++) {
+      await pause(16);
+      await page.touchIds("move", [[0, ...bar], [1, from[0] + ((to[0] - from[0]) * i) / 14, from[1] + ((to[1] - from[1]) * i) / 14]]);
+    }
+    await page.touchIds("end", [[1, ...to]]);
+    await pause(40);
+    await page.touchIds("end", [[0, ...bar]]);
+    await pause(300);
+    return page.eval(`Number(document.getElementById("size-rail").getAttribute("aria-valuenow"))`);
+  };
+  // The whiteboard.
+  await createBoard(page);
+  await click(page, "#board-pen");
+  const zoomNow = () => page.eval(`getComputedStyle(document.getElementById("board-content")).transform`);
+  const before = await zoomNow();
+  const px = await holdAndDraw([150, 420], [290, 500]);
+  const lines = await page.eval(`window.__app.session.doc("k:board").strokes().map((s) => ({ n: s.pts.length / 3, z: s.z ?? null }))`);
+  assert.equal(lines.length, 1, "one line: " + JSON.stringify(lines));
+  assert.ok(lines[0].n >= 10, "the whole line, not a stub: " + JSON.stringify(lines));
+  assert.ok(px > 4, "the bar held where it was pressed: " + px);
+  assert.equal(lines[0].z, Math.round(px * 10), "the line has the size the bar holds");
+  assert.equal(await zoomNow(), before, "the whiteboard stayed at its size");
+  // The text room.
+  await click(page, "#back");
+  await page.waitFor(q("#home"));
+  await createRoom(page, { room: "글 방" });
+  await page.waitFor(TODAY);
+  await click(page, "#pen");
+  await page.waitFor(`!${q("#ink-tools")}.hidden`);
+  const day = await page.eval(`${TODAY}.dataset.day`);
+  const zoom = () => page.eval(`document.querySelector(".sheet.today")?.closest("[style*=zoom]")?.style.zoom || "1"`);
+  const z0 = await zoom();
+  await holdAndDraw([150, 360], [290, 420]);
+  const written = await page.eval(`window.__app.session.doc("k:${day}").strokes().map((s) => s.pts.length / 3)`);
+  assert.equal(written.length, 1, "one line on the page: " + JSON.stringify(written));
+  assert.ok(written[0] >= 10, "the whole line: " + JSON.stringify(written));
+  assert.equal(await zoom(), z0, "the page stayed at its size");
+});
+
+// The owner (4 December): the pieces "세부 기능들이랑 겹치거나… 불편한게 있었어". A piece let go over a
+// room's own tools stands at the nearest spot beside them: the whiteboard's side tools; the 그림 방's
+// layers window when it opens over the piece, and the piece goes back to its spot when the window closes.
+scenario("rail pieces never cover a room's own tools: let go over the whiteboard's tools a piece stands beside them; the 그림 방's layers window opened over a piece moves it aside, and closed brings it back", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  const rectOf = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  // The size piece taken off the rail and let go at `to` (a point on the screen).
+  const sizeTo = async (railSel, to) => {
+    const tab = await rectOf(railSel + " .ink-tab");
+    await page.touch("start", [tab]);
+    await pause(600);
+    await page.touch("end");
+    await pause(200);
+    const size = await rectOf('.ink-piece[data-piece="size"]');
+    await page.touch("start", [size]);
+    for (let i = 1; i <= 15; i++) {
+      await pause(16);
+      await page.touch("move", [[size[0] + ((to[0] - size[0]) * i) / 15, size[1] + ((to[1] - size[1]) * i) / 15]]);
+    }
+    await page.touch("end");
+    await pause(300);
+    await click(page, "#ink-arrange-done");
+    await pause(300);
+  };
+  const covered = (sel) => page.eval(`(() => {
+    const out = [];
+    const tools = [...document.querySelectorAll(${JSON.stringify(sel)})].filter((b) => b.getClientRects().length).map((b) => [b.id || b.className, b.getBoundingClientRect()]);
+    for (const f of document.querySelectorAll(".ink-tools.floating:not([hidden])")) {
+      const r = f.getBoundingClientRect();
+      for (const [name, b] of tools) if (r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) out.push(name);
+    }
+    return out;
+  })()`);
+  const floatAt = () => page.eval(`(() => { const r = document.querySelector(".ink-tools.floating:not([hidden])").getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`);
+  // The whiteboard.
+  await createBoard(page);
+  await click(page, "#board-pen");
+  await sizeTo("#board-ink-tools", await rectOf("#board-rail > :nth-child(3)"));
+  assert.equal(await page.eval(`document.querySelectorAll(".ink-tools.floating:not([hidden])").length`), 1, "the size piece floats");
+  assert.deepEqual(await covered("#board-rail > *"), [], "the piece stands beside the whiteboard's tools");
+  await page.shot(out("pieces-beside-board-tools.png"));
+  // The 그림 방: the piece put where the layers window opens.
+  await click(page, "#back");
+  await page.waitFor(q("#home"));
+  await click(page, "#add-creative");
+  await click(page, '[data-kind="creative-draw"]');
+  await fill(page, "#room-name", "그림");
+  await fill(page, "#my-name", "가람");
+  await click(page, "#create-room");
+  await page.waitFor(`location.hash.startsWith("#r-") && ${q("#invite-done")}`);
+  await click(page, "#invite-done");
+  await page.waitFor(q("#draw-page"));
+  await sizeTo("#ink-tools", [300, 300]);
+  const put = await floatAt();
+  await click(page, "#draw-layers");
+  await page.waitFor(`!${q("#layers-panel")}.hidden`);
+  await pause(300);
+  assert.deepEqual(await covered("#layers-panel"), [], "the layers window is not covered");
+  await page.shot(out("pieces-beside-layers.png"));
+  await click(page, "#draw-layers");
+  await page.waitFor(`${q("#layers-panel")}.hidden`);
+  await pause(300);
+  assert.deepEqual(await floatAt(), put, "back where it was put");
 });

@@ -165,6 +165,16 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
+/* In a room the browser never zooms the page (two fingers on a bar, a double tap): the room zooms what
+   it shows itself, and a whiteboard the browser had zoomed hid every bar, its board taking every touch,
+   with no way back (the owner, 3 December: "그 방은 망했어… 걍 이미지 확대축소같이"). Panning stays (each
+   scroller keeps its own); pinch-zoom and double-tap zoom go. (Not on the root: there Chrome sent home's
+   touches uncancelable after a while, and a room held on home slid the list instead of moving.) If the
+   page is zoomed anyway (zoomed on home, then a room), theme.js guardZoom lets every touch zoom it back
+   out until it is whole again. */
+.room { touch-action: pan-x pan-y; }
+html.browser-zoomed .room, html.browser-zoomed .room * { touch-action: auto !important; }
+
 html {
   height: 100%;
   font-size: calc(var(--k, 1) * 16px);
@@ -2030,7 +2040,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* ---- 레퍼런스, again (17 November): my pocket while together. Plain, confident, in my colour. ---- */
 /* (Below the body's soft top edge, so it is not faded.) */
 .ref-sub { margin: 0.6rem 0.1rem 0.55rem; font-size: 0.72rem; font-weight: 600; color: var(--muted); }
-.ref-ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-bottom: 0.4rem; }
+.ref-ways { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.5rem; margin-bottom: 0.4rem; }
 .ref-tile { display: grid; justify-items: center; align-content: center; gap: 0.3rem; height: 4.3rem; border: 1px solid var(--glass-edge); border-radius: 1.15rem; background: var(--glass-bg); box-shadow: var(--glass-shine), 0 4px 14px color-mix(in srgb, var(--tint) 14%, transparent); color: var(--ink); font-size: 0.8rem; font-weight: 800; cursor: pointer; transition: scale 0.1s var(--ease); }
 .ref-tile:active { scale: 0.95; }
 .ref-tile svg { width: 1.4rem; height: 1.4rem; }

@@ -70,6 +70,23 @@ export function toggleBare(room, hint) {
   hint?.(bare ? "네 손가락으로 톡: 도구 다시 보기" : "도구 보기");
 }
 
+/**
+ * The fingers on the glass now (e.touches) that began on el. A finger resting on a bar beside it (the
+ * size bar held while the other hand draws, a tool, the room's top bar) is not one of el's: the owner,
+ * 4 December, "먼저 크기조절 누르고 브러쉬 이동하면 이상하게" — a finger held on the size bar and one
+ * drawing were read as two on the whiteboard, and it zoomed. A finger whose element has gone (drawn
+ * again under it) began on el's own content, so it stays one of el's.
+ */
+export function touchesOn(el, e) {
+  const out = [];
+  for (let i = 0; i < e.touches.length; i++) {
+    const t = e.touches[i];
+    const at = t.target;
+    if (!at?.isConnected || el.contains(at)) out.push(t);
+  }
+  return out;
+}
+
 /** Watches the touch points that begin on el. Returns { pinching, stop }. */
 export function watchFingers(el, onPinch = () => {}) {
   const down = new Set();
@@ -79,9 +96,9 @@ export function watchFingers(el, onPinch = () => {}) {
       if (!down.size) pinching = false;
       return;
     }
-    if (e.isPrimary) {
-      // The first finger of a new touch: anything counted before is over,
-      // even if its lift was never heard.
+    if (e.isPrimary || !down.size) {
+      // The first finger of a new touch on el: anything counted before is over, even if its lift was
+      // never heard. (Not always the page's primary finger: one may be resting on the size bar.)
       down.clear();
       pinching = false;
     }

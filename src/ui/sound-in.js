@@ -1,6 +1,13 @@
-// The ways a sound comes in, shared by the song room and the whiteboard's 노래 모드:
-// record in the app, the phone's recorder app (a file input with capture, which
-// Android answers with Samsung 녹음 or the default recorder), or a file.
+// The ways a sound comes in, shared by the song room, the whiteboard's 노래 모드, 애니메이션 소리
+// and 비서: record in the app, or bring in what the phone's recorder app (or 음성 메모) keeps.
+//
+// One honest way to bring sounds in (the owner, 28 November and 3 December: "녹음 앱이 아니라 파일
+// 앱이 열림", "폰 녹음 앱으로 녹음하기 누르면 파일 앱이 뜬다… 그것부터 고쳐 줘"). A page asks Android
+// for the recorder with a capture picker, and Android opens the recorder only when one answers that
+// request: Samsung 녹음 does not, and the Claude app's view never does, so the button that said
+// "폰 녹음 앱" opened the Files app. No page can open the recorder and get the take back, so there is
+// one button that says what it does: 녹음 앱·파일에서 가져오기 (the recorder app keeps its takes as
+// files; the take stays there too).
 //
 // Pickers are opened by <label>s, never by a script: some phones and app views
 // only open a file chooser straight from a person's tap. A tap that opens no
@@ -21,23 +28,29 @@ export function isApple() {
 }
 export const KEEP_RATE = 24000; // recordings are kept at this rate: clear voice, a quarter of CD size
 
+/** The one button for sounds made elsewhere, as this phone calls them. */
+export const importLabel = () => (isApple() ? "음성 메모·파일에서 가져오기" : "녹음 앱·파일에서 가져오기");
+
+/** What that button does, in one line. */
+export const importHelp = () => (isApple()
+  ? "음성 메모에서 녹음 → 공유 → '파일에 저장' 한 뒤 여기서 골라요. 아이폰·아이패드는 웹에서 음성 메모를 바로 열 수 없어요(애플이 막아 둠)."
+  : "폰의 녹음 앱(삼성 녹음 등)에서 녹음해 두고, 여기서 골라요(파일 창이 열려요). 녹음은 그 앱에도 그대로 남아요. m4a·mp3·wav, 영상(소리만)도 돼요.");
+
 /** Why this page cannot record in the app, in words a person can act on. */
 export function micReason(reason) {
-  if (reason === "blocked") return "Claude 안에서는 Claude가 이 화면에 마이크를 열어 주지 않아요. 폰 녹음 앱이나 파일로 넣어 주세요. Claude 앱에서 그것도 안 열리면 '크롬에서 열기'로 같은 방을 크롬에서 여세요.";
-  if (reason === "insecure") return "이 주소에서는 브라우저가 마이크를 열어 주지 않아요(https 주소에서만 돼요). 아래 '폰 녹음 앱으로 녹음하기'를 써 주세요.";
-  if (reason === "unsupported") return "이 브라우저는 앱 안 녹음을 지원하지 않아요. 아래 '폰 녹음 앱으로 녹음하기'를 써 주세요.";
+  if (reason === "blocked") return `Claude 안에서는 Claude가 이 화면에 마이크를 열어 주지 않아요. 폰의 녹음 앱에서 녹음해 두고 '${importLabel()}'로 넣어 주세요.`;
+  if (reason === "insecure") return `이 주소에서는 브라우저가 마이크를 열어 주지 않아요(https 주소에서만 돼요). 아래 '${importLabel()}'를 써 주세요.`;
+  if (reason === "unsupported") return `이 브라우저는 앱 안 녹음을 지원하지 않아요. 아래 '${importLabel()}'를 써 주세요.`;
   return reason || "";
 }
 
 /**
- * The two hidden pickers (ids `${name}-file` and `${name}-capture`), watched for
- * taps that open nothing. onFile(file) gets what was picked. Returns
- * { inputs, stop }; put the inputs in the page once.
+ * The hidden picker (id `${name}-file`), watched for taps that open nothing. onFile(file) gets
+ * what was picked. Returns { inputs, stop }; put the inputs in the page once.
  */
 export function soundPickers(name, { onFile, onSilent }) {
   const inputs = [
     h("input", { type: "file", accept: AUDIO_TYPES, id: name + "-file", class: "vh", tabindex: "-1" }),
-    h("input", { type: "file", accept: "audio/*", capture: "user", id: name + "-capture", class: "vh", tabindex: "-1" }),
   ];
   for (const input of inputs) {
     input.addEventListener("change", () => {
@@ -77,7 +90,7 @@ export function elsewhere({ app, roomId, root, prefix }) {
 }
 
 /**
- * The three ways in, as buttons, for a start card or a sheet.
+ * The ways in, as buttons, for a start card or a sheet: record here, and bring in.
  * name: the pickers' name (see soundPickers); prefix: for these buttons' ids;
  * mic: micSupport(); canRecord: false while read-only; onRecord: start recording.
  */
@@ -86,15 +99,9 @@ export function waysIn({ app, roomId, root, name, prefix, mic, canRecord, onReco
     h("button", { type: "button", class: "btn rec-way", id: prefix + "record", disabled: !canRecord || !mic.ok, onclick: () => onRecord() }, h("span", { class: "dot-rec" }), "지금 이 앱에서 녹음"),
     !mic.ok && h("p", { class: "help warn", id: prefix + "mic-reason", text: micReason(mic.reason) }),
     mic.reason === "blocked" && h("div", { class: "elsewhere" }, ...elsewhere({ app, roomId, root, prefix })),
-    // A phone's own recorder app (the owner, 22 November: "녹음 앱을 들어가게 해야 돼… 핸드폰 녹음 앱도
-    // 저장되고 여기서도 나오고"): Android opens it from a page (삼성 녹음 and the like), the take stays there
-    // and comes straight here. iPhone and iPad cannot open 음성 메모 from a page (Apple keeps it shut) and
-    // offer the camera instead, which is not a recording ("동영상으로 찍어서 음원 추출… 그거 말고"): there
-    // a voice memo comes in as a file, and a take made here can be saved to the phone from 비서's 녹음.
-    !isApple() && h("label", { class: "btn quiet way", id: prefix + "capture", for: name + "-capture" }, "폰 녹음 앱으로 녹음하기"),
-    !isApple() && h("p", { class: "help", text: "삼성 녹음 같은 폰의 녹음 앱이 열려요. 녹음은 그 앱에도 남고, 마치면 바로 여기로 와요." }),
-    h("label", { class: "btn quiet way", id: prefix + "file", for: name + "-file" }, isApple() ? "음성 메모·파일에서 가져오기" : "파일에서 가져오기"),
-    h("p", { class: "help", text: isApple() ? "음성 메모에서 녹음 → 공유 → '파일에 저장' 한 뒤 여기서 골라요. 아이폰·아이패드는 웹에서 녹음 앱을 바로 열 수 없어서 이렇게 가져와요. 여기서 녹음한 것은 비서의 녹음에서 '폰에 저장'으로 폰에도 남겨요." : "녹음 앱에 저장된 파일(m4a), mp3, wav, 영상(소리만) 모두 돼요." }),
+    // What the phone's recorder app (or 음성 메모) keeps, brought in: one button that says what it does.
+    h("label", { class: "btn quiet way", id: prefix + "file", for: name + "-file" }, importLabel()),
+    h("p", { class: "help", id: prefix + "import-help", text: importHelp() }),
     // Only what is there: a caller may append these as they are, and `false` would show as the word.
   ].filter(Boolean);
 }
@@ -155,7 +162,7 @@ export function pickerHelp({ app, roomId, root, mic }) {
   return openSheet(root, "선택 창이 안 열렸나요?", (panel) => {
     panel.append(h("div", { class: "form", id: "picker-help" },
       h("p", { class: "help", text: mic.reason === "blocked"
-        ? "Claude 앱 안에서는 파일 선택 창(폰 녹음 앱 포함)이 열리지 않을 수 있어요. 같은 방을 크롬에서 열면 폰 녹음 앱과 파일로 넣을 수 있어요."
+        ? "Claude 앱 안에서는 파일 선택 창이 열리지 않을 수 있어요. 같은 방을 크롬에서 열면 녹음 앱·파일에서 가져올 수 있어요."
         : "이 화면에서는 파일 선택 창이 열리지 않았어요. 같은 방을 크롬에서 열어 보세요." }),
       h("div", { class: "elsewhere" }, ...elsewhere({ app, roomId, root, prefix: "help-" }))));
   });

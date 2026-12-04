@@ -13,7 +13,7 @@ import { getSettings, setSetting } from "../identity.js";
 import { kindInfo } from "./kinds.js";
 import { RoomSession } from "../sync/session.js";
 import { timeText } from "./song-view.js";
-import { KEEP_RATE, soundPickers, pickerHelp, micRefused, micReason, elsewhere, isApple } from "./sound-in.js";
+import { KEEP_RATE, soundPickers, pickerHelp, micRefused, micReason, elsewhere, isApple, importHelp } from "./sound-in.js";
 import { refSounds, addRefSound, removeRefSound, refNote, setRefNote, noteFromMemos, addToNote, toggleTodo, flipTodoAt, lineAt } from "../reference.js";
 import { basketItems, takeFromBasket, removeFromBasket, describeItem, onBasketChange } from "../clipboard.js";
 import { MAX_TAKE_MS, unpackNote } from "../core/song.js";
@@ -347,17 +347,16 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       onFile: (file) => importFile(file),
       onSilent: () => pickerHelp({ app, roomId, root: app.root, mic }),
     });
-    // Three ways in, side by side and plain to see: 녹음 (this app), the phone's own recorder (on
-    // iPhone and iPad the camera, its sound kept), a file. The owner: the old stacked buttons were
-    // "너무 조심스럽다… 촌스러워".
+    // Two ways in, side by side and plain to see: 녹음 (this app) and what the phone's recorder app
+    // (음성 메모 on iPhone and iPad) keeps. The owner: the old stacked buttons were "너무 조심스럽다…
+    // 촌스러워"; and a tile called 폰 녹음 앱 opened the Files app ("그것부터 고쳐 줘", 3 December): no page
+    // can open the recorder, so the tile says what it does (sound-in.js).
     const apple = isApple();
     const ways = h("div", { class: "ref-ways", id: "ref-ways" },
       h("button", { type: "button", class: "ref-tile ref-tile-rec", id: "ref-record", disabled: !mic.ok, onclick: () => record() },
         h("span", { class: "dot-rec", "aria-hidden": "true" }), h("span", { class: "ref-tile-label", text: "녹음" })),
-      h("label", { class: "ref-tile", id: "ref-capture-way", for: "ref-capture", title: apple ? "카메라가 열려요. 찍은 영상의 소리만 가져와요." : "삼성 녹음 같은 폰의 녹음 앱이 열려요. 마치면 바로 들어와요." },
-        icon(apple ? "photo" : "wave"), h("span", { class: "ref-tile-label", text: apple ? "카메라로" : "폰 녹음 앱" })),
-      h("label", { class: "ref-tile", id: "ref-file-way", for: "ref-file", title: "m4a·mp3·wav, 영상(소리만)도 돼요." },
-        icon("upload"), h("span", { class: "ref-tile-label", text: "파일" })));
+      h("label", { class: "ref-tile", id: "ref-file-way", for: "ref-file", title: importHelp() },
+        icon("wave"), h("span", { class: "ref-tile-label", text: apple ? "음성 메모·파일" : "녹음 앱·파일" })));
     const waysWhy = !mic.ok && h("div", { class: "ref-why" },
       h("p", { class: "help warn", id: "ref-mic-reason", text: micReason(mic.reason) }),
       mic.reason === "blocked" && h("div", { class: "elsewhere" }, ...elsewhere({ app, roomId, root: app.root, prefix: "ref-" })));

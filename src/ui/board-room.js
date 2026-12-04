@@ -15,7 +15,7 @@
 // off, and it closes itself the shortest way when the end does not reach the start.
 
 import { h, icon, iconButton, segmented, openSheet, toast, closeOnOutside, swallowPress, flashHint, mount } from "./dom.js";
-import { watchFingers, watchFingerTaps, toggleBare } from "./fingers.js";
+import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { openNoteEditor } from "./note-editor.js";
 import { timeText, wavePath } from "./song-view.js";
@@ -1832,36 +1832,39 @@ export function mountBoardRoom(body, app, session, frame) {
   let pinch = null;
   const spread = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const middle = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+  // Only the fingers that began on the board count (a finger held on the size bar is not one: touchesOn).
   surface.addEventListener("touchstart", (e) => {
-    if (e.touches.length !== 2) return;
-    const [mx, my] = middle(e.touches);
+    const t = touchesOn(surface, e);
+    if (t.length !== 2) return;
+    const [mx, my] = middle(t);
     // Both fingers on the same song card in 노래: that card is stretched, not the board zoomed.
-    const a = songCardAt(e.touches[0].clientX, e.touches[0].clientY);
-    const card = mode === "song" && a && a === songCardAt(e.touches[1].clientX, e.touches[1].clientY) ? a : null;
+    const a = songCardAt(t[0].clientX, t[0].clientY);
+    const card = mode === "song" && a && a === songCardAt(t[1].clientX, t[1].clientY) ? a : null;
     pinch = {
-      d: spread(e.touches), dx: Math.abs(e.touches[0].clientX - e.touches[1].clientX), dy: Math.abs(e.touches[0].clientY - e.touches[1].clientY),
+      d: spread(t), dx: Math.abs(t[0].clientX - t[1].clientX), dy: Math.abs(t[0].clientY - t[1].clientY),
       zoom, sx, at: toBoard(mx, my), card, w: card ? widthOf(board.item(card)) : 0,
     };
     pan = null;
   }, { passive: true });
   surface.addEventListener("touchmove", (e) => {
-    if (!pinch || e.touches.length !== 2) return;
+    const t = pinch ? touchesOn(surface, e) : null;
+    if (!pinch || t.length !== 2) return;
     e.preventDefault();
-    const [mx, my] = middle(e.touches);
+    const [mx, my] = middle(t);
     // Two fingers held for 스포이트 read the colour as they go: the board stays (a zoom after starts here).
-    if (pickingNow()) return void (pinch = { ...pinch, d: spread(e.touches), zoom, at: toBoard(mx, my) });
+    if (pickingNow()) return void (pinch = { ...pinch, d: spread(t), zoom, at: toBoard(mx, my) });
     if (mode === "song" && pinch.card) {
       // Two fingers on one song card in 노래: spreading them sideways makes that card longer in time.
-      const dx = Math.abs(e.touches[0].clientX - e.touches[1].clientX);
+      const dx = Math.abs(t[0].clientX - t[1].clientX);
       if (pinch.dx > 40) stretchCard(pinch.card, (dx / pinch.dx) * (pinch.w / (stretching?.id === pinch.card ? stretching.w : pinch.w)), pinch.w);
     } else {
-      zoom = clamp(pinch.zoom * (spread(e.touches) / pinch.d), MIN_ZOOM, MAX_ZOOM);
+      zoom = clamp(pinch.zoom * (spread(t) / pinch.d), MIN_ZOOM, MAX_ZOOM);
       keepUnder(mx, my, pinch.at);
       place();
     }
   }, { passive: false });
   surface.addEventListener("touchend", (e) => {
-    if (e.touches.length < 2) {
+    if (touchesOn(surface, e).length < 2) {
       if (pinch?.card) keepStretch();
       pinch = null;
     }

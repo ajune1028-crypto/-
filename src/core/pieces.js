@@ -90,3 +90,42 @@ export function turnStack(layout, i) {
   if (s && !s.dock) s.turn = (s.turn + 90) % 360;
   return l;
 }
+
+/**
+ * Where a floating stack of `size` ({ w, h }) stands on the screen: at `want` (its top-left, in
+ * pixels) kept inside `bounds`, unless that covers one of `keep` (the room's own tools, as rects
+ * { left, top, right, bottom }); then at the nearest spot beside them that covers none: moved off a
+ * tool to its left, right, top or bottom, and from there off the next (the owner, 4 December: the
+ * pieces "세부 기능들이랑 겹치거나… 불편한게 있었어"). No such spot inside `bounds`: where it was wanted.
+ */
+export function clearSpot(want, size, keep, bounds, gap = 6) {
+  const clamp = (p) => ({
+    x: Math.max(bounds.left, Math.min(bounds.right - size.w, p.x)),
+    y: Math.max(bounds.top, Math.min(bounds.bottom - size.h, p.y)),
+  });
+  const inside = (p) => p.x >= bounds.left - 0.5 && p.y >= bounds.top - 0.5 && p.x + size.w <= bounds.right + 0.5 && p.y + size.h <= bounds.bottom + 0.5;
+  const hits = (p) => keep.filter((k) => p.x < k.right + gap && p.x + size.w > k.left - gap && p.y < k.bottom + gap && p.y + size.h > k.top - gap);
+  const start = clamp(want);
+  if (!hits(start).length) return start;
+  let best = null;
+  let frontier = [start];
+  const seen = new Set();
+  for (let depth = 0; depth < 4 && frontier.length; depth++) {
+    const next = [];
+    for (const p of frontier) {
+      for (const k of hits(p)) {
+        for (const c of [{ x: k.left - gap - size.w, y: p.y }, { x: k.right + gap, y: p.y }, { x: p.x, y: k.top - gap - size.h }, { x: p.x, y: k.bottom + gap }]) {
+          const key = Math.round(c.x) + "," + Math.round(c.y);
+          if (seen.has(key) || !inside(c)) continue;
+          seen.add(key);
+          const d = Math.hypot(c.x - start.x, c.y - start.y);
+          if (!hits(c).length) {
+            if (!best || d < best.d) best = { x: c.x, y: c.y, d };
+          } else if (!best || d < best.d) next.push(c);
+        }
+      }
+    }
+    frontier = next.slice(0, 48);
+  }
+  return best ? { x: Math.round(best.x), y: Math.round(best.y) } : start;
+}

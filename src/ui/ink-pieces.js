@@ -12,7 +12,7 @@
 // never moves a piece.
 
 import { h, closeOnOutside } from "./dom.js";
-import { wholeLayout, defaultLayout, putPiece, putStack, turnStack } from "../core/pieces.js";
+import { wholeLayout, defaultLayout, putPiece, putStack, turnStack, clearSpot } from "../core/pieces.js";
 
 const HOLD_MS = 450;
 const MOVE_PX = 8;
@@ -37,7 +37,7 @@ export function railLayout(store, kind) {
 function stateOf(panel) {
   let st = states.get(panel);
   if (!st) {
-    st = { floats: [], arranging: false, bar: null, stopOutside: null, ctx: null, layout: null };
+    st = { panel, floats: [], arranging: false, bar: null, stopOutside: null, ctx: null, layout: null, watch: null, frame: 0 };
     st.onResize = () => (panel.isConnected ? placeFloats(st) : releasePieces(panel));
     addEventListener("resize", st.onResize);
     states.set(panel, st);
@@ -80,7 +80,44 @@ export function placePieces(panel, parts, { store, kind, hidden = new Set(), red
     build(el, stack, k + 1, parts, hidden);
   });
   for (const el of railParts(panel)) el.classList.toggle("arranging", st.arranging);
+  if (room && !st.watch) watchRoom(st, room);
   placeFloats(st);
+}
+
+// A room's own tools that the floating pieces keep clear of (the owner, 4 December: the pieces
+// "세부 기능들이랑 겹치거나… 불편한게 있었어"): the whiteboard's side tools and its mode bar docked at a
+// side, the 그림 방's layers, the text room's tools for chosen words. Each piece stands at the spot
+// nearest to where it was put that covers none of them (core/pieces.js clearSpot); the spot it was put
+// at is kept, so it goes back there when they move away. (Menus need nothing: while the pen is on, the
+// whiteboard's cards and the page's words take no touch, so no menu opens under a piece.)
+export const RAIL_CLEAR = ".board-rail > *, .board-modes, .layers-panel, .sel-tools";
+
+function rectsOf(room, sel) {
+  const out = [];
+  for (const el of room?.querySelectorAll(sel) || []) {
+    if (el.closest(".ink-tools") || !el.getClientRects().length) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width >= 2 && r.height >= 2) out.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  }
+  return out;
+}
+
+/** Places the pieces again when the room's tools change (the layers shown, the bars docked elsewhere). */
+function watchRoom(st, room) {
+  const soon = () => {
+    if (st.frame) return;
+    st.frame = requestAnimationFrame(() => {
+      st.frame = 0;
+      if (st.panel.isConnected) placeFloats(st);
+    });
+  };
+  // Only what lies around the room's content: its bars and tools (cards, words and lines being drawn
+  // change all the time and never move a piece).
+  const around = (t) => t === room || t.parentElement === room || !!t.closest?.(".room-body > :is(.board-rail, .layers-panel), .room > :is(.sel-tools, .room-top)") || t.matches?.(".room-body");
+  st.watch = new MutationObserver((list) => {
+    for (const m of list) if (m.target.nodeType === 1 && around(m.target)) return void soon();
+  });
+  st.watch.observe(room, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "data-rail-at", "data-modes-at", "data-bar-size", "data-modes-icons"] });
 }
 
 /** The pieces of one stack into its glass, a separator between those shown, its tab at its end. */
@@ -131,6 +168,8 @@ export function railBand(room) {
  * 놓은 거랑 위에 방이랑 뭐시기 있는 거랑 겹치고"), one put on the frames rises above them.
  */
 function placeFloats(st) {
+  const room = st.panel?.parentElement;
+  const keep = st.floats.some((el) => !el.hidden) ? rectsOf(room, RAIL_CLEAR) : [];
   st.floats.forEach((el, k) => {
     const s = st.layout?.stacks[k + 1];
     if (!s || !el.isConnected) return;
@@ -140,9 +179,10 @@ function placeFloats(st) {
     const w = el.offsetWidth;
     const hgt = el.offsetHeight;
     const low = top + EDGE;
-    const high = Math.max(low, foot - hgt - EDGE);
-    el.style.left = Math.round(Math.max(EDGE, Math.min(innerWidth - w - EDGE, s.x * innerWidth))) + "px";
-    el.style.top = Math.round(Math.max(low, Math.min(high, s.y * innerHeight))) + "px";
+    const at = clearSpot({ x: s.x * innerWidth, y: s.y * innerHeight }, { w, h: hgt }, keep,
+      { left: EDGE, top: low, right: innerWidth - EDGE, bottom: Math.max(low + hgt, foot - EDGE) });
+    el.style.left = Math.round(at.x) + "px";
+    el.style.top = Math.round(at.y) + "px";
   });
 }
 
@@ -332,6 +372,8 @@ export function releasePieces(panel) {
   st.bar?.remove();
   for (const el of st.floats) el.remove();
   st.floats = [];
+  st.watch?.disconnect();
+  cancelAnimationFrame(st.frame);
   removeEventListener("resize", st.onResize);
   states.delete(panel);
 }

@@ -79,6 +79,31 @@ export function fitScale() {
   window.addEventListener("orientationchange", set);
 }
 
+/**
+ * In a room the browser does not zoom the page (theme.css: .room touch-action). If it is zoomed anyway
+ * (zoomed on home, then a room opened; a phone zooming to a small field), the page says so on <html>
+ * and every touch in the room may zoom it back out, until it is whole again: a zoomed whiteboard hid
+ * its bars and kept every touch (the owner, 3 December: "그 방은 망했어… 걍 이미지 확대축소같이").
+ */
+export function guardZoom() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  let zoomed = false;
+  const check = () => {
+    zoomed = vv.scale > 1.02;
+    if (root.classList.contains("browser-zoomed") !== zoomed) root.classList.toggle("browser-zoomed", zoomed);
+  };
+  vv.addEventListener("resize", check);
+  check();
+  // While zoomed, two fingers are the browser's (to zoom back out): the room's own pinches (board,
+  // timeline, writing) do not take them, so nothing stops the browser.
+  const yield2 = (e) => {
+    if (zoomed && e.touches.length >= 2) e.stopImmediatePropagation();
+  };
+  document.addEventListener("touchstart", yield2, { capture: true, passive: true });
+  document.addEventListener("touchmove", yield2, { capture: true, passive: true });
+}
+
 export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ---- your own colour and text size ---------------------------------------------------

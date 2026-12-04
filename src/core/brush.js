@@ -370,17 +370,33 @@ export class LazyBrush {
   }
 }
 
+/** 스케치's reach stops growing here (stroke units: about 144 px on a page at its own size). */
+export const SKETCH_REACH_MAX = 900;
+/** And each point of the line is joined to at most this many earlier points. */
+export const SKETCH_PER_POINT = 16;
+
 /**
  * 스케치: besides the line itself, faint strokes join each point to the earlier points near it, the
  * nearer the likelier, as Harmony's sketchy brush (Mr.doob) does in Klecks (bitbof, MIT License).
  * The chance for each pair of points comes from the stroke's seed, so every device draws the same
- * strokes, and those of a line still being drawn stay as it grows. Returns [x1, y1, x2, y2, …].
+ * strokes, and those of a line still being drawn stay as it grows (a point's strokes depend only on
+ * the points before it). Returns [x1, y1, x2, y2, …].
+ *
+ * Bounded at any size (the owner, 3 December: "크기 줄였다가 키웠다가 하더니만 그 방은 망했어"): the reach
+ * grew with the brush, and at the biggest every point of a line was joined to every other, 86,000
+ * thick strokes for one line, seconds for each zoom of the board. Now the reach stops at
+ * SKETCH_REACH_MAX, pairs closer than `inner` (inside the line itself, where no stroke would show) are
+ * skipped, and of the pairs that pass, at most SKETCH_PER_POINT for each point, spread evenly over
+ * them (so the strokes still cross from one pass of the hand to the others).
  */
-export function sketchLines(points, { reach, seed = 0 }) {
+export function sketchLines(points, { reach, seed = 0, inner = 0 }) {
   const out = [];
   if (points.length < 2 || !(reach > 0)) return out;
+  reach = Math.min(reach, SKETCH_REACH_MAX);
   const r2 = reach * reach;
+  const i2 = inner > 0 ? inner * inner : 0;
   const grid = new Map();
+  const pass = [];
   for (let c = 0; c < points.length; c++) {
     const p = points[c];
     const cx = Math.floor(p.x / reach);
@@ -388,15 +404,24 @@ export function sketchLines(points, { reach, seed = 0 }) {
     const near = [];
     for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
       const list = grid.get(gx + "," + gy);
-      if (list) near.push(...list);
+      if (list) for (const e of list) near.push(e);
     }
     near.sort((a, b) => a - b);
+    pass.length = 0;
     for (const e of near) {
       const q = points[e];
       const b = q.x - p.x;
       const a = q.y - p.y;
       const g = b * b + a * a;
-      if (g < r2 && (wobble(c * 3001 + e, seed) + 1) / 2 > g / r2) out.push(p.x + b * 0.3, p.y + a * 0.3, q.x - b * 0.3, q.y - a * 0.3);
+      if (g < r2 && g >= i2 && (wobble(c * 3001 + e, seed) + 1) / 2 > g / r2) pass.push(e);
+    }
+    const n = Math.min(pass.length, SKETCH_PER_POINT);
+    for (let j = 0; j < n; j++) {
+      const e = pass[n === pass.length ? j : Math.floor((j * pass.length) / n)];
+      const q = points[e];
+      const b = q.x - p.x;
+      const a = q.y - p.y;
+      out.push(p.x + b * 0.3, p.y + a * 0.3, q.x - b * 0.3, q.y - a * 0.3);
     }
     const k = cx + "," + cy;
     if (!grid.has(k)) grid.set(k, []);

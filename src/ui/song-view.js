@@ -8,7 +8,7 @@
 // the time bar or an empty spot to move the playhead. Two fingers zoom.
 
 import { h, icon } from "./dom.js";
-import { watchFingers } from "./fingers.js";
+import { watchFingers, touchesOn } from "./fingers.js";
 import { solfege } from "../audio/notes.js";
 import { fromBase64, PEAKS_PER_SECOND } from "../audio/peaks.js";
 import { beatMs } from "../core/beat.js";
@@ -536,17 +536,20 @@ export class Timeline {
     // Two fingers: spreading sideways zooms time, spreading up and down makes rows taller.
     let pinch = null;
     const spread = (t) => ({ x: Math.abs(t[0].clientX - t[1].clientX), y: Math.abs(t[0].clientY - t[1].clientY) });
+    // Only the fingers that began on the timeline count (one resting on a bar or the side panel is not one).
     this.el.addEventListener("touchstart", (e) => {
-      if (e.touches.length === 2) pinch = { ...spread(e.touches), pps: this.pps, rows: this.rowScale, at: this.msAt((e.touches[0].clientX + e.touches[1].clientX) / 2) };
+      const t = touchesOn(this.el, e);
+      if (t.length === 2) pinch = { ...spread(t), pps: this.pps, rows: this.rowScale, at: this.msAt((t[0].clientX + t[1].clientX) / 2) };
     }, { passive: true });
     this.el.addEventListener("touchmove", (e) => {
-      if (!pinch || e.touches.length !== 2) return;
+      const t = pinch ? touchesOn(this.el, e) : null;
+      if (!pinch || t.length !== 2) return;
       e.preventDefault();
-      const now = spread(e.touches);
+      const now = spread(t);
       if (pinch.y > 40) this.rowScale = Math.min(2.6, Math.max(0.7, pinch.rows * (now.y / pinch.y)));
       this.setZoom(pinch.x > 40 ? pinch.pps * (now.x / pinch.x) : this.pps, pinch.at);
     }, { passive: false });
-    this.el.addEventListener("touchend", (e) => { if (e.touches.length < 2) pinch = null; });
+    this.el.addEventListener("touchend", (e) => { if (touchesOn(this.el, e).length < 2) pinch = null; });
 
     // A computer's wheel zooms time where the pointer is; Shift+wheel moves sideways,
     // Alt+wheel makes rows taller. Sideways swipes on a touchpad scroll as usual.

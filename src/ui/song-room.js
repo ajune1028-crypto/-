@@ -37,7 +37,7 @@ import { soundTitle } from "./names.js";
 import { buzz } from "./chime.js";
 import { shareTake, takeSound } from "./share-take.js";
 import { reachableRooms, meIn } from "./room-actions.js";
-import { KEEP_RATE, soundPickers, waysIn as soundWays, pickerHelp as noChooserHelp, micRefused, isApple } from "./sound-in.js";
+import { KEEP_RATE, soundPickers, waysIn as soundWays, pickerHelp as noChooserHelp, micRefused, micReason, importLabel, importHelp, isApple } from "./sound-in.js";
 import { shareInHint } from "./share-in.js";
 import { RoomSession } from "../sync/session.js";
 import { addItemOps, cardFromClip, keptFields, setItemOps, cardNotes, cardScale } from "../core/board.js";
@@ -142,14 +142,14 @@ export function mountSongRoom(body, app, session, frame) {
   const redoButton = iconButton("redo", "redo", "다시실행", () => step("redo"), "다시하기");
   const speedButton = h("button", { class: "icon-btn speed-btn", id: "speed", type: "button", "aria-label": "재생 빠르기", data: { cap: "빠르기" }, onclick: () => nextSpeed() });
   const toneButton = iconButton("tone", "sun", "피아노 음색", () => setTone(settings().pianoTone === "dark" ? "bright" : "dark"), "음색");
-  // ● with the phone's recorder app (the owner, 26 November: "녹음이 왜 거기서밖에 안 되지? 다른 진짜 녹음
-  // 어플로 들어가서 녹음, 거기도 저장되고 여기로 또 옮겨지고"). The same button as a <label> for the capture
-  // picker, so the tap itself opens the recorder (a picker opened from script is refused on some phones);
-  // the take stays in the recorder app and comes back here as a clip where the playhead is. On an
-  // iPhone or iPad, whose recorder a page may not open, it picks from Files (음성 메모 → 공유 → 파일에 저장).
-  const recordPhone = h("label", { class: "icon-btn rec-btn", id: "record-phone", for: "song-capture", "aria-label": "녹음 (폰 녹음 앱으로)", data: { cap: "녹음" } }, icon("record"));
-  const recordMemo = h("label", { class: "icon-btn rec-btn", id: "record-memo", for: "song-file", "aria-label": "녹음 (음성 메모에서 가져오기)", data: { cap: "녹음" } }, icon("record"));
-  const recordWay = () => getSettings(app.store).recordWith || null; // "app" | "phone" | "memo"
+  // ● with what the phone's recorder app keeps (the owner, 26 November: "다른 진짜 녹음 어플로 들어가서 녹음,
+  // 거기도 저장되고 여기로 또 옮겨지고"; 3 December: "폰 녹음 앱으로 녹음하기 누르면 파일 앱이 뜬다"). No page can
+  // open the recorder and get the take back (sound-in.js), so ● chosen this way says what it does: it opens
+  // the file chooser at once (a <label>: a picker opened from script is refused on some phones), and the
+  // take made in the recorder app (or 음성 메모) comes in as a clip where the playhead is.
+  const recordImport = h("label", { class: "icon-btn rec-btn", id: "record-import", for: "song-file", "aria-label": "녹음 (" + importLabel() + ")", data: { cap: "녹음" } }, icon("record"));
+  // "app" or "import"; ways kept from before (the recorder app, a voice memo) are "import" now.
+  const recordWay = () => { const way = getSettings(app.store).recordWith; return way === "app" ? "app" : way ? "import" : null; };
   const onPhone = () => matchMedia("(pointer: coarse)").matches && (isApple() || /Android/i.test(navigator.userAgent || ""));
   const toolbar = h("div", { class: "toolbar song-tools", id: "song-tools" }, startButton, playButton, recordButton, addButton, undoButton, redoButton, speedButton, toneButton);
   body.after(toolbar);
@@ -406,8 +406,8 @@ export function mountSongRoom(body, app, session, frame) {
     recordButton.classList.toggle("no-mic", !mic.ok);
     recordButton.disabled = readOnly() || (!!busy && !rec && !counting);
     const way = recordWay();
-    const showing = rec || counting || readOnly() || !way || way === "app" ? recordButton : way === "memo" ? recordMemo : recordPhone;
-    for (const b of [recordButton, recordPhone, recordMemo]) if (b !== showing && b.isConnected) b.replaceWith(showing);
+    const showing = rec || counting || readOnly() || !way || way === "app" ? recordButton : recordImport;
+    for (const b of [recordButton, recordImport]) if (b !== showing && b.isConnected) b.replaceWith(showing);
     addButton.disabled = readOnly() || !!busy || !!rec;
     undoButton.disabled = !undo.canUndo || !!rec;
     redoButton.disabled = !undo.canRedo || !!rec;
@@ -654,7 +654,7 @@ export function mountSongRoom(body, app, session, frame) {
 
   // ---- recording ----------------------------------------------------------------
 
-  /** How to record: here at once, the phone's recorder app, or (iPhone, iPad) a voice memo from Files. Remembered. */
+  /** How to record: here at once, or what the phone's recorder app (or 음성 메모) keeps. Remembered. */
   function chooseRecordWay() {
     document.getElementById("record-way")?.remove();
     // One menu at a time: a chosen clip's menu goes first (else a tap on this one would only close that).
@@ -667,12 +667,9 @@ export function mountSongRoom(body, app, session, frame) {
     const menu = h("div", { class: "record-way", id: "record-way", role: "menu", "aria-label": "녹음하는 방법" },
       h("p", { class: "record-way-title", text: "어떻게 녹음할까요?" }),
       h("button", { type: "button", class: "btn quiet", id: "record-way-app", text: "여기서 바로 녹음", onclick: () => { pick("app"); toggleRecord(); } }),
-      apple
-        ? h("label", { class: "btn quiet", id: "record-way-memo", for: "song-file", onclick: () => pick("memo") }, "음성 메모에서 가져오기")
-        : h("label", { class: "btn quiet", id: "record-way-phone", for: "song-capture", onclick: () => pick("phone") }, "폰 녹음 앱으로"),
-      h("p", { class: "help small", text: apple
-        ? "아이폰·아이패드는 웹에서 음성 메모 앱을 바로 열 수 없어요(애플이 막아 둠). 음성 메모에서 녹음 → 공유 → '파일에 저장' 한 뒤 여기서 골라요."
-        : "녹음 앱으로 녹음하면 녹음은 그 앱에도 남고, 마치면 지금 자리에 들어와요." }),
+      !mic.ok && h("p", { class: "help small warn", id: "record-way-mic", text: micReason(mic.reason) }),
+      h("label", { class: "btn quiet", id: "record-way-import", for: "song-file", onclick: () => pick("import") }, importLabel()),
+      h("p", { class: "help small", text: importHelp() + " 고른 녹음은 지금 자리에 들어와요." }),
       ...(apple || !shareInHint() ? [] : [h("p", { class: "help small", id: "record-way-share", text: shareInHint() })]),
       h("p", { class: "help small", text: "고른 대로 기억해요. ● 를 꾹 누르면 다시 골라요." }));
     body.append(menu);
@@ -685,7 +682,7 @@ export function mountSongRoom(body, app, session, frame) {
   }
   // 꾹 (half a second) on ●: choose again. The tap that follows is not a recording.
   let recHold = null;
-  for (const b of [recordButton, recordPhone, recordMemo]) {
+  for (const b of [recordButton, recordImport]) {
     b.addEventListener("pointerdown", (e) => {
       if (rec || busy || readOnly()) return;
       clearTimeout(recHold?.timer);
@@ -731,7 +728,7 @@ export function mountSongRoom(body, app, session, frame) {
       drawButtons();
       // Not allowed: one tap brings the browser's own question back; anything else, the other ways in.
       if (err?.name === "NotAllowedError" || err?.name === "SecurityError") return void micRefused({ app, root, err, retry: () => toggleRecord() });
-      toast(root, micProblem(err) + " 폰 녹음 앱으로도 넣을 수 있어요.", 4200);
+      toast(root, micProblem(err) + " 녹음 앱·파일에서 가져올 수도 있어요.", 4200);
       return void openAddSheet();
     }
     busy = null;

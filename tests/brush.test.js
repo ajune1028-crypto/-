@@ -188,6 +188,31 @@ test("스케치 (Klecks' sketchy brush): near points of the line are joined by f
   assert.deepEqual(sketchLines(points.slice(0, 1), { reach: 280, seed: 1 }), [], "one point: nothing to join");
 });
 
+// The owner (3 December): "무슨 브러쉬로 크기 줄였다가 키웠다가 하더니만 그 방은 망했어… 안 움직이고". 스케치 at the
+// biggest size joined every point of a line to every other (its reach grew with the size): 86,000 thick
+// strokes for one line, 45 seconds to draw it and seconds for each zoom of the board after.
+test("스케치 at any size joins a bounded number of near points: at most a few for each point of the line, none hidden inside the line itself, within a reach that stops growing", async () => {
+  const { strokePoints, sketchLines, SKETCH_REACH_MAX, SKETCH_PER_POINT } = await import("../src/core/brush.js");
+  const pts = [];
+  for (let i = 0; i <= 200; i++) pts.push(Math.round(500 + i * 37), Math.round(1250 + Math.sin(i / 3) * 190), 50);
+  const points = strokePoints(pts, { streamline: 0.35 });
+  for (const px of [4, 12, 40]) {
+    const size = px * 6.25;
+    const seg = sketchLines(points, { reach: size * 9, seed: 7, inner: size * 0.55 });
+    assert.ok(seg.length / 4 <= points.length * SKETCH_PER_POINT, `px ${px}: ${seg.length / 4} strokes for ${points.length} points`);
+    for (let i = 0; i < seg.length; i += 4) {
+      const d = Math.hypot(seg[i + 2] - seg[i], seg[i + 3] - seg[i + 1]) / 0.4;
+      assert.ok(d <= SKETCH_REACH_MAX + 1e-6, "joins only points within the reach: " + d);
+      assert.ok(d >= size * 0.55 - 1e-6, "none inside the line itself: " + d);
+    }
+    assert.ok(seg.length > 0, "the web is there at px " + px);
+  }
+  // It takes little time, even for the biggest.
+  const t0 = performance.now();
+  sketchLines(points, { reach: 40 * 6.25 * 9, seed: 7, inner: 40 * 6.25 * 0.55 });
+  assert.ok(performance.now() - t0 < 60, "quick: " + (performance.now() - t0));
+});
+
 test("크레용 (Easy-Brush's dynamics): each mark's size, slant, roundness, place and strength vary within bounds, the same every time", async () => {
   const { strokePoints, dabs, crayonMarks } = await import("../src/core/brush.js");
   const pts = [];

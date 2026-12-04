@@ -3,7 +3,7 @@
 import { h, icon, iconButton, mount, toast, openSheet, flashHint, nextFrame, closeOnOutside } from "./dom.js";
 import { shrinkPhoto } from "./photo.js";
 import { watchPickers } from "./picker-watch.js";
-import { watchFingers, watchFingerTaps, toggleBare } from "./fingers.js";
+import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { onThemeChange, reducedMotion } from "./theme.js";
 import { SheetEditor } from "./editor.js";
 import { UndoStack } from "../core/undo.js";
@@ -176,20 +176,25 @@ export function mountTextRoom(body, app, session) {
   let pinch = null;
   const spread = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const middle = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
-  const onTouchStart = (e) => { if (e.touches.length === 2) pinch = { d: spread(e.touches), z: pageZoom, m: middle(e.touches) }; };
+  // Only the fingers that began on the page count (a finger held on the size bar is not one: touchesOn).
+  const onTouchStart = (e) => {
+    const t = touchesOn(body, e);
+    if (t.length === 2) pinch = { d: spread(t), z: pageZoom, m: middle(t) };
+  };
   const onTouchMove = (e) => {
-    if (!pinch || e.touches.length !== 2) return;
+    const t = pinch ? touchesOn(body, e) : null;
+    if (!pinch || t.length !== 2) return;
     e.preventDefault();
-    const m = middle(e.touches);
+    const m = middle(t);
     // Two fingers held for 스포이트 read the colour as they go: the page stays (a zoom after starts here).
-    if (pickingNow()) return void (pinch = { d: spread(e.touches), z: pageZoom, m });
-    setPageZoom(pinch.z * (spread(e.touches) / pinch.d), m[0], m[1]);
+    if (pickingNow()) return void (pinch = { d: spread(t), z: pageZoom, m });
+    setPageZoom(pinch.z * (spread(t) / pinch.d), m[0], m[1]);
     body.scrollLeft -= m[0] - pinch.m[0];
     body.scrollTop -= m[1] - pinch.m[1];
     pinch.m = m;
     repaintSoon();
   };
-  const onTouchEnd = (e) => { if (e.touches.length < 2) pinch = null; };
+  const onTouchEnd = (e) => { if (touchesOn(body, e).length < 2) pinch = null; };
   const onWheel = (e) => {
     if (!e.ctrlKey) return;
     e.preventDefault();

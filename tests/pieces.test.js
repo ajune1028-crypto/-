@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PIECES, defaultLayout, wholeLayout, putPiece, putStack, turnStack } from "../src/core/pieces.js";
+import { PIECES, defaultLayout, wholeLayout, putPiece, putStack, turnStack, clearSpot } from "../src/core/pieces.js";
 
 // The owner (27 November): "그 바… 기능마다 있는거 따로 분리할 수 있게… 끝부분에꺼가 좀 튀어나오는데 그거 꾹
 // 누르면… 각자거를 빼서 어디다가 눌 수도 있고. 다시 조립할 수도… 분리된거는 아래에 조그마낫게 뭐가 튀어나오고…
@@ -84,4 +84,24 @@ test("a whole stack moves, joins another, or leaves the dock; a float turns a qu
   assert.equal(l.stacks[0].dock, true);
   assert.deepEqual(l.stacks[0].pieces, []);
   assert.ok(l.stacks.some((s) => !s.dock && s.x === 0.3 && s.pieces.includes("tools")));
+});
+
+test("clearSpot: a float wanted over a room's own tools stands at the nearest spot beside them, inside the screen", () => {
+  const bounds = { left: 8, top: 120, right: 382, bottom: 760 };
+  const tools = [{ left: 331, top: 130, right: 374, bottom: 172 }, { left: 331, top: 178, right: 374, bottom: 220 }, { left: 331, top: 226, right: 374, bottom: 268 }];
+  const size = { w: 36, h: 175 };
+  // Nothing in the way: where it was wanted.
+  assert.deepEqual(clearSpot({ x: 150, y: 300 }, size, tools, bounds), { x: 150, y: 300 });
+  // Over the tools: moved off them, to the nearer side (left of them, as the right is the screen's edge).
+  const at = clearSpot({ x: 340, y: 150 }, size, tools, bounds);
+  const covers = (p) => tools.some((k) => p.x < k.right && p.x + size.w > k.left && p.y < k.bottom && p.y + size.h > k.top);
+  assert.ok(!covers(at), "covers no tool: " + JSON.stringify(at));
+  assert.ok(at.x >= bounds.left && at.x + size.w <= bounds.right && at.y >= bounds.top && at.y + size.h <= bounds.bottom, "inside the screen");
+  assert.ok(Math.hypot(at.x - 340, at.y - 150) < 60, "near where it was wanted: " + JSON.stringify(at));
+  // Wanted past the screen's edge: kept inside first.
+  const edge = clearSpot({ x: 500, y: 600 }, size, [], bounds);
+  assert.deepEqual(edge, { x: bounds.right - size.w, y: bounds.bottom - size.h });
+  // No free spot at all: where it was wanted (inside the screen).
+  const full = [{ left: 0, top: 0, right: 400, bottom: 800 }];
+  assert.deepEqual(clearSpot({ x: 100, y: 200 }, size, full, bounds), { x: 100, y: 200 });
 });

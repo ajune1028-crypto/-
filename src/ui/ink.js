@@ -217,6 +217,9 @@ export function paintLayers(g, layers, w, hgt, at, colour = fixedInk) {
   }
 }
 
+/** After the last move of a board's view, its lines are drawn again sharp this long after. */
+const VIEW_REST_MS = 140;
+
 export function paintStroke(g, pts, color, px, brush, shaped = false, alpha = 1, inside = false) {
   if (!pts || pts.length < 3) return;
   const base = brushLook(brush);
@@ -253,11 +256,12 @@ export function paintStroke(g, pts, color, px, brush, shaped = false, alpha = 1,
     g.globalAlpha = look.alpha;
     g.fillStyle = ink;
     fillOutline(g, poly);
-    const seg = sketchLines(points, { reach: size * 9, seed: (pts[0] * 31 + pts[1]) | 0 });
+    const seg = sketchLines(points, { reach: size * 9, seed: (pts[0] * 31 + pts[1]) | 0, inner: size * 0.55 });
     if (seg.length) {
       g.globalAlpha = 0.22 * alpha;
       g.strokeStyle = ink;
-      g.lineWidth = Math.max(size * 0.25, 2);
+      // Fine at any size: a big brush's web of 10 px strokes was a smear that took seconds to draw.
+      g.lineWidth = Math.min(Math.max(size * 0.25, 2), 24);
       g.lineCap = "round";
       g.beginPath();
       for (let i = 0; i < seg.length; i += 4) {
@@ -978,10 +982,25 @@ export class InkLayer {
     const t = g.getTransform();
     const ink = this.ink();
     const version = ink.version;
-    const key = [w, hgt, t.a, t.b, t.c, t.d, t.e, t.f, shift ? `${shift.dx},${shift.dy},${shift.ids.size}` : "", currentTheme()].join("|");
+    const scene = [w, hgt, shift ? `${shift.dx},${shift.dy},${shift.ids.size}` : "", currentTheme()].join("|");
+    const key = [scene, t.a, t.b, t.c, t.d, t.e, t.f].join("|");
     // The picture belongs to one drawing (a layer can be pointed at another one: 애니메이션 방's frames).
     const kept = this.kept;
-    if (!kept || kept.key !== key || kept.doc !== ink || kept.version !== version) {
+    // Only the view moved (a pinch, a pan, a wheel on a board): the picture already made is shown moved
+    // and scaled at once, and made again, sharp, once the view rests. Every line of a big board drawn
+    // again at each step of a pinch held the page for seconds (the owner, 3 December: "크기 줄였다가
+    // 키웠다가 하더니만 그 방은 망했어… 안 움직이고").
+    const moved = !!this.view && !!kept && kept.scene === scene && kept.doc === ink && kept.version === version && kept.key !== key && !this.resting;
+    this.resting = false;
+    if (moved) {
+      clearTimeout(this.restTimer);
+      this.restTimer = setTimeout(() => {
+        this.restTimer = null;
+        this.resting = true;
+        this.render();
+      }, VIEW_REST_MS);
+    }
+    if (!moved && (!kept || kept.key !== key || kept.doc !== ink || kept.version !== version)) {
       const strokes = ink.strokes();
       const last = strokes[strokes.length - 1];
       // One line added on top of what the picture already holds (the line just drawn, or a friend's
@@ -1002,16 +1021,17 @@ export class InkLayer {
           const pts = shift && shift.ids.has(s.id) ? s.pts.map((v, i) => (i % 3 === 0 ? v + shift.dx : i % 3 === 1 ? v + shift.dy : v)) : s.pts;
           this.paint(pg, pts, s.c, widthOf(s), brushOf(s), !!s.q, opacityOf(s), !!s.a);
         }
-        this.kept = { key, version, canvas: pic, doc: ink, t, count: strokes.length, lastId: last?.id ?? null };
+        this.kept = { key, scene, version, canvas: pic, doc: ink, t, count: strokes.length, lastId: last?.id ?? null };
       }
     }
     const live = this.live;
     // 문지르기 being drawn is the picture itself, smudged further as the finger goes on.
     const wet = live?.pts && live.brush === "smudge" && !live.shapeNow;
     g.save();
-    g.setTransform(1, 0, 0, 1, 0, 0);
+    // While the view moves, the kept picture goes where its lines now are (from its view to this one).
+    g.setTransform(moved ? t.multiply(this.kept.t.inverse()) : new DOMMatrix());
     const st = live?.style || this.styleNow();
-    g.drawImage(wet ? wetPicture(live, this.kept, st.color, this.pxOf(st), st.opacity) : this.kept.canvas, 0, 0);
+    g.drawImage(wet && !moved ? wetPicture(live, this.kept, st.color, this.pxOf(st), st.opacity) : this.kept.canvas, 0, 0);
     g.restore();
     // The line being drawn as it will be kept (the same points), or the shape it became.
     const locked = !!this.inside();
@@ -1417,6 +1437,7 @@ export class InkLayer {
       this.onLasso?.(null);
     }
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.restTimer);
     this.resize.disconnect();
     this.share?.detach(this);
     this.canvas.remove();
@@ -1458,8 +1479,17 @@ function smudgeAlong(g, points, size, look, real, from = 1, upto = Infinity) {
   g.save();
   g.setTransform(1, 0, 0, 1, 0, 0);
   let [fx, fy] = px(marks[from - 1]);
+  const W = g.canvas.width;
+  const H = g.canvas.height;
   for (let i = from; i < end; i++) {
     const [tx, ty] = px(marks[i]);
+    // A dab that lands wholly off the canvas changes nothing on it (a board zoomed far in shows a
+    // little of a big smudge): skipped, the picture the same.
+    if (tx >= W || ty >= H || tx + d <= 0 || ty + d <= 0) {
+      fx = tx;
+      fy = ty;
+      continue;
+    }
     // The patch under where the finger was, softened to a round dab.
     sg.globalCompositeOperation = "source-over";
     sg.clearRect(0, 0, d, d);
