@@ -6,7 +6,7 @@ import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory } from "./roo
 import { displaySettings, diagnostics } from "./room-shell.js";
 import { rememberRoom, forgetRoom } from "../identity.js";
 import { validPreview } from "../core/preview.js";
-import { boardLayout, moveSpot, sizeSpot, tileLook, keptSpots, MAX_ROWS } from "../core/home-board.js";
+import { boardLayout, moveSpot, resizeSpot, pullEdges, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
 import { inkColor } from "./ink.js";
 import { RoomSession } from "../sync/session.js";
 import { newRoomId, newMemberId, makeVerifier, validPin, createRoomOps } from "../core/room.js";
@@ -199,16 +199,22 @@ export function showHome(app) {
     const cols = Number(el.dataset.cols) || 3;
     return { el, cols, layout: boardLayout(ids, savedSpots(), cols) };
   }
-  /** The cell of a half's board under (x, y), or null off it. */
-  function cellAt(board, x, y) {
+  /** A half's board's cells as they stand on screen: a column's width, a row's height and the gaps. */
+  function boardMetrics(board) {
     const r = board.el.getBoundingClientRect();
-    if (x < r.left || x > r.right || y < r.top - 8 || y > r.bottom + 4 * remPx()) return null;
     const style = getComputedStyle(board.el);
     const gap = parseFloat(style.columnGap) || 0;
     const colW = (r.width - gap * (board.cols - 1)) / board.cols;
     const rowH = parseFloat(style.gridAutoRows) || 4.4 * remPx();
     const rowGap = parseFloat(style.rowGap) || 0;
-    return { x: Math.floor((x - r.left) / (colW + gap)), y: Math.floor((y - r.top) / (rowH + rowGap)), colW, rowH, gap, rowGap };
+    return { r, colW, rowH, gap, rowGap };
+  }
+  /** The cell of a half's board under (x, y), or null off it. */
+  function cellAt(board, x, y) {
+    const m = boardMetrics(board);
+    const { r } = m;
+    if (x < r.left || x > r.right || y < r.top - 8 || y > r.bottom + 4 * remPx()) return null;
+    return { x: Math.floor((x - r.left) / (m.colW + m.gap)), y: Math.floor((y - r.top) / (m.rowH + m.rowGap)), ...m };
   }
 
   function roomRow(room, when, mine = false, spot = null) {
@@ -443,92 +449,107 @@ export function showHome(app) {
       roomMenu(room);
     });
     const cell = h("div", { class: "room-cell", data: { room: room.id } }, row, star);
-    if (spot) placeCell(cell, spot);
+    if (spot) placeCell(cell, spot, { layer: spot.layer, piled: spot.piled });
     return cell;
   }
 
-  /** A room's cell on a board: its spot and the look its size gives (one column an icon, one row a line). */
-  function placeCell(cell, spot) {
+  /**
+   * A room's cell on a board: its spot and the look its size gives (one cell an icon, one column a tall
+   * card, one row a line). Rooms may lie on one another (3 December): `layer` is its place from back to
+   * front (the smaller in front, core/home-board.js paintOrder), and one lying on another is solid (glass
+   * on glass, the words underneath showed through).
+   */
+  function placeCell(cell, spot, { layer = null, piled = null } = {}) {
     const look = tileLook(spot);
     Object.assign(cell.dataset, { x: String(spot.x), y: String(spot.y), w: String(spot.w), h: String(spot.h), look });
     cell.style.gridColumn = `${spot.x + 1} / span ${spot.w}`;
     cell.style.gridRow = `${spot.y + 1} / span ${spot.h}`;
-    // Rooms may lie on one another (3 December): the last put on top, and solid (glass on glass, the words
-    // underneath showed through).
-    cell.style.zIndex = spot.z ? String(spot.z) : "";
-    cell.classList.toggle("piled", !!spot.z);
-    cell.classList.remove("tile-icon", "tile-line", "tile-card");
+    if (layer != null) cell.style.zIndex = String(layer);
+    if (piled != null) cell.classList.toggle("piled", piled);
+    cell.classList.remove("tile-icon", "tile-tall", "tile-line", "tile-card");
     cell.classList.add("tile-" + look);
   }
 
   /**
-   * Held still on a board and let go (the planet waits for a house): a grip at the room's corner, as 햇살's
-   * window has, draws it bigger or smaller cell by cell; one column wide it is an icon with its name
-   * below. A press anywhere else puts the grip away.
+   * Held still on a board and let go (the planet waits for a house): a frame of my colour round the room
+   * with a handle on each side and corner (the owner, 3 December: "그 모든 방향에서 꾹 누르면 우선 그 크기 바꿀
+   * 수 있게"). Whichever is drawn, those sides follow the finger cell by cell and the sides across stay
+   * (core/home-board.js pullEdges); one cell is an icon, one column taller a tall card. The frame reaches
+   * a little past the room and is cut in three each way, its eight outer parts the handles, so even a
+   * one-cell room's are far enough apart for a finger; its middle is the room's own (a tap opens it, a
+   * hold lifts it). A press anywhere but a handle puts the frame away.
    */
+  const PULLS = ["tl", "t", "tr", "l", "r", "bl", "b", "br"];
   function offerSize(cell, side, closePlanet = () => {}) {
-    document.querySelectorAll(".tile-grip").forEach((g) => g.remove());
+    document.querySelectorAll(".tile-frame").forEach((g) => g.remove());
     const board = boardOfHalf(side);
     const spot = board?.layout.get(cell.dataset.room);
     if (!spot) return;
-    // Above everything (the planet waiting for a house catches every other press), at the room's corner.
-    const grip = h("span", { class: "tile-grip", role: "separator", "aria-label": "크기 바꾸기 (끌어서)" });
-    const look = cell.dataset.look;
+    // Above everything (the planet waiting for a house catches every other press), round the room.
+    const frame = h("div", { class: "tile-frame", data: { room: cell.dataset.room } },
+      PULLS.map((pull) => h("span", { class: "tile-grip", role: "separator", data: { pull }, "aria-label": "크기 바꾸기 (끌어서)" })));
     const at = () => {
       const r = cell.getBoundingClientRect();
-      grip.style.left = r.right + "px";
-      grip.style.top = r.bottom + "px";
-      grip.dataset.look = cell.dataset.look;
+      const margin = 0.8 * remPx();
+      const w = r.width + 2 * margin;
+      const hgt = r.height + 2 * margin;
+      Object.assign(frame.style, { left: r.left - margin + "px", top: r.top - margin + "px", width: w + "px", height: hgt + "px" });
+      // Each handle a third of the frame, but never less than a fingertip nor more than it needs.
+      frame.style.setProperty("--a", Math.min(2.9 * remPx(), Math.max(1.7 * remPx(), w / 3)) + "px");
+      frame.style.setProperty("--b", Math.min(2.9 * remPx(), Math.max(1.7 * remPx(), hgt / 3)) + "px");
+      frame.dataset.look = cell.dataset.look;
     };
     at();
-    grip.dataset.look = look;
-    document.body.append(grip);
+    document.body.append(frame);
     cell.classList.add("sizing-ready");
     const scroller = cell.closest(".half-scroll");
     let drag = null;
     const away = (e) => {
-      if (grip.contains(e.target) || drag) return;
+      if (drag || frame.contains(e.target)) return;
       done();
     };
     function done() {
       document.removeEventListener("pointerdown", away, true);
       scroller?.removeEventListener("scroll", done);
-      grip.remove();
+      frame.remove();
       cell.classList.remove("sizing-ready", "sizing");
     }
     setTimeout(() => document.addEventListener("pointerdown", away, true), 0);
     scroller?.addEventListener("scroll", done);
-    grip.addEventListener("pointerdown", (e) => {
+    frame.addEventListener("pointerdown", (e) => {
+      const grip = e.target.closest?.(".tile-grip");
+      if (!grip || drag) return;
       e.stopPropagation();
       e.preventDefault();
       try { grip.setPointerCapture(e.pointerId); } catch { /* fine */ }
-      const r = cell.getBoundingClientRect();
-      drag = { id: e.pointerId, left: r.left, top: r.top, size: { w: spot.w, h: spot.h } };
+      const pull = grip.dataset.pull;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, edges: { l: pull.includes("l"), r: pull.includes("r"), t: pull.includes("t"), b: pull.includes("b") }, to: { x: spot.x, y: spot.y, w: spot.w, h: spot.h } };
+      frame.dataset.pulling = pull;
       cell.classList.add("sizing");
+      // Above the others while it is drawn, so its whole size shows.
+      cell.style.zIndex = "999";
       closePlanet();
     });
-    grip.addEventListener("pointermove", (e) => {
+    frame.addEventListener("pointermove", (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      const c = cellAt(board, e.clientX, e.clientY);
-      if (!c) return;
-      const w = Math.max(1, Math.min(board.cols - spot.x, Math.round((e.clientX - drag.left + c.gap) / (c.colW + c.gap))));
-      const hgt = Math.max(1, Math.min(MAX_ROWS, Math.round((e.clientY - drag.top + c.rowGap) / (c.rowH + c.rowGap))));
-      if (w === drag.size.w && hgt === drag.size.h) return;
-      drag.size = { w, h: hgt };
-      placeCell(cell, { ...spot, w, h: hgt });
+      const m = boardMetrics(board);
+      const to = pullEdges(spot, drag.edges, (e.clientX - drag.x) / (m.colW + m.gap), (e.clientY - drag.y) / (m.rowH + m.rowGap), board.cols);
+      if (to.x === drag.to.x && to.y === drag.to.y && to.w === drag.to.w && to.h === drag.to.h) return;
+      drag.to = to;
+      placeCell(cell, { ...spot, ...to });
       at();
       buzz(app, 4);
     });
     const lift = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      const size = drag.size;
+      const to = drag.to;
       drag = null;
       done();
-      keepSpots(sizeSpot(board.layout, cell.dataset.room, size.w, size.h, board.cols));
+      keepSpots(resizeSpot(board.layout, cell.dataset.room, to, board.cols));
       draw();
     };
-    grip.addEventListener("pointerup", lift);
-    grip.addEventListener("pointercancel", lift);
+    frame.addEventListener("pointerup", lift);
+    frame.addEventListener("pointercancel", lift);
   }
 
   /** 햇살's house under (x, y), or the nearest one within 18 px of it; the window itself when it asks for a house. */
@@ -809,12 +830,21 @@ export function showHome(app) {
       h("button", { class: "add", id: "add-" + side, type: "button", "aria-label": title + " 방 만들기", onclick: () => chooseKind(side) }, icon("plus")));
   }
 
-  /** A half's rooms as a board of cells, each where it was put (new ones in the first free places). */
+  /**
+   * A half's rooms as a board of cells, each where it was put (new ones in the first free places), drawn
+   * from back to front: the smaller in front (the owner, 3 December: "작은 게 우선시해서 앞으로 보이게끔").
+   */
   function boardFor(side, rooms) {
     const cols = boardCols(side);
     const layout = boardLayout(rooms.map((r) => r.id), savedSpots(), cols);
+    const layers = paintOrder(layout);
+    const all = [...layout];
+    const piled = (id, s) => all.some(([k, o]) => k !== id && overlaps(s, o));
     return h("div", { class: "home-board", data: { side, cols: String(cols) }, style: { "--cols": String(cols) } },
-      rooms.map((r) => roomRow(r, r.local ? "이 기기만" : whenLabel(r.at), true, layout.get(r.id))));
+      rooms.map((r) => {
+        const s = layout.get(r.id);
+        return roomRow(r, r.local ? "이 기기만" : whenLabel(r.at), true, { ...s, layer: layers.get(r.id), piled: piled(r.id, s) });
+      }));
   }
 
   function draw() {

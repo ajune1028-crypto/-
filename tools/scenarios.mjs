@@ -8643,13 +8643,14 @@ scenario("home 보드: rooms stand where I put them on a board of cells - held a
   const zs = await page.eval(`["boardaaaaaaa", "boardbbbbbbb"].map((id) => Number(getComputedStyle(document.querySelector('.room-cell[data-room="' + id + '"]')).zIndex) || 0)`);
   assert.ok(zs[1] > zs[0], "the one put last lies on top: " + zs);
   await page.shot(out("home-board-overlap.png"));
-  // Held still and let go: a grip at its corner; drawn in to one column, it is an icon, its name below.
+  // Held still and let go: a frame with handles; its bottom right corner drawn in to one column, it is an
+  // icon, its name below.
   const b = await spot("boardbbbbbbb");
   await page.touch("start", [[b.cx, b.cy]]);
   await pause(650);
   await page.touch("end");
-  await page.waitFor(q(".tile-grip"), 1500);
-  const grip = await page.eval(`(() => { const r = document.querySelector(".tile-grip").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.waitFor(q('.tile-grip[data-pull="br"]'), 1500);
+  const grip = await page.eval(`(() => { const r = document.querySelector('.tile-grip[data-pull="br"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
   assert.ok(Math.abs(grip[0] - b.r) < 30 && Math.abs(grip[1] - b.b) < 30, "the grip at its corner: " + JSON.stringify({ grip, b }));
   await page.touch("start", [grip]);
   for (let i = 1; i <= 10; i++) await page.touch("move", [[grip[0] - (i * (b.r - b.l) * 0.72) / 10, grip[1] - (i * (b.b - b.t) * 0.5) / 10]]);
@@ -8671,6 +8672,82 @@ scenario("home 보드: rooms stand where I put them on a board of cells - held a
   await page.waitFor(`!document.querySelector(".home-board") && document.querySelectorAll(".half.daily .rooms .room-cell").length === 2`);
 });
 
+// The owner (3 December): "보드 모드에서 작은 게 이미 있는 곳에는 큰 게 안 들어가고… 작은 게 우선시해서 앞으로
+// 보이게끔 해 줘, 완전 다 가릴 때는", "그 모든 방향에서 꾹 누르면 우선 그 크기 바꿀 수 있게", "작은 거를 아래로 크게
+// 하였을 때… 그렇게 인식만 되고 그런 모양으로 안 바뀜".
+scenario("home 보드: a big room laid on a small one stands there and the small one shows in front (pressed, it opens); eight handles draw any side, left and up too; one column drawn down becomes a tall card, its name on top and its look below", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await page.eval(`(() => { const now = Date.now(); const s = window.__app.store;
+    s.set("rooms", [
+      { id: "smallsmallsm", kind: "daily-text", name: "작은 방", memberId: "m1", at: now - 1000, local: true },
+      { id: "bigbigbigbig", kind: "daily-text", name: "큰 방", memberId: "m1", at: now - 2000, local: true },
+      { id: "talltalltall", kind: "daily-text", name: "세로 방", memberId: "m1", at: now - 3000, local: true },
+    ]);
+    s.set("settings", { ...(s.get("settings", {}) || {}), roomView: "board" });
+    s.set("homeBoard", { smallsmallsm: [0, 0, 1, 1, 1], bigbigbigbig: [0, 2, 2, 2], talltalltall: [1, 5, 1, 1] });
+    setTimeout(() => location.reload(), 50); return true; })()`);
+  await pause(400);
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".half.daily .home-board > .room-cell").length === 3`);
+  const spot = (id) => page.eval(`(() => { const c = document.querySelector('.room-cell[data-room="${id}"]'); const r = c.getBoundingClientRect(); return { x: +c.dataset.x, y: +c.dataset.y, w: +c.dataset.w, h: +c.dataset.h, look: c.dataset.look, z: Number(getComputedStyle(c).zIndex) || 0, cx: r.left + r.width / 2, cy: r.top + r.height / 2, l: r.left, t: r.top, r: r.right, b: r.bottom }; })()`);
+  const small = await spot("smallsmallsm");
+  const big = await spot("bigbigbigbig");
+  // The big one held and laid on the small one's place: it stands there.
+  await page.front();
+  await page.touch("start", [[big.cx, big.cy]]);
+  await pause(650);
+  const grab = [big.cx - (big.cx - big.l) * 0.5, big.cy - (big.cy - big.t) * 0.5];
+  for (let i = 1; i <= 10; i++) await page.touch("move", [[big.cx + ((small.cx - grab[0]) * i) / 10, big.cy + ((small.cy - grab[1]) * i) / 10]]);
+  await page.waitFor(q(".half.daily .board-spot"), 1500);
+  await page.touch("end");
+  await page.waitFor(`document.querySelector('.room-cell[data-room="bigbigbigbig"]')?.dataset.y === "0"`, 2000);
+  const laid = { s: await spot("smallsmallsm"), g: await spot("bigbigbigbig") };
+  assert.deepEqual([laid.g.x, laid.g.y, laid.g.w, laid.g.h], [0, 0, 2, 2], "the big one where it was laid");
+  assert.deepEqual([laid.s.x, laid.s.y, laid.s.w, laid.s.h], [0, 0, 1, 1], "the small one stays");
+  assert.ok(laid.s.z > laid.g.z, "the small one in front: " + JSON.stringify(laid));
+  assert.ok(await page.eval(`document.querySelector('.room-cell[data-room="smallsmallsm"]').classList.contains("piled")`), "solid, so the big one's words do not show through it");
+  await page.shot(out("home-board-small-in-front.png"));
+  // Pressed, the small one opens (nothing lies over it).
+  await click(page, '.room-cell[data-room="smallsmallsm"] .room-row');
+  await page.waitFor(q("#back"), 5000);
+  await click(page, "#back");
+  await page.waitFor(`document.querySelectorAll(".half.daily .home-board > .room-cell").length === 3`, 5000);
+  // Held still and let go: a frame with eight handles round it.
+  const sizeBy = async (id, pull, dx, dy) => {
+    const at = await spot(id);
+    await page.touch("start", [[at.cx, at.cy]]);
+    await pause(650);
+    await page.touch("end");
+    await page.waitFor(`document.querySelectorAll(".tile-frame .tile-grip").length === 8`, 1500);
+    const g = await page.eval(`(() => { const r = document.querySelector('.tile-grip[data-pull="${pull}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await page.touch("start", [g]);
+    for (let i = 1; i <= 8; i++) await page.touch("move", [[g[0] + (dx * i) / 8, g[1] + (dy * i) / 8]]);
+    await page.touch("end");
+    await page.waitFor(`!document.querySelector(".tile-frame")`, 1500);
+  };
+  const cellW = laid.g.r - laid.g.l; // two columns and the gap between
+  const rowStep = (laid.g.b - laid.g.t + 8) / 2;
+  // One column drawn down by two rows: a tall card, its name on top as on the other cards, its look filling the rest.
+  await sizeBy("talltalltall", "b", 0, rowStep * 2);
+  await page.waitFor(`document.querySelector('.room-cell[data-room="talltalltall"]')?.dataset.look === "tall"`, 2000);
+  const tall = await spot("talltalltall");
+  assert.deepEqual([tall.x, tall.y, tall.w, tall.h], [1, 5, 1, 3], "drawn down: " + JSON.stringify(tall));
+  const shape = await page.eval(`(() => { const c = document.querySelector('.room-cell[data-room="talltalltall"]'); const t = c.querySelector(".room-thumb").getBoundingClientRect(); const n = c.querySelector(".room-name").getBoundingClientRect(); const r = c.getBoundingClientRect(); return { thumb: t.height / r.height, above: n.bottom <= t.top + 1, named: n.width > 0 && n.height > 0 }; })()`);
+  assert.ok(shape.thumb > 0.6 && shape.above && shape.named, "a tall card: its name on top, its look fills the rest: " + JSON.stringify(shape));
+  await page.shot(out("home-board-tall.png"));
+  // Its left side drawn out by a column, then its top up by a row: it grows that way; the sides across stay.
+  await sizeBy("talltalltall", "l", -cellW / 2, 0);
+  await page.waitFor(`document.querySelector('.room-cell[data-room="talltalltall"]')?.dataset.x === "0"`, 2000);
+  assert.deepEqual(await page.eval(`["x", "y", "w", "h"].map((k) => +document.querySelector('.room-cell[data-room="talltalltall"]').dataset[k])`), [0, 5, 2, 3], "left, outwards");
+  await sizeBy("talltalltall", "t", 0, -rowStep);
+  await page.waitFor(`document.querySelector('.room-cell[data-room="talltalltall"]')?.dataset.y === "4"`, 2000);
+  assert.deepEqual(await page.eval(`["x", "y", "w", "h"].map((k) => +document.querySelector('.room-cell[data-room="talltalltall"]').dataset[k])`), [0, 4, 2, 4], "top, up (four rows at most)");
+  // Kept after a reload.
+  await page.reload();
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".half.daily .home-board > .room-cell").length === 3`);
+  assert.deepEqual(await page.eval(`["x", "y", "w", "h"].map((k) => +document.querySelector('.room-cell[data-room="talltalltall"]').dataset[k])`), [0, 4, 2, 4]);
+  assert.ok((await spot("smallsmallsm")).z > (await spot("bigbigbigbig")).z, "the small one still in front");
+});
+
 // The owner (27 November): "일상과 창작 거기 세로선… 가운데보다 약간 위에 그 진짜 안 보이게 그냥 내가 거기를
 // 꾹 누르면 그 창작 부분을 조금 더 왼쪽으로 하거나 오른쪽으로", and "절대 색깔 바꾸지 마… 주황색이 파란색으로
 // 바뀐다던가": the line between the halves, held a little above the middle, moves; each half keeps its own
@@ -8683,11 +8760,15 @@ scenario("home: the line between 일상 and 창작, held anywhere along it (noth
   const start = await halves();
   assert.ok(Math.abs(start.d - start.c) < 2, "two equal halves at first: " + JSON.stringify(start));
   assert.ok(Math.abs(spot.x - start.line) < 2, "it lies on the line");
-  // The whole line takes the hold (the owner, 3 December: "다른 쪽을 눌러도 되게끔"), from under the titles to
-  // above the buttons at the foot; the press below is made low on it.
-  const span = await page.eval(`(() => { const r = document.getElementById("home-split").getBoundingClientRect(); const foot = [...document.querySelectorAll(".home-foot, .home-foot *")].reduce((m, e) => Math.min(m, e.getBoundingClientRect().top || m), innerHeight); return { top: r.top, bottom: r.bottom, foot }; })()`);
-  assert.ok(span.top < spot.top + spot.h * 0.2 && span.bottom > spot.top + spot.h * 0.75, "along the whole line: " + JSON.stringify(span));
-  assert.ok(span.bottom <= span.foot + 1, "clear of the buttons at the foot: " + JSON.stringify(span));
+  // The whole line takes the hold (the owner, 3 December: "다른 쪽을 눌러도 되게끔", "완전 아래에서도"), from
+  // under the titles to the very bottom; the buttons at the foot lie over it and are pressed as ever. The
+  // press below is made low on it.
+  const span = await page.eval(`(() => { const r = document.getElementById("home-split").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight }; })()`);
+  assert.ok(span.top < spot.top + spot.h * 0.2 && span.bottom >= span.h - 1, "along the whole line, to the very bottom: " + JSON.stringify(span));
+  for (const id of ["home-record", "by-code"]) {
+    const over = await page.eval(`(() => { const b = document.getElementById("${id}").getBoundingClientRect(); const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!at?.closest("#${id}"); })()`);
+    assert.ok(over, id + " lies over the line and takes its press");
+  }
   assert.equal(spot.look, "rgba(0, 0, 0, 0)", "nothing shows there");
   spot.y = Math.round(span.top + (span.bottom - span.top) * 0.85);
   // A tap, and a quick slide, change nothing.
