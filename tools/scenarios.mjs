@@ -4530,6 +4530,44 @@ scenario("home 녹음 → 보내기: the take's original goes into the room righ
 // 녹음이 저장되는 방식 (the owner, 3 December: "녹음되거나 어떤 거 들어보려고 할 때… 나오게끔… 원본이 없다고
 // 뜬다고"): in a view whose device store never answers (the Claude app's page), a take lived only in memory and
 // was gone when the page opened again. Now it is kept in my place too (sealed with my code).
+scenario("비서 녹음: a take stopped before its sound began never stops the next one heard, and a slow one never plays over it", async ({ open }) => {
+  const page = await open();
+  await page.waitFor(q("#home"));
+  // A sound that takes a moment to begin (a long take, a busy phone): play() settles late.
+  await page.eval(`(() => { window.__els = []; const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { window.__els.push(this); const p = play.call(this); return new Promise((ok, no) => p.then((v) => setTimeout(() => ok(v), 400), (e) => setTimeout(() => no(e), 400))); }; return true; })()`);
+  const playing = `window.__els.filter((e) => !e.paused).length`;
+  await click(page, "#home-reference");
+  await page.waitFor(q("#ref-tab-sounds"));
+  await click(page, "#ref-tab-sounds");
+  await page.waitFor(`document.querySelectorAll(".ref-sound").length === 1`, 20000);
+  await click(page, "#ref-record");
+  await page.waitFor(q("#ref-stop"));
+  await pause(1500);
+  await click(page, "#ref-stop");
+  await page.waitFor(`document.querySelectorAll(".ref-sound").length === 2`, 20000);
+  const [a, b] = await page.eval(`[...document.querySelectorAll(".ref-sound")].map((e) => e.dataset.id)`);
+  const button = (id) => `#ref-play-${id}`;
+  // ▶ then ■ at once, then ▶ on the other: the first one's late "stopped" belongs to it alone.
+  await click(page, button(a));
+  await page.waitFor(`${q(button(a))}.textContent === "■ 멈춤"`, 5000);
+  await click(page, button(a));
+  await click(page, button(b));
+  await page.waitFor(`${q(button(b))}.textContent === "■ 멈춤"`, 5000);
+  await pause(800);
+  assert.equal(await page.eval(`${q(button(b))}.textContent`), "■ 멈춤", "the second one goes on playing");
+  assert.equal(await page.eval(playing), 1, "one sound at a time");
+  // ▶ on one and at once ▶ on the other: only the last one plays, and ■ stops it.
+  await click(page, button(a));
+  await click(page, button(b));
+  await page.waitFor(`${q(button(b))}.textContent === "■ 멈춤"`, 5000);
+  await pause(800);
+  assert.equal(await page.eval(playing), 1, "never two at once");
+  assert.equal(await page.eval(`${q(button(a))}.textContent`), "▶ 듣기");
+  await click(page, button(b));
+  await page.waitFor(`${q(button(b))}.textContent === "▶ 듣기"`);
+  assert.equal(await page.eval(playing), 0, "■ leaves nothing playing");
+});
+
 scenario("녹음이 남는다: where the device keeps no files a take made in 비서 plays after the page opens again (my place keeps it, sealed), and so does the example; on another device with my code it is in 비서 and plays; taken out there, it leaves here", async ({ open, out }) => {
   const phone = await open({ dev: "a", query: "blobs=none" });
   await phone.waitFor(q("#home"));
@@ -5742,17 +5780,18 @@ scenario("햇살 thrown near a corner lights up exactly where it lands; thrown a
   // At the bottom edge's right end, a little inside it (the light never goes into the corners).
   assert.ok(aim && aim.edge === "bottom" && aim.x > 356 && aim.x <= 370, "aimed at the bottom edge's right end: " + JSON.stringify(aim));
   await page.waitFor(`!!document.querySelector(".edge-glow[data-edge='bottom']")`, 1500);
-  // Read once the ball has landed (it flies a moment first).
+  // Read once the ball has landed (it flies a moment first), along the neon tube at the very edge: the
+  // sparks fly off at random into the screen, and one crossing a row further in is no part of the light.
   const litNow = `(() => {
     const c = document.querySelector(".edge-glow[data-edge='bottom']"); if (!c) return 0; const g = c.getContext("2d");
-    const k = c.width / c.getBoundingClientRect().width; const row = g.getImageData(0, c.height - Math.round(10 * k), c.width, 1).data;
+    const k = c.width / c.getBoundingClientRect().width; const row = g.getImageData(0, c.height - Math.round(2 * k), c.width, 1).data;
     let best = 0; for (let i = 0; i < c.width; i++) best = Math.max(best, row[i * 4 + 3]); return best;
   })()`;
   await page.waitFor(`${litNow} > 60`, 1500);
   await pause(60);
   const lit = await page.eval(`(() => {
     const c = document.querySelector(".edge-glow[data-edge='bottom']"); const g = c.getContext("2d");
-    const k = c.width / c.getBoundingClientRect().width; const row = g.getImageData(0, c.height - Math.round(10 * k), c.width, 1).data;
+    const k = c.width / c.getBoundingClientRect().width; const row = g.getImageData(0, c.height - Math.round(2 * k), c.width, 1).data;
     let best = 0, at = -1; for (let i = 0; i < c.width; i++) { const a = row[i * 4 + 3]; if (a > best) { best = a; at = i; } }
     return { x: at / k, a: best };
   })()`);

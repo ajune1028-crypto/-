@@ -231,7 +231,9 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       });
     }
 
+    let hearing = 0; // counts ▶ and ■: a ▶ still loading when another comes (or ■, or 비서 closes) gives way
     function stopHearing() {
+      hearing++;
       if (!audio) return;
       audio.el.pause();
       URL.revokeObjectURL(audio.url);
@@ -261,13 +263,18 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       const again = audio?.id === s.id;
       stopHearing();
       if (again) return;
+      const mine = hearing;
       const kept = await soundOf(s);
+      if (mine !== hearing) return; // stopped, or another ▶, while it was found
       if (!kept) return void missing(s);
       const url = URL.createObjectURL(new Blob([kept.data], { type: kept.type || "audio/wav" }));
       const el = new Audio(url);
-      audio = { id: s.id, el, url };
-      el.onended = () => stopHearing();
-      el.play().catch(() => stopHearing());
+      const me = { id: s.id, el, url };
+      audio = me;
+      // Only its own end or refusal stops it. One stopped before its sound began settles late (play()
+      // refuses then), and that must not stop the one heard now.
+      el.onended = () => audio === me && stopHearing();
+      el.play().catch(() => audio === me && stopHearing());
       drawSounds();
     }
 
