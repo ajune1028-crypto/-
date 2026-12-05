@@ -1118,9 +1118,6 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
   backdrop-filter: var(--glass-blur);
 }
 .clip-menu button { padding: 0.4rem 0.5rem; border-radius: 999px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
-/* 원본 넣기 (a <label> opening the chooser): a button like the rest, first and in my colour, since it is what the clip lacks. */
-.clip-menu .menu-act { display: inline-flex; align-items: center; padding: 0.4rem 0.6rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 0.74rem; font-weight: 800; white-space: nowrap; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-.clip-menu .menu-act:active { scale: 0.95; }
 .clip-menu button:disabled { opacity: 0.35; cursor: default; }
 .clip-menu #clip-delete { color: var(--danger); }
 .song-status { position: absolute; top: 2.6rem; left: 50%; z-index: 9; padding: 0.45rem 0.95rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 86%, transparent); color: var(--paper); font-size: 0.78rem; white-space: nowrap; transform: translateX(-50%); }

@@ -317,7 +317,7 @@ export class Timeline {
     const hasAudio = model.hasAudio(clip.src);
     const named = model.name ? model.name(clip) : null;
     const up = hasAudio ? model.sending?.(clip.src) : null;
-    const key = [clip.offset, clip.length, model.mode, model.showWave, this.pps, this.rowScale, hasAudio, !hasAudio && Math.round((model.arriving?.(clip.src) || 0) * 20), !hasAudio && !!model.canPutOriginal?.(clip.src), up === null || up === undefined ? "" : Math.round(up * 100), clip.muted, clip.locked, clip.chords !== false, model.color(clip), named?.title, named?.kind, notes.length, notes.map((n) => n.t + ":" + n.d + ":" + n.p + (n.h ? "h" : "")).join(",")].join("|");
+    const key = [clip.offset, clip.length, model.mode, model.showWave, this.pps, this.rowScale, hasAudio, !hasAudio && Math.round((model.arriving?.(clip.src) || 0) * 20), up === null || up === undefined ? "" : Math.round(up * 100), clip.muted, clip.locked, clip.chords !== false, model.color(clip), named?.title, named?.kind, notes.length, notes.map((n) => n.t + ":" + n.d + ":" + n.p + (n.h ? "h" : "")).join(",")].join("|");
     if (entry.key === key) return;
     entry.key = key;
     el.replaceChildren(...this.clipInside(clip, source, model, hasAudio, notes));
@@ -368,11 +368,11 @@ export class Timeline {
       parts.push(bars);
       if (!any) parts.push(h("span", { class: "clip-note", text: "음을 찾지 못했어요" }));
     } else if (!hasAudio) {
-      // The take's own sound is on the device that made it; it comes here through the room. How much
-      // of it has come; with none of it here, it is said as it is (the owner, 4 December, on "원본은 올린
-      // 사람의 기기에서 와요": that device may never send it), and where the same file can bring it, how.
+      // The take's own sound goes up to the room as it is put in and comes here from there. How much of
+      // it has come; with none of it here, said as it is, with nothing for anyone to do (the owner, 5
+      // December: "뭔 원본 넣기가 있고 길이가 다르데.. 그냥 그 방에 이게 파일이 올라가고").
       const came = model.arriving?.(clip.src) || 0;
-      parts.push(h("span", { class: "clip-note", text: came > 0 ? `원본 받는 중 ${Math.round(came * 100)}%` : model.canPutOriginal?.(clip.src) ? "원본이 아직 방에 없어요 · 눌러서 원본 넣기" : "원본이 아직 방에 없어요 · 피아노로 들려요" }));
+      parts.push(h("span", { class: "clip-note", text: came > 0 ? `원본 받는 중 ${Math.round(came * 100)}%` : "피아노로 들려요 · 원본이 이 방에 없어요" }));
     } else {
       // Sent from here: how much the room has taken, so nobody closes the page halfway on faith.
       const up = model.sending?.(clip.src);

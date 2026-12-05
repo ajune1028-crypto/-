@@ -47,7 +47,7 @@ import { toMono, resample, louder } from "../audio/dsp.js";
 import { keepTake, takeWhere } from "./keep-take.js";
 import { soundTitle } from "./names.js";
 import { buzz as buzzOnce } from "./chime.js";
-import { shareTake, takeSound } from "./share-take.js";
+import { shareTake, takeSound, holdSound } from "./share-take.js";
 import { reachableRooms, putCardsIntoSong } from "./room-actions.js";
 import { bufferFromSamples, decodeAudioFile } from "../audio/decode.js";
 import { analyzeSamples } from "../audio/analyze.js";
@@ -2711,8 +2711,13 @@ export function mountBoardRoom(body, app, session, frame) {
       const ctx = await audioContext({ wake: false });
       if (!ctx) throw new Error("no audio");
       let { samples, rate } = await decodeAudioFile(ctx, file);
-      if (samples.length > (rate * MAX_TAKE_MS) / 1000) samples = samples.subarray(0, Math.round((rate * MAX_TAKE_MS) / 1000));
-      await analyzeAndPlace(samples, rate, file.name);
+      // Up to the room as that same file, unless only its start is taken.
+      let whole = file;
+      if (samples.length > (rate * MAX_TAKE_MS) / 1000) {
+        samples = samples.subarray(0, Math.round((rate * MAX_TAKE_MS) / 1000));
+        whole = null;
+      }
+      await analyzeAndPlace(samples, rate, file.name, whole);
     } catch (err) {
       console.warn(err);
       toast(root, "이 파일은 읽을 수 없어요", 3600);
@@ -2761,14 +2766,21 @@ export function mountBoardRoom(body, app, session, frame) {
     closeExtra = close;
   }
 
-  /** Notes from the sound; the recording kept on this device; a song card on the board. */
-  async function analyzeAndPlace(samples, rate, name) {
+  /**
+   * Notes from the sound; a song card on the board; the sound up to the room from what is in hand
+   * (`file`: the file it came from, sent as itself) and kept on this device too. The card does not
+   * wait for this device's store (some views take seconds to answer, or never do).
+   */
+  async function analyzeAndPlace(samples, rate, name, file = null) {
     // A soft take (the phone far away) is made loud enough to hear.
     samples = louder(samples).samples;
     const result = await analyzeSamples(samples, rate, { onProgress: (p) => showStatus(`음을 찾는 중… ${Math.round(p * 100)}%`) });
     const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
     const blob = newBlobId();
-    await app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
+    holdSound(blob, { samples, rate, file });
+    app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
+    asked.add(blob);
+    shareTake(app, session, blob);
     placeCard(songCardData({ duration: result.duration, notes: result.notes, peaks: toBase64(result.peaks), name: name || undefined, blob, scale: result.scale }));
     keepTake(app, { name, result, blob, where: takeWhere(app, session.roomId) });
     if (!result.notes.length) toast(root, "음을 찾지 못했어요. 원본으로 들을 수 있어요", 3600);
@@ -2812,7 +2824,7 @@ export function mountBoardRoom(body, app, session, frame) {
   function soundOf(key, ctx) {
     if (sounds.has(key)) return Promise.resolve(sounds.get(key));
     if (!reading.has(key)) {
-      reading.set(key, takeSound(app, roomFiles, key).then((sound) => {
+      reading.set(key, takeSound(app, roomFiles, key, ctx).then((sound) => {
         const buf = sound ? bufferFromSamples(ctx, sound.samples, sound.rate) : null;
         // A copy the room has not carried here yet may come later: only a found sound is kept.
         if (buf) sounds.set(key, buf);

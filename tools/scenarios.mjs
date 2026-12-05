@@ -2428,7 +2428,7 @@ scenario("song: a friend's device shows the same clips, plays them as piano, and
   await b.waitFor(`document.querySelector(".clip[data-id]").classList.contains("muted")`);
 });
 
-// ---- 원본 넣기 (the owner, 4 December: "이거 그 올리면 누구나 볼 수 있게끔 해달라고 이 방에") ------------------
+// ---- 방 파일: what is put in goes up to the room as it is (the owner, 4–5 December) ------------------------
 
 /** The length of a WAV fixture, in ms. */
 const wavMs = (file) => {
@@ -2451,45 +2451,45 @@ const lostSound = (page, { name, ms }) => page.eval(`(() => {
 
 const toastSays = (text) => `[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes(${JSON.stringify(text)}))`;
 
-scenario("song: a sound whose original is nowhere says so; 원본 넣기 takes the same file (not another one) and a friend hears the voice", async ({ open, fixtures, out }) => {
+scenario("song: a sound whose original is nowhere says so plainly, with nothing to do (no 원본 넣기, no '길이가 달라요')", async ({ open, fixtures, out }) => {
   const a = await open({ dev: "a", width: 390, height: 844 });
-  const id = await createSongRoom(a, { room: "원본 없는 방" });
-  const lost = await lostSound(a, { name: "doremi.wav", ms: wavMs(fixtures.doremi) });
+  await createSongRoom(a, { room: "원본 없는 방" });
+  await lostSound(a, { name: "doremi.wav", ms: wavMs(fixtures.doremi) });
   await a.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
   await click(a, "#mode-original");
-  // Said as it is, with how it can come (no promise that the device which put it in will send it).
-  await a.waitFor(`${q(".clip[data-id] .clip-note")}?.textContent === "원본이 아직 방에 없어요 · 눌러서 원본 넣기"`);
+  await a.waitFor(`${q(".clip[data-id] .clip-note")}?.textContent === "피아노로 들려요 · 원본이 이 방에 없어요"`);
   await choose(a, ".clip[data-id]");
-  assert.equal(await a.eval(`${q("#clip-menu")}.children[1]?.id`), "clip-original", "first, right after what it is");
+  assert.ok(!(await a.eval(q("#clip-original"))), "no 원본 넣기 in the menu");
+  assert.ok(!(await a.eval(q("#song-original-file"))), "no picker for it either");
   await settled(a);
   await a.shot(out("song-original-missing.png"));
-  await a.interceptChooser(true);
-  // Another recording (another length) is refused, not taken.
-  await click(a, "#clip-original");
-  await a.setFiles("#song-original-file", [fixtures.mic]);
-  await a.waitFor(toastSays("길이가 달라요"), 10000);
-  assert.equal(await a.eval(`window.__app.blobs.get(${JSON.stringify(lost.blob)}).then((k) => !!k)`), false, "nothing kept");
-  // The same file: kept here under the sound's key, heard here, sent to the room.
-  await choose(a, ".clip[data-id]");
-  await click(a, "#clip-original");
-  await a.setFiles("#song-original-file", [fixtures.doremi]);
-  await a.waitFor(toastSays("원본을 넣었어요"), 10000);
-  await a.waitFor(`!!window.__app.session.doc("files").named(${JSON.stringify(lost.blob)})`, 15000);
-  await a.waitFor(`!${q(".clip[data-id] .clip-note")}`, 10000);
-  assert.equal(await a.eval(`document.querySelectorAll(".clip[data-id]").length`), 1, "no second clip");
-  assert.ok(!(await a.eval(q("#clip-original"))), "nothing more to put in");
-  // A friend hears the voice itself.
+});
+
+// The owner (5 December): "그냥 그 방에 이게 파일이 올라가고 이건 방에 저장되고… 결국에 같은 파일을 공유하는
+// 거잖아". A file put in goes up to the room as that same file from what is in hand, even on a view
+// whose store keeps nothing (the Claude app); a friend hears the very file.
+scenario("song: a file put in goes up to the room as the same file even when this device keeps nothing, and a friend hears it", async ({ open, fixtures }) => {
+  const a = await open({ dev: "a" });
+  const id = await createSongRoom(a, { room: "같은 파일 방" });
+  // A view whose store keeps nothing: whatever is asked of it later is not there.
+  await a.eval(`(() => { window.__app.blobs.get = async () => null; return true; })()`);
+  await importSound(a, fixtures.doremi);
+  const key = await a.eval(`[...window.__app.session.doc("song").sources.values()][0].blob`);
+  await a.waitFor(`window.__app.session.doc("files").namedProgress(${JSON.stringify(key)}) === 1`, 20000);
+  const sent = await a.eval(`(() => { const f = window.__app.session.doc("files").named(${JSON.stringify(key)}); return { type: f.type, chars: f.data.length }; })()`);
+  assert.equal(sent.type, "audio/wav", "the file itself");
+  assert.equal(sent.chars, Math.ceil(readFileSync(fixtures.doremi).length / 3) * 4, "its very bytes");
   const b = await open({ dev: "b" });
   await b.goto(await localLink(a, "b", id));
   await b.waitFor("window.__app && window.__app.booted");
   await joinNew(b, { name: "나래" });
   await b.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
   await click(b, "#mode-original");
-  await b.waitFor(`!!window.__app.session.doc("files").named(${JSON.stringify(lost.blob)})`, 15000);
-  await b.waitFor(`!${q(".clip[data-id] .clip-note")}`, 10000);
+  await b.waitFor(`!${q(".clip[data-id] .clip-note")}`, 15000);
+  const src = await b.eval(`[...window.__app.session.doc("song").sources.values()][0].id`);
   await click(b, "#play");
-  await b.waitFor(`!!window.__app.player?.audioFor(${JSON.stringify(lost.src)})`, 10000);
-  const rms = await b.eval(`(() => { const x = window.__app.player.audioFor(${JSON.stringify(lost.src)}).getChannelData(0); let e = 0; for (const v of x) e += v * v; return Math.sqrt(e / x.length); })()`);
+  await b.waitFor(`!!window.__app.player?.audioFor(${JSON.stringify(src)})`, 10000);
+  const rms = await b.eval(`(() => { const x = window.__app.player.audioFor(${JSON.stringify(src)}).getChannelData(0); let e = 0; for (const v of x) e += v * v; return Math.sqrt(e / x.length); })()`);
   assert.ok(rms > 0.01, "the voice itself: rms " + rms);
 });
 
@@ -9561,9 +9561,10 @@ scenario("song 원본 to a friend: the maker leaves the room right after putting
   await click(b, "#mode-original");
   const words = await b.eval(`document.querySelector(".clip[data-id] .clip-note")?.textContent || ""`);
   assert.ok(!/아직 오지 않았어요/.test(words), "never the cold words: " + words);
-  await b.waitFor(`!!window.__app.session.doc("files").named(${JSON.stringify(blob)})`, 20000);
+  // The file itself goes (a WAV is big: many parts, paced), so this may take a while.
+  await b.waitFor(`!!window.__app.session.doc("files").named(${JSON.stringify(blob)})`, 45000);
   await b.waitFor(`!document.querySelector(".clip[data-id] .clip-note")`, 5000);
-  const parts = await b.eval(`(() => { const f = window.__app.session.doc("files"); const id = f.names.get(${JSON.stringify(blob)}); return f.files.get(id).n; })()`);
+  const parts = await b.eval(`(() => { const f = window.__app.session.doc("files"); const id = f.nameOf(${JSON.stringify(blob)}); return f.files.get(id).n; })()`);
   assert.ok(parts >= 2, "it travelled in several parts: " + parts);
 });
 

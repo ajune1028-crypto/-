@@ -18,7 +18,7 @@ import { MicRecorder, micSupport } from "../audio/recorder.js";
 import { toBase64, fromBase64 } from "../audio/peaks.js";
 import { newBlobId } from "../sync/blobs.js";
 import { keepTake, takeWhere } from "./keep-take.js";
-import { shareTake, takeSound } from "./share-take.js";
+import { shareTake, takeSound, holdSound } from "./share-take.js";
 import { SongDoc, sourceOp, addClipOps, setClipOps, removeClipOps, packMs, MAX_TAKE_MS, clipSpan } from "../core/song.js";
 import { msAtTick, passMs } from "../core/anim.js";
 import { clipboardItem } from "../clipboard.js";
@@ -248,7 +248,7 @@ export function animSound(kit) {
   function soundOf(key, ctx) {
     if (sounds.has(key)) return Promise.resolve(sounds.get(key));
     if (!reading.has(key)) {
-      reading.set(key, takeSound(app, roomFiles, key).then((sound) => {
+      reading.set(key, takeSound(app, roomFiles, key, ctx).then((sound) => {
         const buf = sound ? bufferFromSamples(ctx, sound.samples, sound.rate) : null;
         if (buf) sounds.set(key, buf);
         reading.delete(key);
@@ -362,8 +362,13 @@ export function animSound(kit) {
       const ctx = await audioContext({ wake: false });
       if (!ctx) throw new Error("no audio");
       let { samples, rate } = await decodeAudioFile(ctx, file);
-      if (samples.length > (rate * MAX_TAKE_MS) / 1000) samples = samples.subarray(0, Math.round((rate * MAX_TAKE_MS) / 1000));
-      await place(samples, rate, file.name, hereMs());
+      // Up to the room as that same file, unless only its start is taken.
+      let whole = file;
+      if (samples.length > (rate * MAX_TAKE_MS) / 1000) {
+        samples = samples.subarray(0, Math.round((rate * MAX_TAKE_MS) / 1000));
+        whole = null;
+      }
+      await place(samples, rate, file.name, hereMs(), whole);
       // The reading notice gives way at once (it lay over the strip for its whole time).
       toast(root, "소리 줄에 넣었어요", 1600);
     } catch (err) {
@@ -415,14 +420,20 @@ export function animSound(kit) {
     });
   }
 
-  /** Notes and waveform from the sound, the original kept here and sent to friends, a clip at `at`. */
-  async function place(samples, rate, name, at) {
+  /**
+   * Notes and waveform from the sound, a clip at `at`; the sound up to the room from what is in hand
+   * (`file`: the file it came from, sent as itself) and kept here too, without waiting for this
+   * device's store.
+   */
+  async function place(samples, rate, name, at, file = null) {
     samples = louder(samples).samples;
     const result = await analyzeSamples(samples, rate);
     const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
     const blob = newBlobId();
-    await app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
+    holdSound(blob, { samples, rate, file });
+    app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
     if (!alive()) return;
+    asked.add(blob);
     put({ duration: result.duration, notes: result.notes, peaks: toBase64(result.peaks), blob, name: name || undefined, scale: result.scale }, at);
     keepTake(app, { name, result, blob, where: takeWhere(app, session.roomId) });
   }

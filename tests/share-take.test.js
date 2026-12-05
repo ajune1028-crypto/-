@@ -110,3 +110,81 @@ test("a five-minute take goes to the room too (it used to be skipped without a w
   assert.equal(twenty.rate, 8000, "a very long one at 8 kHz");
   assert.ok(Math.abs(twenty.samples.length / twenty.rate - 1200) < 1);
 });
+
+// The owner (5 December): "그냥 그 방에 이게 파일이 올라가고 이건 방에 저장되고… 결국에 같은 파일을 공유하는
+// 거잖아". The sound goes up from what is in hand when it is put in, not from the device's store read
+// back later (a view whose store keeps nothing lost it before it was all sent); a file put in goes up
+// as that same file, so everyone reads the same bytes.
+test("a sound put in goes to the room from what is in hand, even when the device's store has nothing", async () => {
+  const { holdSound } = await import("../src/ui/share-take.js");
+  const files = new FileDoc();
+  const d = device(files, new Map()); // a store that keeps nothing
+  holdSound("held-1", { samples: tone(2, 16000), rate: 16000 });
+  shareTake(d.app, d.session, "held-1");
+  await shareDone(d.session);
+  assert.equal(files.namedProgress("held-1"), 1, "whole in the room");
+  assert.equal(files.named("held-1").type, "audio/adpcm");
+});
+
+test("a recording file put in goes to the room as the same file (its own bytes and type), and is read back from them", async () => {
+  const { holdSound, takeSound } = await import("../src/ui/share-take.js");
+  const files = new FileDoc();
+  const d = device(files, new Map());
+  const wav = encodeWav(tone(1, 22050), 22050);
+  const file = new Blob([wav], { type: "audio/wav" });
+  holdSound("file-1", { samples: tone(1, 22050), rate: 22050, file });
+  shareTake(d.app, d.session, "file-1");
+  await shareDone(d.session);
+  const shared = files.named("file-1");
+  assert.equal(shared.type, "audio/wav");
+  const { fromBase64 } = await import("../src/core/b64.js");
+  assert.deepEqual(new Uint8Array(fromBase64(shared.data)), new Uint8Array(wav), "the very bytes of the file");
+  // Another device (nothing of its own) hears it from the room.
+  const other = { blobs: { get: async () => null } };
+  const sound = await takeSound(other, files, "file-1");
+  assert.equal(sound.rate, 22050);
+  assert.ok(Math.abs(sound.samples.length - 22050) < 2);
+});
+
+test("a file of a kind the room does not carry, or too big, goes up as the smaller copy instead", async () => {
+  const { holdSound } = await import("../src/ui/share-take.js");
+  const files = new FileDoc();
+  const d = device(files, new Map());
+  holdSound("odd-1", { samples: tone(1, 16000), rate: 16000, file: new Blob([new Uint8Array(1000)], { type: "audio/x-unknown" }) });
+  shareTake(d.app, d.session, "odd-1");
+  await shareDone(d.session);
+  assert.equal(files.named("odd-1").type, "audio/adpcm");
+});
+
+test("files: of two files under one name, the whole one is it (a sending cut short and sent again whole), in any order", () => {
+  const clock = new Clock("a");
+  const half = fileOps(clock, { type: "audio/mp4", data: "A".repeat(90000), by: "m1", name: "k" }).ops; // 3 parts
+  const whole = fileOps(clock, { type: "audio/adpcm", data: "B".repeat(50000), by: "m1", name: "k" }).ops; // 2 parts
+  const ops = [half[0], ...whole];
+  for (const order of [ops, [...ops].reverse()]) {
+    const doc = new FileDoc();
+    for (const op of order) doc.apply(op);
+    assert.equal(doc.namedProgress("k"), 1);
+    assert.equal(doc.named("k").data, "B".repeat(50000));
+    assert.equal(missingParts(doc, "k"), null, "nothing left to finish once one is whole");
+  }
+  // Neither whole yet: the first begun is the one to finish, and progress is the furthest along.
+  const doc = new FileDoc();
+  doc.apply(half[0]);
+  doc.apply(whole[0]);
+  assert.equal(missingParts(doc, "k").f, half[0].id);
+  assert.equal(doc.namedProgress("k"), 0.5);
+});
+
+test("a sending of the file itself cut short, when only the smaller copy is left here, is sent again whole as that copy", async () => {
+  const files = new FileDoc();
+  const clock = new Clock("x");
+  const begun = fileOps(clock, { type: "audio/wav", data: "C".repeat(90000), by: "m1", name: "take-9" }).ops;
+  files.apply(begun[0]);
+  const blobs = new Map([["take-9", { data: encodeWav(tone(2), 24000) }]]);
+  const d = device(files, blobs);
+  shareTake(d.app, d.session, "take-9");
+  await shareDone(d.session);
+  assert.equal(files.namedProgress("take-9"), 1);
+  assert.equal(files.named("take-9").type, "audio/adpcm");
+});

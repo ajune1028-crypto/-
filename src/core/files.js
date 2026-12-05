@@ -7,7 +7,8 @@
 //
 // A file's first part may carry a `name`: a recording's own key, under which every device that
 // has the song can find its sound (ui/share-take.js). Of two files with one name (two devices
-// sent the same recording at once) the one whose id comes first is it, everywhere.
+// sent the same recording at once, or a sending cut short and sent again whole) the first whole
+// one (by id) is it, everywhere; before any is whole, the first begun is the one to finish.
 
 import { validId, cmpId } from "./crdt.js";
 
@@ -15,7 +16,9 @@ export const FILE_PART_CHARS = 40000;
 // 9.6 million characters, about 7.2 MB: a take of fifteen minutes at 16 kHz, thirty at 8 kHz (a whole song
 // put into a song room used to be over the old 64 parts, about four minutes, and never reached anyone).
 export const MAX_FILE_PARTS = 240;
-export const FILE_TYPES = ["image/jpeg", "image/png", "image/webp", "audio/adpcm"];
+// A recording put in as a file travels as that same file (its own bytes: every device reads the
+// same sound); a take made in the app, or a file too big or of another kind, as audio/adpcm.
+export const FILE_TYPES = ["image/jpeg", "image/png", "image/webp", "audio/adpcm", "audio/mp4", "audio/mpeg", "audio/aac", "audio/wav"];
 const MAX_UNKNOWN = 100;
 const BASE64 = /^[A-Za-z0-9+/=]*$/;
 
@@ -23,7 +26,7 @@ export class FileDoc {
   constructor() {
     this.version = 0;
     this.files = new Map(); // f → { type, n, by, parts: Map(i → data) }
-    this.names = new Map(); // name → f (the first made)
+    this.names = new Map(); // name → [f…] every file sent under it, by id
     this.seen = new Set();
     this.unknown = [];
     this.maxN = 0;
@@ -42,8 +45,12 @@ export class FileDoc {
     if (file.type !== op.type || file.n !== op.n) return this.setAside(op);
     if (!file.parts.has(op.i)) file.parts.set(op.i, op.data);
     if (op.name !== undefined) {
-      const has = this.names.get(op.name);
-      if (!has || cmpId(op.f, has) < 0) this.names.set(op.name, op.f);
+      const list = this.names.get(op.name) || [];
+      if (!list.includes(op.f)) {
+        list.push(op.f);
+        list.sort(cmpId);
+        this.names.set(op.name, list);
+      }
     }
     this.seen.add(op.id);
     this.version++;
@@ -78,16 +85,26 @@ export class FileDoc {
     return file ? file.parts.size / file.n : 0;
   }
 
+  /**
+   * The file a name stands for (its id): the first whole one sent under it, else the first begun
+   * (the one still coming); null when nothing was sent under it.
+   */
+  nameOf(name) {
+    const list = this.names.get(name);
+    if (!list) return null;
+    return list.find((f) => this.progress(f) >= 1) || list[0];
+  }
+
   /** The file sent under a name, once whole; null before (or when there is none). */
   named(name) {
-    const f = this.names.get(name);
+    const f = this.nameOf(name);
     return f ? this.file(f) : null;
   }
 
-  /** How much of the file sent under a name has come, 0 to 1. */
+  /** How much of the file sent under a name has come, 0 to 1 (the one furthest along). */
   namedProgress(name) {
-    const f = this.names.get(name);
-    return f ? this.progress(f) : 0;
+    const list = this.names.get(name);
+    return list ? Math.max(...list.map((f) => this.progress(f))) : 0;
   }
 }
 
@@ -96,7 +113,7 @@ export class FileDoc {
  * there is none or it is whole. (A sending cut short is finished with `partOps` by the device that has it.)
  */
 export function missingParts(doc, name) {
-  const f = doc.names.get(name);
+  const f = doc.nameOf(name);
   const file = f && doc.files.get(f);
   if (!file || file.parts.size >= file.n) return null;
   const missing = [];
