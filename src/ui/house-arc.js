@@ -117,21 +117,37 @@ export function openHouseArc({ houses, shapeOf }) {
   }
 
   // ---- turning ------------------------------------------------------------------------------------
-  // A spring brings it to rest with a house in the middle (the wheel pickers' way: it coasts, then
-  // settles on the nearest).
+  // It turns on and on (ui/house-arc-geometry.js: once round, the houses come back up on the other side).
+  // Thrown, it coasts and slows; then a spring brings it to rest with a house in the middle (the wheel
+  // pickers' way). A finger put on it while it turns stops it there.
   let spin = 0;
   let aim = turn;
-  let speed = 0;
+  let speed = 0; // rad/s
+  let coasting = false;
   let holdAt = null; // the held room's finger, when it is near an end
-  const api = { el: box, choose, follow, pick, near, close, onSpin: null };
+  // onClose: told once when it goes, however it goes (a house picked, a press elsewhere, put away).
+  const api = { el: box, choose, follow, pick, near, close, onSpin: null, onClose: null };
   function frame(now, last) {
     const dt = Math.min(0.033, (now - last) / 1000);
     if (holdAt) {
-      // Near an end, the planet turns toward it: quicker the nearer the finger is.
-      turn = Math.max(g.min, Math.min(g.max, turn + holdAt.push * 1.4 * dt));
+      // Near an end, the planet turns toward it, quicker the nearer the finger is, until + or the last
+      // house stands in the middle (the bare ground past them has nowhere to put the room).
+      const t = front(turn);
+      const room = holdAt.push > 0 ? g.max - t : g.min - t;
+      const by = holdAt.push * 1.4 * dt;
+      turn += holdAt.push > 0 ? Math.max(0, Math.min(by, room)) : Math.min(0, Math.max(by, room));
       aim = snapTurn(g, turn);
       speed = 0;
+    } else if (coasting) {
+      // Let go moving: it carries on the way the finger threw it and slows down, as a globe would.
+      turn += speed * dt;
+      speed *= Math.exp(-dt / 0.28);
+      if (Math.abs(speed) < 1.2) {
+        coasting = false;
+        aim = snapTurn(g, turn + speed * 0.12);
+      }
     } else {
+      // A spring brings it to rest with a house in the middle (the wheel pickers' way).
       speed += (-240 * (turn - aim) - 26 * speed) * dt;
       turn += speed * dt;
       if (Math.abs(turn - aim) < 1e-4 && Math.abs(speed) < 1e-3) {
@@ -141,27 +157,66 @@ export function openHouseArc({ houses, shapeOf }) {
     }
     place();
     api.onSpin?.();
-    spin = (holdAt || turn !== aim) && !closed ? requestAnimationFrame((t) => frame(t, now)) : 0;
+    spin = (holdAt || coasting || turn !== aim) && !closed ? requestAnimationFrame((t) => frame(t, now)) : 0;
+  }
+  function run() {
+    if (!spin && !closed) spin = requestAnimationFrame((t) => frame(t, t - 16));
   }
   function settle(to) {
+    if (coasting) return;
     aim = snapTurn(g, to);
     if (reduced) {
       turn = aim;
       place();
       return;
     }
-    if (!spin) spin = requestAnimationFrame((t) => frame(t, t - 16));
+    run();
   }
-  /** The held room's finger: near either end of the planet, it turns (only while there is more to see). */
+  /** Thrown (rad/s): it coasts on and settles on the nearest house; at once with 동작 줄이기. */
+  function coast(v) {
+    // However hard it is thrown, it goes round about once at most: it is for finding a house.
+    v = Math.max(-8, Math.min(8, v));
+    if (reduced || Math.abs(v) < 1.2) {
+      coasting = false;
+      speed = reduced ? 0 : v;
+      return void settle(turn + v * 0.12);
+    }
+    speed = v;
+    coasting = true;
+    run();
+  }
+  /** Stopped where it is (a finger put on it while it turns, as on a globe). */
+  function stop() {
+    const was = !!spin && (coasting || Math.abs(speed) > 0.05);
+    cancelAnimationFrame(spin);
+    spin = 0;
+    coasting = false;
+    speed = 0;
+    aim = turn;
+    return was;
+  }
+  /**
+   * The turn as seen from the front of the planet: within one turn round, between + in the middle (g.min)
+   * and the last house in the middle (g.max), or on the bare ground past either (half of it each side).
+   */
+  const back = g.period - (g.max - g.min);
+  const front = (at) => {
+    const lo = g.min - back / 2;
+    return lo + ((((at - lo) % g.period) + g.period) % g.period);
+  };
+  /**
+   * The held room's finger: near either end of the planet, it turns (only while there is more to see).
+   * Another finger turning it leads: the held one only reads which house is near.
+   */
   function follow(x, y) {
-    if (closed) return;
+    if (closed || drag) return;
     const band = y > hgt - g.cap - 3 * rem;
     const half = g.r * Math.sin(g.reach);
     const out = (x - g.cx) / Math.max(1, half);
     const push = band && Math.abs(out) > 0.62 ? Math.sign(out) * Math.min(1, (Math.abs(out) - 0.62) / 0.3) : 0;
-    const can = push > 0 ? turn < g.max - 1e-6 : push < 0 ? turn > g.min + 1e-6 : false;
-    holdAt = can ? { push } : null;
-    if (holdAt && !spin && !reduced) spin = requestAnimationFrame((t) => frame(t, t - 16));
+    const can = push > 0 ? front(turn) < g.max - 1e-6 : push < 0 ? front(turn) > g.min + 1e-6 : false;
+    holdAt = can && more ? { push } : null;
+    if (holdAt && !reduced) run();
     if (!holdAt) settle(turn);
   }
 
@@ -172,6 +227,7 @@ export function openHouseArc({ houses, shapeOf }) {
     closed = true;
     cancelAnimationFrame(spin);
     stopOutside?.();
+    api.onClose?.();
     if (reduced || !box.animate) return void box.remove();
     box.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${Math.round(g.cap * 0.4)}px)` }], { duration: 220, easing: "ease-in", fill: "forwards" })
       .finished.then(() => box.remove(), () => box.remove());
@@ -220,47 +276,57 @@ export function openHouseArc({ houses, shapeOf }) {
   }
   api.unpick = unpick;
 
-  // A finger sliding along the planet turns it: after the room is let go, or another finger while
-  // it is still held. Past either end it gives a little and pulls back; let go moving, it coasts on
-  // and settles on the nearest house.
+  // A finger sliding along the planet turns it, the ground under it going with the finger, on and on:
+  // after the room is let go, or another finger while it is still held (that finger leads). Let go
+  // moving, it coasts on and settles on the nearest house. Put on it while it turns, it stops there.
   let drag = null;
   {
     const down = (e) => {
       if (closed || drag || (e.pointerType === "mouse" && e.button !== 0)) return;
-      drag = { id: e.pointerId, x0: e.clientX, turn0: turn, moved: false, t: [[e.timeStamp, e.clientX]] };
+      // A new press: whatever click comes from it is its own (the mark below is for the click a slide
+      // or a catch may still send, never for the next tap).
+      for (const { tile } of slots) delete tile.dataset.slid;
+      const caught = stop();
+      if (caught) place();
+      drag = { id: e.pointerId, x0: e.clientX, turn0: turn, moved: false, caught, t: [[e.timeStamp, e.clientX]] };
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* fine */ }
     };
     const move = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       const dx = e.clientX - drag.x0;
       if (!drag.moved && Math.abs(dx) < 7) return;
-      drag.moved = true;
-      // The finger carries the ground under it; past either end it gives a little and pulls back.
-      let to = drag.turn0 - dx / g.r;
-      if (to < g.min) to = g.min - (g.min - to) * 0.3;
-      if (to > g.max) to = g.max + (to - g.max) * 0.3;
-      turn = to;
-      aim = to;
+      if (!drag.moved) {
+        drag.moved = true;
+        holdAt = null;
+      }
+      turn = drag.turn0 - dx / g.r;
+      aim = turn;
       cancelAnimationFrame(spin);
       spin = 0;
       place();
       api.onSpin?.();
       drag.t.push([e.timeStamp, e.clientX]);
-      if (drag.t.length > 6) drag.t.shift();
+      if (drag.t.length > 8) drag.t.shift();
     };
     const up = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       const d = drag;
       drag = null;
-      if (!d.moved) return;
-      d.swallow = true;
-      // Let go moving, it coasts on a little and settles on the nearest house.
-      const [t0, x0] = d.t[0];
-      const [t1, x1] = d.t[d.t.length - 1];
-      const v = t1 > t0 ? (x1 - x0) / (t1 - t0) : 0; // px per ms
-      settle(turn - (v * 260) / g.r);
-      const tile = e.target.closest?.(".dock-house");
+      // A slide or a catch is no pick: the click it may still send (a mouse does) is let by.
+      const tile = (d.moved || d.caught) && e.target.closest?.(".dock-house");
       if (tile) tile.dataset.slid = "1";
+      if (!d.moved) {
+        if (d.caught) settle(turn);
+        return;
+      }
+      // Let go moving (in its last tenth of a second), it carries on that way; let go still, it settles.
+      const last = d.t[d.t.length - 1];
+      let v = 0;
+      if (e.timeStamp - last[0] < 80) {
+        const first = d.t.find(([t]) => last[0] - t < 120) || d.t[0];
+        v = last[0] > first[0] ? (last[1] - first[1]) / (last[0] - first[0]) : 0; // px per ms
+      }
+      coast((-v * 1000) / g.r);
     };
     for (const part of [glass, ...slots.map((t) => t.tile)]) {
       part.addEventListener("pointerdown", down);
@@ -281,7 +347,8 @@ export function openHouseArc({ houses, shapeOf }) {
     if (closed) return;
     box.classList.add("choosing");
     unpick();
-    hint.textContent = more ? "넣을 집을 눌러요 · 옆으로 밀면 행성이 돌아요" : "넣을 집을 눌러요";
+    // Whatever the number of houses, it turns (the owner, 28 November: "행성 스크롤도 내가 할 수 없어요").
+    hint.textContent = houses.length ? "넣을 집을 눌러요 · 옆으로 밀면 행성이 돌아요" : "새 집을 눌러 지어 넣어요";
     const outside = (e) => {
       if (closed || box.contains(e.target)) return;
       if (e.pointerType === "touch" && !e.isPrimary) return;
@@ -293,7 +360,7 @@ export function openHouseArc({ houses, shapeOf }) {
     stopOutside = () => window.removeEventListener("pointerdown", outside, true);
     for (const { tile } of slots) {
       tile.addEventListener("click", () => {
-        // A slide that began on a house turned the planet; it is not a pick.
+        // A slide (or a catch) that began on a house is not a pick; a tap after it is.
         if (tile.dataset.slid) return void delete tile.dataset.slid;
         if (tile.classList.contains("far")) return;
         const id = tile.dataset.house;

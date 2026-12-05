@@ -6,6 +6,11 @@
 //
 // Slots go round the rim one step apart: slot 0 is +, slot k is house k. The planet's turn is an
 // angle: at turn 0 house 1 stands at the top, + one step to its left, house 2 one step to its right.
+// It turns without end (the owner, 28 November: "행성 스크롤도 내가 할 수 없어요": held between + and the
+// last house it hardly turned with few houses): once round is `period`, every slot's own place and behind
+// them bare ground as wide as what is seen, so + still stands at the very side of house 1 when it comes
+// up ("플러스 버튼은 맨 옆에 1번 방 옆에": the last houses never show up on its other side) and a house
+// going off one side comes back up on the other out of sight.
 
 const SQRT89 = Math.sqrt(8 / 9);
 
@@ -20,9 +25,10 @@ export function houseScale(n) {
 /**
  * w, hgt: the screen; n: how many houses; house, gap: a house's width and the room between two
  * (px); low: room under a house's foot for its name. Returns { r, cap, cx, cy, scale, step, reach,
- * min, max, start }: the circle (a third of it shows), how far apart the slots stand, the largest
- * angle a house is seen at, and the turns that put + (min) or the last house (max) in the middle;
- * start puts house 1 there (+ when there is no house).
+ * min, max, period, slots, start }: the circle (a third of it shows), how far apart the slots stand,
+ * the largest angle a house is seen at, the turns that put + (min) or the last house (max) in the
+ * middle, once round (period) and how many slots there are (+ and the houses); start puts house 1 in
+ * the middle (+ when there is no house).
  */
 export function planet(w, hgt, n, { house = 43, gap = 11, low = 42, margin = 8 } = {}) {
   // A phone: the rim meets the bottom corners. A big screen: no taller than about a third of the
@@ -47,18 +53,28 @@ export function planet(w, hgt, n, { house = 43, gap = 11, low = 42, margin = 8 }
   const reach = Math.min(byBottom, lo, (75 * Math.PI) / 180);
   const min = -step;
   const max = Math.max(min, (n - 1) * step);
-  return { r, cap, cx, cy, scale, step, reach, min, max, start: n ? 0 : min };
+  // Once round: + and every house its own place one step apart, then bare ground behind the planet: as
+  // wide as half of what is seen and a step (so with house 1 in the middle nothing stands left of +, and
+  // with the last house in the middle nothing right of it), and when they are few, at least a step past
+  // what is seen on each side, to go round out of sight.
+  const period = Math.max((n + 1) * step + reach, 2 * (reach + step));
+  return { r, cap, cx, cy, scale, step, reach, min, max, period, slots: n + 1, start: n ? 0 : min };
 }
 
-/** Where slot `slot` stands on the rim at `turn` (0 = the top, positive to the right). */
+/** Where slot `slot` stands on the rim at `turn` (0 = the top, positive to the right), within one turn round. */
 export function slotAngle(g, slot, turn) {
-  return (slot - 1) * g.step - turn;
+  const a = (slot - 1) * g.step - turn;
+  return a - g.period * Math.floor((a + g.period / 2) / g.period);
 }
 
-/** The turn that leaves a house (or +) in the middle, nearest to `turn`, never past either end. */
+/** The turn nearest to `turn`, either way round, that leaves a house (or +) in the middle. */
 export function snapTurn(g, turn) {
-  const k = Math.round((turn - g.min) / g.step);
-  return Math.min(g.max, Math.max(g.min, g.min + k * g.step));
+  let best = 0;
+  for (let s = 0; s < g.slots; s++) {
+    const a = slotAngle(g, s, turn);
+    if (s === 0 || Math.abs(a) < Math.abs(best)) best = a;
+  }
+  return turn + best;
 }
 
 /** The point of the rim at `angle`. */

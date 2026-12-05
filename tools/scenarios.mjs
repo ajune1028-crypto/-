@@ -5890,6 +5890,8 @@ scenario("home 집 고르기: held, a room raises a small planet with my houses 
   const y = 844 - 60;
   await page.touch("start", [[300, y]]);
   for (let i = 1; i <= 10; i++) await page.touch("move", [[300 - i * 20, y]]);
+  // Held still a moment before the finger leaves, so it settles where the finger took it (no throw).
+  await pause(200);
   await page.touch("end");
   await pause(900);
   const now = await middle();
@@ -5991,6 +5993,7 @@ scenario("행성 while a room is held: another finger slides the planet round; a
   const y = 844 - 60;
   await page.touch("start", [at, [300, y]]);
   for (let i = 1; i <= 10; i++) await page.touch("move", [at, [300 - i * 20, y]]);
+  await pause(200);
   await page.touchIds("end", [[1, 100, y]]);
   await pause(900);
   const now = await middle();
@@ -6037,6 +6040,115 @@ scenario("행성 while a room is held: another finger slides the planet round; a
   await pad.waitFor(q("#house-dock .dock-house[data-house='h0']"), 2000);
   await pad.touch("end");
   await pad.waitFor(q("#house-dock.choosing"), 2000);
+});
+
+// The owner (28 November): "행성 스크롤도 내가 할 수 없어요". With few houses the planet hardly turned (held between
+// + and the last house, past them a rubber band), a house slid over and then tapped did not take the room, a
+// held finger the phone took away closed it, and the room's finger pulled the planet back while another one
+// turned it. It turns on and on now, as a globe: the houses go round its bare back and come up again.
+scenario("행성 with two houses turns on and on: the ground follows the finger and + comes round again; a house slid to the middle takes the room at a tap; thrown it coasts and a finger put on it stops it; the held finger taken away leaves it waiting; another finger turning it leads", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createRoom(page, { room: "첫 방" });
+  await click(page, "#back");
+  await page.waitFor(q("#home"));
+  await page.eval(`(() => { const st = window.__app.store; st.set("houses", [{ id: "h0", name: "가족", color: "coral", icon: "home", rooms: [], at: 0 }, { id: "h1", name: "친구", color: "blue", icon: "home", rooms: [], at: 1 }]); location.reload(); return true; })()`);
+  await pause(300);
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".room-row").length === 1`);
+  const at = await page.eval(`(() => { const b = document.querySelector(".room-row").getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+  const spots = () => page.eval(`Object.fromEntries([...document.querySelectorAll("#house-dock .dock-house")].map((t) => { const r = t.querySelector(".dock-body").getBoundingClientRect(); return [t.dataset.house, { x: r.left + r.width / 2, y: r.top + r.height / 2, seen: Number(getComputedStyle(t).opacity) > 0.5 }]; }))`);
+  const middle = async () => {
+    let best = null;
+    let off = 1e9;
+    for (const [id, t] of Object.entries(await spots())) if (t.seen && Math.abs(t.x - 195) < off) [best, off] = [id, Math.abs(t.x - 195)];
+    return { id: best, off };
+  };
+  const same = (a, b) => Object.keys(a).every((id) => Math.abs(a[id].x - b[id].x) < 0.5 && Math.abs(a[id].y - b[id].y) < 0.5);
+  const rest = async () => { await page.touch("start", [at]); await pause(700); await page.touch("end"); await page.waitFor(q("#house-dock.choosing")); await pause(1100); };
+  const tapAt = async ([x, y]) => { await page.touch("start", [[x, y]]); await pause(40); await page.touch("end"); };
+  const roomsOf = (id) => page.eval(`window.__app.store.get("houses", []).find((h) => h.id === ${JSON.stringify(id)}).rooms.length`);
+  await page.front();
+  await rest();
+  assert.equal((await middle()).id, "h0", "house 1 in the middle first");
+  assert.match(await page.eval(`document.querySelector("#house-dock .arc-hint").textContent`), /옆으로 밀면 행성이 돌아요/, "it says the planet turns, two houses or not");
+  // A slow slide to the left: the houses go with the finger all the way (a rubber band gave a third of it).
+  const before = await spots();
+  const y = 844 - 60;
+  await page.touch("start", [[340, y]]);
+  for (let i = 1; i <= 12; i++) { await page.touch("move", [[340 - i * 14, y]]); await pause(16); }
+  await pause(60);
+  const during = await spots();
+  assert.ok(during.h1.x - before.h1.x < -135, "the ground goes with the finger (168 px): " + (during.h1.x - before.h1.x).toFixed(1));
+  for (let i = 1; i <= 6; i++) { await page.touch("move", [[172 - i * 22, y]]); await pause(16); }
+  await pause(200);
+  await page.touch("end");
+  await pause(900);
+  const round = await middle();
+  assert.ok(round.id === "new" && round.off < 2, "turned on past the last house, + came up round the planet and settled in the middle: " + JSON.stringify(round));
+  await page.shot(out("house-arc-round.png"));
+  // House 1 slid to the middle by a finger on it, then tapped: it takes the room (the slide's mark ate that tap).
+  const h0 = (await spots()).h0;
+  await page.touch("start", [[h0.x, h0.y]]);
+  for (let i = 1; i <= 6; i++) { await page.touch("move", [[h0.x - i * 9, h0.y]]); await pause(16); }
+  await pause(200);
+  await page.touch("end");
+  await pause(900);
+  const slid = await middle();
+  assert.ok(slid.id === "h0" && slid.off < 2, "house 1 in the middle: " + JSON.stringify(slid));
+  const there = (await spots()).h0;
+  await tapAt([there.x, there.y]);
+  await page.waitFor(`!document.getElementById("house-dock")`, 3000);
+  assert.equal(await roomsOf("h0"), 1, "the tap after the slide put the room in");
+  // Thrown, it coasts on; a finger put on it stops it there, and it stays open for a tap.
+  await rest();
+  await page.touch("start", [[300, y]]);
+  for (let i = 1; i <= 6; i++) { await page.touch("move", [[300 - i * 30, y]]); await pause(8); }
+  await page.touch("end");
+  await pause(60);
+  const a = await spots();
+  await pause(60);
+  const b = await spots();
+  assert.ok(!same(a, b), "let go moving, it carries on turning");
+  await page.touch("start", [[195, y]]);
+  await pause(50);
+  const c = await spots();
+  await pause(300);
+  const d = await spots();
+  assert.ok(same(c, d), "a finger put on it stops it where it is");
+  await page.touch("end");
+  await pause(900);
+  assert.ok((await middle()).off < 2 && (await page.eval(q("#house-dock.choosing"))), "it settles with one in the middle and still waits for a tap");
+  await tapAt([195, 30]);
+  await page.waitFor(`!document.getElementById("house-dock")`, 2000);
+  // The finger holding the room taken away by the phone (another finger zoomed, a notification pulled down):
+  // the planet stays and waits for a tap, as when the room is let go where it was.
+  await page.touch("start", [at]);
+  await pause(700);
+  await page.waitFor(q("#house-dock"));
+  await page.touch("cancel");
+  await pause(400);
+  assert.ok(await page.eval(q("#house-dock.choosing")), "the planet waits");
+  await pause(800);
+  const h1 = (await spots()).h1;
+  await tapAt([h1.x, h1.y]);
+  await page.waitFor(`!document.getElementById("house-dock")`, 3000);
+  assert.equal(await roomsOf("h1"), 1, "a tap on a house put the room in");
+  // The room still held, another finger turns the planet: the room's finger, trembling a little, never pulls it back.
+  await page.touch("start", [at]);
+  await pause(700);
+  await page.waitFor(q("#house-dock"));
+  await pause(1100);
+  await page.touch("start", [at, [300, y]]);
+  for (let i = 1; i <= 10; i++) { await page.touch("move", [[at[0] + (i % 2 ? 1.5 : -1.5), at[1]], [300 - i * 12, y]]); await pause(16); }
+  await pause(60);
+  const e = await spots();
+  await pause(250);
+  const f = await spots();
+  assert.ok(same(e, f), "the turning finger leads: nothing pulls the planet from under it");
+  await page.touchIds("end", [[1, 180, y]]);
+  await pause(900);
+  assert.ok((await middle()).off < 2, "let go, it settles");
+  await page.touch("end");
+  await page.waitFor(q("#house-dock.choosing"), 2000);
 });
 
 // The owner (21 November): thrown to the very end of an edge the light did not start where it was
@@ -8902,7 +9014,11 @@ scenario("home 보드: rooms stand where I put them on a board of cells - held a
   assert.ok(await page.eval(`!!document.querySelector(".scrim:not(.closing)")`), "설정 is still out");
   await page.key("Escape");
   await page.waitFor(`!document.querySelector(".scrim")`, 2000);
-  const spot = (id) => page.eval(`(() => { const c = document.querySelector('.room-cell[data-room="${id}"]'); const r = c.getBoundingClientRect(); return { x: +c.dataset.x, y: +c.dataset.y, w: +c.dataset.w, h: +c.dataset.h, look: c.dataset.look, cx: r.left + r.width / 2, cy: r.top + r.height / 2, l: r.left, t: r.top, r: r.right, b: r.bottom }; })()`);
+  // (Read once it has glided to where it stands: rooms glide after a drop or a resize.)
+  const spot = async (id) => {
+    await page.waitFor(`!document.querySelector('.room-cell[data-room="${id}"]')?.getAnimations().length`, 1500);
+    return page.eval(`(() => { const c = document.querySelector('.room-cell[data-room="${id}"]'); const r = c.getBoundingClientRect(); return { x: +c.dataset.x, y: +c.dataset.y, w: +c.dataset.w, h: +c.dataset.h, look: c.dataset.look, cx: r.left + r.width / 2, cy: r.top + r.height / 2, l: r.left, t: r.top, r: r.right, b: r.bottom }; })()`);
+  };
   const first = await spot("boardaaaaaaa");
   const second = await spot("boardbbbbbbb");
   assert.deepEqual([first.x, first.y, first.look], [0, 0, "card"]);
@@ -8967,7 +9083,10 @@ scenario("home 보드: a big room laid on a small one stands there and the small
     setTimeout(() => location.reload(), 50); return true; })()`);
   await pause(400);
   await page.waitFor(`window.__app?.booted && document.querySelectorAll(".half.daily .home-board > .room-cell").length === 3`);
-  const spot = (id) => page.eval(`(() => { const c = document.querySelector('.room-cell[data-room="${id}"]'); const r = c.getBoundingClientRect(); return { x: +c.dataset.x, y: +c.dataset.y, w: +c.dataset.w, h: +c.dataset.h, look: c.dataset.look, z: Number(getComputedStyle(c).zIndex) || 0, cx: r.left + r.width / 2, cy: r.top + r.height / 2, l: r.left, t: r.top, r: r.right, b: r.bottom }; })()`);
+  const spot = async (id) => {
+    await page.waitFor(`!document.querySelector('.room-cell[data-room="${id}"]')?.getAnimations().length`, 1500);
+    return page.eval(`(() => { const c = document.querySelector('.room-cell[data-room="${id}"]'); const r = c.getBoundingClientRect(); return { x: +c.dataset.x, y: +c.dataset.y, w: +c.dataset.w, h: +c.dataset.h, look: c.dataset.look, z: Number(getComputedStyle(c).zIndex) || 0, cx: r.left + r.width / 2, cy: r.top + r.height / 2, l: r.left, t: r.top, r: r.right, b: r.bottom }; })()`);
+  };
   const small = await spot("smallsmallsm");
   const big = await spot("bigbigbigbig");
   // The big one held and laid on the small one's place: it stands there.
@@ -9085,6 +9204,116 @@ scenario("home: the line between 일상 and 창작, held anywhere along it (noth
   await page.waitFor(q("#home-split"));
   const kept = await halves();
   assert.ok(Math.abs(kept.d - right.d) < 3, "kept after a reload: " + JSON.stringify({ kept, right }));
+});
+
+// The owner (5 December, two photos: the line between the halves as a bright bar down through the buttons
+// at the foot, a board room in thick green brackets): "그 옮길 때 더 좋은 ui 디자인으로… 너무 이상해", "꾹
+// 눌렀을 때의 그 가능한 것들의 조화도… 흐름이 더 자연스럽고", "심플하면서도 디자인 좋고 잘 알아듣고 예쁜 거로… 질감도".
+// One way of drawing for all of it: glass, my colour's light, things gliding to their place.
+scenario("home 꾹 as one flow: the line held wakes a glass knob at the finger that follows it, its glow ending above the foot; a board room held still grows quiet curved handles together with the planet, the one held turns my colour, a tap elsewhere puts both away; carried, a glass icon with the name rides above the finger while the room stays faint and its spot is a groove; let go, it glides into its place", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await page.eval(`(() => { const now = Date.now(); const s = window.__app.store;
+    s.set("rooms", [
+      { id: "flowaaaaaaaa", kind: "daily-text", name: "첫 방", memberId: "m1", at: now - 1000, local: true },
+      { id: "flowbbbbbbbb", kind: "daily-text", name: "둘째 방", memberId: "m1", at: now - 2000, local: true },
+    ]);
+    s.set("settings", { ...(s.get("settings", {}) || {}), roomView: "board" });
+    s.set("houses", [{ id: "h0", name: "가족", color: "coral", icon: "home", rooms: [], at: 0 }]);
+    setTimeout(() => location.reload(), 50); return true; })()`);
+  await pause(400);
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".half.daily .home-board > .room-cell").length === 2`);
+  // My colour as the screen paints it, to tell it from the quiet ink.
+  const accent = await page.eval(`(() => { const p = document.createElement("span"); p.style.color = "var(--accent-ink)"; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
+  await page.front();
+  // 1. The line: held, a glass knob comes up at the finger's height and follows it; the glow ends above the foot.
+  const line = await page.eval(`(() => { const r = document.getElementById("home-split").getBoundingClientRect(); const f = document.querySelector(".home-foot").getBoundingClientRect(); return { x: r.left + r.width / 2, y: Math.round(r.top + (f.top - r.top) * 0.55), foot: f.top }; })()`);
+  await page.touch("start", [[line.x, line.y]]);
+  await pause(550);
+  await page.waitFor(`document.querySelector(".home-wrap").classList.contains("splitting")`, 1500);
+  for (let k = 1; k <= 6; k++) await page.touch("move", [[line.x - k * 6, line.y - k * 10]]);
+  await pause(380);
+  const knob = await page.eval(`(() => { const k = document.querySelector(".home-split-knob"); const r = k.getBoundingClientRect(); const m = document.querySelector(".home-split-mark").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, o: +getComputedStyle(k).opacity, blur: getComputedStyle(k).backdropFilter, markBottom: m.bottom }; })()`);
+  assert.ok(knob.o > 0.95 && knob.w > 20 && knob.h > knob.w, "a knob shows: " + JSON.stringify(knob));
+  assert.ok(Math.abs(knob.y - (line.y - 60)) < 3 && Math.abs(knob.x - (line.x - 36)) < 4, "under the finger, following it: " + JSON.stringify({ knob, line }));
+  assert.ok(knob.blur && knob.blur !== "none", "of glass: " + knob.blur);
+  assert.ok(knob.markBottom <= line.foot + 1, "the line's glow ends above the buttons at the foot: " + JSON.stringify({ knob, line }));
+  await page.shot(out("home-flow-line.png"));
+  await page.touch("end");
+  await page.waitFor(`!document.querySelector(".home-wrap").classList.contains("splitting")`, 1500);
+  await pause(300);
+  assert.ok(await page.eval(`+getComputedStyle(document.querySelector(".home-split-knob")).opacity < 0.05`), "let go, the knob goes");
+  // 2. A board room held still and let go: handles grow round it together with the planet.
+  const spot = async (id) => {
+    await page.waitFor(`!document.querySelector('.room-cell[data-room="${id}"]')?.getAnimations().length`, 1500);
+    return page.eval(`(() => { const c = document.querySelector('.room-cell[data-room="${id}"]'); const r = c.getBoundingClientRect(); return { x: +c.dataset.x, y: +c.dataset.y, w: +c.dataset.w, h: +c.dataset.h, cx: r.left + r.width / 2, cy: r.top + r.height / 2, l: r.left, t: r.top, r: r.right, b: r.bottom }; })()`);
+  };
+  const b = await spot("flowbbbbbbbb");
+  await page.touch("start", [[b.cx, b.cy]]);
+  await pause(650);
+  await page.touch("end");
+  await page.waitFor(`document.querySelectorAll(".tile-frame .tile-grip").length === 8 && !!document.querySelector("#house-dock.choosing")`, 1500);
+  const look = await page.eval(`(() => {
+    const f = document.querySelector(".tile-frame");
+    const css = (pull) => getComputedStyle(f.querySelector('[data-pull="' + pull + '"]'), "::before");
+    return { grows: getComputedStyle(f).animationName, corner: css("br").borderBottomRightRadius, cornerColour: css("br").borderBottomColor, cornerWidth: css("br").borderBottomWidth, side: css("r").backgroundColor, ring: getComputedStyle(document.querySelector('.room-cell[data-room="flowbbbbbbbb"] .room-row')).boxShadow };
+  })()`);
+  assert.equal(look.grows, "frame-in", "the handles grow out of the room");
+  assert.ok(parseFloat(look.corner) > 16, "a corner is a curve round the room's own: " + look.corner);
+  assert.ok(parseFloat(look.cornerWidth) <= 4, "a thin band, not a thick bracket: " + look.cornerWidth);
+  assert.notEqual(look.cornerColour, accent, "quiet until held");
+  assert.notEqual(look.side, accent, "the sides quiet too");
+  await page.shot(out("home-flow-handles.png"));
+  // The one held turns my colour.
+  const grip = await page.eval(`(() => { const r = document.querySelector('.tile-grip[data-pull="br"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.touch("start", [grip]);
+  await pause(250);
+  assert.equal(await page.eval(`getComputedStyle(document.querySelector('.tile-grip[data-pull="br"]'), "::before").borderBottomColor`), accent, "held, in my colour");
+  await page.touch("move", [[grip[0] + 2, grip[1] + 2]]);
+  await page.touch("end");
+  await page.waitFor(`!document.querySelector(".tile-frame")`, 1500);
+  // Let go without a pull it was a tap: it never reached the room under it.
+  await pause(200);
+  assert.ok(await page.eval(`!document.getElementById("back") && !!document.querySelector('.room-cell[data-room="flowbbbbbbbb"]')`), "a handle tapped never opens the room");
+  // Held still again, then a tap elsewhere: handles and planet go together.
+  const b2 = await spot("flowbbbbbbbb");
+  await page.touch("start", [[b2.cx, b2.cy]]);
+  await pause(650);
+  await page.touch("end");
+  await page.waitFor(`document.querySelectorAll(".tile-frame .tile-grip").length === 8 && !!document.querySelector("#house-dock.choosing")`, 1500);
+  await page.touch("start", [[300, 140]]);
+  await page.touch("end");
+  await page.waitFor(`!document.querySelector(".tile-frame") && !document.getElementById("house-dock")`, 1500);
+  // 3. Carried: a glass icon with its name rides above the finger; the room stays faint; its spot is a groove.
+  const a = await spot("flowaaaaaaaa");
+  const from = await spot("flowbbbbbbbb");
+  await page.touch("start", [[from.cx, from.cy]]);
+  await pause(650);
+  const goal = [from.cx, from.cy + (from.b - from.t) + 40];
+  for (let i = 1; i <= 10; i++) await page.touch("move", [[from.cx, from.cy + ((goal[1] - from.cy) * i) / 10]]);
+  await page.waitFor(q(".half.daily .board-spot"), 1500);
+  await pause(260);
+  const carried = await page.eval(`(() => {
+    const i = document.querySelector(".room-ghost .ghost-icon").getBoundingClientRect();
+    const n = document.querySelector(".room-ghost .ghost-name");
+    const row = document.querySelector('.room-cell[data-room="flowbbbbbbbb"] .room-row');
+    const sp = getComputedStyle(document.querySelector(".board-spot"));
+    return { icon: { cx: i.left + i.width / 2, b: i.bottom, w: i.width, h: i.height }, name: n.textContent, nameTop: n.getBoundingClientRect().top, faint: +getComputedStyle(row).opacity, spotBorder: sp.borderTopStyle, spotShadow: sp.boxShadow, glass: getComputedStyle(document.querySelector(".ghost-icon")).backdropFilter };
+  })()`);
+  assert.ok(Math.abs(carried.icon.w - carried.icon.h) < 1 && carried.icon.w >= 40, "a square icon: " + JSON.stringify(carried.icon));
+  assert.ok(Math.abs(carried.icon.cx - goal[0]) < 3 && carried.icon.b < goal[1] - 20, "above the finger: " + JSON.stringify({ carried, goal }));
+  assert.equal(carried.name, "둘째 방", "with its name");
+  assert.ok(carried.nameTop >= carried.icon.b - 1, "its name under the icon");
+  assert.ok(carried.glass && carried.glass !== "none", "of glass");
+  assert.ok(carried.faint < 0.6, "where it came from it stays, faint: " + carried.faint);
+  assert.ok(carried.spotBorder === "none" && /inset/.test(carried.spotShadow), "its spot a groove, not a dashed box: " + JSON.stringify(carried));
+  await page.shot(out("home-flow-carry.png"));
+  // 4. Let go: it glides into its place instead of coming up there at once.
+  await page.touch("end");
+  const gliding = await page.eval(`(() => { const c = document.querySelector('.room-cell[data-room="flowbbbbbbbb"]'); return c.getAnimations().some((x) => x.playState === "running"); })()`);
+  assert.ok(gliding, "it glides there");
+  const put = await spot("flowbbbbbbbb");
+  assert.ok(put.y > from.y, "it stands lower now: " + JSON.stringify({ from, put }));
+  assert.equal((await spot("flowaaaaaaaa")).y, a.y, "the first stays");
 });
 
 // The owner's motion references (22 November: "모드 바꿀 때 사람 말이 아닌 것 같은 느낌을 아주 조금", "절대로

@@ -35,12 +35,87 @@ test("planet: house 1 in the middle first, the next ones to its right, + right b
 
 test("planet: it turns from + in the middle to the last house in the middle, and settles on a house", () => {
   const g = planet(390, 844, 9, opts);
-  assert.equal(slotAngle(g, 0, g.min), 0, "turned all the way right, + is in the middle");
-  assert.ok(Math.abs(slotAngle(g, 9, g.max)) < 1e-9, "turned all the way left, the last house is in the middle");
-  assert.equal(snapTurn(g, g.max + 5), g.max, "never past the last house");
-  assert.equal(snapTurn(g, g.min - 5), g.min, "never past +");
+  assert.equal(slotAngle(g, 0, g.min), 0, "+ in the middle");
+  assert.ok(Math.abs(slotAngle(g, 9, g.max)) < 1e-9, "the last house in the middle");
   const near = snapTurn(g, 2.4 * g.step);
   assert.ok(Math.abs(near - 2 * g.step) < 1e-9, "settles where a house is in the middle: " + near);
+});
+
+// The owner (21 and 27 November, 28 November: "행성 스크롤도 내가 할 수 없어요"): a finger turns the planet.
+// With few houses it hardly turned (its turn was held between + and the last house, past them a rubber
+// band), so it turns on and on now, as a globe or a clock's wheel: the houses go round behind it and come
+// back up on the other side.
+test("planet: turns without end; a house that goes off one side comes back up on the other, never seen jumping", () => {
+  for (const n of [0, 1, 2, 3, 9, 40]) {
+    const g = planet(390, 844, n, opts);
+    assert.ok(g.period >= (n + 1) * g.step - 1e-9, `${n}: every house has its own place round it`);
+    // Turned once round, everything stands where it stood.
+    for (let s = 0; s <= n; s++) {
+      assert.ok(Math.abs(slotAngle(g, s, g.start + g.period) - slotAngle(g, s, g.start)) < 1e-9, `${n}: slot ${s} after a whole turn`);
+      assert.ok(Math.abs(slotAngle(g, s, g.start - 3 * g.period) - slotAngle(g, s, g.start)) < 1e-9, `${n}: slot ${s} after turns back`);
+    }
+    // A finger carries the planet to the right a little at a time: the last house leaves on the right
+    // and comes back in on the left; where it jumps round, it is out of sight (faded past the rim).
+    const fade = g.reach + g.step * 0.45;
+    let was = slotAngle(g, n, g.start);
+    let cameBack = false;
+    for (let i = 1; i <= 400; i++) {
+      const a = slotAngle(g, n, g.start - (g.period * i) / 400);
+      if (a < was - g.step) {
+        cameBack = true;
+        assert.ok(Math.abs(was) > fade && Math.abs(a) > fade, `${n}: it went round out of sight (${was} → ${a})`);
+      }
+      assert.ok(a >= -g.period / 2 - 1e-9 && a < g.period / 2 + 1e-9, `${n}: the angle stays within a turn`);
+      was = a;
+    }
+    assert.ok(cameBack, `${n}: the last house came back round`);
+  }
+});
+
+// Round the back of the planet lies bare ground as wide as half of what is seen: + still stands at the very
+// side of house 1 when the planet comes up (the owner, 21 November: "플러스 버튼은 맨 옆에 1번 방 옆에"), the last
+// houses never show up on its other side, and with the last house in the middle nothing stands right of it.
+test("planet: its back is bare ground: at the start nothing is seen left of +, with the last house in the middle nothing right of it", () => {
+  for (const n of [1, 3, 5, 9, 40]) {
+    for (const [w, hgt] of [[390, 844], [360, 640], [1180, 820]]) {
+      const g = planet(w, hgt, n, opts);
+      const seenAt = (turn) => Array.from({ length: n + 1 }, (_, s) => [s, slotAngle(g, s, turn)]).filter(([, a]) => Math.abs(a) <= g.reach + 0.45 * g.step);
+      for (const [s, a] of seenAt(g.start)) assert.ok(s === 0 ? Math.abs(a + g.step) < 1e-9 : a >= -1e-9, `${w}×${hgt}, ${n}: at the start slot ${s} stands at ${a}`);
+      for (const [s, a] of seenAt(g.max)) assert.ok(a <= 1e-9, `${w}×${hgt}, ${n}: with the last house in the middle slot ${s} stands at ${a}`);
+    }
+  }
+});
+
+test("planet: never two houses on one spot, whatever the turn", () => {
+  for (const n of [1, 2, 5, 12, 40]) {
+    const g = planet(390, 844, n, opts);
+    for (let i = 0; i < 120; i++) {
+      const turn = g.start + (i / 120) * 2.5 * g.period - 0.7 * g.period;
+      const angles = Array.from({ length: n + 1 }, (_, s) => slotAngle(g, s, turn)).sort((a, b) => a - b);
+      for (let k = 1; k < angles.length; k++) assert.ok(angles[k] - angles[k - 1] >= g.step - 1e-9, `${n} at ${turn}: two slots too close`);
+    }
+  }
+});
+
+test("planet: let go anywhere, it settles with a house or + in the middle, the nearest either way, across the back too", () => {
+  for (const n of [0, 1, 2, 3, 9, 30]) {
+    const g = planet(390, 844, n, opts);
+    // The widest stretch between two neighbours (the back of the planet when there are few houses).
+    const widest = Math.max(g.step, g.period - n * g.step);
+    for (let i = 0; i <= 200; i++) {
+      const turn = g.start - 2 * g.period + (i / 200) * 4 * g.period;
+      const rest = snapTurn(g, turn);
+      const middle = Array.from({ length: n + 1 }, (_, s) => Math.abs(slotAngle(g, s, rest)));
+      assert.ok(Math.min(...middle) < 1e-9, `${n}: a house or + in the middle at ${rest}`);
+      assert.ok(Math.abs(rest - turn) <= widest / 2 + 1e-9, `${n}: the nearest one, not one further on (${turn} → ${rest})`);
+    }
+    // Past the last house comes + again.
+    if (n) {
+      const next = g.max + (g.period - n * g.step);
+      assert.ok(Math.abs(slotAngle(g, 0, next)) < 1e-9, `${n}: + comes after the last house`);
+      assert.ok(Math.abs(snapTurn(g, next + 0.2 * g.step) - next) < 1e-9);
+    }
+  }
 });
 
 test("planet: from five houses a little smaller so more are seen, smaller again as they grow, never tiny", () => {
