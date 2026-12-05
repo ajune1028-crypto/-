@@ -281,6 +281,42 @@ export class Sheet {
     return before + (this.isVisible(id) ? 1 : 0);
   }
 
+  /**
+   * Where a range on the words (a photo, a recording, a 표시, a 잠금) lies now: [first, last] index of
+   * the visible letters from its first letter to its last, hidden ones between counted in. A letter
+   * typed between them is in it; its end letter deleted, it lies on what is left of it (as a comment
+   * or a style on a range does in a shared document). null when none of its letters is left, or a
+   * letter of it is not on this page.
+   */
+  spanOf(r) {
+    if (!r || r.ch === ROOT || r.to === ROOT) return null;
+    const before = this.view().before;
+    let a = r.ch;
+    let b = r.to;
+    let pa = before.get(a);
+    let pb = before.get(b);
+    if (pa === undefined || pb === undefined) return null;
+    // Put down first to last; the other way round only where letters between tell them apart.
+    if (pa > pb) [a, b, pa, pb] = [b, a, pb, pa];
+    // The first letter left is the first visible one at or after a; the last, at or before b.
+    const last = this.isVisible(b) ? pb : pb - 1;
+    return pa <= last ? [pa, last] : null;
+  }
+
+  /** Every letter of a range in order, the hidden ones too (what was deleted of it, and what was typed in it). */
+  lettersIn(r) {
+    const walk = (from, to) => {
+      const out = [];
+      for (let node = this.nodes.get(from); node; node = node.next) {
+        out.push(node.id);
+        if (node.id === to) return out;
+      }
+      return null;
+    };
+    if (!r || !this.nodes.has(r.ch) || !this.nodes.has(r.to) || r.ch === ROOT || r.to === ROOT) return [];
+    return walk(r.ch, r.to) || walk(r.to, r.ch) || [];
+  }
+
   /** Photos hidden in words, oldest first: [{ id, ch, to, kind, data, w, h, by, at }]. */
   attachments() {
     return [...this.atts.values()].filter((a) => a.rm % 2 === 0).sort((p, q) => cmpId(p.id, q.id));

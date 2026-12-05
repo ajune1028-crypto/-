@@ -31,3 +31,26 @@ export async function shrinkPhoto(file, maxChars = MAX_ATT_CHARS, sides = [720, 
     URL.revokeObjectURL(url);
   }
 }
+
+/**
+ * A small picture of a photo hidden in words (data: URL), for 햇살's 사진: its long side `side` px, as
+ * JPEG; null when it cannot be read.
+ */
+export async function thumbOf(data, side = 160) {
+  try {
+    const img = new Image();
+    img.src = data;
+    await img.decode();
+    const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k));
+    const h = Math.max(1, Math.round(img.naturalHeight * k));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+    const small = canvas.toDataURL("image/jpeg", 0.78);
+    return small.length < data.length ? small : data;
+  } catch {
+    return null;
+  }
+}

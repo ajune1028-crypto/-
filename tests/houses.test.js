@@ -67,3 +67,28 @@ test("a room's words are kept for searching (the end of a long one); only so man
   assert.equal(Object.keys(roomWords(store)).length, 80);
   assert.equal(roomWords(store).r1, undefined, "the oldest go first");
 });
+
+// The owner (3 December): "사진도 모아 보는, 그리고 어디 텍스트에 있었는지": the photos hidden in a room's words,
+// kept (small) when one leaves it, for 햇살's 사진 and for 찾기 (내용).
+test("a room's photos are kept with their words, newest first across rooms; small pictures within a budget, the oldest keep only their words", async () => {
+  const { keepRoomPhotos, roomPhotos, PHOTO_BUDGET } = await import("../src/houses.js");
+  const store = memoryStore();
+  const photo = (id, at, size = 1000) => ({ id, day: "2026-12-03", word: "바다", before: "우리 ", after: " 갔던", by: "m1", who: "가람", color: 2, at, thumb: "data:image/jpeg;base64," + "A".repeat(size) });
+  keepRoomPhotos(store, "r1", [photo("p1", 10), photo("p2", 30)]);
+  keepRoomPhotos(store, "r2", [photo("p3", 20)]);
+  assert.deepEqual(roomPhotos(store).map((p) => [p.room, p.id]), [["r1", "p2"], ["r2", "p3"], ["r1", "p1"]]);
+  // Kept again when the room is left: deleted ones go.
+  keepRoomPhotos(store, "r1", [photo("p2", 30)]);
+  assert.deepEqual(roomPhotos(store).map((p) => p.id), ["p2", "p3"]);
+  // Too many pictures: the newest keep theirs, the oldest only their words.
+  const many = Array.from({ length: 12 }, (_, i) => photo("m" + i, 100 + i, Math.ceil(PHOTO_BUDGET / 8)));
+  keepRoomPhotos(store, "r3", many);
+  const kept = roomPhotos(store);
+  const withPicture = kept.filter((p) => p.thumb);
+  assert.ok(withPicture.length >= 6 && withPicture.length < kept.length, "some lose their picture: " + withPicture.length);
+  assert.ok(withPicture.every((p) => p.at >= Math.min(...kept.filter((q) => !q.thumb).map((q) => q.at))), "the newest keep theirs");
+  assert.ok(kept.every((p) => p.word === "바다" && p.room), "all keep their words and room");
+  // Nothing but small pictures is taken.
+  keepRoomPhotos(store, "r4", [{ ...photo("x", 5), thumb: "javascript:alert(1)" }]);
+  assert.equal(roomPhotos(store).find((p) => p.id === "x").thumb, null);
+});

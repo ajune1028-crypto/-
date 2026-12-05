@@ -29,7 +29,7 @@ export function dayKey(ms, tz) {
   return `${p.year}-${p.month}-${p.day}`;
 }
 
-function monthDay(key) {
+export function monthDay(key) {
   const [, m, d] = key.split("-").map(Number);
   return `${m}월 ${d}일`;
 }

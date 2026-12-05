@@ -22,6 +22,9 @@ const DOUBLE_TAP_PX = 24;
 // half-second long press never comes between).
 const REVEAL_MS = 600;
 const HOLD_SLOP_PX = 10;
+// Letters erased one after another (none typed between, no longer pause than this) are one erasing:
+// a photo that goes with the last of them brings back the ones of it erased in it (onAttGone).
+const ERASE_RUN_MS = 3000;
 
 /** The nearest box around el that scrolls up and down (or the page). */
 function scrollerOf(el) {
@@ -33,8 +36,10 @@ function scrollerOf(el) {
 }
 
 export class SheetEditor {
-  constructor({ app, session, day, isToday, zone, record, onCaret, tell, onReveal = () => {}, onSelect = () => {}, onDay = null }) {
+  constructor({ app, session, day, isToday, zone, record, onCaret, tell, onReveal = () => {}, onSelect = () => {}, onDay = null, onAttGone = () => {} }) {
     this.onReveal = onReveal;
+    this.onAttGone = onAttGone;
+    this.erasing = null; // { ids: Set, at }: the letters erased in a row just now
     this.onDay = onDay;
     this.onSelect = onSelect;
     this.app = app;
@@ -112,7 +117,8 @@ export class SheetEditor {
           const att = this.sheet.attachments().find((a) => a.id === glow.dataset.att);
           glow.classList.remove("charging");
           if (hold) hold.shown = true;
-          if (att) this.onReveal(att, glow.getBoundingClientRect());
+          // With it, the first of its kind in these words: who hid it (one who changed it since is att's).
+          if (att) this.onReveal(att, glow.getBoundingClientRect(), this.sheet.atts.get(glow.dataset.first) || att);
         }, REVEAL_MS) };
       }
       this.tellLock(x, y);
@@ -168,11 +174,23 @@ export class SheetEditor {
       return;
     }
     const now = Date.now();
+    // What is hidden in the words now: a photo or recording that goes with the last of its letters is told.
+    const there = del > 0 ? this.sheet.attachments().filter((a) => this.sheet.spanOf(a)) : [];
     const { ops, atoms, ids } = spliceOps(this.sheet, this.session.clock, { by: this.session.memberId, now }, this.snap.ids, index, del, ins, composing);
     this.snap = { text: next, ids };
     if (!ops.length) return;
     this.session.commit(this.doc, ops);
     this.record(atoms.map((atom) => ({ ...atom, doc: this.doc })), true);
+    this.noteErased(atoms, ins, now);
+    const gone = there.filter((a) => !this.sheet.spanOf(a));
+    if (gone.length) this.onAttGone(gone, this.erasing.ids);
+  }
+
+  /** Keeps the letters erased in a row (a new letter typed, or a pause, starts again). */
+  noteErased(atoms, ins, now) {
+    if (ins || !this.erasing || now - this.erasing.at > ERASE_RUN_MS) this.erasing = { ids: new Set(), at: now };
+    for (const atom of atoms) if (atom.k === "del") for (const id of atom.ids) this.erasing.ids.add(id);
+    this.erasing.at = now;
   }
 
   /** Brings the input box up to date with the sheet, unless a syllable is mid-composition. */
@@ -512,24 +530,22 @@ export class SheetEditor {
   markRanges() {
     this.drawDayLock();
     for (const el of this.draw.querySelectorAll(".w.sparkle, .w.hl, .w.locked")) {
-      el.classList.remove("sparkle", "sound", "hl", "locked", "lock-end");
-      for (const k of ["att", "hl", "lock"]) delete el.dataset[k];
+      el.classList.remove("sparkle", "sound", "changed", "hl", "locked", "lock-end");
+      for (const k of ["att", "atts", "first", "hl", "lock"]) delete el.dataset[k];
+      el.style.removeProperty("--spark");
+      el.style.removeProperty("--spark-in");
     }
     const atts = this.sheet.attachments();
     const marks = this.sheet.marks();
     const locks = this.sheet.locks();
     if (!atts.length && !marks.length && !locks.length) return;
-    const chars = this.sheet.chars();
-    const at = new Map(chars.map((c, i) => [c.id, i]));
-    const words = splitWords(chars);
+    const words = splitWords(this.sheet.chars());
     const span = (w) => this.draw.querySelector(`.w[data-anchor="${w.anchor}"]`);
+    // A range lies on its letters left (Sheet.spanOf): its end letter deleted, it stays on the rest.
     const covered = (r) => {
-      const i0 = at.get(r.ch);
-      const i1 = at.get(r.to);
-      if (i0 === undefined || i1 === undefined) return [];
-      const lo = Math.min(i0, i1);
-      const hi = Math.max(i0, i1);
-      return words.filter((w) => w.end > lo && w.start <= hi).map(span).filter(Boolean);
+      const s = this.sheet.spanOf(r);
+      if (!s) return [];
+      return words.filter((w) => w.end > s[0] && w.start <= s[1]).map(span).filter(Boolean);
     };
     for (const m of marks) for (const el of covered(m)) { el.classList.add("hl"); el.dataset.hl = m.c; }
     for (const l of locks) {
@@ -537,12 +553,24 @@ export class SheetEditor {
       for (const el of els) { el.classList.add("locked"); el.dataset.lock = l.id; }
       els[els.length - 1]?.classList.add("lock-end");
     }
-    for (const a of atts) {
-      for (const el of covered(a)) {
-        el.classList.add("sparkle");
-        el.classList.toggle("sound", a.kind === "sound");
-        el.dataset.att = a.id;
-      }
+    // A photo glows, a recording makes a wave under the words, in the colour of who hid it; one changed
+    // since (another hidden in the same words) has the colour of who changed it inside (the owner, 3
+    // December: "그 사람 색으로… 다른 사람이 건드리면 그 안에가 색깔이 바뀌어지고"). The newest comes out.
+    const theme = currentTheme();
+    const colourOf = (by) => { const m = this.session.room.member(by); return m ? personColor(m, theme) : INK[theme]; };
+    const on = new Map(); // element → what is hidden in it, oldest first
+    for (const a of atts) for (const el of covered(a)) (on.get(el) || on.set(el, []).get(el)).push(a);
+    for (const [el, list] of on) {
+      const shown = list[list.length - 1];
+      const first = list.find((a) => a.kind === shown.kind);
+      el.classList.add("sparkle");
+      el.classList.toggle("sound", shown.kind === "sound");
+      el.classList.toggle("changed", shown.by !== first.by);
+      el.dataset.att = shown.id;
+      el.dataset.first = first.id;
+      el.dataset.atts = list.map((a) => a.id).join(" ");
+      el.style.setProperty("--spark", colourOf(first.by));
+      el.style.setProperty("--spark-in", colourOf(shown.by));
     }
   }
 

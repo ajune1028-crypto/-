@@ -1,6 +1,6 @@
 // The frame every room shares: top bar, who is here, settings, and the way in.
 
-import { shrinkPhoto } from "./photo.js";
+import { shrinkPhoto, thumbOf } from "./photo.js";
 import { watchPickers } from "./picker-watch.js";
 import { fileOps } from "../core/files.js";
 import { fromBase64 } from "../core/b64.js";
@@ -20,7 +20,7 @@ import { drawingPicture, filmPicture, boardInkPicture, boardInkBox, keepPicture 
 import { frameDocOf } from "../core/anim.js";
 import { RoomSession } from "../sync/session.js";
 import { getSettings, setSetting, rememberRoom, roomEntry, forgetRoom } from "../identity.js";
-import { keepRoomWords } from "../houses.js";
+import { keepRoomWords, keepRoomPhotos, roomPhotos, setPhotoThumb } from "../houses.js";
 import { mountGames } from "./game.js";
 import { hintOnce } from "./gestures.js";
 import { memberColor, personColor, PALETTE } from "../core/paint.js";
@@ -206,6 +206,13 @@ export function showRoom(app, roomId) {
       // Its words too, for 찾기 (내용) on home.
       const words = wordsNow();
       if (words !== undefined) keepRoomWords(app.store, roomId, words);
+      // And the photos hidden in its words, for 햇살's 사진.
+      try {
+        const photos = photosNow();
+        if (photos) keepPhotos(photos);
+      } catch (err) {
+        console.warn(err);
+      }
     };
     const hidden = () => { if (document.visibilityState === "hidden") keepPreview(); };
     document.addEventListener("visibilitychange", hidden);
@@ -373,6 +380,49 @@ export function showRoom(app, roomId) {
       console.warn(err);
     }
     return undefined;
+  }
+
+  /**
+   * The photos hidden in the words of the days read so far (a 일상 글 room), for 햇살's 사진 (the owner, 3
+   * December: "사진도 모아 보는, 그리고 어디 텍스트에 있었는지"): each with its words, a few letters on each
+   * side, who hid it and when. Only the one that comes out of its words (the newest there) is kept.
+   * undefined: nothing read yet. { days, list }.
+   */
+  function photosNow() {
+    if ((session.room.meta("kind") || "daily-text") !== "daily-text") return undefined;
+    const days = session.days().filter((day) => session.isLoaded("s:" + day));
+    if (!days.length) return undefined;
+    const list = [];
+    const flat = (t) => t.replace(/\s+/g, " ");
+    for (const day of days) {
+      const sheet = session.sheet(day);
+      const photos = sheet.attachments().filter((a) => a.kind === "photo").map((a) => ({ a, at: sheet.spanOf(a) })).filter((x) => x.at);
+      if (!photos.length) continue;
+      const text = [...sheet.text()];
+      photos.forEach(({ a, at }, i) => {
+        if (photos.slice(i + 1).some((y) => y.at[0] <= at[1] && y.at[1] >= at[0])) return;
+        const member = session.room.member(a.by);
+        list.push({
+          id: a.id, day, data: a.data,
+          word: flat(text.slice(at[0], at[1] + 1).join("")).trim(),
+          before: flat(text.slice(Math.max(0, at[0] - 12), at[0]).join("")).trimStart(),
+          after: flat(text.slice(at[1] + 1, at[1] + 13).join("")).trimEnd(),
+          by: a.by, who: member?.name || "", color: member?.color ?? 0, hex: member?.hex || null, at: a.at,
+        });
+      });
+    }
+    return { days, list };
+  }
+
+  /** Kept on this device: the days read now as they are, the others as kept before; small pictures made once. */
+  function keepPhotos({ days, list }) {
+    const before = roomPhotos(app.store).filter((p) => p.room === roomId);
+    const old = new Map(before.map((p) => [p.id, p]));
+    keepRoomPhotos(app.store, roomId, [...before.filter((p) => !days.includes(p.day)), ...list.map((p) => ({ ...p, thumb: old.get(p.id)?.thumb || null }))]);
+    for (const p of list) {
+      if (old.get(p.id)?.thumb) continue;
+      thumbOf(p.data).then((thumb) => { if (thumb) setPhotoThumb(app.store, roomId, p.id, thumb); });
+    }
   }
 
   /** What home shows of this room now; undefined keeps the one kept before (e.g. nothing read yet). */

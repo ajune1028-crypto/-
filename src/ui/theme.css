@@ -1321,19 +1321,46 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .ref-recording { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0; }
 .ref-rec-time { flex: 1; font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .ref-recording .btn { width: auto; padding: 0 1rem; }
-/* Words holding a photo sparkle where they are: the glow breathes (the owner, 28 November: "반짝이는 거
-   좋아… 반짝이는 세로줄이 오른쪽으로 가서 사라지는 효과 그거만 없애주고": no light runs across them). */
-.w.sparkle { position: relative; --spark: 255 190 60; text-shadow: 0 0 6px rgb(var(--spark) / 0.9); animation: sparkle-breathe 2.6s ease-in-out infinite; }
+/* Words holding a photo glow where they are (the owner, 28 November: "반짝이는 거 좋아… 세로줄이 오른쪽으로
+   가서 사라지는 효과 그거만 없애 주고": the glow breathes, no light runs across them), in the colour of
+   who hid it (--spark, set on each word by editor.js); one who changed it since (hid another in the
+   same words) puts theirs inside it (--spark-in): the rim says whose memory it is, the inside who touched
+   it last (the owner, 3 December: "그 사람 색으로… 다른 사람이 건드리면 그 안에가 색깔이 바뀌어지고"). */
+.w.sparkle { position: relative; --spark: #e8a630; --spark-in: var(--spark); text-shadow: 0 0 6px color-mix(in srgb, var(--spark) 90%, transparent), 0 0 1.5px var(--spark-in); animation: sparkle-breathe 2.6s ease-in-out infinite; }
 .w.sparkle::after { content: ""; position: absolute; inset: -0.08em -0.18em; border-radius: 0.35em; pointer-events: none; }
 .w.sparkle.charging::after { animation: sparkle-charge 0.6s linear forwards; }
-@keyframes sparkle-breathe { 0%, 100% { text-shadow: 0 0 4px rgb(var(--spark) / 0.7); } 50% { text-shadow: 0 0 9px rgb(var(--spark) / 1), 0 0 2px rgb(255 245 215 / 0.9); } }
-@keyframes sparkle-charge { from { box-shadow: 0 0 0 0 rgb(255 196 70 / 0); background-color: rgb(255 236 170 / 0); } to { box-shadow: 0 0 26px 10px rgb(255 196 70 / 0.95); background-color: rgb(255 236 170 / 0.7); } }
+@keyframes sparkle-breathe {
+  0%, 100% { text-shadow: 0 0 4px color-mix(in srgb, var(--spark) 70%, transparent), 0 0 1px color-mix(in srgb, var(--spark-in) 70%, transparent); }
+  50% { text-shadow: 0 0 10px var(--spark), 0 0 2.5px var(--spark-in); }
+}
+/* Changed by someone else: their colour close around the letters, the first one's light beyond it. */
+.w.sparkle.changed:not(.sound) { text-shadow: 0 0 2px var(--spark-in), 0 0 4.5px var(--spark-in), 0 0 12px var(--spark); animation-name: sparkle-breathe-in; }
+@keyframes sparkle-breathe-in {
+  0%, 100% { text-shadow: 0 0 1.5px var(--spark-in), 0 0 3.5px color-mix(in srgb, var(--spark-in) 85%, transparent), 0 0 7px color-mix(in srgb, var(--spark) 75%, transparent); }
+  50% { text-shadow: 0 0 2px var(--spark-in), 0 0 5px var(--spark-in), 0 0 15px var(--spark); }
+}
+@keyframes sparkle-charge {
+  from { box-shadow: 0 0 0 0 transparent; background-color: transparent; }
+  to { box-shadow: 0 0 26px 10px color-mix(in srgb, var(--spark) 85%, transparent); background-color: color-mix(in srgb, var(--spark-in) 30%, transparent); }
+}
+/* A recording hidden in words is no light but a wave of sound under them, breathing, in the colour of
+   who hid it (the owner, 3 December: "녹음된 거랑 사진이랑 약간 디자인을 다르게도 해 봐"); held, it swells. */
+.w.sparkle.sound { text-shadow: none; animation: none; }
+.w.sparkle.sound::after { inset: auto -0.06em -0.3em; height: 0.34em; border-radius: 0; background-color: var(--spark);
+  -webkit-mask: var(--wave) repeat-x left center / 0.72em 100%; mask: var(--wave) repeat-x left center / 0.72em 100%;
+  --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 6'%3E%3Cpath d='M0 3Q3 0.4 6 3T12 3' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  transform-origin: center; animation: wave-breathe 2.6s ease-in-out infinite; }
+.w.sparkle.sound.charging::after { animation: wave-charge 0.6s linear forwards; }
+/* A recording changed by someone else: the wave runs from the first one's colour into theirs. */
+.w.sparkle.sound.changed::after { background: linear-gradient(90deg, var(--spark), var(--spark-in)); }
+@keyframes wave-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@keyframes wave-charge { from { opacity: 0.7; transform: scaleY(1); } to { opacity: 1; transform: scaleY(2.2); } }
 /* A hidden photo or recording comes out over the page as it is (the owner, 3 December: "뒤에가 흐려지는데
    그거 없애면"): no dark and no blur behind; the photo floats on its own shadow and the sparkle's light. */
-.reveal { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 0.7rem; padding: 1.2rem; background: transparent; }
+.reveal { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 0.7rem; padding: 1.2rem; background: transparent; --spark: #e8a630; }
 .reveal-burst { position: fixed; left: 50%; top: 50%; width: 1px; height: 1px; pointer-events: none; }
-.reveal-burst::before { content: ""; position: absolute; left: -40vmin; top: -40vmin; width: 80vmin; height: 80vmin; border-radius: 50%; background: radial-gradient(circle, rgb(255 240 190 / 0.95), rgb(255 200 80 / 0.45) 32%, transparent 66%); animation: reveal-burst 0.9s var(--ease) forwards; }
-.reveal-img { position: relative; max-width: min(86vw, 30rem); max-height: 62vh; width: auto; height: auto; border-radius: 1.2rem; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.9), 0 18px 44px rgb(0 0 0 / 0.28), 0 0 34px rgb(255 210 110 / 0.7); touch-action: none; will-change: transform; }
+.reveal-burst::before { content: ""; position: absolute; left: -40vmin; top: -40vmin; width: 80vmin; height: 80vmin; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--spark) 35%, white), color-mix(in srgb, var(--spark) 45%, transparent) 32%, transparent 66%); animation: reveal-burst 0.9s var(--ease) forwards; }
+.reveal-img { position: relative; max-width: min(86vw, 30rem); max-height: 62vh; width: auto; height: auto; border-radius: 1.2rem; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.9), 0 18px 44px rgb(0 0 0 / 0.28), 0 0 34px color-mix(in srgb, var(--spark) 70%, transparent); touch-action: none; will-change: transform; }
 /* Out of the word and back into it: text-room.js (revealBox) moves the photo; the words under it only
    fade (also while it is drawn down: --pull from 0 to 1). */
 .reveal { touch-action: none; }
@@ -1347,16 +1374,15 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 @keyframes reveal-burst { from { transform: scale(0.1); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .w.sparkle, .w.sparkle::after, .w.sparkle.charging::after, .reveal, .reveal-img, .reveal-burst::before, .reveal-hint, .sound-orb { animation: none; } }
 @keyframes reveal-fade-in { from { opacity: 0; } }
-/* A recording hidden in words sparkles blue; it comes out as a round player. */
-.w.sparkle.sound { --spark: 90 170 255; text-shadow: 0 0 6px rgb(var(--spark) / 0.95); }
-.sound-orb { position: relative; display: grid; place-items: center; width: min(46vmin, 13rem); height: min(46vmin, 13rem); border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.95), rgb(190 220 255 / 0.85) 45%, rgb(110 160 255 / 0.75)); box-shadow: 0 0 0 3px rgb(255 255 255 / 0.85), 0 0 60px rgb(120 180 255 / 0.8); color: #13213f; touch-action: none; }
+/* A recording hidden in words comes out as a round player, in the colour of who hid it. */
+.sound-orb { position: relative; display: grid; place-items: center; width: min(46vmin, 13rem); height: min(46vmin, 13rem); border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.95), color-mix(in srgb, var(--spark) 30%, white) 45%, color-mix(in srgb, var(--spark) 70%, white)); box-shadow: 0 0 0 3px rgb(255 255 255 / 0.85), 0 0 60px color-mix(in srgb, var(--spark) 80%, transparent); color: #13213f; touch-action: none; }
 /* While it plays the orb breathes (on its own layer, so the fly-in is never started again). */
-.sound-orb::after { content: ""; position: absolute; inset: -6%; border-radius: 50%; box-shadow: 0 0 70px rgb(120 180 255 / 0.9); opacity: 0; pointer-events: none; }
+.sound-orb::after { content: ""; position: absolute; inset: -6%; border-radius: 50%; box-shadow: 0 0 70px color-mix(in srgb, var(--spark) 90%, transparent); opacity: 0; pointer-events: none; }
 .sound-orb.on::after { animation: orb-breathe 1.6s ease-in-out infinite; }
 @keyframes orb-breathe { 50% { opacity: 1; } }
 .orb-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 .orb-track { fill: none; stroke: rgb(255 255 255 / 0.45); stroke-width: 3; }
-.orb-done { fill: none; stroke: #2f6fe0; stroke-width: 4; stroke-linecap: round; }
+.orb-done { fill: none; stroke: color-mix(in srgb, var(--spark) 80%, black); stroke-width: 4; stroke-linecap: round; }
 .orb-face svg { width: 2.6rem; height: 2.6rem; }
 /* 선택 도구: the row for chosen words. */
 .sel-row { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.3rem; }
@@ -2020,6 +2046,19 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .hit-meta { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: var(--muted); }
 .hit-meta svg { width: 0.85rem; height: 0.85rem; }
 .hit-words { font-size: 0.78rem; color: var(--soft); overflow-wrap: anywhere; }
+/* 햇살 사진: the photos hidden in my rooms' words, as small tiles; each says its word (strong, with a few
+   letters around it) and its room and day, ringed in the colour of who hid it. */
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: 0.5rem; }
+.photo-tile { display: grid; gap: 0.2rem; min-width: 0; padding: 0.3rem 0.3rem 0.45rem; text-align: left; border-radius: 0.95rem; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.photo-tile img, .photo-none { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 0.7rem; box-shadow: 0 0 0 2px var(--who, transparent); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.photo-none { display: grid; place-items: center; color: var(--muted); }
+.photo-none svg { width: 1.4rem; height: 1.4rem; }
+.photo-word { overflow: hidden; font-size: 0.76rem; line-height: 1.3; color: var(--soft); white-space: nowrap; text-overflow: ellipsis; }
+.photo-word b { color: var(--ink); font-weight: 800; }
+.photo-meta { display: grid; min-width: 0; font-size: 0.66rem; line-height: 1.3; color: var(--muted); white-space: nowrap; }
+.photo-room, .photo-day { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.photo-tile:active { scale: 0.97; }
+.ask-photos { align-self: flex-start; }
 .recent { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .recent .group-label { width: 100%; margin: 0; }
 .recent-chips { display: contents; }

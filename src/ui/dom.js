@@ -510,7 +510,8 @@ export function toast(root, text, ms = 2600, action = null) {
   root.querySelector(".toast")?.remove();
   clearTimeout(toastTimer);
   const el = action
-    ? h("div", { class: "toast with-act", role: "status" }, h("span", { text }), h("button", { class: "toast-act", type: "button", text: action.label, onclick: () => { el.remove(); action.run(); } }))
+    // Its button takes no focus: someone writing keeps writing (the phone's keyboard stays up).
+    ? h("div", { class: "toast with-act", role: "status" }, h("span", { text }), h("button", { class: "toast-act", type: "button", text: action.label, onpointerdown: (e) => e.preventDefault(), onclick: () => { el.remove(); action.run(); } }))
     : h("div", { class: "toast", role: "status", text });
   root.append(el);
   toastTimer = setTimeout(() => el.remove(), action ? Math.max(ms, 6000) : ms);

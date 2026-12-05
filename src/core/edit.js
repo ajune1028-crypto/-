@@ -218,10 +218,12 @@ export function moveTextOps(from, to, clock, { ids, after }) {
   }
   for (const [t, list, type, key] of [["mark", from.marks(), "mrm", "m"], ["att", from.attachments(), "arm", "a"]]) {
     for (const r of list) {
-      if (!moved.has(r.ch) || !moved.has(r.to)) continue;
+      // What is left of it (its end letters may have been deleted) goes when all of that is moved.
+      const left = from.lettersIn(r).filter((id) => from.isVisible(id));
+      if (!left.length || !left.every((id) => moved.has(id))) continue;
       out.from.ops.push({ t: type, id: clock.next(), [key]: r.id, n: r.rm + 1 });
       out.from.atoms.push({ k: "unrange", t, id: r.id });
-      const op = { t, id: clock.next(), ch: moved.get(r.ch), to: moved.get(r.to), by: r.by, at: r.at };
+      const op = { t, id: clock.next(), ch: moved.get(left[0]), to: moved.get(left[left.length - 1]), by: r.by, at: r.at };
       if (t === "mark") op.c = r.c;
       else if (r.kind === "photo") Object.assign(op, { kind: "photo", data: r.data, w: r.w, h: r.h });
       else Object.assign(op, { kind: "sound", file: r.file, dur: r.dur });

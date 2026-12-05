@@ -134,3 +134,74 @@ export function keepRoomWords(store, roomId, text, now = Date.now()) {
   for (const id of ids.slice(MAX_ROOMS_WITH_WORDS)) delete map[id];
   store.set(WORDS, map);
 }
+
+// ---- 사진: the photos hidden in a room's words, kept small when one leaves it ----------------------
+
+const PHOTOS = "roomPhotos";
+/** How many characters the small pictures may take together; past it the older ones keep only their words. */
+export const PHOTO_BUDGET = 360000;
+const MAX_PHOTOS = 400;
+const MAX_THUMB = 60000;
+const cut = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+const smallPicture = (v) => (typeof v === "string" && v.length <= MAX_THUMB && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : null);
+
+/** Every kept photo, newest first: [{ room, id, day, word, before, after, by, who, color, hex, at, thumb }]. */
+export function roomPhotos(store) {
+  const map = store.get(PHOTOS, {});
+  if (!map || typeof map !== "object") return [];
+  const all = [];
+  for (const [room, list] of Object.entries(map)) {
+    if (!Array.isArray(list)) continue;
+    for (const p of list) if (p && typeof p.id === "string") all.push({ ...p, room });
+  }
+  return all.sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
+/**
+ * Keeps a room's photos as they are now (one taken out since is gone from here too), for 햇살's 사진 and
+ * 찾기 (the owner, 3 December: "사진도 모아 보는, 그리고 어디 텍스트에 있었는지"): its word, a few letters on
+ * each side, who hid it, when, and a small picture. The pictures share PHOTO_BUDGET, newest first: once
+ * one does not fit, the older ones keep their words and room but no picture (tapped, the room shows it).
+ */
+export function keepRoomPhotos(store, roomId, list) {
+  if (!Array.isArray(list)) return;
+  const kept = store.get(PHOTOS, {});
+  const map = kept && typeof kept === "object" ? kept : {};
+  const clean = list.filter((p) => p && typeof p.id === "string").map((p) => ({
+    id: cut(p.id, 60), day: cut(p.day, 10), word: cut(p.word, 40), before: cut(p.before, 24), after: cut(p.after, 24),
+    by: cut(p.by, 60), who: cut(p.who, 40), color: Number.isInteger(p.color) ? p.color : 0,
+    hex: typeof p.hex === "string" && /^#[0-9a-f]{6}$/i.test(p.hex) ? p.hex : null,
+    at: Number.isFinite(p.at) ? p.at : 0, thumb: smallPicture(p.thumb),
+  }));
+  if (clean.length) map[roomId] = clean;
+  else delete map[roomId];
+  const all = Object.values(map).flat().sort((a, b) => b.at - a.at);
+  const drop = new Set(all.slice(MAX_PHOTOS));
+  let total = 0;
+  let full = false;
+  for (const p of all) {
+    if (drop.has(p) || !p.thumb) continue;
+    if (!full && total + p.thumb.length <= PHOTO_BUDGET) total += p.thumb.length;
+    else {
+      full = true;
+      p.thumb = null;
+    }
+  }
+  for (const [room, l] of Object.entries(map)) {
+    const left = l.filter((p) => !drop.has(p));
+    if (left.length) map[room] = left;
+    else delete map[room];
+  }
+  store.set(PHOTOS, map);
+}
+
+/** A room's photo gets its small picture (made after the room was left: ui/photo.js thumbOf). */
+export function setPhotoThumb(store, roomId, id, thumb) {
+  const kept = store.get(PHOTOS, {});
+  const list = kept && typeof kept === "object" && Array.isArray(kept[roomId]) ? kept[roomId] : null;
+  const p = list?.find((x) => x && x.id === id);
+  if (!p || !smallPicture(thumb)) return false;
+  p.thumb = thumb;
+  keepRoomPhotos(store, roomId, list);
+  return true;
+}

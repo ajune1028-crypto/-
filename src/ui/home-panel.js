@@ -14,8 +14,11 @@ import { VelocityTracker, gripThrow } from "../core/fling.js";
 import { segmented } from "./dom.js";
 import { kindInfo } from "./kinds.js";
 import { getSettings } from "../identity.js";
-import { rankByName, snippet } from "../core/search.js";
-import { houses, addHouse, updateHouse, removeHouse, putInHouse, takeOutOfHouse, houseOf, recentSearches, rememberSearch, forgetSearches, roomWords, HOUSE_COLORS, HOUSE_ICONS } from "../houses.js";
+import { rankByName, snippet, findMatch } from "../core/search.js";
+import { personColor } from "../core/paint.js";
+import { monthDay } from "../core/time.js";
+import { currentTheme } from "./theme.js";
+import { houses, addHouse, updateHouse, removeHouse, putInHouse, takeOutOfHouse, houseOf, recentSearches, rememberSearch, forgetSearches, roomWords, roomPhotos, HOUSE_COLORS, HOUSE_ICONS } from "../houses.js";
 
 const PANEL_EDGE = "homePanelEdge";
 const EDGES = ["left", "right", "top", "bottom"];
@@ -76,7 +79,9 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
   const root = app.root;
   const store = app.store;
   const max = () => getSettings(store).recentSearchMax || 5;
-  let mode = "name";
+  // What the search looks through, as last chosen: 이름, 내용 or 사진 (a remembered tab).
+  const SEARCH_MODES = ["name", "words", "photos"];
+  let mode = SEARCH_MODES.includes(store.get("searchMode", "name")) ? store.get("searchMode", "name") : "name";
   let query = "";
   const panel = h("aside", { class: "home-panel" + (floating ? " floating" : ""), id: "home-panel", data: { edge }, role: "dialog", "aria-label": "햇살 (방 찾기와 집)" });
   // While the panel is still coming out, a tap beside it does not put it away (it may be a tap on
@@ -347,10 +352,13 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
     const open = "inset(-48px -48px -48px -48px round 14px)";
     entering = true;
     const anim = panel.animate([
-      { clipPath: sliver, transform: `${slid} scale(0.94)`, opacity: 0.55, offset: 0 },
-      { clipPath: open, offset: 0.55 },
-      { clipPath: open, transform: "translate(0px, 0px) scale(1)", opacity: 1, offset: 1 },
+      { transform: `${slid} scale(0.94)`, opacity: 0.55 },
+      { transform: "translate(0px, 0px) scale(1)", opacity: 1 },
     ], { duration: 480, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+    // The sliver opens on its own, quickly (it was open after a sixth of the slide before too): while a
+    // clip is moving, Chrome finds a finger under the clip it started with, so a tap on the panel fell
+    // through to the rooms beneath it for the whole slide.
+    panel.animate([{ clipPath: sliver }, { clipPath: open }], { duration: 120, easing: "cubic-bezier(0.3, 0.7, 0.4, 1)" });
     const done = () => { entering = false; keepClearOfSun(); };
     anim.finished.then(done, done);
   }
@@ -632,20 +640,27 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
 
   function drawMain() {
     const results = h("div", { class: "search-results", id: "search-results", "aria-live": "polite" });
+    const hints = { name: "방 이름 (ㅅㅌ처럼 초성도)", words: "쓴 글, 녹음 이름, 메모", photos: "사진이 숨은 글이나 방 이름" };
+    // 사진도 볼까요? answered yes, for this search (a new search asks again).
+    let photosToo = false;
     const field = h("input", { class: "input search-input", id: "home-search", type: "search", enterkeyhint: "search", autocomplete: "off", spellcheck: "false",
-      placeholder: mode === "name" ? "방 이름 (ㅅㅌ처럼 초성도)" : "쓴 글, 녹음 이름, 메모",
+      placeholder: hints[mode],
       value: query,
-      oninput: () => { query = field.value; fill(); },
+      oninput: () => { query = field.value; photosToo = false; fill(); },
       onkeydown: (e) => { if (e.key === "Enter") { rememberSearch(store, query, max()); field.blur(); } } });
-    const modes = segmented([["name", "이름", "search-by-name"], ["words", "내용", "search-by-words"]], mode, (m) => {
+    const modes = segmented([["name", "이름", "search-by-name"], ["words", "내용", "search-by-words"], ["photos", "사진", "search-by-photos"]], mode, (m) => {
       mode = m;
-      field.placeholder = m === "name" ? "방 이름 (ㅅㅌ처럼 초성도)" : "쓴 글, 녹음 이름, 메모";
+      store.set("searchMode", m);
+      field.placeholder = hints[m];
+      photosToo = false;
       fill();
     }, "searchMode");
     modes.classList.add("search-modes");
     const fill = () => results.replaceChildren(...resultsFor(), ...[]);
     function resultsFor() {
       const q = query.trim();
+      // 사진 shows every photo hidden in my rooms' words, newest first, before anything is typed.
+      if (mode === "photos") return photoResults(q);
       if (!q) {
         const recent = recentSearches(store, max());
         if (!recent.length) return [];
@@ -668,11 +683,51 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
         if (s) found.push([r, s]);
       }
       const unread = all.filter((r) => !words[r.id]).length;
+      // Words found, and photos hidden in such words: asked first, not poured out (the owner, 3 December:
+      // "검색에서… '사진도 볼까요?'").
+      const pics = found.length ? photosOf(q) : [];
       return [
         ...found.map(([r, s]) => hit(r, r.name || "방", h("span", { class: "hit-words" }, s.before.replace(/\n/g, " "), h("mark", { text: s.match }), s.after.replace(/\n/g, " ")))),
+        pics.length > 0 && !photosToo && h("button", { class: "chip ask-photos", id: "ask-photos", type: "button", onclick: () => { photosToo = true; fill(); } },
+          icon("photo"), pics.length > 1 ? `사진도 볼까요? (${pics.length})` : "사진도 볼까요?"),
+        pics.length > 0 && photosToo && photoGrid(pics),
         !found.length && h("p", { class: "help", id: "no-results", text: "그런 내용이 있는 방이 없어요" }),
         unread > 0 && h("p", { class: "help small", text: `이 기기에서 아직 열어 보지 않은 방 ${unread}개는 내용을 몰라요` }),
       ].filter(Boolean);
+    }
+    /** The photos hidden in my rooms' words, newest first, whose words (or those around them) or room fit q. */
+    function photosOf(q) {
+      const known = new Map(rooms().map((r) => [r.id, r]));
+      return roomPhotos(store).filter((p) => known.has(p.room)).map((p) => ({ ...p, roomName: known.get(p.room).name || "방" }))
+        .filter((p) => !q || findMatch(p.before + p.word + p.after, q) || findMatch(p.roomName, q));
+    }
+    function photoResults(q) {
+      const list = photosOf(q);
+      const all = rooms();
+      const seen = new Set(roomPhotos(store).map((p) => p.room));
+      const unread = all.filter((r) => (r.kind || "daily-text") === "daily-text" && !seen.has(r.id) && !roomWords(store)[r.id]).length;
+      return [
+        list.length > 0 && photoGrid(list),
+        !list.length && h("p", { class: "help", id: "no-photos", text: q ? "그런 사진이 없어요" : "글자를 골라 사진을 숨기면 여기 모여요" }),
+        unread > 0 && h("p", { class: "help small", text: `이 기기에서 아직 열어 보지 않은 방 ${unread}개의 사진은 몰라요` }),
+      ].filter(Boolean);
+    }
+    /** Small photos, each ringed in the colour of who hid it, with its word (strong) and where it is. */
+    function photoGrid(list) {
+      const theme = currentTheme();
+      return h("div", { class: "photo-grid", id: "photo-grid" }, ...list.map((p) => h("button", { class: "photo-tile", type: "button", data: { room: p.room, att: p.id },
+        "aria-label": `${p.roomName}의 '${p.word}'에 숨은 사진`,
+        style: { "--who": personColor({ color: p.color, hex: p.hex }, theme) }, onclick: () => goPhoto(p) },
+        p.thumb ? h("img", { src: p.thumb, alt: "", loading: "lazy", decoding: "async" }) : h("span", { class: "photo-none", "aria-hidden": "true" }, icon("photo")),
+        // A few letters before its word, so the word itself is seen in a small tile.
+        h("span", { class: "photo-word" }, [...p.before].length > 6 ? "…" + [...p.before].slice(-6).join("") : p.before, h("b", { text: p.word }), p.after),
+        // Its room, and under it its day.
+        h("span", { class: "photo-meta" }, h("span", { class: "photo-room", text: p.roomName }), h("span", { class: "photo-day", text: monthDay(p.day) })))));
+    }
+    /** Its room opens and the photo comes out of its word there (text-room.js takes app.jump). */
+    function goPhoto(p) {
+      app.jump = { room: p.room, day: p.day, att: p.id };
+      goRoom(p.room);
     }
     function hit(room, name, extra = null) {
       const kind = kindInfo(room.kind);
