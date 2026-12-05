@@ -1,6 +1,6 @@
 // The shared sheets of a daily text room: one sheet per day, newest at the bottom.
 
-import { h, icon, iconButton, mount, toast, openSheet, flashHint, nextFrame, closeOnOutside } from "./dom.js";
+import { h, icon, iconButton, toast, openSheet, flashHint, nextFrame, closeOnOutside } from "./dom.js";
 import { shrinkPhoto } from "./photo.js";
 import { watchPickers } from "./picker-watch.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
@@ -23,6 +23,7 @@ import { personColor, INK } from "../core/paint.js";
 import { getSettings, setSetting, roomEntry } from "../identity.js";
 import { copyItem } from "../clipboard.js";
 import { buzz } from "./chime.js";
+import { dayJog } from "./day-jog.js";
 import { InkLayer, inkColor, drawInkTools as drawInkToolsInto, lassoActions, landInk, boardStrokesCarried, watchPick, pickingNow } from "./ink.js";
 import { LiveInk } from "./live-ink.js";
 import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps } from "../core/ink.js";
@@ -94,7 +95,20 @@ export function mountTextRoom(body, app, session) {
   const kbDownButton = iconButton("kb-down", "kbdown", "키보드 내리기", () => document.activeElement?.blur?.(), "내리기");
   kbDownButton.classList.add("kb-only");
   for (const b of [undoButton, redoButton, colorsButton, kbDownButton]) b.addEventListener("pointerdown", (e) => e.preventDefault());
-  const toolbar = h("div", { class: "toolbar" }, undoButton, redoButton, colorsButton, penButton, photoButton, kbDownButton);
+  // 날짜 (the owner, 5 December night): one button the page follows, a little or a day at a time, and that
+  // finds a day by its date or its words, or on a calendar (ui/day-jog.js). It keeps the caret and the keyboard.
+  const jog = dayJog({
+    app, body, list, session,
+    today: () => today,
+    textOf: (day) => session.sheet(day).text(),
+    colorOf: (by) => { const m = session.room.member(by); const theme = currentTheme(); return m ? personColor(m, theme) : INK[theme]; },
+    editorOf: (day) => editors.get(day),
+    reveal: (day) => revealDay(day),
+    hasOlder: () => session.days().filter((d) => d < today).length > FIRST_SHEETS + older,
+    showOlder: () => { older += FIRST_SHEETS; drawList(); },
+    buzz: () => buzz(app),
+  });
+  const toolbar = h("div", { class: "toolbar" }, undoButton, redoButton, jog.button, colorsButton, penButton, photoButton, kbDownButton);
   // Chosen words get their own row (the first description's 선택 도구): 표시 in 빨주노초파남보,
   // a photo or a recording hidden in them, 잠금.
   const selTools = h("div", { class: "sel-tools", id: "sel-tools", hidden: true, role: "toolbar", "aria-label": "고른 글자" });
@@ -255,6 +269,8 @@ export function mountTextRoom(body, app, session) {
   function buttons() {
     undoButton.disabled = !undo.canUndo;
     redoButton.disabled = !undo.canRedo;
+    // 다시하기 shows once there is something to do again (no grey button); 되돌리기 stays, the row's anchor.
+    redoButton.hidden = !undo.canRedo;
     colorsButton.setAttribute("aria-pressed", String(getSettings(app.store).colors));
     penButton.setAttribute("aria-pressed", String(!!pen.tool));
   }
@@ -297,7 +313,8 @@ export function mountTextRoom(body, app, session) {
   // When this viewer may not write, the sheets become read-only and the tools go away.
   function applyAccess() {
     const readOnly = !!app.transport.readOnly;
-    toolbar.hidden = readOnly;
+    // One who may only look still goes from day to day and sees the colours; writing tools go.
+    toolbar.classList.toggle("looking", readOnly);
     for (const editor of editors.values()) editor.setReadOnly(readOnly);
   }
 
@@ -401,8 +418,41 @@ export function mountTextRoom(body, app, session) {
       drawList();
       body.scrollTop += body.scrollHeight - before;
     } });
-    mount(list, more, days.map((day) => editorFor(day).el));
+    placeAll(list, [more, ...days.map((day) => editorFor(day).el)]);
     for (const editor of editors.values()) editor.render();
+  }
+  /**
+   * The list's children made `nodes`, moving none that stays: days put on above or after the ones there
+   * go in around them, so the sheet being written in is never taken out of the page (taken out, its
+   * writing would lose the caret and the keyboard would go down).
+   */
+  function placeAll(root, nodes) {
+    const want = nodes.filter(Boolean);
+    const keep = new Set(want);
+    for (const child of [...root.children]) if (!keep.has(child)) child.remove();
+    let at = root.firstElementChild;
+    for (const node of want) {
+      if (node === at) at = at.nextElementSibling;
+      else root.insertBefore(node, at);
+    }
+  }
+
+  /** A day's sheet on the page (the days before it shown as far back as it), its writing read. */
+  async function revealDay(day) {
+    const past = session.days().filter((d) => d < today);
+    const back = past.length - past.indexOf(day);
+    if (past.includes(day) && back > FIRST_SHEETS + older) {
+      const before = body.scrollHeight;
+      older = back - FIRST_SHEETS;
+      drawList();
+      body.scrollTop += body.scrollHeight - before;
+    }
+    await session.loadSheet(day).catch(() => null);
+    const editor = editors.get(day);
+    if (editor) {
+      editor.render();
+      editor.ink?.render();
+    }
   }
 
   const renderAll = () => {
@@ -1111,6 +1161,7 @@ export function mountTextRoom(body, app, session) {
   }
 
   const close = () => {
+    jog.close();
     liveInk.close();
     for (const el of document.querySelectorAll(".reveal")) el.remove();
     closeSound?.();

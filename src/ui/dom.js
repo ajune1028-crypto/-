@@ -11,6 +11,8 @@ const ICONS = {
   eyeOff: '<path d="M2.8 12s3.4-6.2 9.2-6.2c1.7 0 3.2.5 4.4 1.2M21.2 12s-1.1 2-3.2 3.7M9.6 17.8c.8.3 1.6.4 2.4.4 5.8 0 9.2-6.2 9.2-6.2"/><path d="M4 20L20 4"/>',
   kebab: '<circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/>',
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>',
+  // A calendar page: the date button's chooser opens its month with it.
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 9.8h17M8 3.2v3.6M16 3.2v3.6"/><path d="M8 13.6h.01M12 13.6h.01M16 13.6h.01M8 17h.01M12 17h.01"/>',
   star: '<path d="M12 3.6l2.55 5.2 5.75.84-4.16 4.05.98 5.72L12 16.72l-5.12 2.69.98-5.72L3.7 9.64l5.75-.84z"/>',
   heart: '<path d="M12 19.6s-7.2-4.5-7.2-10.1A4 4 0 0112 7.1a4 4 0 017.2 2.4c0 5.6-7.2 10.1-7.2 10.1z"/>',
   home: '<path d="M4 11.2l8-6.7 8 6.7"/><path d="M6.4 9.6V19.2h11.2V9.6"/><path d="M10.2 19.2v-4.8h3.6v4.8"/>',

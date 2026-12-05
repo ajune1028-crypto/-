@@ -2607,7 +2607,8 @@ scenario("glass colours: each of 빨주노초파남보갈핑 and 흑백 tints th
 
 // 본질 (5.3): "하나의 텍스트 적을 공간" - today's sheet is the page itself, not a box with dead space under it.
 // The owner, 5 December: "날짜가 다르면… 그거 날짜 다른 곳 그거 경계를 너무 지금 좀 넓기도 하고".
-scenario("text room days: the days run on like one notebook - the sheets are joined (no gap, square where they meet, rounded at the two ends), each day's date sits small on the seam above its words, and the words (and so their drawings) keep their place on the paper", async ({ open, out }) => {
+// The owner, 5 December night: "날짜마다 좀 간격이 있어야 할 것 같아… 원래보다 좀 작게 한… 1칸 정도. 1줄".
+scenario("text room days: one written line between the days - each day its own rounded sheet, its date small on its top edge, clear of the words on both sides; the words (and so their drawings) keep their place on the paper", async ({ open, out }) => {
   const page = await open({ width: 390, height: 844 });
   await createRoom(page, { room: "공책" });
   await page.eval(`(() => {
@@ -2627,7 +2628,8 @@ scenario("text room days: the days run on like one notebook - the sheets are joi
   const m = await page.eval(`(() => {
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const seen = document.getElementById("room-body").getBoundingClientRect().top;
-    return { rem, seen, sheets: [...document.querySelectorAll(".sheet")].map((s) => {
+    const line = parseFloat(getComputedStyle(document.querySelector(".sheet .typing")).lineHeight);
+    return { rem, seen, line, sheets: [...document.querySelectorAll(".sheet")].map((s) => {
       const paper = s.querySelector(".paper");
       const p = paper.getBoundingClientRect();
       const d = s.querySelector(".day").getBoundingClientRect();
@@ -2640,15 +2642,14 @@ scenario("text room days: the days run on like one notebook - the sheets are joi
   await page.shot(out("text-days.png"));
   const [a, b, c] = m.sheets;
   for (const [x, y] of [[a, b], [b, c]]) {
-    assert.ok(Math.abs(y.top - x.bottom) <= 2, "joined: " + JSON.stringify([x.bottom, y.top]));
-    const seam = (x.bottom + y.top) / 2;
-    assert.ok(Math.abs((y.day.top + y.day.bottom) / 2 - seam) <= 3, "the date sits on the seam: " + JSON.stringify([y.day, seam]));
-    assert.ok(y.day.top >= x.last - 0.5 && y.day.bottom <= y.first + 0.5, "the date stands clear of the words on both sides: " + JSON.stringify([x.last, y.day, y.first]));
-    assert.ok(y.first - x.last <= 3 * m.rem, "one day's words and the next are close: " + ((y.first - x.last) / m.rem).toFixed(2) + "rem");
-    assert.equal(x.bl, 0, "square where the days meet");
-    assert.equal(y.tl, 0, "square where the days meet");
+    const gap = y.top - x.bottom;
+    assert.ok(gap >= 0.6 * m.line && gap <= 1.3 * m.line, "about one written line between the days: " + gap.toFixed(1) + " px, a line " + m.line);
+    assert.ok(Math.abs((y.day.top + y.day.bottom) / 2 - y.top) <= 3, "the date sits on its sheet's top edge: " + JSON.stringify([y.day, y.top]));
+    assert.ok(y.day.top >= x.bottom - 0.5, "the date stands clear of the day above: " + JSON.stringify([x.bottom, y.day]));
+    assert.ok(y.day.bottom <= y.first + 0.5, "and of its own words: " + JSON.stringify([y.day, y.first]));
+    assert.ok(y.first - x.last <= 4.5 * m.rem, "one day's words and the next are close: " + ((y.first - x.last) / m.rem).toFixed(2) + "rem");
   }
-  assert.ok(a.tl > 0 && c.bl > 0, "rounded at the two ends");
+  for (const s of m.sheets) assert.ok(s.tl > 0 && s.bl > 0, "each day is its own rounded sheet");
   for (const s of m.sheets) assert.ok(Math.abs(s.wordsAt - m.rem) <= 1, "the words stand where they stood on the paper (drawings keep their place): " + s.wordsAt);
   assert.ok(a.day.top >= m.seen - 0.5, "the first date is whole at the top");
 });
@@ -4472,7 +4473,8 @@ scenario("toolbars say what each button does: captions under every icon in the t
     const caps = (sel) => page.eval(`[...document.querySelectorAll(${JSON.stringify(sel + " .icon-btn")})].filter((b) => b.getClientRects().length).map((b) => getComputedStyle(b, "::after").content.replace(/"/g, ""))`);
     const fits = (sel) => page.eval(`(() => { const r = ${q(sel)}.getBoundingClientRect(); const buttons = [...document.querySelectorAll(${JSON.stringify(sel + " .icon-btn")})].filter((b) => b.getClientRects().length).map((b) => b.getBoundingClientRect()); return r.left >= 0 && r.right <= innerWidth && buttons.every((b, i, all) => i === 0 || b.left >= all[i - 1].right - 0.5); })()`);
     await createRoom(page, { room: "글 방" });
-    assert.deepEqual(await caps(".toolbar"), ["되돌리기", "다시하기", "사람 색", "그리기", "사진"]);
+    // 다시하기 waits for something to do again (회색 버튼 없음); 날짜 takes its place in the meantime.
+    assert.deepEqual(await caps(".toolbar"), ["되돌리기", "날짜", "사람 색", "그리기", "사진"]);
     assert.ok(await fits(".toolbar"), "the text room's bar fits " + width);
     await click(page, "#back");
     await createSongRoom(page);
