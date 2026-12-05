@@ -396,7 +396,11 @@ export function mountAnimRoom(body, app, session) {
     const keep = new Set(list.map((f) => f.id));
     keep.add(BG);
     for (const [id, { cell }] of cells) if (!keep.has(id)) { cell.remove(); cells.delete(id); }
-    strip.append(nav, bgCell);
+    // Only what is out of place moves: a node taken out and put back starts its motion over (the frame
+    // number rolled in twice, once at the tap and again when my own presence drew the strip anew).
+    const after = (el) => { let n = el.nextElementSibling; while (n?.classList.contains("anim-drop")) n = n.nextElementSibling; return n; };
+    if (strip.firstElementChild !== nav || nav.nextElementSibling !== bgCell) strip.prepend(nav, bgCell);
+    let last = bgCell;
     const at = list.findIndex((f) => f.id === current);
     rollTo(where, current === BG ? `배경 · ${list.length}장` : `${at + 1}/${list.length}`);
     prevButton.disabled = current === BG || at <= 0;
@@ -427,10 +431,13 @@ export function mountAnimRoom(body, app, session) {
       cell.querySelector(".anim-num").textContent = String(i + 1);
       cell.querySelector(".anim-hold").textContent = f.hold > 1 ? "×" + f.hold : "";
       cell.querySelector(".anim-peers").replaceChildren(...(friends.get(f.id) || []).map((color) => h("i", { style: { background: color } })));
-      strip.append(cell); // in order (moving, not making again: a finger may be on it)
+      if (after(last) !== cell) last.after(cell); // in order (moving, not making again: a finger may be on it)
+      last = cell;
     });
-    if (!readOnly()) strip.append(addButton, copyButton);
-    else { addButton.remove(); copyButton.remove(); }
+    if (!readOnly()) {
+      if (after(last) !== addButton) last.after(addButton);
+      if (addButton.nextElementSibling !== copyButton) addButton.after(copyButton);
+    } else { addButton.remove(); copyButton.remove(); }
     addButton.disabled = copyButton.disabled = list.length >= MAX_FRAMES;
     sound?.draw();
     const on = cells.get(current)?.cell;

@@ -7699,8 +7699,13 @@ scenario("애니메이션 방 with the other rooms' tools: on a 360-wide phone t
   await pause(200);
   const backInk = await a.eval(`(() => { const c = document.getElementById("anim-back"); const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n; })()`);
   assert.ok(backInk > 50, "the background lies under the frame: " + backInk);
+  // The number rolls in once in my colour, not again when the strip is drawn anew a moment later (the
+  // owner, 5 December: "초록색으로 애니메이션 글자 나오는거 좋은데 그게 두번이나 반복").
+  await a.eval(`(() => { window.__rolls = 0; document.getElementById("anim-where").addEventListener("animationstart", () => window.__rolls++); })()`);
   await click(a, "#anim-prev");
   await a.waitFor(`${q("#anim-where")}.textContent === "1/2"`);
+  await pause(1300);
+  assert.equal(await a.eval(`window.__rolls`), 1, "the frame number rolls in once");
   // 올가미, as in 그림 방: a line on the first frame held and taken down.
   await line(0.3);
   await a.waitFor(`window.__app.session.doc("k:F${f1}").strokes().length === 1`);

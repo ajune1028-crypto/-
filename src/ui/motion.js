@@ -35,6 +35,11 @@ export function rollTo(el, text) {
   el.classList.remove("rolling");
   void el.offsetWidth;
   el.classList.add("rolling");
+  // Rolled in, the class goes: left on, the roll ran again whenever the number was put back in the page
+  // (the animation strip drawn anew a moment later; the owner, 5 December: "두번이나 반복"). A timer, as
+  // for shineLabel: an animationcancel from the roll just replaced would take the new one away.
+  clearTimeout(el._roll);
+  el._roll = setTimeout(() => el.classList.remove("rolling"), 650);
 }
 
 /** Done (copied): a check draws itself at the start of the button, then goes. */
