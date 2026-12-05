@@ -17,6 +17,7 @@ import { keyFromText } from "./core/lock.js";
 import { offerShareIn, takeShared } from "./ui/share-in.js";
 import { openReference } from "./ui/reference.js";
 import { toast, flashHint } from "./ui/dom.js";
+import { watchKeyboard } from "./ui/keyboard.js";
 
 export const APP_VERSION = "0.1.0";
 const ROOM_ROUTE = /^r-([a-z2-7]{12})$/;
@@ -127,6 +128,8 @@ export function boot(root) {
   };
   window.__app = app;
   fitScale();
+  // The phone's keyboard over the page: a writing room fits what is still seen (ui/keyboard.js).
+  app.keyboard = watchKeyboard((kb) => app.events.emit("keyboard", kb));
   // Zoomed by the browser in a room anyway: say how back, where the finger is (the top may be off the screen).
   guardZoom({
     onZoomed: (at) => {

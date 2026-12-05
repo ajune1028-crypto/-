@@ -601,6 +601,17 @@ export class SheetEditor {
     return { x: ((atEnd ? r.right : r.left) - base.left) / z, y: (r.top - base.top) / z, h: r.height / z };
   }
 
+  /** Where my caret is on the screen (client px: top, bottom), or null while I am not writing here. */
+  caretOnScreen() {
+    const ta = this.input;
+    if (document.activeElement !== ta) return null;
+    const rect = this.caretRect(this.mapIndex(ta.selectionEnd));
+    if (!rect) return null;
+    const base = this.layers.getBoundingClientRect();
+    const z = this.layers.offsetWidth ? base.width / this.layers.offsetWidth : 1;
+    return { top: base.top + rect.y * z, bottom: base.top + (rect.y + rect.h) * z };
+  }
+
   drawCarets() {
     const theme = currentTheme();
     const ta = this.input;

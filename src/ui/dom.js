@@ -70,6 +70,8 @@ const ICONS = {
   book: '<path d="M5 4.5h9.5A2.5 2.5 0 0117 7v12.5H7.5A2.5 2.5 0 015 17z"/><path d="M5 17a2.5 2.5 0 012.5-2.5H17"/><path d="M9 8.5h5"/>',
   // A panel floating on its own (찾기와 집 like 레퍼런스).
   close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  // The keyboard put away: a keyboard with a chevron under it.
+  kbdown: '<rect x="3.4" y="3.8" width="17.2" height="11" rx="2.2"/><path d="M7 7.6h.01M10.3 7.6h.01M13.7 7.6h.01M17 7.6h.01M8 11.3h8"/><path d="M9.3 18.1l2.7 2.5 2.7-2.5"/>',
   dock: '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 14.5h16"/><path d="M9.5 17h5"/>',
   replay: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v3.4h3.4"/><path d="M10.4 9.3v5.4l4.4-2.7z" fill="currentColor" stroke-width="1.2"/>',
   float: '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 9.5h16"/><circle cx="7.2" cy="7.25" r="0.6" fill="currentColor" stroke="none"/><path d="M8 13.5h8M8 16h5"/>',

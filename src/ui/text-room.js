@@ -88,7 +88,13 @@ export function mountTextRoom(body, app, session) {
   });
   const stopPhotoWatch = watchPickers([photoInput], () => toast(app.root, "사진 고르는 창이 열리지 않았어요. Claude 앱이라면 크롬에서 같은 방을 열어 주세요.", 4200));
   const readOnlyNow = () => !!session.transport.readOnly;
-  const toolbar = h("div", { class: "toolbar" }, undoButton, redoButton, colorsButton, penButton, photoButton);
+  // While the keyboard is up (ui/keyboard.js), this row sits right on it, icons only, and 내리기 puts the
+  // keyboard away (the owner, 5 December: "그 텍스트 그거 올려지면 그 UI만 따로 보이게 해줘"). Pressing
+  // 되돌리기, 다시하기 or 사람 색 keeps the writing going (the keyboard stays); 그리기 and 사진 put it away.
+  const kbDownButton = iconButton("kb-down", "kbdown", "키보드 내리기", () => document.activeElement?.blur?.(), "내리기");
+  kbDownButton.classList.add("kb-only");
+  for (const b of [undoButton, redoButton, colorsButton, kbDownButton]) b.addEventListener("pointerdown", (e) => e.preventDefault());
+  const toolbar = h("div", { class: "toolbar" }, undoButton, redoButton, colorsButton, penButton, photoButton, kbDownButton);
   // Chosen words get their own row (the first description's 선택 도구): 표시 in 빨주노초파남보,
   // a photo or a recording hidden in them, 잠금.
   const selTools = h("div", { class: "sel-tools", id: "sel-tools", hidden: true, role: "toolbar", "aria-label": "고른 글자" });
@@ -106,6 +112,9 @@ export function mountTextRoom(body, app, session) {
   body.append(photoInput, ...soundInputs);
   body.append(list);
   body.after(selTools, moveChip, inkTools, toolbar);
+  // A room one writes in: with the keyboard up it fits what is still seen (theme.css html.kb-up .writes).
+  const roomEl = body.closest(".room");
+  roomEl?.classList.add("writes");
 
   // Two fingers zoom the page, words and drawings together; Ctrl+wheel or a trackpad
   // pinch on a computer. The page keeps its width while zoomed, so nothing reflows and
@@ -422,8 +431,28 @@ export function mountTextRoom(body, app, session) {
     onThemeChange(renderAll),
   ];
   const midnight = setInterval(() => { if (dayKey(Date.now(), zone()) !== today) drawList(); }, 30000);
-  const onResize = () => renderAll();
+  // Lines wrap by the width: only a new width lays them out again. Taller or shorter (a keyboard in an
+  // app's frame) leaves them be; only a drawing page that reaches the bottom of the screen follows.
+  let seenWidth = window.innerWidth;
+  const onResize = () => {
+    if (window.innerWidth !== seenWidth) {
+      seenWidth = window.innerWidth;
+      return void renderAll();
+    }
+    if (pen.tool) for (const editor of editors.values()) editor.ink?.render();
+  };
   window.addEventListener("resize", onResize);
+  // The keyboard came (or went): the room got shorter under the line being written; it stays in view.
+  offs.push(app.events.on("keyboard", (kb) => { if (kb.up) nextFrame(keepCaretSeen); }));
+  function keepCaretSeen() {
+    const editor = [...editors.values()].find((e) => e.input === document.activeElement);
+    const caret = editor?.caretOnScreen();
+    if (!caret) return;
+    const box = body.getBoundingClientRect();
+    const line = Math.max(16, caret.bottom - caret.top);
+    if (caret.bottom > box.bottom - line * 0.6) body.scrollTop += caret.bottom - (box.bottom - line * 0.6);
+    else if (caret.top < box.top + line * 0.4) body.scrollTop -= box.top + line * 0.4 - caret.top;
+  }
 
   // Words stay chosen while the row is used; leaving the sheets for anything else puts it away.
   const onFocusOut = () => setTimeout(() => {
@@ -1115,6 +1144,7 @@ export function mountTextRoom(body, app, session) {
     toolbar.remove();
     inkTools.remove();
     list.remove();
+    roomEl?.classList.remove("writes");
   };
   return {
     close,

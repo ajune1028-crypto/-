@@ -1183,6 +1183,73 @@ scenario("keyboard: typing keeps the app's size and side when the screen loses h
   assert.equal((await look()).orient, "portrait", "turned: it fits the new screen");
 });
 
+// The owner, 5 December: "텍스트 적으려고 하면 다른게 하나도 안보이거나", "그 텍스트 그거 올려지면 그 UI만
+// 따로 보이게 해줘. 지금 너무 비효율적이야.. 화면 쓰는게". The keyboard lies over the page (resizes-visual):
+// the room fits what is still seen, its top bar steps back, the tools sit right on the keyboard.
+scenario("keyboard in a text room: the room fits what is seen above the keyboard - the top bar steps back, the tools sit on the keyboard (icons, 내리기 at the end), the line being written stays in view; 내리기 puts it away and all comes back; an app's frame getting shorter does the same", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createRoom(page, { room: "키보드" });
+  await focusEnd(page);
+  for (let i = 1; i <= 24; i++) {
+    await page.type("줄 " + i);
+    await page.key("Enter");
+  }
+  await page.type("지금 쓰는 줄");
+  await page.waitFor(`window.__app.session.sheet(${TODAY}.dataset.day).text().includes("지금 쓰는 줄")`);
+  assert.equal(await page.eval(`document.getElementById("kb-down").getClientRects().length`), 0, "no 내리기 without a keyboard");
+  // A browser's keyboard: the page keeps its size; the part seen shrinks (visualViewport).
+  const KB = 336;
+  await page.eval(`(() => {
+    const fake = new EventTarget();
+    Object.assign(fake, { offsetTop: 0, offsetLeft: 0, pageTop: 0, pageLeft: 0, width: innerWidth, height: innerHeight - ${KB}, scale: 1 });
+    Object.defineProperty(window, "visualViewport", { value: fake, configurable: true });
+    window.dispatchEvent(new Event("resize"));
+    return true;
+  })()`);
+  await page.waitFor(`document.documentElement.classList.contains("kb-up")`);
+  await pause(200);
+  const look = (seenBottom) => page.eval(`(() => {
+    const tools = document.querySelector(".room .toolbar").getBoundingClientRect();
+    const body = document.getElementById("room-body").getBoundingClientRect();
+    const caret = ${TODAY}.querySelector(".caret.mine")?.getBoundingClientRect();
+    const down = document.getElementById("kb-down");
+    return {
+      bar: document.querySelector(".room > .bar").getClientRects().length,
+      tools: { top: tools.top, bottom: tools.bottom },
+      body: { top: body.top, bottom: body.bottom },
+      caret: caret ? { top: caret.top, bottom: caret.bottom } : null,
+      down: down.getClientRects().length > 0 && document.querySelector(".room .toolbar").lastElementChild === down,
+      caps: getComputedStyle(document.querySelector(".room .toolbar [data-cap]"), "::after").display,
+      seenBottom: ${seenBottom},
+    };
+  })()`);
+  let seen = await look(`innerHeight - ${KB}`);
+  await page.shot(out("keyboard-up.png"));
+  assert.equal(seen.bar, 0, "the top bar stepped back");
+  assert.ok(seen.tools.bottom <= seen.seenBottom + 1 && seen.tools.bottom >= seen.seenBottom - 16, "the tools sit right on the keyboard: " + JSON.stringify(seen));
+  assert.ok(seen.down, "내리기 at the end of the row");
+  assert.equal(seen.caps, "none", "icons only while the keyboard is up");
+  assert.ok(seen.caret && seen.caret.top >= seen.body.top - 1 && seen.caret.bottom <= seen.body.bottom + 1, "the line being written is in view: " + JSON.stringify(seen));
+  // 내리기: the keyboard goes, everything comes back.
+  await click(page, "#kb-down");
+  await page.waitFor(`!document.documentElement.classList.contains("kb-up")`);
+  await page.eval(`(() => { delete window.visualViewport; window.dispatchEvent(new Event("resize")); return true; })()`);
+  await pause(150);
+  assert.equal(await page.eval(`document.activeElement === ${TODAY}.querySelector("textarea")`), false, "writing stopped (the keyboard goes down)");
+  assert.equal(await page.eval(`document.querySelector(".room > .bar").getClientRects().length`), 1, "the top bar is back");
+  // An app's frame (the Claude app) gets shorter instead: the same row on the keyboard.
+  await focusEnd(page);
+  await page.resize(390, 470);
+  await page.waitFor(`document.documentElement.classList.contains("kb-up")`);
+  await pause(200);
+  seen = await look("innerHeight");
+  assert.equal(seen.bar, 0, "in a shorter frame too, the top bar stepped back");
+  assert.ok(seen.tools.bottom <= seen.seenBottom + 1 && seen.tools.bottom >= seen.seenBottom - 16, "and the tools are at its bottom: " + JSON.stringify(seen));
+  assert.ok(seen.caret && seen.caret.top >= seen.body.top - 1 && seen.caret.bottom <= seen.body.bottom + 1, "the line being written is in view: " + JSON.stringify(seen));
+  await page.resize(390, 844);
+  await page.waitFor(`!document.documentElement.classList.contains("kb-up")`);
+});
+
 scenario("wide screen: lying down or on a computer the app and the writing take the whole width", async ({ open, out }) => {
   const page = await open({ width: 1280, height: 800 });
   await createRoom(page);
@@ -2895,7 +2962,8 @@ scenario("text room 옮기기: chosen words are lifted and go where the next tap
   const day = await a.eval(`${TODAY}.dataset.day`);
   const sheet = `window.__app.session.sheet(${JSON.stringify(day)})`;
   const friend = await b.eval("window.__app.session.memberId");
-  const choose = (page, from, to) => page.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); ta.focus(); ta.setSelectionRange(${from}, ${to}); document.dispatchEvent(new Event("selectionchange")); return true; })()`);
+  // Chosen, then a frame for the row to be brought up to date (it may already be out, for other words).
+  const choose = (page, from, to) => page.eval(`(async () => { const ta = ${TODAY}.querySelector("textarea"); ta.focus(); ta.setSelectionRange(${from}, ${to}); document.dispatchEvent(new Event("selectionchange")); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return true; })()`);
   const shown = (sel) => `(${q(sel)} && !${q(sel)}.hidden)`;
   // The friend's "노을이 " (with its space), lifted on my screen.
   await a.front();
@@ -4353,8 +4421,9 @@ scenario("whiteboard 올가미: a loop drawn round one card with a finger closes
 scenario("toolbars say what each button does: captions under every icon in the text room, the song room and the whiteboard; the bars fit 360 and 320 wide; the board's ▶ is 전체 재생", async ({ open, fixtures }) => {
   for (const width of [360, 320]) {
     const page = await open({ width, height: 760 });
-    const caps = (sel) => page.eval(`[...document.querySelectorAll(${JSON.stringify(sel + " .icon-btn")})].map((b) => getComputedStyle(b, "::after").content.replace(/"/g, ""))`);
-    const fits = (sel) => page.eval(`(() => { const r = ${q(sel)}.getBoundingClientRect(); const buttons = [...document.querySelectorAll(${JSON.stringify(sel + " .icon-btn")})].map((b) => b.getBoundingClientRect()); return r.left >= 0 && r.right <= innerWidth && buttons.every((b, i, all) => i === 0 || b.left >= all[i - 1].right - 0.5); })()`);
+    // What is shown (내리기 shows only while the keyboard is up).
+    const caps = (sel) => page.eval(`[...document.querySelectorAll(${JSON.stringify(sel + " .icon-btn")})].filter((b) => b.getClientRects().length).map((b) => getComputedStyle(b, "::after").content.replace(/"/g, ""))`);
+    const fits = (sel) => page.eval(`(() => { const r = ${q(sel)}.getBoundingClientRect(); const buttons = [...document.querySelectorAll(${JSON.stringify(sel + " .icon-btn")})].filter((b) => b.getClientRects().length).map((b) => b.getBoundingClientRect()); return r.left >= 0 && r.right <= innerWidth && buttons.every((b, i, all) => i === 0 || b.left >= all[i - 1].right - 0.5); })()`);
     await createRoom(page, { room: "글 방" });
     assert.deepEqual(await caps(".toolbar"), ["되돌리기", "다시하기", "사람 색", "그리기", "사진"]);
     assert.ok(await fits(".toolbar"), "the text room's bar fits " + width);

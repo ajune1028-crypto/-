@@ -850,6 +850,18 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .toolbar .icon-btn[data-cap] { display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center; width: auto; min-width: min(2.75rem, 11.4vw); height: 3.05rem; padding: 0.3rem 0.15rem 0.28rem; border-radius: 1.1rem; }
 .toolbar .icon-btn[data-cap]::after { content: attr(data-cap); font-size: min(0.6rem, 2.7vw); font-weight: 700; line-height: 1; letter-spacing: -0.03em; white-space: nowrap; color: var(--soft); }
 .toolbar .icon-btn[data-cap][aria-pressed="true"]::after { color: inherit; }
+/* Writing with the keyboard up (ui/keyboard.js). The owner, 5 December: "그 텍스트 그거 올려지면 그 UI만
+   따로 보이게 해줘. 지금 너무 비효율적이야.. 화면 쓰는게". The keyboard lies over the page (resizes-visual):
+   the app takes just the part still seen above it, the room's top bar steps back (it comes back with the
+   keyboard), and the tool row sits right on the keyboard, icons only, 내리기 at its end. Nothing else
+   moves: the words keep their width, so nothing is laid out again. */
+html.kb-up #app:has(.room.writes) { position: fixed; left: 0; right: 0; top: var(--vv-top, 0px); height: var(--vv-h, 100%); }
+html.kb-up .room.writes > .bar, html.kb-up .room.writes > .banner { display: none; }
+html.kb-up .room.writes .toolbar { margin: 0.3rem auto 0.3rem; padding: 0.12rem 0.3rem; }
+html.kb-up .room.writes .toolbar .icon-btn[data-cap] { grid-template-rows: 1fr; height: 2.55rem; min-width: 2.65rem; padding: 0.2rem 0.3rem; }
+html.kb-up .room.writes .toolbar .icon-btn[data-cap]::after { display: none; }
+.toolbar .icon-btn.kb-only { display: none; }
+html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 /* A song card's own ▶ (one tap plays just that card). */
 .card-play { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; margin: -0.35rem 0.05rem -0.35rem -0.3rem; border-radius: 50%; background: color-mix(in srgb, var(--c) 24%, var(--paper)); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent); cursor: pointer; }
 .card-play svg { width: 0.95rem; height: 0.95rem; }
