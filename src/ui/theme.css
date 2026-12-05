@@ -377,15 +377,26 @@ h1, h2, p { margin: 0; }
 .room-logo svg { width: 0.85rem; height: 0.85rem; }
 .room-thumb.no-preview { height: 2.3rem; }
 /* 방의 역사, at the top of a room's long-press sheet. */
-.room-history { display: grid; gap: 0.32rem; margin: 0 0 0.75rem; }
-.hist-line { display: flex; gap: 0.6rem; margin: 0; font-size: 0.82rem; }
-.hist-label { flex: none; min-width: 4.4rem; font-weight: 700; color: var(--muted); }
+/* One left column for every line of the story (시작, a person, a day), so what each says lines up. */
+.room-history { --hist-col: 5.2rem; display: grid; gap: 0.32rem; margin: 0 0 0.75rem; word-break: keep-all; overflow-wrap: anywhere; }
+.hist-line { display: grid; grid-template-columns: var(--hist-col) minmax(0, 1fr); gap: 0.4rem; margin: 0; font-size: 0.82rem; line-height: 1.35; }
+.hist-label { font-weight: 700; color: var(--muted); }
+.hist-value { display: grid; gap: 0.08rem; }
+.hist-by { display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: var(--muted); }
 .hist-head { margin: 0.35rem 0 0; font-size: 0.72rem; font-weight: 800; color: var(--muted); }
 .hist-people, .hist-days { display: grid; gap: 0.28rem; margin: 0; padding: 0; list-style: none; }
-.hist-people li { display: flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; }
-.hist-name { font-weight: 700; }
-.hist-when { margin-left: auto; font-size: 0.74rem; color: var(--muted); }
-.hist-days li { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 0.4rem; font-size: 0.8rem; }
+.hist-people { gap: 0.5rem; }
+.hist-people li { display: grid; grid-template-columns: var(--hist-col) minmax(0, 1fr); gap: 0.4rem; align-items: start; font-size: 0.82rem; }
+.hist-who { display: flex; align-items: center; gap: 0.4rem; min-width: 0; line-height: 1.35; }
+.hist-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A person's comings in, newest first: the latest reads first, the two before it quieter, and the
+   very first under them with its word. */
+.hist-times { display: grid; gap: 0.08rem; line-height: 1.35; }
+.hist-when { font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hist-times .hist-when:first-child:not(.hist-first) { color: var(--ink); }
+.hist-first { display: flex; gap: 0.35rem; align-items: baseline; }
+.hist-first-word { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.02em; }
+.hist-days li { display: grid; grid-template-columns: var(--hist-col) minmax(0, 1fr); gap: 0.4rem; font-size: 0.8rem; }
 .hist-day { font-weight: 700; color: var(--muted); }
 .hist-work { display: grid; gap: 0.15rem; }
 .hist-made { display: flex; align-items: center; gap: 0.3rem; overflow-wrap: anywhere; }

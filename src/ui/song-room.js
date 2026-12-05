@@ -15,6 +15,7 @@ import { currentTheme, onThemeChange } from "./theme.js";
 import { Timeline, timeText } from "./song-view.js";
 import { openNoteEditor } from "./note-editor.js";
 import { UndoStack } from "../core/undo.js";
+import { josa } from "../core/josa.js";
 import { memberColor, personColor, INK, PALETTE } from "../core/paint.js";
 import {
   MAX_ROWS, MAX_TAKE_MS, SongDoc, sourceOp, addClipOps, setClipOps, removeClipOps, splitClipOps, invertSongOps, tempoOps, CLIP_SPEEDS, clipSpan,
@@ -1498,7 +1499,7 @@ export function mountSongRoom(body, app, session, frame) {
       ].filter(Boolean));
     } else menu.replaceChildren(...[
       // What it is: its name, what it came from, who put it in.
-      h("p", { class: "menu-info", id: "clip-info", text: [named.title, named.long, named.who && named.who + "이(가) 넣음"].filter(Boolean).join(" · ") }),
+      h("p", { class: "menu-info", id: "clip-info", text: [named.title, named.long, named.who && josa(named.who, "이", "가") + " 넣었어요"].filter(Boolean).join(" · ") }),
       // Its original is nowhere (put in on a view that kept nothing): the same file brings it back, first of
       // all (a <label>: a chooser opened from script is refused on some phones).
       canPutOriginal(clip.src) && h("label", { class: "menu-act" + (docked ? " side-btn wide" : ""), id: "clip-original", for: "song-original-file", onclick: (e) => { e.stopPropagation(); originalFor = clip.src; } },
@@ -1666,7 +1667,7 @@ export function mountSongRoom(body, app, session, frame) {
     mount(rest,
       h("p", { class: "side-title", text: "이 노래" }),
       h("p", { class: "side-facts", text: clips.length ? `클립 ${clips.length}개 · 줄 ${Math.max(1, song.rowCount() - 1)}개 · ${timeText(song.end())}` : "아직 클립이 없어요" }),
-      people.length > 0 && h("p", { class: "side-facts", text: people.join(", ") + "이(가) 불렀어요" }),
+      people.length > 0 && h("p", { class: "side-facts", text: josa(people.join(", "), "이", "가") + " 불렀어요" }),
       h("p", { class: "help", text: "클립을 누르면 그 클립의 이름과 할 일이 여기에 나와요." }));
   }
 

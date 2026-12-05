@@ -375,11 +375,11 @@ scenario("home: two fingers' tap on a room shows its 역사 first - when it bega
   await twoFingerTap(page, '.room-row[data-room-kind="daily-text"]');
   await page.waitFor(q("#room-history .hist-line"), 8000);
   const story = await page.eval(`[...document.querySelectorAll("#room-history .hist-line")].map((l) => l.textContent)`);
-  assert.ok(story[0].startsWith("시작") && story[0].includes("오늘") && story[0].includes("만듦"), "when it began, by whom: " + story[0]);
+  assert.ok(story[0].startsWith("시작") && story[0].includes("오늘") && story[0].includes("만들었어요"), "when it began, by whom: " + story[0]);
   assert.ok(story[1].startsWith("최근 수정") && story[1].includes("오늘"), "the latest change: " + story[1]);
   const people = await page.eval(`[...document.querySelectorAll("#hist-people li")].map((l) => l.textContent)`);
   assert.equal(people.length, 1);
-  assert.ok(people[0].includes("오늘"), "who came in when: " + people[0]);
+  assert.ok(people[0].includes("오늘") && people[0].includes("처음"), "who came in when, and their first: " + people[0]);
   const days = await page.eval(`[...document.querySelectorAll("#hist-days li")].map((l) => l.textContent)`);
   assert.ok(days.length === 1 && days[0].includes("글"), "what was made by day: " + JSON.stringify(days));
   assert.ok(await page.eval(q("#room-actions #room-open")), "the actions are still there below");

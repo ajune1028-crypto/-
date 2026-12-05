@@ -25,6 +25,7 @@ import { shrinkPhoto } from "./photo.js";
 import { watchPickers } from "./picker-watch.js";
 import { memberColor, personColor, INK, contrast, PALETTE } from "../core/paint.js";
 import { UndoStack } from "../core/undo.js";
+import { josa, particle } from "../core/josa.js";
 import { Clock } from "../core/crdt.js";
 import { SongDoc, MAX_TAKE_MS, CLIP_SPEEDS, packMs, noteInSeconds, unpackNote } from "../core/song.js";
 import {
@@ -1225,7 +1226,7 @@ export function mountBoardRoom(body, app, session, frame) {
       const owner = session.room.member(item.by)?.name || "누군가";
       const whose = (i) => session.room.members().filter((m) => m.color === i).map((m) => m.name);
       const tints = () => [
-        h("p", { class: "menu-info", id: "card-owner" }, h("span", { class: "menu-swatch", style: { background: colorOf(item.by) } }), `${owner}이(가) 넣었어요`),
+        h("p", { class: "menu-info", id: "card-owner" }, h("span", { class: "menu-swatch", style: { background: colorOf(item.by) } }), `${josa(owner, "이", "가")} 넣었어요`),
         ...PALETTE.map((_, i) => h("button", { type: "button", class: "menu-dot", data: { tint: String(i) }, "aria-label": whose(i).length ? whose(i).join(", ") + "의 색" : "색 " + (i + 1), title: whose(i).join(", "),
           "aria-pressed": String((item.tint ?? null) === i),
           style: { background: memberColor(i, currentTheme()) }, onclick: (e) => { e.stopPropagation(); menu.view = "main"; apply(setItemOps(session.clock, board, item.id, { tint: i })); } })),
@@ -2514,7 +2515,7 @@ export function mountBoardRoom(body, app, session, frame) {
             h("span", { class: "order-len", text: `곡 ${order.length}개` }),
             h("div", { class: "order-row-actions" },
               h("button", { type: "button", class: "chip", id: "order-play-" + s.n, text: "▶", "aria-label": "이 순서로 듣기", onclick: () => playCards(order) }),
-              can && h("button", { type: "button", class: "chip", id: "order-use-" + s.n, text: "불러오기", onclick: () => { apply(useSlotOps(session.clock, board, s.n, session.memberId)); toast(root, `'${s.name || "순서 " + s.n}'을(를) 불러왔어요`); } }),
+              can && h("button", { type: "button", class: "chip", id: "order-use-" + s.n, text: "불러오기", onclick: () => { apply(useSlotOps(session.clock, board, s.n, session.memberId)); toast(root, `'${s.name || "순서 " + s.n}'${particle(s.name || "순서 " + s.n, "을", "를")} 불러왔어요`); } }),
               can && h("button", { type: "button", class: "chip", id: "order-rename-" + s.n, text: "이름", onclick: () => renameSlot(s) }),
               can && h("button", { type: "button", class: "chip", id: "order-copy-" + s.n, text: "복제", onclick: () => copySlot(s) }),
               can && order.length > 0 && h("button", { type: "button", class: "chip", id: "order-send-" + s.n, text: "보내기", onclick: () => sendToSongRoom(order) })));

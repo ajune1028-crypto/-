@@ -14,6 +14,10 @@ import { dayKey } from "./time.js";
 export const WORK_KINDS = ["녹음", "노래", "글", "그림", "카드", "보드", "애니", "게임"];
 const SEEN_EVERY_MS = 30 * 60 * 1000;
 const MAX_LOG = 4000;
+// Each person's comings in that are kept: the first and the latest three (the owner, 11/28: "이용자마다
+// 최근 3개만 남겨두고 … 언제 최초로 들어왔고").
+const RECENT_VISITS = 3;
+const oldestFirst = (a, b) => a.at - b.at || cmpId(a.id, b.id);
 
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 const MEMBER_ID = /^[a-z0-9]{1,24}$/;
@@ -173,10 +177,8 @@ export class RoomState {
       if (this.logIds.has(op.id)) return "dup";
       this.logIds.add(op.id);
       this.log.push(op.t === "seen" ? { t: "seen", id: op.id, m: op.m, at: op.at } : { t: "did", id: op.id, m: op.m, at: op.at, k: op.k, n: op.n });
-      if (this.log.length > MAX_LOG) {
-        this.log.sort((a, b) => a.at - b.at || cmpId(a.id, b.id));
-        this.log.splice(0, this.log.length - MAX_LOG);
-      }
+      if (op.t === "seen") this.keepVisits(op.m);
+      if (this.log.length > MAX_LOG) this.trimLog();
       this.version++;
       return "applied";
     }
@@ -187,6 +189,35 @@ export class RoomState {
     const before = this.version;
     for (const op of ops) this.apply(op);
     return this.version !== before;
+  }
+
+  /**
+   * A person's comings in: only the first and the latest three stay. Whatever order the visits come
+   * in, the same ones stay: one left out is later than the first and earlier than the latest three,
+   * and a visit that comes after can only push it further out, never back in.
+   */
+  keepVisits(m) {
+    const mine = this.log.filter((e) => e.t === "seen" && e.m === m);
+    if (mine.length <= 1 + RECENT_VISITS) return;
+    mine.sort(oldestFirst);
+    const keep = new Set([mine[0], ...mine.slice(-RECENT_VISITS)]);
+    this.log = this.log.filter((e) => e.t !== "seen" || e.m !== m || keep.has(e));
+  }
+
+  /** Over the bound, the oldest makings go first; everyone's comings in (four each at most) stay. */
+  trimLog() {
+    const over = () => this.log.length - MAX_LOG;
+    let work = this.log.filter((e) => e.t === "did");
+    if (over() === 1 && work.length) work = [work.reduce((a, b) => (oldestFirst(a, b) <= 0 ? a : b))];
+    else work = work.sort(oldestFirst).slice(0, over());
+    if (work.length) {
+      const drop = new Set(work);
+      this.log = this.log.filter((e) => !drop.has(e));
+    }
+    if (over() > 0) {
+      this.log.sort(oldestFirst);
+      this.log.splice(0, over());
+    }
   }
 
   put(map, key, op) {
@@ -234,17 +265,26 @@ export class RoomState {
   }
 
   /**
-   * The room's story: { createdAt, createdBy, lastAt, lastBy (the latest change), visits: [{ m, at }]
-   * newest first, days: [{ day ("YYYY-MM-DD" in the room's time zone), work: [{ m, k, n }] }] newest first }.
-   * Rooms from before this was kept have their start and their people's first coming in.
+   * The room's story: { createdAt, createdBy, lastAt, lastBy (the latest change), visitors: [{ m,
+   * first, recent }] (each person's first coming in and up to three later ones, newest first; the
+   * latest comer first), days: [{ day ("YYYY-MM-DD" in the room's time zone), work: [{ m, k, n }] }]
+   * newest first }. In rooms from before comings in were noted, joining is the first.
    */
   history() {
     const tz = this.meta("tz") || "UTC";
     const byTime = (a, b) => b.at - a.at || cmpId(b.id, a.id);
     const log = this.log.slice().sort(byTime);
-    const visits = log.filter((e) => e.t === "seen").map(({ m, at }) => ({ m, at }));
-    for (const p of this.members()) if (p.joinedAt && !visits.some((v) => v.m === p.id && v.at <= p.joinedAt + 1000)) visits.push({ m: p.id, at: p.joinedAt });
-    visits.sort((a, b) => b.at - a.at || (a.m < b.m ? -1 : 1));
+    const seen = new Map(); // person → their kept comings in, newest first
+    for (const e of log) if (e.t === "seen") (seen.get(e.m) || seen.set(e.m, []).get(e.m)).push(e.at);
+    for (const p of this.members()) if (p.joinedAt && !seen.has(p.id)) seen.set(p.id, []);
+    const visitors = [...seen.entries()].map(([m, times]) => {
+      const joined = this.member(m)?.joinedAt || 0;
+      // Joining and the coming in noted with it (within the half hour) are one coming in.
+      if (joined && (!times.length || joined < times[times.length - 1] - SEEN_EVERY_MS)) return { m, first: joined, recent: times.slice(0, RECENT_VISITS) };
+      return { m, first: times[times.length - 1], recent: times.slice(0, -1).slice(0, RECENT_VISITS) };
+    });
+    const latest = (v) => v.recent[0] ?? v.first;
+    visitors.sort((a, b) => latest(b) - latest(a) || (a.m < b.m ? -1 : 1));
     const work = log.filter((e) => e.t === "did");
     const last = work[0];
     const days = new Map();
@@ -260,7 +300,7 @@ export class RoomState {
       createdBy: this.meta("createdBy") ?? null,
       lastAt: last ? last.at : null,
       lastBy: last ? last.m : null,
-      visits,
+      visitors,
       days: [...days.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([day, all]) => ({ day, work: [...all.values()] })),
     };
   }

@@ -6,6 +6,7 @@ import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory } from "./roo
 import { displaySettings, diagnostics } from "./room-shell.js";
 import { rememberRoom, forgetRoom } from "../identity.js";
 import { validPreview } from "../core/preview.js";
+import { josa } from "../core/josa.js";
 import { boardLayout, moveSpot, resizeSpot, pullEdges, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
 import { inkColor } from "./ink.js";
 import { RoomSession } from "../sync/session.js";
@@ -67,22 +68,22 @@ function historyView(hist) {
   const who = (id) => hist.people.get(id);
   const name = (id) => who(id)?.name || "누군가";
   const dot = (id) => h("span", { class: "dot", style: { background: personColor(who(id), currentTheme()) } });
-  const line = (label, value, id) => h("p", { class: "hist-line" }, h("span", { class: "hist-label", text: label }), h("span", { class: "hist-value" }, value));
+  const line = (label, value) => h("p", { class: "hist-line" }, h("span", { class: "hist-label", text: label }), h("span", { class: "hist-value" }, ...[value].flat().filter(Boolean)));
   const parts = [];
-  if (hist.createdAt) parts.push(line("시작", [whenText(hist.createdAt), hist.createdBy ? ` · ${name(hist.createdBy)}이(가) 만듦` : ""].join(""), hist.createdBy));
-  parts.push(line("최근 수정", hist.lastAt ? `${whenText(hist.lastAt)} · ${name(hist.lastBy)}` : "기록이 아직 없어요 (이제부터 남아요)"));
-  // Who came in: each person once, with their latest coming in and how often.
-  const people = new Map();
-  for (const v of hist.visits) {
-    const p = people.get(v.m) || { last: v.at, count: 0 };
-    p.count++;
-    if (v.at > p.last) p.last = v.at;
-    people.set(v.m, p);
-  }
-  if (people.size) {
+  // When, then who in a quieter line under it (as each person's comings in below).
+  const by = (id, verb) => id && h("span", { class: "hist-by" }, dot(id), `${josa(name(id), "이", "가")} ${verb}`);
+  if (hist.createdAt) parts.push(line("시작", [h("span", { text: whenText(hist.createdAt) }), by(hist.createdBy, "만들었어요")]));
+  parts.push(line("최근 수정", hist.lastAt ? [h("span", { text: whenText(hist.lastAt) }), by(hist.lastBy, "고쳤어요")] : "기록이 아직 없어요 (이제부터 남아요)"));
+  // Who came in (the owner, 11/28: "이용자마다 최근 3개만 … 언제 최초로 들어왔고"): each person, the
+  // latest comer first, with their last three comings in (newest first) and, under them, their first.
+  if (hist.visitors.length) {
     parts.push(h("p", { class: "hist-head", text: "들어온 사람" }));
-    parts.push(h("ul", { class: "hist-people", id: "hist-people" }, [...people.entries()].sort((a, b) => b[1].last - a[1].last).map(([id, p]) =>
-      h("li", { data: { member: id } }, dot(id), h("span", { class: "hist-name", text: name(id) }), h("span", { class: "hist-when", text: `${whenText(p.last)}${p.count > 1 ? ` · ${p.count}번` : ""}` })))));
+    parts.push(h("ul", { class: "hist-people", id: "hist-people" }, hist.visitors.map((v) =>
+      h("li", { data: { member: v.m } },
+        h("span", { class: "hist-who" }, dot(v.m), h("span", { class: "hist-name", text: name(v.m) })),
+        h("span", { class: "hist-times" },
+          ...v.recent.map((at) => h("span", { class: "hist-when", text: whenText(at) })),
+          h("span", { class: "hist-when hist-first" }, h("span", { class: "hist-first-word", text: "처음" }), whenText(v.first)))))));
   }
   // What each made, by day (newest first; a week, then 더 보기).
   if (hist.days.length) {

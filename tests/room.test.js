@@ -164,7 +164,8 @@ test("방의 역사: when it began and by whom, the latest change and by whom, w
   assert.equal(hist.createdBy, "m1");
   assert.equal(hist.lastAt, day(20, 12, 5), "the latest change");
   assert.equal(hist.lastBy, "m1");
-  assert.deepEqual(hist.visits.map((v) => [v.m, v.at]), [["m1", day(20, 12)], ["m2", day(15, 9)], ["m1", day(14, 3)]], "newest first");
+  assert.deepEqual(hist.visitors, [{ m: "m1", first: day(14, 3), recent: [day(20, 12)] }, { m: "m2", first: day(15, 9), recent: [] }],
+    "each person once (latest comer first): their first coming in and the later ones");
   assert.deepEqual(hist.days.map((d) => [d.day, d.work.map((w) => [w.m, w.k, w.n])]), [
     ["2026-11-20", [["m1", "글", 30]]],
     ["2026-11-15", [["m2", "녹음", 2], ["m2", "그림", 14]]],
@@ -179,6 +180,53 @@ test("방의 역사: when it began and by whom, the latest change and by whom, w
   // Nonsense is set aside.
   assert.equal(new RoomState().apply({ t: "did", id: "1@x", m: "m1", at: 1, k: "해킹", n: 1 }), "unknown");
   assert.equal(new RoomState().apply({ t: "seen", id: "2@x", m: "M!", at: 1 }), "unknown");
+});
+
+// The owner (11/28): "누가 언제 들어왔다는거는 이용자마다. 최근 3개만 남겨두고 … 언제 최초로 들어왔고".
+test("방의 역사 keeps each person's first coming in and their latest three, whatever order the visits come in, and old rooms start at joining", async () => {
+  const { RoomState, createRoomOps, joinOps, seenOps, didOps } = await import("../src/core/room.js");
+  const day = (d, h = 9) => Date.UTC(2026, 10, d, h);
+  const c = new Clock("a");
+  const ops = createRoomOps(c, { kind: "daily-text", name: "방", tz: "Asia/Seoul", now: day(1), memberId: "m1", memberName: "나래", color: 2 });
+  const room = new RoomState();
+  room.applyAll(ops);
+  // m1 came in eight times, m2 twice, m3 joined before visits were noted (an old room) and never since.
+  const later = joinOps(c, room, { memberId: "m2", name: "민수", now: day(3) });
+  ops.push(...later);
+  room.applyAll(later);
+  const old = joinOps(c, room, { memberId: "m3", name: "가람", now: day(2) });
+  ops.push(...old);
+  for (const d of [1, 4, 6, 9, 12, 15, 18, 21]) ops.push(...seenOps(c, "m1", day(d)));
+  for (const d of [3, 20]) ops.push(...seenOps(c, "m2", day(d)));
+  ops.push(...didOps(c, "m1", { 글: 3 }, day(21, 10)));
+  const want = [
+    { m: "m1", first: day(1), recent: [day(21), day(18), day(15)] },
+    { m: "m2", first: day(3), recent: [day(20)] },
+    { m: "m3", first: day(2), recent: [] },
+  ];
+  const a = new RoomState();
+  a.applyAll(ops);
+  assert.deepEqual(a.history().visitors, want);
+  assert.equal(a.log.filter((e) => e.t === "seen" && e.m === "m1").length, 4, "only the first and the latest three are kept");
+  for (let seed = 1; seed <= 6; seed++) {
+    const b = new RoomState();
+    b.applyAll(shuffle(rng(seed), [...ops, ...ops.slice(4, 12)]));
+    assert.deepEqual(b.history().visitors, want, "the same in any order, seed " + seed);
+    assert.equal(b.seenRecently("m1", day(21) + 60_000), true, "the latest coming in still counts for the half hour");
+  }
+});
+
+test("방의 역사: when the log is full, the oldest makings go first and each person's first coming in stays", async () => {
+  const { RoomState, createRoomOps, seenOps, didOps } = await import("../src/core/room.js");
+  const c = new Clock("a");
+  const room = new RoomState();
+  room.applyAll(createRoomOps(c, { kind: "daily-text", name: "방", tz: "UTC", now: 1000, memberId: "m1", memberName: "나래" }));
+  room.applyAll(seenOps(c, "m1", 1000));
+  for (let i = 0; i < 4100; i++) room.apply(didOps(c, "m1", { 글: 1 }, 2000 + i * 1000)[0]);
+  const hist = room.history();
+  assert.equal(hist.visitors[0].first, 1000, "the first coming in stays");
+  assert.ok(room.log.length <= 4000, "bounded: " + room.log.length);
+  assert.equal(hist.lastAt, 2000 + 4099 * 1000, "the latest making stays");
 });
 
 test("a member's own colour (hex) is kept beside the palette colour, put back to the palette with null, and nonsense is set aside", async () => {

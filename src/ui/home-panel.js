@@ -15,6 +15,7 @@ import { segmented } from "./dom.js";
 import { kindInfo } from "./kinds.js";
 import { getSettings } from "../identity.js";
 import { rankByName, snippet, findMatch } from "../core/search.js";
+import { particle } from "../core/josa.js";
 import { personColor } from "../core/paint.js";
 import { monthDay } from "../core/time.js";
 import { currentTheme } from "./theme.js";
@@ -787,7 +788,7 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
               h("button", { class: "search-hit", type: "button", onclick: () => goRoom(r.id) },
                 h("span", { class: "hit-name", text: r.name || "방" }),
                 h("span", { class: "hit-meta" }, icon(kind?.icon || "lines"), kind?.name || "방")),
-              h("button", { class: "chip", type: "button", data: { takeOut: r.id }, text: "꺼내기", onclick: () => { takeOutOfHouse(store, r.id); changed(); draw(); toast(root, `'${r.name || "방"}'을(를) 홈으로 꺼냈어요`); } }));
+              h("button", { class: "chip", type: "button", data: { takeOut: r.id }, text: "꺼내기", onclick: () => { takeOutOfHouse(store, r.id); changed(); draw(); toast(root, `'${r.name || "방"}'${particle(r.name || "방", "을", "를")} 홈으로 꺼냈어요`); } }));
           }))
           : h("p", { class: "help", id: "house-empty", text: "아직 빈 집이에요. 홈에서 방을 꾹 눌러 끌어다 넣어요." }),
         actions);
