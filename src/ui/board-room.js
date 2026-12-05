@@ -2072,10 +2072,15 @@ export function mountBoardRoom(body, app, session, frame) {
     const ta = state.ta;
     ta.style.left = r.left - area.left + "px";
     ta.style.top = r.top - area.top + "px";
-    ta.style.width = Math.max(r.width, 120 * zoom) + 4 + "px";
-    ta.style.fontSize = parseFloat(css.fontSize) * zoom + "px";
+    // Its letters never under 16 px, or an iPhone or iPad zooms the whole page into it (the board zoomed
+    // out): under that it keeps 16 px and is drawn smaller, so it looks as its words do.
+    const size = parseFloat(css.fontSize) * zoom;
+    const k = size < 16 ? size / 16 : 1;
+    ta.style.transform = k < 1 ? `scale(${k})` : "";
+    ta.style.width = (Math.max(r.width, 120 * zoom) + 4) / k + "px";
+    ta.style.fontSize = size / k + "px";
     ta.style.fontWeight = css.fontWeight;
-    ta.style.lineHeight = css.lineHeight === "normal" ? "1.45" : parseFloat(css.lineHeight) * zoom + "px";
+    ta.style.lineHeight = css.lineHeight === "normal" ? "1.45" : (parseFloat(css.lineHeight) * zoom) / k + "px";
     ta.style.color = css.color;
     fitWriter();
   }

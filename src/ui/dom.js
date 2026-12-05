@@ -113,19 +113,29 @@ export function icon(name) {
 /**
  * A word that shows for a moment at the top middle and goes (what a gesture did: "되돌리기"), as
  * Procreate says what a two-finger tap did. Again soon, the same pill says the new word.
+ * at: { x, y } in the page shows it just above that point instead (where the finger is, when the top
+ * middle may be off the screen); long: a sentence to read (3 s).
  */
-export function flashHint(text) {
+export function flashHint(text, { at = null, long = false } = {}) {
   let el = document.getElementById("gesture-hint");
   if (!el) {
     el = h("div", { class: "gesture-hint", id: "gesture-hint", role: "status", "aria-live": "polite" });
     document.body.append(el);
   }
   el.textContent = text;
+  el.classList.toggle("long", long);
+  if (at) {
+    el.style.left = Math.min(Math.max(at.x, 110), Math.max(110, window.innerWidth - 110)) + "px";
+    el.style.top = Math.max(12, at.y - 76) + "px";
+  } else {
+    el.style.left = "";
+    el.style.top = "";
+  }
   el.classList.remove("on");
   void el.offsetWidth;
   el.classList.add("on");
   clearTimeout(el.timer);
-  el.timer = setTimeout(() => el.remove(), 900);
+  el.timer = setTimeout(() => el.remove(), long ? 3200 : 900);
 }
 
 /** cap: a short word shown under the icon (bottom toolbars say what each button does). */

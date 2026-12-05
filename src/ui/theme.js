@@ -1,6 +1,7 @@
 // Light and dark, and the scale that keeps the layout at a 360-wide column.
 
 import { accentColors, nearestPeopleColor, filmImage } from "../core/paint.js";
+import { zoomReader } from "./zoom-reader.js";
 
 const root = document.documentElement;
 const hostTheme = root.dataset.theme || null;
@@ -80,21 +81,57 @@ export function fitScale() {
 }
 
 /**
- * In a room the browser does not zoom the page (theme.css: .room touch-action). If it is zoomed anyway
- * (zoomed on home, then a room opened; a phone zooming to a small field), the page says so on <html>
- * and every touch in the room may zoom it back out, until it is whole again: a zoomed whiteboard hid
- * its bars and kept every touch (the owner, 3 December: "그 방은 망했어… 걍 이미지 확대축소같이").
+ * In a room the browser does not zoom the page (theme.css: html.in-room and .room touch-action). If it is
+ * zoomed anyway (zoomed on home, then a room opened), the page says so on <html> (browser-zoomed): in a
+ * room two fingers are then the browser's, to zoom it back out, while one finger stays the room's (it
+ * draws and presses as ever). A zoomed whiteboard hid its bars and kept every touch (the owner, 3
+ * December: "그 방은 망했어… 걍 이미지 확대축소같이"; 5 December: "또이럼").
+ *
+ * In a frame (the trial lives in one inside the Claude app) visualViewport.scale is always 1 (Chromium's
+ * DOMVisualViewport::scale: only the outermost main frame has one), so there a finger tells instead: on
+ * the screen (screenX, in screen points) it moves `scale` times as far as in the page (clientX). The
+ * smallest steady measure is the page's own (an app may show its frame a little scaled).
+ * onZoomed(at): called once each time the page turns zoomed, with where the finger was (in the page).
  */
-export function guardZoom() {
+export function guardZoom({ onZoomed = null } = {}) {
   const vv = window.visualViewport;
-  if (!vv) return;
+  let byScale = false;
+  let byFinger = false;
   let zoomed = false;
-  const check = () => {
-    zoomed = vv.scale > 1.02;
-    if (root.classList.contains("browser-zoomed") !== zoomed) root.classList.toggle("browser-zoomed", zoomed);
+  let at = null;
+  const set = () => {
+    const now = byScale || byFinger;
+    if (now === zoomed) return;
+    zoomed = now;
+    root.classList.toggle("browser-zoomed", zoomed);
+    if (zoomed) onZoomed?.(at);
   };
-  vv.addEventListener("resize", check);
-  check();
+  if (vv) {
+    const check = () => {
+      byScale = vv.scale > 1.02;
+      set();
+    };
+    vv.addEventListener("resize", check);
+    check();
+  }
+  let framed = false;
+  try {
+    framed = window.top !== window;
+  } catch {
+    framed = true;
+  }
+  if (framed) {
+    const reading = zoomReader((now, point) => {
+      at = point;
+      byFinger = now;
+      set();
+    });
+    const opt = { capture: true, passive: true };
+    document.addEventListener("pointerdown", (e) => reading.down(e), opt);
+    document.addEventListener("pointermove", (e) => reading.move(e), opt);
+    document.addEventListener("pointerup", (e) => reading.up(e), opt);
+    document.addEventListener("pointercancel", (e) => reading.up(e), opt);
+  }
   // While zoomed, two fingers are the browser's (to zoom back out): the room's own pinches (board,
   // timeline, writing) do not take them, so nothing stops the browser.
   const yield2 = (e) => {

@@ -168,12 +168,14 @@
 /* In a room the browser never zooms the page (two fingers on a bar, a double tap): the room zooms what
    it shows itself, and a whiteboard the browser had zoomed hid every bar, its board taking every touch,
    with no way back (the owner, 3 December: "그 방은 망했어… 걍 이미지 확대축소같이"). Panning stays (each
-   scroller keeps its own); pinch-zoom and double-tap zoom go. (Not on the root: there Chrome sent home's
-   touches uncancelable after a while, and a room held on home slid the list instead of moving.) If the
-   page is zoomed anyway (zoomed on home, then a room), theme.js guardZoom lets every touch zoom it back
-   out until it is whole again. */
-.room { touch-action: pan-x pan-y; }
-html.browser-zoomed .room, html.browser-zoomed .room * { touch-action: auto !important; }
+   scroller keeps its own); pinch-zoom and double-tap zoom go. The whole page says it while a room is open
+   (html.in-room, room-shell.js), for what floats over the room outside it (a brush window, a sheet, a
+   menu) zoomed the page too (the owner, 5 December: "또이럼"). (Home is left as it was: on the root there
+   Chrome sent home's touches uncancelable after a while, and a room held on home slid the list.) If the
+   page is zoomed anyway (zoomed on home, then a room), theme.js guardZoom says so (browser-zoomed): then
+   two fingers anywhere zoom it back out, and one finger stays the room's (it draws and presses). */
+.room, html.in-room { touch-action: pan-x pan-y; }
+html.in-room.browser-zoomed, html.in-room.browser-zoomed .room, html.in-room.browser-zoomed .room * { touch-action: pinch-zoom !important; }
 
 html {
   height: 100%;
@@ -482,7 +484,8 @@ h1, h2, p { margin: 0; }
   background: var(--well);
   box-shadow: inset 0 1px 2px rgb(30 60 120 / 0.08);
   color: var(--ink);
-  font-size: 1rem;
+  /* Never under 16 px: a phone zooms the whole page into a smaller field (iPhone, iPad). */
+  font-size: max(16px, 1rem);
 }
 .input::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
 .input:focus { outline: 2px solid var(--ring); outline-offset: 1px; }
@@ -1256,7 +1259,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .board-modes { width: 100%; max-width: 27rem; }
 .board-modes button { padding: 0 0.1rem; letter-spacing: -0.02em; }
 /* Words written in place on the board: over their own words, in their size and colour. */
-.board-typing { position: absolute; z-index: 3; margin: 0; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; font-family: inherit; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; caret-color: var(--accent); }
+.board-typing { position: absolute; z-index: 3; margin: 0; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; transform-origin: 0 0; font-family: inherit; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; caret-color: var(--accent); }
 .card.memo.writing .card-text { visibility: hidden; }
 .card.memo.writing { outline: 1.5px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 4px; }
 .write-colors { flex-wrap: nowrap; }
@@ -2226,13 +2229,15 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .layer-blend { height: 2.2rem; padding: 0 0.6rem; font-size: 0.8rem; }
 .layer-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .layer-actions .chip { height: 1.9rem; padding: 0 0.6rem; font-size: 0.72rem; }
-.layer-name-input { height: 2rem; font-size: 0.85rem; }
+.layer-name-input { height: 2rem; font-size: max(16px, 0.85rem); }
 #draw-layers[data-count]::before { content: attr(data-count); position: absolute; top: 0.1rem; right: 0.15rem; min-width: 1rem; height: 1rem; padding: 0 0.2rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.6rem; font-weight: 800; line-height: 1rem; text-align: center; }
 #draw-layers { position: relative; }
 
 /* What a gesture did, said for a moment at the top (Procreate: "Undo"). */
 .gesture-hint { position: fixed; z-index: 90; top: calc(env(safe-area-inset-top) + 4.6rem); left: 50%; translate: -50% 0; padding: 0.35rem 0.9rem; border-radius: 999px; font-size: 0.85rem; font-weight: 700; color: var(--ink); background: color-mix(in srgb, var(--paper) 78%, transparent); box-shadow: var(--glass-shine), 0 6px 18px color-mix(in srgb, var(--tint) 22%, transparent); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); pointer-events: none; opacity: 0; }
 .gesture-hint.on { animation: hint-flash 0.9s var(--ease) forwards; }
+.gesture-hint.long { max-width: min(18rem, calc(100vw - 2rem)); text-align: center; line-height: 1.35; white-space: normal; }
+.gesture-hint.long.on { animation-duration: 3.2s; }
 @keyframes hint-flash { 0% { opacity: 0; scale: 0.92; } 15% { opacity: 1; scale: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
 
 /* 스포이트: a ring above the finger, the colour under it on top, the pen's colour below (Procreate). */
@@ -2521,7 +2526,7 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .day-menu-help, .day-menu-who { margin: 0; font-size: 0.78rem; color: var(--muted); }
 .day-menu-who { color: var(--ink); font-weight: 700; }
 /* 비서 노트: one sheet of my own, written straight on. Its own class: never .input, never .typing. */
-.note-sheet { display: block; box-sizing: border-box; width: 100%; min-height: 8.5rem; max-height: 40vh; padding: 0.85rem 0.95rem; border: 1px solid var(--glass-edge); border-radius: 1.1rem; background: var(--paper); color: var(--ink); font: inherit; font-size: 1rem; line-height: 1.65; resize: vertical; outline: none; box-shadow: var(--glass-shine); }
+.note-sheet { display: block; box-sizing: border-box; width: 100%; min-height: 8.5rem; max-height: 40vh; padding: 0.85rem 0.95rem; border: 1px solid var(--glass-edge); border-radius: 1.1rem; background: var(--paper); color: var(--ink); font: inherit; font-size: max(16px, 1rem); line-height: 1.65; resize: vertical; outline: none; box-shadow: var(--glass-shine); }
 .note-sheet:focus { border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-edge)); }
 .note-actions { margin-top: 0.5rem; }
 /* 비서 바구니: what I copied anywhere, newest first. */

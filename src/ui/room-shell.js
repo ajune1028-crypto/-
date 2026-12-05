@@ -294,6 +294,9 @@ export function showRoom(app, roomId) {
     // 미니게임: an invitation from the top bar, a 3·2·1 together, a short game (ui/game.js).
     const games = mountGames(app, session);
     offs.push(() => games.close());
+    // The whole page keeps from the browser's zoom while a room is open (theme.css html.in-room).
+    document.documentElement.classList.add("in-room");
+    offs.push(() => document.documentElement.classList.remove("in-room"));
     mount(root, h("div", { class: "room field " + sideOf(kind), data: { kind } },
       backdrop,
       h("header", { class: "bar" },

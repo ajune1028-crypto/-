@@ -16,7 +16,7 @@ import { sealedTransport } from "./sync/sealed.js";
 import { keyFromText } from "./core/lock.js";
 import { offerShareIn, takeShared } from "./ui/share-in.js";
 import { openReference } from "./ui/reference.js";
-import { toast } from "./ui/dom.js";
+import { toast, flashHint } from "./ui/dom.js";
 
 export const APP_VERSION = "0.1.0";
 const ROOM_ROUTE = /^r-([a-z2-7]{12})$/;
@@ -127,7 +127,15 @@ export function boot(root) {
   };
   window.__app = app;
   fitScale();
-  guardZoom();
+  // Zoomed by the browser in a room anyway: say how back, where the finger is (the top may be off the screen).
+  guardZoom({
+    onZoomed: (at) => {
+      if (!document.documentElement.classList.contains("in-room")) return;
+      const vv = window.visualViewport;
+      const near = at || (vv && vv.scale > 1 ? { x: vv.offsetLeft + vv.width / 2, y: vv.offsetTop + vv.height * 0.35 } : null);
+      flashHint("화면이 커졌어요 · 두 손가락으로 오므리면 돌아와요", { at: near, long: true });
+    },
+  });
   applyTheme(getSettings(store).theme);
   applyAccent(getSettings(store).accent);
   applyTintAmount(getSettings(store).tintAmount);

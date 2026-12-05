@@ -9964,10 +9964,10 @@ scenario("browser zoom never: two fingers spread on any bar of a room leave the 
   }
   // Zoomed anyway (as on home, before the room opened): the page knows, and two fingers on the board
   // bring it back out to its own size, where the board is the board's again.
-  await page.eval(`(() => { document.querySelector(".room").style.touchAction = "auto"; return 1; })()`);
+  await page.eval(`(() => { document.documentElement.classList.remove("in-room"); document.querySelector(".room").style.touchAction = "auto"; return 1; })()`);
   const bar = spots.find((s) => s.sel === ".room > .bar");
   await page.pinch([[bar.x - 6, bar.y], [bar.x + 6, bar.y]], [[bar.x - 150, bar.y + 40], [bar.x + 150, bar.y + 40]]);
-  await page.eval(`(() => { document.querySelector(".room").style.touchAction = ""; return 1; })()`);
+  await page.eval(`(() => { document.documentElement.classList.add("in-room"); document.querySelector(".room").style.touchAction = ""; return 1; })()`);
   await page.waitFor(`document.documentElement.classList.contains("browser-zoomed")`, 3000);
   assert.ok((await page.eval(`visualViewport.scale`)) > 1.5, "zoomed for the test");
   await page.pinch([[195 - 160, 422 - 260], [195 + 160, 422 + 260]], [[195 - 4, 422 - 6], [195 + 4, 422 + 6]]);
@@ -9977,6 +9977,125 @@ scenario("browser zoom never: two fingers spread on any bar of a room leave the 
   await page.pinch([[bar.x - 6, bar.y], [bar.x + 6, bar.y]], [[bar.x - 150, bar.y + 40], [bar.x + 150, bar.y + 40]]);
   await pause(250);
   assert.ok(Math.abs((await page.eval(`visualViewport.scale`)) - 1) < 0.01, "the room keeps its size again");
+});
+
+// The owner (5 December, the trial on an Android phone): "브러쉬 크기 누르다가. 뭐 글쓰기나… 또이럼", the
+// whiteboard zoomed by the browser again. Only the room (.room) said no to the browser's zoom, and a brush
+// window, a sheet or a menu floats over the room outside it: two fingers on one of those zoomed the page.
+scenario("browser zoom never: two fingers on whatever floats over a room (a brush window, a sheet, anything new) leave the page at its own size", async ({ open }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await createBoard(page);
+  await click(page, "#board-pen");
+  const spread = async (what) => {
+    const at = await page.eval(`(() => { const el = ${q(what)}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; })()`);
+    assert.ok(at, "there is " + what);
+    const dx = Math.min(12, at.w / 4);
+    const dy = Math.min(12, at.h / 4);
+    await page.pinch([[at.x - dx, at.y - dy], [at.x + dx, at.y + dy]], [[at.x - 110, at.y - 150], [at.x + 110, at.y + 150]]);
+    await pause(250);
+    return page.eval(`visualViewport.scale`);
+  };
+  // The brush window (붓) beside the rail.
+  await click(page, "#ink-brush-now");
+  if (!(await page.eval(`!!${q("#ink-pop")}`))) await click(page, "#ink-brush-now");
+  await page.waitFor(q("#ink-pop"));
+  let scale = await spread("#ink-pop");
+  assert.ok(Math.abs(scale - 1) < 0.01, "two fingers on the brush window zoomed the page: " + scale);
+  await click(page, "#ink-brush-now");
+  await page.waitFor(`!${q("#ink-pop")}`);
+  // A sheet (방 설정) over the room.
+  await click(page, "#room-settings");
+  await page.waitFor(`${q(".scrim .panel")} && !document.querySelector(".scrim.closing")`);
+  await pause(300);
+  scale = await spread(".scrim .panel");
+  assert.ok(Math.abs(scale - 1) < 0.01, "two fingers on a sheet zoomed the page: " + scale);
+  await click(page, ".sheet-close");
+  await page.waitFor(`!${q(".scrim")}`);
+  // Anything that will ever float there (a new menu, a toast).
+  await page.eval(`(() => { const d = document.createElement("div"); d.id = "floaty"; d.style.cssText = "position:fixed;left:95px;top:320px;width:200px;height:200px;z-index:99;background:rgb(0 0 0 / 0.04)"; document.body.append(d); return 1; })()`);
+  scale = await spread("#floaty");
+  assert.ok(Math.abs(scale - 1) < 0.01, "two fingers on something new over the room zoomed the page: " + scale);
+  // (The same spread does zoom a page that does not say no: the checks above mean something.)
+  await page.eval(`(() => { document.documentElement.classList.remove("in-room"); document.querySelector(".room").style.touchAction = "auto"; return 1; })()`);
+  scale = await spread("#floaty");
+  assert.ok(scale > 1.2, "a page that allows it is zoomed by the same spread: " + scale);
+});
+
+// An iPhone or iPad zooms the whole page into a field whose letters are under 16 px. Writing on a zoomed-out
+// board opened such a field (the board's own size): the field keeps 16 px letters and is drawn smaller.
+scenario("browser zoom never: writing on a zoomed-out board, the field's letters are 16 px, drawn at the board's size", async ({ open }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createBoard(page);
+  for (let i = 0; i < 4; i++) await page.wheel(195, 430, 300, { ctrl: true });
+  await click(page, "#add-note");
+  await page.waitFor(`document.activeElement?.id === "board-typing"`);
+  await page.type("작은 글");
+  const look = await page.eval(`(() => { const t = document.getElementById("board-typing"); const cs = getComputedStyle(t); return { size: parseFloat(cs.fontSize), shown: t.getBoundingClientRect().height, tall: t.offsetHeight }; })()`);
+  assert.ok(look.size >= 16, "the field's letters are 16 px at least: " + JSON.stringify(look));
+  assert.ok(look.shown < look.tall * 0.9, "drawn smaller, as the board's words: " + JSON.stringify(look));
+  await page.key("Escape");
+  await page.waitFor(`!${q("#board-typing")} && window.__app.session.doc("board").items().some((it) => it.text === "작은 글")`);
+});
+
+// In the trial the app lives in a frame inside the Claude app, and there visualViewport.scale is always 1
+// (Chromium's DOMVisualViewport: not the outermost main frame), so a zoomed page was never noticed and the
+// room, which keeps two fingers for itself, had no way back ("그 방은 망했어… 다시 들어가도"). A finger tells
+// it now: on the screen it moves as far again as the page under it.
+scenario("browser zoom in a frame (the trial): the room notices, one finger still draws, two fingers bring it back", async ({ open }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  const id = await createBoard(page);
+  const ns = await page.eval(`new URL(location.href).searchParams.get("ns")`);
+  const origin = await page.eval(`location.origin`);
+  await page.goto(`${origin}/__mock/frame.html?src=${encodeURIComponent(`/index.html?ns=${ns}&dev=a#r-${id}`)}`);
+  const inFrame = (expr) => `(() => { const w = document.getElementById("app-frame").contentWindow; const d = w.document; return (${expr}); })()`;
+  await page.waitFor(inFrame(`!!(w.__app && w.__app.booted && d.querySelector("#board"))`), 8000);
+  // Where something in the frame is on the screen, however the outer page is zoomed.
+  const spot = async (sel) => {
+    const at = await page.eval(`(() => { const f = document.getElementById("app-frame"); const el = f.contentDocument.querySelector(${JSON.stringify(sel)}); if (!el) return null; const r = el.getBoundingClientRect(); const fr = f.getBoundingClientRect(); const vv = visualViewport; return { x: (fr.left + r.left + r.width / 2 - vv.offsetLeft) * vv.scale, y: (fr.top + r.top + r.height / 2 - vv.offsetTop) * vv.scale }; })()`);
+    assert.ok(at, "there is " + sel + " in the frame");
+    return at;
+  };
+  const drag = async ([x, y], [x2, y2]) => {
+    await page.touch("start", [[x, y]]);
+    for (let i = 1; i <= 10; i++) {
+      await page.touch("move", [[x + ((x2 - x) * i) / 10, y + ((y2 - y) * i) / 10]]);
+      await pause(16);
+    }
+    await page.touch("end", []);
+    await pause(60);
+  };
+  const zoomedClass = () => page.eval(inFrame(`d.documentElement.classList.contains("browser-zoomed")`));
+  // The room in use as ever: the pen on, a line drawn (the page learns how a finger moves here).
+  const pen = await spot("#board-pen");
+  await page.touch("start", [[pen.x, pen.y]]);
+  await page.touch("end", []);
+  await page.waitFor(inFrame(`d.querySelector("#board-pen").getAttribute("aria-pressed") === "true"`), 2000);
+  await drag([140, 560], [250, 600]);
+  await page.waitFor(inFrame(`w.__app.session.doc("k:board").strokes().length === 1`), 2000);
+  assert.equal(await zoomedClass(), false, "a page at its own size is not taken for zoomed");
+  // The outer page zoomed (two fingers on the host's own bar, which the app cannot stop).
+  await page.pinch([[170, 28], [220, 28]], [[40, 30], [350, 30]]);
+  await pause(300);
+  const outer = await page.eval(`visualViewport.scale`);
+  assert.ok(outer > 1.3, "the outer page is zoomed for the test: " + outer);
+  assert.equal(await page.eval(inFrame(`w.visualViewport.scale`)), 1, "inside the frame the zoom does not show (as in the Claude app)");
+  // The next finger on the board tells the room.
+  await drag([120, 600], [240, 640]);
+  await page.waitFor(inFrame(`d.documentElement.classList.contains("browser-zoomed")`), 2000);
+  // It says how back, by the finger.
+  await page.waitFor(inFrame(`(d.getElementById("gesture-hint")?.textContent || "").includes("두 손가락으로 오므리면")`), 1500);
+  // One finger is still the room's: the pen draws while zoomed.
+  const before = await page.eval(inFrame(`w.__app.session.doc("k:board").strokes().length`));
+  await drag([110, 560], [260, 610]);
+  await page.waitFor(inFrame(`w.__app.session.doc("k:board").strokes().length === ${before + 1}`), 2000);
+  // Two fingers brought together on the board: the page is whole again.
+  await page.pinch([[195 - 150, 520 - 200], [195 + 150, 520 + 200]], [[195 - 4, 520 - 6], [195 + 4, 520 + 6]]);
+  await pause(300);
+  const back = await page.eval(`visualViewport.scale`);
+  assert.ok(Math.abs(back - 1) < 0.02, "two fingers on the room zoom the page back out: " + back);
+  // And the next finger finds it whole: the room's own again.
+  await drag([120, 600], [240, 640]);
+  await page.waitFor(inFrame(`!d.documentElement.classList.contains("browser-zoomed")`), 2000);
 });
 
 // The owner (3 December, an Android phone): "화이트보드 방에서 무슨 브러쉬로 그 크기 줄였다가 키웠다가 하더니만 그
