@@ -661,7 +661,7 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 /* Under a background the colour field steps aside (the grain stays, over the photo). */
 .room.has-bg::before { display: none; }
 .room.has-bg .paper, .room.has-bg .board, .room.has-bg .timeline { -webkit-backdrop-filter: blur(10px) saturate(1.1); backdrop-filter: blur(10px) saturate(1.1); }
-.room.has-bg .sheet > .day { width: fit-content; padding: 0.15rem 0.6rem; border-radius: 999px; color: var(--ink); background: var(--glass-bg); }
+.room.has-bg .sheet > .day { color: var(--ink); background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
 .bg-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
 .bg-choice { display: grid; place-items: center; width: 2.9rem; height: 2.9rem; border-radius: 0.85rem; border: 2px solid var(--glass-edge); background-color: var(--paper); font-size: 0.72rem; font-weight: 700; cursor: pointer; }
 .bg-choice[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
@@ -738,14 +738,42 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 
 /* ---- text room ------------------------------------------------------------ */
 
-.sheets { display: flex; flex-direction: column; gap: 1.1rem; padding: 0.4rem 0.9rem 1.5rem; min-height: 100%; }
+.sheets { display: flex; flex-direction: column; padding: 0.95rem 0.9rem 1.5rem; min-height: 100%; }
 /* Today's sheet is the page itself, down to the bottom of the screen (the owner: "하나의 텍스트
    적을 공간"), and its typing layer covers all of it: a tap low on the empty page writes at the end. */
 .sheet.today { flex: 1 0 auto; display: flex; flex-direction: column; }
 .sheet.today > .paper { flex: 1 0 auto; display: flex; flex-direction: column; }
 .sheet.today > .paper > .layers { flex: 1 0 auto; }
-.sheets > .pill { align-self: center; }
+.sheets > .pill { align-self: center; margin-bottom: 1.15rem; }
+/* The days run on like one notebook (the owner, 5 December: "날짜가 다르면… 그거 날짜 다른 곳 그거 경계를
+   너무 지금 좀 넓기도 하고"): the sheets are joined, square where they meet and rounded at the two ends,
+   the next day's top edge a hairline between them; each day's date sits small on that seam, over its own
+   words. The paper keeps its own padding, so the words and their drawings keep their place on it. */
+.sheet { position: relative; }
 .day { margin: 0 0 0.45rem 0.4rem; font-size: 0.72rem; font-weight: 600; color: var(--soft); }
+.sheet > .day {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0.6rem;
+  margin: 0;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  line-height: 1.25;
+  white-space: nowrap;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--frame-a) 26%, transparent), 0 1px 3px rgb(38 72 140 / 0.08);
+  transform: translateY(-50%);
+}
+.sheet + .sheet > .paper { border-top-left-radius: 0; border-top-right-radius: 0; }
+.sheet:has(+ .sheet) > .paper {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  /* Shadow on its sides only: a drop shadow would lie over the next day's top as a smudge. */
+  box-shadow: var(--glass-shine), -10px 0 22px -16px rgb(38 72 140 / 0.16), 10px 0 22px -16px rgb(38 72 140 / 0.16);
+}
+/* Where two days meet, one line: the next day's top edge. */
+.sheet:has(+ .sheet) > .paper::before { padding-bottom: 0; }
 /* The writing sheet: bright and nearly solid, so all eight colours read. The thin
    blue-to-indigo edge is drawn as a ring so the sheet itself can stay see-through. */
 .paper {

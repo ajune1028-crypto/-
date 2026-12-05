@@ -2606,6 +2606,53 @@ scenario("glass colours: each of 빨주노초파남보갈핑 and 흑백 tints th
 // ---- drawing -----------------------------------------------------------------------------------------
 
 // 본질 (5.3): "하나의 텍스트 적을 공간" - today's sheet is the page itself, not a box with dead space under it.
+// The owner, 5 December: "날짜가 다르면… 그거 날짜 다른 곳 그거 경계를 너무 지금 좀 넓기도 하고".
+scenario("text room days: the days run on like one notebook - the sheets are joined (no gap, square where they meet, rounded at the two ends), each day's date sits small on the seam above its words, and the words (and so their drawings) keep their place on the paper", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createRoom(page, { room: "공책" });
+  await page.eval(`(() => {
+    const s = window.__app.session;
+    const today = ${TODAY}.dataset.day;
+    const back = (n) => { const d = new Date(today + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+    const put = (day, text) => { let after = "0"; const ops = []; for (const v of text) { const id = s.clock.next(); ops.push({ t: "ins", id, after, v, by: s.me.id, at: Date.parse(day + "T03:00:00Z") }); after = id; } s.commit("s:" + day, ops); };
+    put(back(2), "수요일엔 비가 왔다. 우산을 같이 썼다.");
+    put(back(1), "어제는 영화를 봤다. 팝콘이 너무 달았다.\\n그래도 재밌었다.");
+    return true;
+  })()`);
+  await page.waitFor(`document.querySelectorAll(".sheet").length === 3 && [...document.querySelectorAll(".sheet .draw")].slice(0, 2).every((d) => d.textContent.length > 5)`);
+  await focusEnd(page);
+  await page.type("오늘은 맑음");
+  await page.eval(`(() => { document.activeElement.blur(); document.getElementById("room-body").scrollTop = 0; return true; })()`);
+  await pause(300);
+  const m = await page.eval(`(() => {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const seen = document.getElementById("room-body").getBoundingClientRect().top;
+    return { rem, seen, sheets: [...document.querySelectorAll(".sheet")].map((s) => {
+      const paper = s.querySelector(".paper");
+      const p = paper.getBoundingClientRect();
+      const d = s.querySelector(".day").getBoundingClientRect();
+      const lines = [...s.querySelectorAll(".draw .ln")].map((l) => l.getBoundingClientRect()).filter((r) => r.height);
+      const cs = getComputedStyle(paper);
+      return { top: p.top, bottom: p.bottom, day: { top: d.top, bottom: d.bottom }, first: lines[0].top, last: lines[lines.length - 1].bottom,
+        wordsAt: s.querySelector(".layers").getBoundingClientRect().top - p.top, tl: parseFloat(cs.borderTopLeftRadius), bl: parseFloat(cs.borderBottomLeftRadius) };
+    }) };
+  })()`);
+  await page.shot(out("text-days.png"));
+  const [a, b, c] = m.sheets;
+  for (const [x, y] of [[a, b], [b, c]]) {
+    assert.ok(Math.abs(y.top - x.bottom) <= 2, "joined: " + JSON.stringify([x.bottom, y.top]));
+    const seam = (x.bottom + y.top) / 2;
+    assert.ok(Math.abs((y.day.top + y.day.bottom) / 2 - seam) <= 3, "the date sits on the seam: " + JSON.stringify([y.day, seam]));
+    assert.ok(y.day.top >= x.last - 0.5 && y.day.bottom <= y.first + 0.5, "the date stands clear of the words on both sides: " + JSON.stringify([x.last, y.day, y.first]));
+    assert.ok(y.first - x.last <= 3 * m.rem, "one day's words and the next are close: " + ((y.first - x.last) / m.rem).toFixed(2) + "rem");
+    assert.equal(x.bl, 0, "square where the days meet");
+    assert.equal(y.tl, 0, "square where the days meet");
+  }
+  assert.ok(a.tl > 0 && c.bl > 0, "rounded at the two ends");
+  for (const s of m.sheets) assert.ok(Math.abs(s.wordsAt - m.rem) <= 1, "the words stand where they stood on the paper (drawings keep their place): " + s.wordsAt);
+  assert.ok(a.day.top >= m.seen - 0.5, "the first date is whole at the top");
+});
+
 scenario("text room: today's sheet runs to the bottom of the screen, and a tap low on its empty part writes at the end", async ({ open }) => {
   const page = await open();
   await createRoom(page);
