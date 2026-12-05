@@ -20,6 +20,7 @@
 // photo room and the whiteboard as well.
 
 import { cmpId, validId } from "./crdt.js";
+import { brushLook } from "./brush.js";
 
 /** Pen colours: 빨주노초파남보 and 검정 (drawn white in the dark theme). */
 export const INK_COLORS = ["red", "orange", "yellow", "green", "blue", "indigo", "violet", "black"];
@@ -221,6 +222,49 @@ export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.n
 /** A stroke's 불투명, 0.05 to 1 (1 when it has none of its own). */
 export function opacityOf(stroke) {
   return stroke?.o ? Math.max(5, Math.min(100, stroke.o)) / 100 : 1;
+}
+
+/**
+ * Where a stroke can leave paint: [x0, y0, x1, y1] in stroke units, its points widened by as far as its
+ * brush reaches beside them (a board draws only the lines that reach the screen, and draws again only
+ * the part of the picture a removed line covered).
+ */
+export function strokeBox(stroke) {
+  const pts = stroke.pts || [];
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i + 1 < pts.length; i += 3) {
+    const x = pts[i];
+    const y = pts[i + 1];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  if (x0 > x1) return [0, 0, 0, 0];
+  // The brush's whole width (its marks reach half of it from the line; airbrush mist and crayon a little
+  // more), and a little for the soft edge.
+  const reach = widthOf(stroke) * (100 / 16) * brushLook(brushOf(stroke)).scale * 1.2 + 16;
+  return [x0 - reach, y0 - reach, x1 + reach, y1 + reach];
+}
+
+/** Whether two boxes [x0, y0, x1, y1] overlap (touching counts). */
+export function boxesMeet(a, b) {
+  return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+}
+
+/** Whether box a lies wholly inside box b. */
+export function boxWithin(a, b) {
+  return a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+}
+
+/** The box around both (either may be null). */
+export function boxAround(a, b) {
+  if (!a) return b ? b.slice() : null;
+  if (!b) return a.slice();
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 }
 
 export function eraseOps(clock, ink, strokeId) {

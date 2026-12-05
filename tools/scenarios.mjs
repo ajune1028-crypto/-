@@ -10616,3 +10616,81 @@ scenario("rail pieces never cover a room's own tools: let go over the whiteboard
   await pause(300);
   assert.deepEqual(await floatAt(), put, "back where it was put");
 });
+
+// The owner (5 December, the trial on an Android phone, with a picture of it): "옆으로 가려고 하니까. 그 그렸던
+// 브러쉬그거 짤리고. 갑자기 멈추면서 그거 또 됨". While the board moved, only the picture of what had been on the
+// screen moved with it: what lay beyond its edges came in blank (the lines looked cut at the old edge). When the
+// board rested, every line on it was drawn again at once, and the page stood still for that long.
+scenario("whiteboard lines while the board moves: what lies beyond the screen comes in whole as the board is pushed sideways, and the page never stands still to draw it again", async ({ open }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await createBoard(page);
+  // A full board, as a friend's lines arrive: every brush, over three screens' width, and one long line
+  // through the middle of the screen from here to far beyond its right edge.
+  const n = await page.eval(`(() => {
+    const s = window.__app.session;
+    const kinds = [[null, null], ["fountain", null], ["brushpen", null], ["pencil", "pencil"], ["sketch", "pencil"], ["crayon", "pencil"], ["marker", "marker"], ["airbrush", "highlighter"], ["highlighter", "highlighter"]];
+    const ops = [];
+    const line = (pts, style, b, z) => {
+      const op = { t: "stroke", id: s.clock.next(), pts, c: "black", w: 2, z, by: s.memberId, at: Date.now() };
+      if (b) op.b = b;
+      if (style && style !== b) op.s = style;
+      ops.push(op);
+    };
+    for (let i = 0; i < 180; i++) {
+      const [style, b] = kinds[i % kinds.length];
+      const x0 = -2400 + ((i * 977) % 9000), y0 = -400 + ((i * 53) % 37) * 150;
+      const pts = [];
+      for (let k = 0; k < 90; k++) pts.push(x0 + k * 28, y0 + Math.round(Math.sin(k / 5 + i) * 160), 40 + (k % 20));
+      line(pts, style, b, 80);
+    }
+    // The long line: board y 420 (the middle), from board x 40 to 1600 (four screens to the right).
+    const pts = [];
+    for (let x = 40; x <= 1600; x += 8) pts.push(Math.round(x * 6.25), Math.round(420 * 6.25), 50);
+    line(pts, null, null, 120);
+    s.commit("k:board", ops);
+    return ops.length;
+  })()`);
+  assert.equal(n, 181);
+  await page.waitFor(`window.__app.session.doc("k:board").strokes().length === 181`);
+  await pause(1500);
+  // Ink under a strip of the screen (the board's own canvas, beneath the cards).
+  const inkIn = (x0, x1, y0, y1) => page.eval(`(() => {
+    const c = document.querySelector("#board canvas.ink");
+    const r = c.getBoundingClientRect();
+    const sx = c.width / r.width, sy = c.height / r.height;
+    const g = c.getContext("2d");
+    const d = g.getImageData(Math.round((${x0} - r.left) * sx), Math.round((${y0} - r.top) * sy), Math.round((${x1} - ${x0}) * sx), Math.round((${y1} - ${y0}) * sy)).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++;
+    return n;
+  })()`);
+  const where = await page.eval(`(() => { const r = document.querySelector("#board").getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
+  // The long line is there across the screen before anything moves.
+  const before = await inkIn(300, 380, where.top + 420 - 30, where.top + 420 + 30);
+  assert.ok(before > 50, "the long line is drawn at the right of the screen: " + before);
+  // Frames as the page gives them, from here on: the longest wait between two is how long it stood still.
+  await page.eval(`(() => { window.__frames = []; const tick = (t) => { window.__frames.push(t); if (window.__frames.length < 4000) requestAnimationFrame(tick); }; requestAnimationFrame(tick); return 1; })()`);
+  // Two fingers push the board to the left, 260 px, and stay down.
+  const y = 600;
+  await page.touch("start", [[300, y]]);
+  await pause(30);
+  await page.touch("start", [[300, y], [360, y - 60]]);
+  let seen = [];
+  for (let i = 1; i <= 13; i++) {
+    await pause(16);
+    await page.touch("move", [[300 - i * 20, y], [360 - i * 20, y - 60]]);
+    // While it moves: where the screen's right edge was, and beyond it, the line goes on.
+    if (i >= 6) seen.push(await inkIn(390 - i * 20 + 10, 380, where.top + 420 - 30, where.top + 420 + 30));
+  }
+  await page.touch("end");
+  await pause(1200);
+  const frames = await page.eval(`window.__frames.slice()`);
+  let longest = 0;
+  for (let i = 1; i < frames.length; i++) longest = Math.max(longest, frames[i] - frames[i - 1]);
+  console.log("  seen while moving:", JSON.stringify(seen), "longest frame gap:", Math.round(longest), "ms over", frames.length, "frames");
+  assert.ok(seen.every((v) => v > 50), "the line beyond the old edge came in while the board moved: " + JSON.stringify(seen));
+  assert.ok(longest < 120, "the page never stood still to draw the lines again: " + Math.round(longest) + " ms");
+  // At rest it is all there, sharp.
+  const after = await inkIn(100, 380, where.top + 420 - 30, where.top + 420 + 30);
+  assert.ok(after > 200, "the line is whole at rest: " + after);
+});

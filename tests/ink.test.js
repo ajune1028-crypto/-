@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Clock } from "../src/core/crdt.js";
-import { InkDoc, strokeOps, eraseOps, invertInkOps, thinPoints, moveStrokesOps, recolorStrokesOps, widthOf, nearestWidth, strokesWithinLoop } from "../src/core/ink.js";
+import { InkDoc, strokeOps, eraseOps, invertInkOps, thinPoints, moveStrokesOps, recolorStrokesOps, widthOf, nearestWidth, strokesWithinLoop, strokeBox, boxesMeet, boxWithin, boxAround } from "../src/core/ink.js";
 import { rng, shuffle } from "./helpers.js";
 
 const line = (x0, y0, x1, y1, n = 10) => Array.from({ length: n + 1 }, (_, i) => [Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n), 50]).flat();
@@ -351,4 +351,30 @@ test("strokes carried to another room keep the size they were seen at and land w
   assert.deepEqual([Math.min(...ys), Math.max(...ys)], [725, 1275]);
   assert.equal(other.strokes().length, 2);
   assert.ok(made.atoms.length >= 2, "one undo takes them away");
+});
+
+test("a stroke's box holds its points and as far as its brush reaches; a wider brush reaches further", () => {
+  const pen = { pts: [100, 200, 50, 400, 260, 50, 300, 900, 50], w: 2 };
+  const [x0, y0, x1, y1] = strokeBox(pen);
+  assert.ok(x0 < 100 && y0 < 200 && x1 > 400 && y1 > 900, "the points are inside");
+  // A 4 px pen reaches its width (25 units) and a little more beside the line, not a screen away.
+  assert.ok(100 - x0 >= 25 && 100 - x0 < 60, "a pen reaches about its width: " + (100 - x0));
+  const air = { ...pen, s: "airbrush", b: "highlighter" };
+  assert.ok(strokeBox(air)[0] < x0 - 40, "airbrush mist reaches further than a pen");
+  const big = { ...pen, z: 400 };
+  assert.ok(strokeBox(big)[0] <= 100 - 250, "a 40 px line reaches 40 px (250 units) at least");
+  // A single dot still has a box round it.
+  const dot = strokeBox({ pts: [10, 10, 50], w: 1 });
+  assert.ok(dot[0] < 10 && dot[2] > 10 && dot[1] < 10 && dot[3] > 10);
+});
+
+test("boxes: meeting, lying inside, the box around both", () => {
+  assert.ok(boxesMeet([0, 0, 10, 10], [10, 10, 20, 20]), "touching corners meet");
+  assert.ok(!boxesMeet([0, 0, 10, 10], [11, 0, 20, 10]), "apart");
+  assert.ok(!boxesMeet([0, 0, 10, 10], [0, 11, 10, 20]), "apart below");
+  assert.ok(boxWithin([2, 2, 8, 8], [0, 0, 10, 10]));
+  assert.ok(!boxWithin([2, 2, 12, 8], [0, 0, 10, 10]));
+  assert.deepEqual(boxAround([0, 5, 10, 10], [-3, 7, 4, 20]), [-3, 5, 10, 20]);
+  assert.deepEqual(boxAround(null, [1, 2, 3, 4]), [1, 2, 3, 4]);
+  assert.equal(boxAround(null, null), null);
 });

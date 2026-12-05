@@ -14,7 +14,7 @@
 import { h, icon, iconButton, closeOnOutside, mount, flashHint } from "./dom.js";
 import { getSettings, setSetting } from "../identity.js";
 import { placePieces, railParts, railBand, RAIL_TOP, RAIL_FOOT } from "./ink-pieces.js";
-import { INK_COLORS, thinPoints, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT } from "../core/ink.js";
+import { INK_COLORS, thinPoints, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
 import { closeLoop, insideLoop as loopHas } from "../core/board.js";
 import { brushLook, strokePoints, outline, dabs, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
 import { LIGHT_MS } from "./live-ink.js";
@@ -219,6 +219,40 @@ export function paintLayers(g, layers, w, hgt, at, colour = fixedInk) {
 
 /** After the last move of a board's view, its lines are drawn again sharp this long after. */
 const VIEW_REST_MS = 140;
+/** How long one frame may spend drawing a board's lines again (ms): the rest is the screen's and the hand's. */
+const SLICE_MS = 7;
+/** The most pixels in a board's small picture of all its lines (what fills in beyond the screen's picture). */
+const UNDER_PIXELS = 2.5e6;
+/** Its longest side in pixels (some phones draw no bigger canvas). */
+const UNDER_SIDE = 4096;
+/** Past this share of the picture, lines that went or came are drawn again whole (in pieces), not in place. */
+const PATCH_SHARE = 0.35;
+
+/** Where a stroke can leave paint, worked out once for each stroke (a stroke never changes). */
+const strokeBoxes = new WeakMap();
+function boxOf(stroke) {
+  let box = strokeBoxes.get(stroke);
+  if (!box) strokeBoxes.set(stroke, (box = strokeBox(stroke)));
+  return box;
+}
+
+/** What a transform from stroke units shows of a w × h canvas, in stroke units. */
+function unitsShown(t, w, hgt) {
+  const inv = t.inverse();
+  let box = null;
+  for (const [x, y] of [[0, 0], [w, 0], [0, hgt], [w, hgt]]) {
+    const p = inv.transformPoint({ x, y });
+    box = boxAround(box, [p.x, p.y, p.x, p.y]);
+  }
+  return box;
+}
+
+/** Whether a picture's lines (ids, oldest first) still begin the lines there are now. */
+function stillBegins(strokes, ids) {
+  if (strokes.length < ids.length) return false;
+  for (let i = 0; i < ids.length; i++) if (strokes[i].id !== ids[i]) return false;
+  return true;
+}
 
 export function paintStroke(g, pts, color, px, brush, shaped = false, alpha = 1, inside = false) {
   if (!pts || pts.length < 3) return;
@@ -677,6 +711,8 @@ export class InkLayer {
       } else {
         const first = this.point(e);
         const brush = this.tool === "eraser" ? "erase" : this.brush;
+        // 문지르기 smudges the picture itself: a board's is made for the screen as it is now, first.
+        if (brush === "smudge" && this.view) this.settleNow();
         // A finger presses as a pen would: from the hand's speed, kept in the line (a pen gives its own).
         const feel = e.pointerType === "touch" && brush !== "erase" ? fingerFeel(e.clientX, e.clientY, e.timeStamp) : null;
         if (feel) first[2] = Math.round(feel.p * 100);
@@ -844,7 +880,8 @@ export class InkLayer {
    * canvas), sx, kept }, or null. The picture is read once while a fill is held in one place.
    */
   fillRegion(x, y, tolerance) {
-    if (!this.kept) this.render();
+    // The picture of the screen as it is now (a board's may still be being made, or moved).
+    this.settleNow();
     const kept = this.kept;
     if (!kept?.canvas || !kept.t) return null;
     const c = kept.canvas;
@@ -986,58 +1023,21 @@ export class InkLayer {
     const shift = this.shift;
     const t = g.getTransform();
     const ink = this.ink();
-    const version = ink.version;
     const scene = [w, hgt, shift ? `${shift.dx},${shift.dy},${shift.ids.size}` : "", currentTheme()].join("|");
     const key = [scene, t.a, t.b, t.c, t.d, t.e, t.f].join("|");
-    // The picture belongs to one drawing (a layer can be pointed at another one: 애니메이션 방's frames).
-    const kept = this.kept;
-    // Only the view moved (a pinch, a pan, a wheel on a board): the picture already made is shown moved
-    // and scaled at once, and made again, sharp, once the view rests. Every line of a big board drawn
-    // again at each step of a pinch held the page for seconds (the owner, 3 December: "크기 줄였다가
-    // 키웠다가 하더니만 그 방은 망했어… 안 움직이고").
-    const moved = !!this.view && !!kept && kept.scene === scene && kept.doc === ink && kept.version === version && kept.key !== key && !this.resting;
-    this.resting = false;
-    if (moved) {
-      clearTimeout(this.restTimer);
-      this.restTimer = setTimeout(() => {
-        this.restTimer = null;
-        this.resting = true;
-        this.render();
-      }, VIEW_REST_MS);
-    }
-    if (!moved && (!kept || kept.key !== key || kept.doc !== ink || kept.version !== version)) {
-      const strokes = ink.strokes();
-      const last = strokes[strokes.length - 1];
-      // One line added on top of what the picture already holds (the line just drawn, or a friend's
-      // newest): only that line is painted onto it. Redrawing every line each time a line ended held
-      // up the next line's start on a full board (the owner: "한 선 한 선 그릴 때마다 끊겨").
-      if (kept && kept.key === key && kept.doc === ink && !shift && last && strokes.length === kept.count + 1 && (kept.count === 0 || strokes[strokes.length - 2]?.id === kept.lastId)) {
-        const pg = kept.canvas.getContext("2d");
-        pg.setTransform(t);
-        this.paint(pg, last.pts, last.c, widthOf(last), brushOf(last), !!last.q, opacityOf(last), !!last.a);
-        Object.assign(kept, { version, count: strokes.length, lastId: last.id });
-      } else {
-        const pic = kept?.canvas || document.createElement("canvas");
-        pic.width = w;
-        pic.height = hgt;
-        const pg = pic.getContext("2d");
-        pg.setTransform(t);
-        for (const s of strokes) {
-          const pts = shift && shift.ids.has(s.id) ? s.pts.map((v, i) => (i % 3 === 0 ? v + shift.dx : i % 3 === 1 ? v + shift.dy : v)) : s.pts;
-          this.paint(pg, pts, s.c, widthOf(s), brushOf(s), !!s.q, opacityOf(s), !!s.a);
-        }
-        this.kept = { key, scene, version, canvas: pic, doc: ink, t, count: strokes.length, lastId: last?.id ?? null };
-      }
-    }
     const live = this.live;
     // 문지르기 being drawn is the picture itself, smudged further as the finger goes on.
     const wet = live?.pts && live.brush === "smudge" && !live.shapeNow;
-    g.save();
-    // While the view moves, the kept picture goes where its lines now are (from its view to this one).
-    g.setTransform(moved ? t.multiply(this.kept.t.inverse()) : new DOMMatrix());
     const st = live?.style || this.styleNow();
-    g.drawImage(wet && !moved ? wetPicture(live, this.kept, st.color, this.pxOf(st), st.opacity) : this.kept.canvas, 0, 0);
-    g.restore();
+    // A board (its own view, panned and zoomed under the screen) makes its picture in pieces, never all
+    // at once; a page (and a board while the 올가미 carries lines) as it always did.
+    const sharp = this.view && !shift ? this.boardPicture(g, t, key, scene, ink, w, hgt) : this.pagePicture(t, key, scene, ink, shift, w, hgt);
+    if (sharp) {
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(wet ? wetPicture(live, this.kept, st.color, this.pxOf(st), st.opacity) : this.kept.canvas, 0, 0);
+      g.restore();
+    }
     // The line being drawn as it will be kept (the same points), or the shape it became.
     const locked = !!this.inside();
     if (live?.shapeNow) this.paint(g, live.shapeNow.pts, st.color, this.pxOf(st), live.brush, true, st.opacity, locked);
@@ -1074,6 +1074,374 @@ export class InkLayer {
     }
     if (glowing) this.renderSoon();
     this.afterRender?.();
+  }
+
+  /** A page's picture, made at once when it changes (only a line added on top is painted on). True. */
+  pagePicture(t, key, scene, ink, shift, w, hgt) {
+    if (this.job) this.dropJob();
+    const kept = this.kept;
+    const version = ink.version;
+    if (kept && kept.key === key && kept.doc === ink && kept.version === version) return true;
+    const strokes = ink.strokes();
+    const last = strokes[strokes.length - 1];
+    // One line added on top of what the picture already holds (the line just drawn, or a friend's
+    // newest): only that line is painted onto it. Redrawing every line each time a line ended held
+    // up the next line's start on a full board (the owner: "한 선 한 선 그릴 때마다 끊겨").
+    if (kept && kept.key === key && kept.doc === ink && !shift && last && strokes.length === kept.count + 1 && (kept.count === 0 || strokes[strokes.length - 2]?.id === kept.lastId)) {
+      const pg = kept.canvas.getContext("2d");
+      pg.setTransform(t);
+      this.paintOne(pg, last);
+      Object.assign(kept, { version, count: strokes.length, lastId: last.id, ids: null });
+      return true;
+    }
+    const pic = kept?.canvas || document.createElement("canvas");
+    pic.width = w;
+    pic.height = hgt;
+    const pg = pic.getContext("2d");
+    pg.setTransform(t);
+    for (const s of strokes) {
+      const pts = shift && shift.ids.has(s.id) ? s.pts.map((v, i) => (i % 3 === 0 ? v + shift.dx : i % 3 === 1 ? v + shift.dy : v)) : s.pts;
+      this.paint(pg, pts, s.c, widthOf(s), brushOf(s), !!s.q, opacityOf(s), !!s.a);
+    }
+    this.kept = { key, scene, version, canvas: pic, doc: ink, t, count: strokes.length, lastId: last?.id ?? null, ids: null };
+    return true;
+  }
+
+  paintOne(g, s) {
+    this.paint(g, s.pts, s.c, widthOf(s), brushOf(s), !!s.q, opacityOf(s), !!s.a);
+  }
+
+  /**
+   * A board's picture of the screen. Made in pieces, a few lines a frame, once the view rests: every line
+   * of a full board drawn again at once held the page (the owner, 5 December: "갑자기 멈추면서 그거 또
+   * 됨"). Until it is made, the picture there was is shown moved to where its lines are now, and beyond
+   * its edges the small picture of the whole board, so the lines past the screen come in whole as the
+   * board moves ("옆으로 가려고 하니까. 그 그렸던 브러쉬그거 짤리고"). Lines added, undone or erased go
+   * onto the pictures there are, in place. True when the picture is the screen's as it is now.
+   */
+  boardPicture(g, t, key, scene, ink, w, hgt) {
+    const strokes = ink.strokes();
+    const kept = this.kept?.doc === ink ? this.kept : null;
+    const state = kept ? this.bringUp(kept, ink, strokes, this.urgent ? Infinity : SLICE_MS) : "stale";
+    const now = performance.now();
+    const view = [t.a, t.b, t.c, t.d, t.e, t.f].join("|");
+    if (this.lastView !== undefined && this.lastView !== view) this.movedAt = now;
+    this.lastView = view;
+    if (kept && !kept.stale && kept.scene === scene && kept.key === key) {
+      if (this.job) this.dropJob();
+      if (state === "more") this.workSoon();
+      this.underSoon(ink, strokes, t);
+      return true;
+    }
+    // A picture being made for another view (it moved again) is let go.
+    if (this.job && (this.job.key !== key || this.job.doc !== ink)) this.dropJob();
+    if (!this.job) {
+      const wait = (this.movedAt || 0) + VIEW_REST_MS - now;
+      if (wait > 0 && !this.urgent) {
+        clearTimeout(this.restTimer);
+        this.restTimer = setTimeout(() => {
+          this.restTimer = null;
+          this.render();
+        }, wait + 2);
+      } else {
+        const canvas = this.spare && this.spare !== kept?.canvas ? this.spare : document.createElement("canvas");
+        this.spare = null;
+        canvas.width = w;
+        canvas.height = hgt;
+        this.job = { key, scene, doc: ink, t, canvas, box: unitsShown(t, w, hgt), i: 0, ids: [], version: ink.version };
+      }
+    }
+    if (this.job) {
+      if (this.runJob(this.urgent ? Infinity : SLICE_MS)) return true;
+      this.workSoon();
+    }
+    this.paintMoved(g, t, ink);
+    return false;
+  }
+
+  /**
+   * Brings a picture (of any view) up to the lines there are: lines added on top are painted on (as many as
+   * the time allows: "more" when some are left); where lines went or came between others (an undo, an
+   * erase, a friend's), only that part is cleared and painted again. "stale" when too much changed for
+   * that, or a line came beyond what the picture holds (`within`): it is made again, and until then lines
+   * new on top still go onto it (a line just drawn never blinks out). "done" when it is as the lines are.
+   */
+  bringUp(pic, ink, strokes, budget, within = null) {
+    if (pic.version === ink.version) return pic.stale ? "stale" : "done";
+    if (!pic.ids) return "stale";
+    const g = pic.canvas.getContext("2d");
+    if (!pic.stale && stillBegins(strokes, pic.ids)) {
+      if (within) for (let i = pic.ids.length; i < strokes.length; i++) if (!boxWithin(boxOf(strokes[i]), within)) pic.stale = true;
+      if (!pic.stale) {
+        const end = performance.now() + budget;
+        g.save();
+        g.setTransform(pic.t);
+        while (pic.ids.length < strokes.length) {
+          const s = strokes[pic.ids.length];
+          pic.ids.push(s.id);
+          this.paintOne(g, s);
+          if (performance.now() > end) break;
+        }
+        g.restore();
+        if (pic.ids.length < strokes.length) return "more";
+        pic.version = ink.version;
+        return "done";
+      }
+    }
+    if (!pic.stale && this.patch(pic, ink, strokes, within)) {
+      pic.ids = strokes.map((s) => s.id);
+      pic.version = ink.version;
+      return "done";
+    }
+    pic.stale = true;
+    const had = new Set(pic.ids);
+    let k = strokes.length;
+    while (k > 0 && !had.has(strokes[k - 1].id)) k--;
+    if (k < strokes.length) {
+      g.save();
+      g.setTransform(pic.t);
+      for (let i = k; i < strokes.length; i++) {
+        this.paintOne(g, strokes[i]);
+        pic.ids.push(strokes[i].id);
+      }
+      g.restore();
+    }
+    pic.version = ink.version;
+    return "stale";
+  }
+
+  /**
+   * Where lines went or came between the others (an undo, an erase, a friend's), the box round them is
+   * cleared and the lines that reach it painted again, in order. False when that part is too big a share
+   * of the picture, a line came beyond `within`, or a 문지르기 is among them (it takes from what was
+   * painted before it, and drawn again in a part it would take from more).
+   */
+  patch(pic, ink, strokes, within) {
+    const had = new Set(pic.ids);
+    const has = new Set();
+    let box = null;
+    for (const s of strokes) {
+      has.add(s.id);
+      if (had.has(s.id)) continue;
+      if (within && !boxWithin(boxOf(s), within)) return false;
+      box = boxAround(box, boxOf(s));
+    }
+    for (const id of pic.ids) {
+      if (has.has(id)) continue;
+      const gone = ink.get(id);
+      if (!gone) return false;
+      box = boxAround(box, boxOf(gone));
+    }
+    if (!box) return true;
+    // That box in the picture's pixels (a little more for the soft edges).
+    const a = pic.t.transformPoint({ x: box[0], y: box[1] });
+    const b = pic.t.transformPoint({ x: box[2], y: box[3] });
+    const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x)) - 2);
+    const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y)) - 2);
+    const x1 = Math.min(pic.canvas.width, Math.ceil(Math.max(a.x, b.x)) + 2);
+    const y1 = Math.min(pic.canvas.height, Math.ceil(Math.max(a.y, b.y)) + 2);
+    if (x1 <= x0 || y1 <= y0) return true;
+    if ((x1 - x0) * (y1 - y0) > PATCH_SHARE * pic.canvas.width * pic.canvas.height) return false;
+    const near = strokes.filter((s) => boxesMeet(boxOf(s), box));
+    if (near.some((s) => brushOf(s) === "smudge")) return false;
+    const g = pic.canvas.getContext("2d");
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.beginPath();
+    g.rect(x0, y0, x1 - x0, y1 - y0);
+    g.clip();
+    g.clearRect(x0, y0, x1 - x0, y1 - y0);
+    g.setTransform(pic.t);
+    for (const s of near) this.paintOne(g, s);
+    g.restore();
+    return true;
+  }
+
+  /**
+   * Paints the screen's picture being made, a few lines at a time (only those that reach the screen).
+   * True when it is made: it is the picture now.
+   */
+  runJob(budget) {
+    const job = this.job;
+    const ink = job.doc;
+    const strokes = ink.strokes();
+    const g = job.canvas.getContext("2d");
+    if (job.version !== ink.version) {
+      // Lines came or went while it was being made: on from where it was if only lines on top came.
+      if (!stillBegins(strokes, job.ids)) {
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.clearRect(0, 0, job.canvas.width, job.canvas.height);
+        job.i = 0;
+        job.ids = [];
+      }
+      job.version = ink.version;
+    }
+    const end = performance.now() + budget;
+    g.save();
+    g.setTransform(job.t);
+    while (job.i < strokes.length) {
+      const s = strokes[job.i++];
+      job.ids.push(s.id);
+      if (!boxesMeet(boxOf(s), job.box)) continue;
+      this.paintOne(g, s);
+      if (performance.now() > end) break;
+    }
+    g.restore();
+    if (job.i < strokes.length) return false;
+    // Made. The picture it takes the place of is kept to make the next one on.
+    if (this.kept?.canvas && this.kept.canvas !== job.canvas) this.spare = this.kept.canvas;
+    this.kept = { key: job.key, scene: job.scene, version: ink.version, canvas: job.canvas, doc: ink, t: job.t, ids: job.ids };
+    this.job = null;
+    this.fillSrc = null;
+    return true;
+  }
+
+  dropJob() {
+    if (this.job && !this.spare) this.spare = this.job.canvas;
+    this.job = null;
+  }
+
+  /**
+   * The small picture of every line on the board, made (in pieces, after the screen's) when lines are
+   * there and it is not; made again when lines went or came beyond it, or when the board is looked at much
+   * closer than it was made for.
+   */
+  underSoon(ink, strokes, t) {
+    if (!strokes.length) {
+      this.under = null;
+      this.underJob = null;
+      return;
+    }
+    const theme = currentTheme();
+    const under = this.under?.doc === ink && this.under.theme === theme ? this.under : null;
+    let fine = false;
+    if (under && !this.underJob) {
+      const state = this.bringUp(under, ink, strokes, SLICE_MS, under.box);
+      if (state === "more") this.workSoon();
+      // Much closer than it was made for, while it could be finer: made again, finer.
+      const looking = Math.max(Math.abs(t.a), Math.abs(t.d));
+      fine = state !== "stale" && !(looking > under.scale * 3 && under.scale < under.most * 0.7);
+    }
+    if (fine) return;
+    if (this.underJob && this.underJob.doc === ink && this.underJob.theme === theme) return this.workSoon();
+    // All the lines, and room around them for more to come.
+    let box = null;
+    for (const s of strokes) box = boxAround(box, boxOf(s));
+    const padX = (box[2] - box[0]) * 0.25 + 2000;
+    const padY = (box[3] - box[1]) * 0.25 + 2000;
+    box = [box[0] - padX, box[1] - padY, box[2] + padX, box[3] + padY];
+    const bw = box[2] - box[0];
+    const bh = box[3] - box[1];
+    const most = Math.min(Math.sqrt(UNDER_PIXELS / (bw * bh)), UNDER_SIDE / bw, UNDER_SIDE / bh);
+    const scale = Math.min(most, Math.max(Math.abs(t.a), Math.abs(t.d)) || most);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.ceil(bw * scale));
+    canvas.height = Math.max(1, Math.ceil(bh * scale));
+    this.underJob = { doc: ink, theme, box, scale, most, canvas, t: new DOMMatrix([scale, 0, 0, scale, -box[0] * scale, -box[1] * scale]), i: 0, ids: [], version: ink.version };
+    this.workSoon();
+  }
+
+  /** A few more lines into the small picture being made; when all are in, it is the one shown. */
+  runUnder(budget) {
+    const job = this.underJob;
+    const ink = job.doc;
+    const strokes = ink.strokes();
+    const g = job.canvas.getContext("2d");
+    if (job.version !== ink.version) {
+      if (!stillBegins(strokes, job.ids)) {
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.clearRect(0, 0, job.canvas.width, job.canvas.height);
+        job.i = 0;
+        job.ids = [];
+      }
+      job.version = ink.version;
+    }
+    const end = performance.now() + budget;
+    g.save();
+    g.setTransform(job.t);
+    while (job.i < strokes.length) {
+      const s = strokes[job.i++];
+      job.ids.push(s.id);
+      this.paintOne(g, s);
+      if (performance.now() > end) break;
+    }
+    g.restore();
+    if (job.i < strokes.length) return false;
+    this.under = { doc: ink, theme: job.theme, box: job.box, scale: job.scale, most: job.most, canvas: job.canvas, t: job.t, ids: job.ids, version: ink.version };
+    this.underJob = null;
+    return true;
+  }
+
+  /** The next piece of what is being made, in the next frame. */
+  workSoon() {
+    if (this.working) return;
+    this.working = requestAnimationFrame(() => {
+      this.working = 0;
+      if (this.gone) return;
+      const ink = this.ink();
+      if (this.kept?.doc === ink && !this.kept.stale && this.kept.ids && this.kept.version !== ink.version) return void this.render();
+      if (this.job) {
+        if (this.job.doc !== ink) this.dropJob();
+        else if (this.runJob(SLICE_MS)) return void this.render();
+        if (this.job) return this.workSoon();
+      }
+      if (this.underJob) {
+        if (this.underJob.doc !== ink) this.underJob = null;
+        else if (!this.runUnder(SLICE_MS)) this.workSoon();
+        return;
+      }
+      if (this.under?.doc === ink && this.under.version !== ink.version) this.render();
+    });
+  }
+
+  /**
+   * While the screen's picture is not made yet: the picture there was, moved to where its lines are now,
+   * and the small picture of the whole board where that does not reach.
+   */
+  paintMoved(g, t, ink) {
+    const kept = this.kept?.doc === ink ? this.kept : null;
+    const under = this.under?.doc === ink ? this.under : null;
+    g.save();
+    if (under) {
+      g.save();
+      if (kept) {
+        const m = t.multiply(kept.t.inverse());
+        const cw = kept.canvas.width;
+        const ch = kept.canvas.height;
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.beginPath();
+        g.rect(0, 0, g.canvas.width, g.canvas.height);
+        [[0, 0], [cw, 0], [cw, ch], [0, ch]].forEach(([x, y], i) => {
+          const p = m.transformPoint({ x, y });
+          if (i) g.lineTo(p.x, p.y);
+          else g.moveTo(p.x, p.y);
+        });
+        g.closePath();
+        g.clip("evenodd");
+      }
+      g.setTransform(t.multiply(under.t.inverse()));
+      g.drawImage(under.canvas, 0, 0);
+      g.restore();
+    }
+    if (kept) {
+      g.setTransform(t.multiply(kept.t.inverse()));
+      g.drawImage(kept.canvas, 0, 0);
+    }
+    g.restore();
+  }
+
+  /** The picture of the screen as it is now, made at once (a fill reads it; 문지르기 smudges it). */
+  settleNow() {
+    if (!this.view) {
+      if (!this.kept) this.render();
+      return;
+    }
+    this.urgent = true;
+    try {
+      this.render();
+    } finally {
+      this.urgent = false;
+    }
   }
 
   paintRope(g, live) {
@@ -1486,8 +1854,12 @@ export class InkLayer {
       this.selection = null;
       this.onLasso?.(null);
     }
+    this.gone = true;
     cancelAnimationFrame(this.frame);
+    cancelAnimationFrame(this.working);
     clearTimeout(this.restTimer);
+    this.job = null;
+    this.underJob = null;
     this.resize.disconnect();
     this.share?.detach(this);
     this.canvas.remove();
