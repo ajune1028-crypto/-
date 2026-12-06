@@ -9,7 +9,7 @@
 // 빨주노초파남보검 in turn.
 //
 //   item  { id, kind, x, y, data, by, at }      note, song or photo; kept forever, hidden by irm
-//   iset  { id, i, f: { x, y, w, text } }       per field, larger id wins
+//   iset  { id, i, f: { x, y, w, text… } }      per field, larger id wins (a photo's frame and round too)
 //   irm   { id, i, n }                          removes counter, odd = hidden
 //   link  { id, a, b, by }                      a then b
 //   lrm   { id, l, n }                          removes counter for a line
@@ -64,6 +64,10 @@ const FIELD_OK = {
   chords: (v) => typeof v === "boolean",
   // A song card's notes after 음 편집 or the like; checked against the card's kind once it is known.
   data: (v) => !!v && typeof v === "object" && !Array.isArray(v),
+  // A photo card's look: false takes away its frame (the colour round it and the paper behind it) or
+  // its round corners (the owner: "색깔을 없애거나 둥글게를 없애거나").
+  frame: (v) => typeof v === "boolean",
+  round: (v) => typeof v === "boolean",
 };
 
 /** A song card is as wide as its song is long: 60 px a second, 120 to 960. */
@@ -82,8 +86,9 @@ function validData(kind, d) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return false;
   if (kind === "note") return isText(d.text, 4000);
   if (kind === "photo") {
+    // src: the small picture in the card; file: the full picture's key in the room's files; alpha: it has see-through parts.
     return typeof d.src === "string" && d.src.length <= MAX_PHOTO_CHARS && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d.src) &&
-      isInt(d.w, 1, 4096) && isInt(d.h, 1, 4096);
+      isInt(d.w, 1, 4096) && isInt(d.h, 1, 4096) && (d.file === undefined || isText(d.file, 80)) && (d.alpha === undefined || typeof d.alpha === "boolean");
   }
   return isInt(d.dur, 1, MAX_MS) && typeof d.peaks === "string" && d.peaks.length <= 40000 &&
     Array.isArray(d.notes) && d.notes.length <= 3000 &&
@@ -467,6 +472,10 @@ export function keepOf(item) {
     if (item.size) keep.size = item.size;
   }
   if (item.tint !== null && item.tint !== undefined) keep.tint = item.tint;
+  if (item.kind === "photo") {
+    if (typeof item.frame === "boolean") keep.frame = item.frame;
+    if (item.round === false) keep.round = false;
+  }
   if (item.kind === "song") {
     if ((item.speed || 1) !== 1) keep.speed = item.speed;
     if (item.muted) keep.muted = true;
@@ -479,15 +488,20 @@ export function keepOf(item) {
 export function keptFields(kind, from, data) {
   const out = {};
   if (!from) return out;
-  const allowed = kind === "note" ? ["color", "size", "tint"] : kind === "song" ? ["tint", "speed", "muted", "chords"] : ["tint"];
+  const allowed = kind === "note" ? ["color", "size", "tint"] : kind === "song" ? ["tint", "speed", "muted", "chords"] : kind === "photo" ? ["tint", "frame", "round"] : ["tint"];
   for (const k of allowed) {
     const v = from[k];
     if (v === undefined || v === null || !FIELD_OK[k](v)) continue;
-    if ((k === "speed" && v === 1) || (k === "muted" && !v) || (k === "chords" && v)) continue;
+    if ((k === "speed" && v === 1) || (k === "muted" && !v) || (k === "chords" && v) || (k === "round" && v)) continue;
     out[k] = v;
   }
   void data;
   return out;
+}
+
+/** Whether a photo card stands in its frame: as set, else a see-through picture stands bare and any other framed. */
+export function photoFramed(item) {
+  return typeof item?.frame === "boolean" ? item.frame : !item?.data?.alpha;
 }
 
 export function setItemOps(clock, board, itemId, fields) {
@@ -498,8 +512,9 @@ export function setItemOps(clock, board, itemId, fields) {
   const prev = {};
   for (const [k, v] of Object.entries(fields)) {
     if (!FIELD_OK[k]) continue;
-    next[k] = k === "text" ? String(v).slice(0, 4000) : k === "muted" || k === "chords" ? !!v : k === "data" || k === "color" || k === "speed" ? v : k === "tint" ? (v === null ? null : Math.round(v)) : Math.round(v);
-    prev[k] = k === "tint" ? item.tint ?? null : k === "speed" ? item.speed ?? 1 : k === "chords" ? item.chords ?? true : item[k];
+    next[k] = k === "text" ? String(v).slice(0, 4000) : k === "muted" || k === "chords" || k === "frame" || k === "round" ? !!v : k === "data" || k === "color" || k === "speed" ? v : k === "tint" ? (v === null ? null : Math.round(v)) : Math.round(v);
+    prev[k] = k === "tint" ? item.tint ?? null : k === "speed" ? item.speed ?? 1 : k === "chords" ? item.chords ?? true :
+      k === "frame" ? item.frame ?? photoFramed(item) : k === "round" ? item.round ?? true : item[k];
   }
   return { ops: [{ t: "iset", id: clock.next(), i: itemId, f: next }], atoms: [{ k: "set", item: itemId, prev, next }] };
 }

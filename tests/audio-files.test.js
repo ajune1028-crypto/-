@@ -76,3 +76,20 @@ test("base64 round-trips bytes of every length", () => {
     assert.deepEqual(Array.from(fromBase64(text)), Array.from(bytes));
   }
 });
+
+test("base64 both ways is the standard one, for any length, and quick on a picture-sized file", async () => {
+  const b64 = await import("../src/core/b64.js");
+  for (const n of [0, 1, 2, 3, 4, 5, 255, 256, 1000, 4097]) {
+    const bytes = Uint8Array.from({ length: n }, (_, i) => (i * 37 + n) % 256);
+    const text = b64.toBase64(bytes);
+    assert.equal(text, Buffer.from(bytes).toString("base64"), "length " + n);
+    assert.deepEqual(Array.from(b64.fromBase64(text)), Array.from(bytes), "back, length " + n);
+  }
+  const big = Uint8Array.from({ length: 1500000 }, (_, i) => (i * 131) % 256);
+  const t0 = performance.now();
+  const text = b64.toBase64(big);
+  const back = b64.fromBase64(text);
+  const ms = performance.now() - t0;
+  assert.equal(back.length, big.length);
+  assert.ok(ms < 400, `a 1.5 MB picture both ways in ${ms.toFixed(0)} ms`);
+});

@@ -46,6 +46,16 @@ export function holdSound(key, { samples, rate, file = null }) {
   if (key && samples && rate) held.set(key, { samples, rate, file: carriedType(file) ? file : null });
 }
 
+/**
+ * A picture (or any file) in hand as it goes up: `data` is its base64, `type` one the room's files
+ * carry. Kept for this page's life, until the room has it whole, as a sound is.
+ */
+export function holdFile(key, { data, type }) {
+  if (key && typeof data === "string" && FILE_TYPES.includes(type)) held.set(key, { data, type });
+}
+
+const isPicture = (type) => typeof type === "string" && type.startsWith("image/") && FILE_TYPES.includes(type);
+
 /** The data to send for a sound in hand: the file itself, else the smaller copy; null when even that is too long. */
 async function payloadOf(sound) {
   if (sound.data) return sound;
@@ -78,7 +88,8 @@ export function shareTake(app, session, key) {
   // A room kept on this device only has nobody to send it to, and the take is already here: a copy
   // in its files would only fill the device's small store (localStorage) until nothing more fits.
   const local = app.local?.();
-  if (local && session.transport === local && (app.limited || app.transport !== local)) return;
+  // (What was held for it is let go: nothing will send it.)
+  if (local && session.transport === local && (app.limited || app.transport !== local)) return void held.delete(key);
   let q = queues.get(session);
   if (!q) queues.set(session, (q = { busy: false, waiting: [], sent: new Set(), done: Promise.resolve() }));
   if (q.sent.has(key) || q.waiting.includes(key)) return;
@@ -104,7 +115,9 @@ async function run(app, session, q) {
       let sound = held.get(key) || null;
       if (!sound) {
         const kept = await app.blobs.get(key).catch(() => null);
-        const wav = kept && decodeWav(kept.data);
+        // A picture kept here goes as it is; a recording kept here is read (it may go as the smaller copy).
+        if (kept && isPicture(kept.type)) sound = { data: toBase64(new Uint8Array(kept.data)), type: kept.type };
+        const wav = !sound && kept && decodeWav(kept.data);
         if (wav) sound = { samples: toMono(wav.channels), rate: wav.rate };
       }
       if (!sound) {
@@ -174,6 +187,20 @@ export async function takeSound(app, files, key, ctx = null) {
   if (sound) return { samples: sound.samples, rate: sound.rate, own: false };
   const mine = await app.mySounds?.sound(key);
   return mine ? { samples: mine.samples, rate: mine.rate, own: false } : null;
+}
+
+/**
+ * A file's bytes and type (a picture's full size): what is in hand on this page, else this device's
+ * own copy, else the room's once it is all there. Null when none of them has it yet.
+ */
+export async function takeFile(app, files, key) {
+  if (!key) return null;
+  const mine = held.get(key);
+  if (mine && typeof mine.data === "string" && mine.type) return { bytes: fromBase64(mine.data), type: mine.type };
+  const kept = await app.blobs.get(key).catch(() => null);
+  if (kept?.data && kept.type && kept.type !== "application/octet-stream") return { bytes: new Uint8Array(kept.data), type: kept.type };
+  const shared = files?.named(key);
+  return shared ? { bytes: fromBase64(shared.data), type: shared.type } : null;
 }
 
 /**

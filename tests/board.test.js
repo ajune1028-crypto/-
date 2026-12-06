@@ -483,3 +483,38 @@ test("a song card plays what was sung (its keys meant kept beside); a card made 
   assert.deepEqual(part.sung, [[0, 59]]);
   assert.deepEqual(part.scale, [9, 1]);
 });
+
+// The owner (5 December): "뒤에가 투명색이면 그대로 그 투명색… 이미지 손상이 있어… 색깔을 없애거나 둥글게를
+// 없애거나". A photo card carries its small picture, the key of its full picture in the room's files
+// and whether it has see-through parts; its frame and round corners can be turned off, for everyone,
+// and a copy keeps them.
+test("photo cards: the full picture's key and see-through mark ride on the card; frame and round corners turn off; a copy keeps them", async () => {
+  const { keepOf, keptFields, photoFramed } = await import("../src/core/board.js");
+  const { board, clock, commit } = setup();
+  const src = "data:image/png;base64," + "A".repeat(400);
+  const pic = commit(addItemOps(clock, board, { kind: "photo", x: 0, y: 0, data: { src, w: 2048, h: 1024, file: "bk3j2h1", alpha: true }, by: "m1" }));
+  assert.equal(board.item(pic.id).data.file, "bk3j2h1");
+  assert.equal(board.item(pic.id).data.alpha, true);
+  for (const data of [{ src, w: 10, h: 10, file: 5 }, { src, w: 10, h: 10, file: "x".repeat(81) }, { src, w: 10, h: 10, alpha: "yes" }]) {
+    assert.equal(board.apply({ t: "item", id: clock.next(), kind: "photo", x: 0, y: 0, data, by: "m1", at: 1 }), "unknown", JSON.stringify(data).slice(0, 80));
+  }
+  // A see-through picture stands bare; any other in its frame.
+  assert.equal(photoFramed(board.item(pic.id)), false);
+  assert.equal(photoFramed({ kind: "photo", data: { src, w: 1, h: 1 } }), true);
+  // Framed, square corners: fields of the card, last one wins, undone in one step.
+  const on = commit(setItemOps(clock, board, pic.id, { frame: true, round: false }));
+  assert.equal(photoFramed(board.item(pic.id)), true);
+  assert.equal(board.item(pic.id).round, false);
+  assert.equal(board.apply({ t: "iset", id: clock.next(), i: pic.id, f: { frame: "no" } }), "unknown");
+  commit({ ops: invertBoardOps(board, clock, on.atoms, "undo") });
+  assert.equal(photoFramed(board.item(pic.id)), false, "undone: bare again");
+  assert.equal(board.item(pic.id).round, true, "undone: round again");
+  // A copy keeps the look.
+  commit(setItemOps(clock, board, pic.id, { frame: false, round: false, tint: 3 }));
+  const keep = keepOf(board.item(pic.id));
+  assert.deepEqual(keep, { tint: 3, frame: false, round: false });
+  assert.deepEqual(keptFields("photo", keep, board.item(pic.id).data), { tint: 3, frame: false, round: false });
+  // A frame turned back on is kept too (a see-through picture is bare until then).
+  commit(setItemOps(clock, board, pic.id, { frame: true }));
+  assert.equal(keepOf(board.item(pic.id)).frame, true);
+});

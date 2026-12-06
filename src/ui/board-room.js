@@ -21,7 +21,7 @@ import { openNoteEditor } from "./note-editor.js";
 import { timeText, wavePath } from "./song-view.js";
 import { SPEEDS } from "./song-room.js";
 import { KEEP_RATE, soundPickers, waysIn, pickerHelp, micRefused } from "./sound-in.js";
-import { shrinkPhoto } from "./photo.js";
+import { photoFile } from "./photo.js";
 import { watchPickers } from "./picker-watch.js";
 import { memberColor, personColor, INK, contrast, PALETTE } from "../core/paint.js";
 import { UndoStack } from "../core/undo.js";
@@ -32,7 +32,7 @@ import {
   addItemOps, setItemOps, removeItemOps, linkOps, unlinkOps, invertBoardOps, playOrder, boardSong, cardsSong,
   cardFromClip, songCardData, splitCardOps, saveSlotOps, useSlotOps, songWidth, keepOf, keptFields, slotOrder, orderOps, nameSlotOps,
   lassoOps, moveLassoOps, removeLassoOps, lassoOrder, orderColor, MAX_PHOTO_CHARS, itemsInLoop, insideLoop,
-  tintLassoOps, rowLayout, boxLoop, strokesInLoop, ORDER_COLORS, PASTEL_COLORS,
+  tintLassoOps, rowLayout, boxLoop, strokesInLoop, ORDER_COLORS, PASTEL_COLORS, photoFramed,
 } from "../core/board.js";
 import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps } from "../core/ink.js";
 import { InkLayer, inkColor, drawInkTools, watchPick, pickingNow } from "./ink.js";
@@ -47,7 +47,7 @@ import { toMono, resample, louder } from "../audio/dsp.js";
 import { keepTake, takeWhere } from "./keep-take.js";
 import { soundTitle } from "./names.js";
 import { buzz as buzzOnce } from "./chime.js";
-import { shareTake, takeSound, holdSound } from "./share-take.js";
+import { shareTake, takeSound, holdSound, holdFile, takeFile } from "./share-take.js";
 import { reachableRooms, putCardsIntoSong } from "./room-actions.js";
 import { bufferFromSamples, decodeAudioFile } from "../audio/decode.js";
 import { analyzeSamples } from "../audio/analyze.js";
@@ -78,6 +78,7 @@ export function mountBoardRoom(body, app, session, frame) {
   let cursor = null; // { id, ms }: where the chosen song card was tapped again (its position line)
   let mode = "all";
   let selected = null;
+  const photoShown = new Map(); // a photo card's full picture: file key → { url, blob }, or "reading"
   let writer = null; // words being written in place: { id, ta, el, fresh, before, made, timer, stop }
   let boardInk = null; // 그리기: the drawings' layer (made once the board is in place)
   let inkQueued = false;
@@ -135,7 +136,9 @@ export function mountBoardRoom(body, app, session, frame) {
     const file = photoInput.files?.[0];
     photoInput.value = "";
     if (!file || readOnly()) return;
-    const photo = await shrinkPhoto(file, MAX_PHOTO_CHARS).catch(() => null);
+    // The full picture for the room's files and a small one for the card (see-through stays see-through).
+    const photo = await photoFile(file, { previewChars: MAX_PHOTO_CHARS }).catch(() => null);
+    if (!alive) return;
     if (!photo) return void toast(root, "이 사진은 읽을 수 없어요", 3200);
     placePhoto(photo);
   });
@@ -431,6 +434,11 @@ export function mountBoardRoom(body, app, session, frame) {
       el.classList.toggle("playing", item.id === playing);
       el.classList.toggle("muted", !!item.muted);
       el.classList.toggle("cut-ready", cutting && item.kind === "song");
+      if (item.kind === "photo") {
+        // Its look (the owner: "색깔을 없애거나 둥글게를 없애거나"): no frame, square corners.
+        el.classList.toggle("bare", !photoFramed(item));
+        el.classList.toggle("square", item.round === false);
+      }
       // The inside is built again only when what it shows changes; never for a stretch,
       // so a finger resting on a card keeps its touch through a pinch.
       if (item.kind === "note") {
@@ -498,7 +506,11 @@ export function mountBoardRoom(body, app, session, frame) {
   function cardInside(item, place) {
     if (item.kind === "note") return [h("p", { class: "card-text", text: item.text || "빈 메모" })];
     // Once the picture is in, the card is taller: its menu and lines are placed again.
-    if (item.kind === "photo") return [h("img", { class: "card-photo", src: item.data.src, alt: "사진", draggable: "false", onload: () => drawSoon() })];
+    if (item.kind === "photo") {
+      wantPhoto(item.data.file);
+      const full = item.data.file && photoShown.get(item.data.file)?.url;
+      return [h("img", { class: "card-photo", src: full || item.data.src, alt: "사진", draggable: "false", data: { file: item.data.file || "" }, onload: () => drawSoon() })];
+    }
     const d = item.data;
     return [
       h("div", { class: "card-head" },
@@ -1010,6 +1022,7 @@ export function mountBoardRoom(body, app, session, frame) {
     const ys = [...items.map((i) => i.y), ...lines.flatMap((l) => l.pts.filter((_, k) => k % 3 === 1).map((v) => v / INK_UNIT))];
     const x0 = Math.min(...xs);
     const y0 = Math.min(...ys);
+    for (const i of items) if (i.kind === "photo") keepPhoto(i.data?.file);
     copyItem(app.store, {
       kind: "board-items",
       items: items.map((i) => ({ kind: i.kind, dx: i.x - x0, dy: i.y - y0, data: i.kind === "note" ? { text: i.text || "" } : i.data, ...keepOf(i) })),
@@ -1216,7 +1229,7 @@ export function mountBoardRoom(body, app, session, frame) {
       menu.forItem = item.id;
       menu.view = "main";
     }
-    const key = [item.id, item.kind, !!item.muted, solo === item.id && !!player?.playing, readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, menu.view, settings().songMode].join("|");
+    const key = [item.id, item.kind, !!item.muted, solo === item.id && !!player?.playing, readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, menu.view, settings().songMode, item.frame, item.round].join("|");
     if (build && menu.dataset.key !== key) {
       menu.dataset.key = key;
       const can = !readOnly();
@@ -1260,6 +1273,13 @@ export function mountBoardRoom(body, app, session, frame) {
         can && h("button", { type: "button", id: "card-color", onclick: (e) => { e.stopPropagation(); menu.view = "colors"; placeMenu(true); } },
           h("span", { class: "menu-swatch", style: { background: inkColor(item.color || "black") } }), "색"),
         can && one("card-size", ["작게", "보통", "크게"][(item.size || 2) - 1], () => apply(setItemOps(session.clock, board, item.id, { size: ((item.size || 2) % 3) + 1 }))),
+        can && one("card-delete", "지우기", () => removeSelected()),
+      ] : item.kind === "photo" ? [
+        // A frame's colour is all 색 changes: without a frame there is nothing to colour.
+        photoFramed(item) && tintButton(),
+        can && one("card-frame", photoFramed(item) ? "테두리 없애기" : "테두리 넣기", () => apply(setItemOps(session.clock, board, item.id, { frame: !photoFramed(item) }))),
+        can && one("card-round", item.round === false ? "모서리 둥글게" : "모서리 각지게", () => apply(setItemOps(session.clock, board, item.id, { round: item.round === false }))),
+        one("card-copy", "복사", () => copyPhoto(item.id)),
         can && one("card-delete", "지우기", () => removeSelected()),
       ] : [
         tintButton(),
@@ -1958,15 +1978,67 @@ export function mountBoardRoom(body, app, session, frame) {
     return made.id;
   }
 
-  /** A picture card in view, chosen, so its menu is at hand. */
-  function placePhoto({ data, w, h: tall }) {
+  /**
+   * A picture card in view, chosen, so its menu is at hand. Its full picture goes to the room's files
+   * from what is in hand (as a recording does), and stays on this device too, so a copy of the card
+   * can take it to another room; the card carries the small picture until it has come.
+   */
+  function placePhoto({ full, preview, alpha }) {
     if (readOnly()) return;
+    const w = full?.w || preview.w;
+    const tall = full?.h || preview.h;
+    const file = full ? newBlobId() : null;
+    if (file) {
+      showPhoto(file, new Blob([full.bytes], { type: full.type }));
+      app.blobs.put(file, full.bytes, full.type);
+      holdFile(file, { data: toBase64(full.bytes), type: full.type });
+      asked.add(file);
+    }
     const at = spotFor("photo", { w, h: tall });
-    const made = addItemOps(session.clock, board, { kind: "photo", x: at.x, y: at.y, data: { src: data, w, h: tall }, by: session.memberId });
+    const data = { src: preview.data, w, h: tall, ...(file ? { file } : {}), ...(alpha ? { alpha: true } : {}) };
+    const made = addItemOps(session.clock, board, { kind: "photo", x: at.x, y: at.y, data, by: session.memberId });
     apply(made);
+    if (file) shareTake(app, session, file);
     selected = made.id;
     draw();
     if (!at.seen) reveal(made.id);
+  }
+
+  // A photo card's full picture: this page's own (just put in), this device's, else the room's once
+  // all of it has come; until then the card's small picture shows.
+  function showPhoto(key, blob) {
+    if (photoShown.get(key)?.url) return;
+    const url = URL.createObjectURL(blob);
+    photoShown.set(key, { url, blob });
+    for (const img of content.querySelectorAll("img.card-photo")) if (img.dataset.file === key) img.src = url;
+  }
+  function wantPhoto(key) {
+    if (!key || photoShown.has(key)) return;
+    photoShown.set(key, "reading");
+    takeFile(app, roomFiles, key).then((got) => {
+      if (photoShown.get(key) !== "reading") return;
+      photoShown.delete(key);
+      if (got && alive && got.type.startsWith("image/")) showPhoto(key, new Blob([got.bytes], { type: got.type }));
+    }, () => photoShown.delete(key));
+  }
+  /** Asks again for the full pictures not here yet (`whole`: only those the room now has all of). */
+  function wantPhotos(whole = false) {
+    for (const item of board.items()) {
+      const key = item.kind === "photo" ? item.data?.file : null;
+      if (key && !photoShown.has(key) && (!whole || roomFiles?.namedProgress(key) >= 1)) wantPhoto(key);
+    }
+  }
+  /** A copied photo keeps its full picture on this device, so the room it is put into gets it too. */
+  function keepPhoto(key) {
+    const got = key && photoShown.get(key);
+    if (got?.blob) got.blob.arrayBuffer().then((buf) => app.blobs.put(key, new Uint8Array(buf), got.blob.type)).catch(() => {});
+  }
+  function copyPhoto(id) {
+    const item = board.item(id);
+    if (!item) return;
+    keepPhoto(item.data.file);
+    copyItem(app.store, { kind: "board-items", items: [{ kind: "photo", dx: 0, dy: 0, data: item.data, ...keepOf(item) }], strokes: [] }, fromHere());
+    toast(root, "복사했어요. 화이트보드의 '붙이기'로 넣을 수 있어요", 2600);
   }
 
   /** +글: words at a free spot in view, written in place. */
@@ -2849,7 +2921,7 @@ export function mountBoardRoom(body, app, session, frame) {
   const asked = new Set();
   function shareMine() {
     for (const item of board.items()) {
-      const blob = item.kind === "song" ? item.data?.blob : null;
+      const blob = item.kind === "song" ? item.data?.blob : item.kind === "photo" ? item.data?.file : null;
       if (!blob || asked.has(blob)) continue;
       asked.add(blob);
       app.blobs.get(blob).then((kept) => { if (kept && alive) shareTake(app, session, blob); }, () => {});
@@ -3026,6 +3098,8 @@ export function mountBoardRoom(body, app, session, frame) {
       if (doc === "board" || doc === "room") draw();
       if (doc === "board") shareMine();
       if (doc === INK_DOC) inkSoon();
+      // A full picture all come: it takes the small one's place.
+      if (doc === "files" && roomFiles) wantPhotos(true);
     }),
     onThemeChange(draw),
   ];
@@ -3036,6 +3110,7 @@ export function mountBoardRoom(body, app, session, frame) {
     if (!alive) return;
     roomFiles = files;
     shareMine();
+    wantPhotos();
     // In 원본 the cards' recordings are read ahead (no tap needed to read), so ▶ finds them ready.
     if (settings().songMode === "original" || settings().songMode === "both") {
       audioContext({ wake: false }).then((ctx) => {
@@ -3088,6 +3163,7 @@ export function mountBoardRoom(body, app, session, frame) {
     close() {
       finishWriting();
       alive = false;
+      for (const got of photoShown.values()) if (got?.url) URL.revokeObjectURL(got.url);
       insetWatch.disconnect();
       boardInk?.destroy();
       liveInk.close();

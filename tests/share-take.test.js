@@ -188,3 +188,30 @@ test("a sending of the file itself cut short, when only the smaller copy is left
   assert.equal(files.namedProgress("take-9"), 1);
   assert.equal(files.named("take-9").type, "audio/adpcm");
 });
+
+// Pictures go the same way as sounds: what is in hand goes up as it is; a device that kept the
+// picture (it put it in, or copied it) sends it to another room; anyone reads it back whole.
+test("a picture put in goes to the room as its own bytes and type; a picture kept on the device goes too; it is read back whole", async () => {
+  const { holdFile, takeFile } = await import("../src/ui/share-take.js");
+  const { toBase64 } = await import("../src/core/b64.js");
+  const files = new FileDoc();
+  const d = device(files, new Map());
+  const png = Uint8Array.from({ length: 50000 }, (_, i) => (i * 7) % 251);
+  holdFile("pic-1", { data: toBase64(png), type: "image/png" });
+  shareTake(d.app, d.session, "pic-1");
+  await shareDone(d.session);
+  assert.equal(files.named("pic-1").type, "image/png");
+  const read = await takeFile({ blobs: { get: async () => null } }, files, "pic-1");
+  assert.equal(read.type, "image/png");
+  assert.deepEqual(new Uint8Array(read.bytes), png, "the very bytes");
+  // Kept on a device (copied from another room): it goes from the store.
+  const jpeg = Uint8Array.from({ length: 30000 }, (_, i) => (i * 13) % 241);
+  const other = device(files, new Map([["pic-2", { type: "image/jpeg", data: jpeg.buffer }]]));
+  shareTake(other.app, other.session, "pic-2");
+  await shareDone(other.session);
+  assert.equal(files.named("pic-2").type, "image/jpeg");
+  assert.deepEqual(new Uint8Array((await takeFile({ blobs: { get: async () => null } }, files, "pic-2")).bytes), jpeg);
+  // This device's own copy is read first; nothing anywhere is null.
+  assert.deepEqual(new Uint8Array((await takeFile(other.app, new FileDoc(), "pic-2")).bytes), jpeg);
+  assert.equal(await takeFile({ blobs: { get: async () => null } }, new FileDoc(), "nothing"), null);
+});

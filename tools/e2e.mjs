@@ -91,6 +91,22 @@ const server = await serve(dist ? join(root, "dist") : root, PORT);
   head.set([8, 2, 0, 0, 0], 8);
   fixtures.photo = join(root, "out", "fixtures", "photo.png");
   writeFileSync(fixtures.photo, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
+  // A see-through picture (a sticker: an orange disc on nothing, its edge softened), RGBA.
+  const cw = 640, ch = 480;
+  const clear = Buffer.alloc((cw * 4 + 1) * ch);
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const d = Math.hypot(x - cw / 2, y - ch / 2);
+      const a = Math.max(0, Math.min(1, (180 - d) / 3));
+      clear.set([245, 140 + Math.round((60 * y) / ch), 60, Math.round(255 * a)], y * (cw * 4 + 1) + 1 + x * 4);
+    }
+  }
+  const clearHead = Buffer.alloc(13);
+  clearHead.writeUInt32BE(cw, 0);
+  clearHead.writeUInt32BE(ch, 4);
+  clearHead.set([8, 6, 0, 0, 0], 8);
+  fixtures.clearPhoto = join(root, "out", "fixtures", "sticker.png");
+  writeFileSync(fixtures.clearPhoto, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", clearHead), chunk("IDAT", deflateSync(clear)), chunk("IEND", Buffer.alloc(0))]));
 }
 
 // A stand-in room server (the Firebase REST API) for the scenarios of the public address.

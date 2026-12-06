@@ -1101,7 +1101,9 @@ scenario("read-only: when writing is refused the tools hide and the page says so
   await a.type("쓸 수 있을 때 쓴 글");
   await a.eval(`(() => { window.__app.transport.readOnly = true; window.__app.session.emit("status", "offline"); return true; })()`);
   await a.waitFor(`document.querySelector("#banner").textContent === "보기만 할 수 있어요"`);
-  assert.equal(await a.eval(`getComputedStyle(document.querySelector(".toolbar")).display`), "none");
+  // One who may only look keeps what looking needs (the date button and 사람 색); every writing tool goes.
+  const shown = `[...document.querySelector(".toolbar").children].filter((el) => getComputedStyle(el).display !== "none").map((el) => el.id).sort().join(",")`;
+  assert.equal(await a.eval(shown), "day-jog,toggle-colors");
   assert.equal(await a.eval(`${TODAY}.querySelector("textarea").readOnly`), true);
   assert.equal(await drawn(a), "쓸 수 있을 때 쓴 글");
   await a.eval(`(() => { window.__app.transport.readOnly = false; window.__app.session.emit("status", "online"); return true; })()`);
@@ -4750,6 +4752,10 @@ scenario("whiteboard 잇기 by a line: a finger drawn from card to card chains t
   const photo = await page.eval(`${board}.items().find((i) => i.kind === "photo")`);
   assert.ok(photo.data.src.startsWith("data:image/jpeg;base64,") && photo.data.src.length <= 60000, "a small JPEG: " + photo.data.src.length);
   assert.equal(photo.data.w / photo.data.h, 800 / 600);
+  // The card shows the full picture (the small one is at most 720 px wide), framed: nothing in it is see-through.
+  assert.ok(photo.data.file && !photo.data.alpha, "the full picture's key; nothing see-through");
+  await page.waitFor(`document.querySelector(".card.photo img")?.naturalWidth === 800`, 4000);
+  assert.ok(!(await page.eval(`document.querySelector(".card.photo").classList.contains("bare")`)), "framed");
   await frames(page); // (the menu moves the frame after the picture is in)
   const [px, py] = await centre(photo.id);
   assert.ok(await page.eval(`!!document.elementFromPoint(${px}, ${py})?.closest(".card.photo")`), "the menu stands clear of the picture");
@@ -4761,6 +4767,76 @@ scenario("whiteboard 잇기 by a line: a finger drawn from card to card chains t
   await page.waitFor(`${q("#card-menu #card-delete")} && !${q("#card-menu #card-edit")}`);
   await click(page, "#card-menu #card-delete");
   await page.waitFor(`!document.querySelector(".card.photo")`);
+});
+
+// The owner (5 December): "이미지를 넣는거 뒤에가 투명색이면 그대로 그 투명색… 이미지 손상이 있어. 그 모서리를
+// 둥글게… 꾹 눌러서 없애거나, 색깔을 없애거나 둥글게를 없애거나".
+scenario("whiteboard photo: a see-through picture stays see-through, without a frame; its full picture goes to the room and a friend sees it whole; 테두리 and 모서리 from its menu (a still press too), each undone at once", async ({ open, fixtures, out }) => {
+  const a = await open({ dev: "a" });
+  const id = await createBoard(a);
+  const b = await open({ dev: "b", hash: "r-" + id });
+  await joinNew(b, { name: "나래" });
+  await b.waitFor(q("#board"));
+  const board = `window.__app.session.doc("board")`;
+  await a.front();
+  await a.interceptChooser(true);
+  await click(a, "#add-photo");
+  await a.setFiles("#board-photo-file", [fixtures.clearPhoto]);
+  await a.waitFor(`${board}.items().some((i) => i.kind === "photo")`, 8000);
+  const photo = await a.eval(`${board}.items().find((i) => i.kind === "photo")`);
+  assert.ok(/^data:image\/(webp|png);base64,/.test(photo.data.src), "the card's small picture keeps its clear parts: " + photo.data.src.slice(0, 24));
+  assert.ok(photo.data.src.length <= 60000, "small: " + photo.data.src.length);
+  assert.deepEqual([photo.data.w, photo.data.h, photo.data.alpha], [640, 480, true]);
+  // Here at once, from the picture in hand: the whole of it.
+  const whole = `document.querySelector(".card.photo img")?.src.startsWith("blob:") && document.querySelector(".card.photo img").naturalWidth === 640`;
+  await a.waitFor(whole, 4000);
+  const look = (p) => p.eval(`(() => { const c = document.querySelector(".card.photo"); const s = getComputedStyle(c); return { bare: c.classList.contains("bare"), square: c.classList.contains("square"), clear: s.backgroundImage === "none" && s.backgroundColor === "rgba(0, 0, 0, 0)" }; })()`);
+  assert.deepEqual(await look(a), { bare: true, square: false, clear: true }, "no frame: the board shows through its clear parts");
+  // In the room's files whole, as PNG (never JPEG, which paints the clear parts black).
+  const key = JSON.stringify(photo.data.file);
+  await a.waitFor(`window.__app.session.doc("files").namedProgress(${key}) >= 1`, 15000);
+  assert.equal(await a.eval(`window.__app.session.doc("files").named(${key}).type`), "image/png");
+  // The friend sees the full picture, see-through: clear at its corner, solid in its middle.
+  await b.waitFor(whole, 15000);
+  assert.deepEqual(await look(b), { bare: true, square: false, clear: true });
+  const alphaAt = await b.eval(`(() => { const i = document.querySelector(".card.photo img"); const c = document.createElement("canvas"); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext("2d"); g.drawImage(i, 0, 0); return [g.getImageData(4, 4, 1, 1).data[3], g.getImageData(320, 240, 1, 1).data[3]]; })()`);
+  assert.deepEqual(alphaAt, [0, 255], "clear at the corner, solid in the middle");
+  await b.front();
+  await b.shot(out("board-photo-clear.png"));
+  // A tap on the board puts its menu away; a still press on the picture, let go, brings it back.
+  // Without a frame there is no frame colour (no 색).
+  await a.front();
+  const empty = await a.eval(`(() => { const r = document.getElementById("room-body").getBoundingClientRect(); for (let y = r.bottom - 140; y > r.top + 80; y -= 40) for (let x = r.left + 70; x < r.right - 90; x += 40) { const t = document.elementFromPoint(x, y); if (t?.closest("#board") && !t.closest(".card, button, .clip-menu")) return [x, y]; } return null; })()`);
+  assert.ok(empty, "an empty spot on the board");
+  await a.touch("start", [empty]);
+  await a.touch("end");
+  await a.waitFor(`!${q("#card-menu")}`);
+  const [px, py] = await a.eval(`(() => { const r = document.querySelector(".card.photo").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await a.press(px, py);
+  await new Promise((r) => setTimeout(r, 600));
+  await a.release(px, py);
+  await a.waitFor(q("#card-menu #card-frame"), 3000);
+  assert.equal(await text(a, "#card-menu #card-frame"), "테두리 넣기");
+  assert.equal(await text(a, "#card-menu #card-round"), "모서리 각지게");
+  assert.ok(!(await a.eval(q("#card-menu #card-tint"))), "no 색 without a frame");
+  // 테두리 넣기: the glass frame comes, for the friend too, and 색 with it.
+  await click(a, "#card-menu #card-frame");
+  await a.waitFor(`!document.querySelector(".card.photo").classList.contains("bare") && ${q("#card-menu #card-tint")}`);
+  assert.equal(await text(a, "#card-menu #card-frame"), "테두리 없애기");
+  await b.waitFor(`!document.querySelector(".card.photo").classList.contains("bare")`);
+  // 모서리 각지게: square corners, the frame's and the picture's.
+  await click(a, "#card-menu #card-round");
+  await a.waitFor(`document.querySelector(".card.photo").classList.contains("square")`);
+  assert.equal(await a.eval(`getComputedStyle(document.querySelector(".card.photo img")).borderTopLeftRadius`), "0px");
+  assert.equal(await text(a, "#card-menu #card-round"), "모서리 둥글게");
+  await b.waitFor(`document.querySelector(".card.photo").classList.contains("square")`);
+  await a.shot(out("board-photo-framed-square.png"));
+  // Each is undone in one step: round again, then without a frame again.
+  await click(a, "#board-undo");
+  await a.waitFor(`!document.querySelector(".card.photo").classList.contains("square")`);
+  await click(a, "#board-undo");
+  await a.waitFor(`document.querySelector(".card.photo").classList.contains("bare")`);
+  await b.waitFor(`document.querySelector(".card.photo").classList.contains("bare") && !document.querySelector(".card.photo").classList.contains("square")`);
 });
 
 scenario("whiteboard: two fingers zoom the board; they never move a card or start an order line", async ({ open }) => {

@@ -1368,6 +1368,12 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* A picture card. */
 .card.photo { padding: 0.3rem; background: var(--gloss), var(--paper); }
 .card-photo { display: block; width: 100%; height: auto; border-radius: 0.75rem; pointer-events: none; -webkit-user-drag: none; }
+/* A photo without its frame: the picture alone on the board, a see-through one showing the board
+   through it (the owner: "그대로 그 투명색"). Chosen, a dashed line says so, as for plain words. */
+.card.photo.bare { padding: 0; border-color: transparent; background: none; box-shadow: none; }
+.card.photo.bare.chosen { box-shadow: none; outline: 2px dashed color-mix(in srgb, var(--ink) 45%, transparent); outline-offset: 3px; }
+/* Square corners, the frame's and the picture's. */
+.card.photo.square, .card.photo.square .card-photo { border-radius: 0; }
 .lasso-chip { position: absolute; z-index: 3; display: flex; gap: 0.2rem; padding: 0.2rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 999px; background: var(--gloss), var(--card-bg), var(--paper); box-shadow: var(--gloss-edge), 0 6px 16px rgb(30 50 100 / 0.18); transform-origin: 0 0; transform: scale(var(--unzoom, 1)); touch-action: none; cursor: grab; white-space: nowrap; }
 .lasso-chip button { min-width: 2.75rem; min-height: 2.5rem; padding: 0 0.7rem; border: 0; border-radius: 999px; background: transparent; color: var(--ink); font: 800 0.85rem var(--font); cursor: pointer; }
 .lasso-chip .lasso-play { background: var(--accent); color: var(--on-accent, #fff); }

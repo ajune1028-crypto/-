@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { decodePng } from "./png.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const KEYS = {
@@ -229,6 +230,11 @@ export async function launch({ port = 9333, args = [] } = {}) {
         const { data } = await s("Page.captureScreenshot", { format: "png" });
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, Buffer.from(data, "base64"));
+      },
+      /** The screen as it is drawn, as RGBA pixels in CSS pixels' grid times the device scale. */
+      pixels: async () => {
+        const { data } = await s("Page.captureScreenshot", { format: "png" });
+        return decodePng(Buffer.from(data, "base64"));
       },
       close: () => send("Target.closeTarget", { targetId }).catch(() => {}),
     };

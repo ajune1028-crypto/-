@@ -1,6 +1,6 @@
 // The frame every room shares: top bar, who is here, settings, and the way in.
 
-import { shrinkPhoto, thumbOf } from "./photo.js";
+import { shrinkPhoto, thumbOf, typeOfData } from "./photo.js";
 import { watchPickers } from "./picker-watch.js";
 import { fileOps } from "../core/files.js";
 import { fromBase64 } from "../core/b64.js";
@@ -554,7 +554,8 @@ export function showRoom(app, roomId) {
       toast(root, "배경을 넣는 중이에요…");
       const photo = await shrinkPhoto(file, BG_PHOTO_CHARS, [1600, 1280, 1024, 800]).catch(() => null);
       if (!photo) return void toast(root, "이 사진은 읽을 수 없어요", 3200);
-      const made = fileOps(session.clock, { type: "image/jpeg", data: photo.data.slice(photo.data.indexOf(",") + 1), by: session.memberId });
+      // Its own kind (a see-through picture stays see-through behind the room).
+      const made = fileOps(session.clock, { type: typeOfData(photo.data) || "image/jpeg", data: photo.data.slice(photo.data.indexOf(",") + 1), by: session.memberId });
       session.commit("files", made.ops);
       setBg({ f: made.id });
       toast(root, "배경을 바꿨어요");
