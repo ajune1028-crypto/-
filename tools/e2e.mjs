@@ -119,8 +119,14 @@ let seq = 0;
 let failed = 0;
 const started = Date.now();
 
+// E2E_SHARD=2/3 runs every third scenario from the second on, so a few runs (each with its own E2E_PORT and
+// E2E_CDP_PORT) can share the whole suite.
+const [shardAt, shardOf] = (process.env.E2E_SHARD || "1/1").split("/").map(Number);
+let shardIndex = -1;
+
 for (const { name, run } of scenarios) {
   if (only.length && !only.some((word) => name.includes(word))) continue;
+  if (++shardIndex % shardOf !== shardAt - 1) continue;
   const ns = "e2e" + Date.now().toString(36) + ++seq;
   const pages = [];
   const open = async ({ dev = "a", hash = "", sandbox = false, query = "", ...view } = {}) => {

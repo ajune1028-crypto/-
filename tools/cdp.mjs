@@ -138,6 +138,8 @@ export async function launch({ port = 9333, args = [] } = {}) {
     let touchOn = false;
     const api = {
       errors,
+      // A raw DevTools call on this page (e.g. Emulation.setCPUThrottlingRate to feel a phone's speed).
+      send: s,
       eval: evaluate,
       waitFor,
       // The screen's size changed (a keyboard taking height, a phone turned): width × height in CSS px.

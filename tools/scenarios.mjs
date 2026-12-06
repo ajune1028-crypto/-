@@ -2323,17 +2323,21 @@ scenario("song: sounds made elsewhere come in by one honest button, 녹음 앱·
   assert.ok(!(await page.eval(`/폰 녹음 앱으로/.test(document.body.innerText)`)), "nothing says the recorder app opens");
 });
 
-// The owner pressed 크롬에서 열기 inside Claude and got Claude's "페이지를 찾을 수 없습니다" (the page wants its owner's
-// login there, and has no microphone anyway): from inside Claude, Chrome gets the public build.
-scenario("song: inside Claude, 크롬에서 열기 opens the public build (no login, it records), and says its rooms stay on that device", async ({ open }) => {
+// Inside Claude, 크롬에서 열기 used to open a public build (no login), whose rooms stayed on that phone: what was
+// brought in there never reached this room. The owner wants nothing public ("난 내가 한 거를 다른 사람에게 보여주는
+// 거 싫어", "비공개로 해 줘") and the file to go up to the room itself ("그냥 그 방에 이게 파일이 올라가고"), so Chrome
+// opens this same room of the private page, and says it needs the Claude login there.
+scenario("song: inside Claude, 크롬에서 열기 opens this same room of the private page (never a public address), and says Chrome needs the Claude login", async ({ open }) => {
   // Claude's page: its runtime, and no microphone for the frame.
   const page = await open({ sandbox: true, init: FAKE_RUNTIME + `Object.defineProperty(Document.prototype, "permissionsPolicy", { configurable: true, get() { return { allowsFeature: (f) => f !== "microphone" }; } });` });
-  await createSongRoom(page);
+  const id = await createSongRoom(page);
   await page.waitFor(q("#start-open-browser"));
   const link = await page.eval(`document.getElementById("start-open-browser").href`);
-  assert.equal(link, "https://raw.githack.com/ajune1028-crypto/-/main/site/index.html");
-  assert.match(await text(page, "#start-open-browser"), /녹음되는 공개 주소/);
-  assert.ok(await page.eval(q("#start-public-note")), "it says where rooms are kept there");
+  assert.ok(link.endsWith("#r-" + id), "Chrome gets the same room: " + link);
+  assert.ok(!/githack|github\.io|raw\.github/.test(link), "never a public address: " + link);
+  assert.equal(await text(page, "#start-open-browser"), "크롬에서 열기");
+  assert.match(await text(page, "#start-chrome-note"), /로그인/);
+  assert.ok(!(await page.eval(q("#start-public-note"))), "no word of a public build");
 });
 
 scenario("song: in an app view that opens no file chooser (the Claude app), a tap on 녹음 앱·파일에서 가져오기 offers the same room in Chrome; a file that arrives needs no help", async ({ open, out, fixtures }) => {
