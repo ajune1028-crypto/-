@@ -47,7 +47,9 @@
      orange for 일상 and periwinkle for 창작, the same in light and dark */
   --daily-b: #ffb27d;
   --creative-b: #b9c6ff;
-  --sky: color-mix(in srgb, var(--tint) calc(38% * var(--tint-amount, 1)), #ffffff);
+  /* 밝게: the corners are a light of my glass colour, as light as it can be while it stays itself
+     (core/paint.js fieldSky, set by theme.js); a grey or dark glass never makes a grey cloud */
+  --sky: var(--sky-light, color-mix(in srgb, var(--tint) calc(38% * var(--tint-amount, 1)), #ffffff));
   --field-strength: 0.85;
   /* glass */
   --glass-grad: linear-gradient(180deg, rgb(255 255 255 / 0.72) 0%, color-mix(in srgb, color-mix(in srgb, var(--tint) calc(24% * var(--tint-amount, 1)), #ffffff) 50%, transparent) 100%);
@@ -61,6 +63,9 @@
   --glass-edge: rgb(255 255 255 / 0.85);
   --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 -1px 0 rgb(255 255 255 / 0.35);
   --glass-shadow: 0 10px 28px color-mix(in srgb, var(--tint) calc(18% * var(--tint-amount, 1)), transparent), 0 1px 3px rgb(38 72 140 / 0.12);
+  /* the home's top icons stand side by side: a short, faint shadow each, so two of them never pile
+     up into a dark smudge (the owner, 6 December: "아이콘이 겹쳐서 더 찐해져… 그림자가 져서") */
+  --float-shadow: 0 3px 10px color-mix(in srgb, var(--tint) calc(9% * var(--tint-amount, 1)), transparent), 0 1px 2px rgb(0 0 0 / 0.05);
   --glass-blur: blur(20px) saturate(170%);
   --panel-bg: linear-gradient(180deg, rgb(248 251 255 / 0.9) 0%, color-mix(in srgb, color-mix(in srgb, var(--tint) calc(12% * var(--tint-amount, 1)), #ffffff) 84%, transparent) 100%);
   /* Glass on coloured things (clips, cards): light from above and a bright top edge. */
@@ -257,18 +262,31 @@ h1, h2, p { margin: 0; }
   opacity: var(--grain-opacity);
   mix-blend-mode: soft-light;
 }
+/* The corners are light coming in from the corner (the owner, 6 December: "왼쪽 위… 글자인 것까지
+   합쳐지니까 더 지저분해 보임", "클래식 버전으로"): each one's centre sits just off the screen and
+   it fades on an eased curve (a scrim's, not a straight line), so no spot of colour ever sits behind
+   a title or a button. The middle colours stay exactly as they were. */
+.field {
+  --corner-light: var(--sky) 0%, color-mix(in srgb, var(--sky) 73.8%, transparent) 19%,
+    color-mix(in srgb, var(--sky) 54.1%, transparent) 34%, color-mix(in srgb, var(--sky) 38.2%, transparent) 47%,
+    color-mix(in srgb, var(--sky) 27.8%, transparent) 56.5%, color-mix(in srgb, var(--sky) 19.4%, transparent) 65%,
+    color-mix(in srgb, var(--sky) 12.6%, transparent) 73%, color-mix(in srgb, var(--sky) 7.5%, transparent) 80.2%,
+    color-mix(in srgb, var(--sky) 4.2%, transparent) 86.1%, color-mix(in srgb, var(--sky) 2.1%, transparent) 91%,
+    color-mix(in srgb, var(--sky) 0.8%, transparent) 95.2%, color-mix(in srgb, var(--sky) 0.2%, transparent) 98.2%,
+    transparent 100%;
+}
 .field.daily::before {
   background:
-    radial-gradient(95% 44% at 16% 10%, var(--sky) 0%, transparent 72%),
+    radial-gradient(118% 58% at -6% -10%, var(--corner-light)),
     radial-gradient(115% 50% at 92% 56%, var(--daily-b) 0%, transparent 70%),
-    radial-gradient(95% 40% at 6% 100%, var(--sky) 0%, transparent 72%);
+    radial-gradient(112% 50% at -4% 110%, var(--corner-light));
   opacity: var(--field-strength);
 }
 .field.creative::before {
   background:
-    radial-gradient(95% 44% at 86% 8%, var(--sky) 0%, transparent 72%),
+    radial-gradient(118% 58% at 106% -10%, var(--corner-light)),
     radial-gradient(115% 50% at 10% 54%, var(--creative-b) 0%, transparent 70%),
-    radial-gradient(95% 40% at 96% 100%, var(--sky) 0%, transparent 72%);
+    radial-gradient(112% 50% at 104% 110%, var(--corner-light));
   opacity: var(--field-strength);
 }
 /* Solid and nearly solid surfaces take the quieter secondary tone again. */
@@ -373,7 +391,9 @@ h1, h2, p { margin: 0; }
 /* A drawing on its own paper: the lines as drawn, on white, whatever 밝게/어둡게 says (the drawing rooms' paper). */
 .room-thumb .room-preview-draw { width: auto; height: auto; border-radius: 0.45rem; background: #fdfdfb; }
 .room-preview-draw { width: 4.6rem; height: 2.76rem; border-radius: 0.45rem; background: #fdfdfb; }
-.room-logo { position: absolute; left: 0.35rem; top: 0.35rem; z-index: 1; display: grid; place-items: center; width: 1.55rem; height: 1.55rem; border-radius: 50%; color: var(--ink); background: color-mix(in srgb, var(--tint) 30%, var(--paper)); box-shadow: 0 2px 6px color-mix(in srgb, var(--tint) 28%, transparent); }
+/* The kind as a quiet round mark (the owner, 6 December: "아이콘이 겹쳐서 더 찐해져. 지저분해 보이고 그림자가 져서"):
+   a light disc and a hairline ring, no shadow. */
+.room-logo { position: absolute; left: 0.35rem; top: 0.35rem; z-index: 1; display: grid; place-items: center; width: 1.55rem; height: 1.55rem; border-radius: 50%; color: var(--soft); background: color-mix(in srgb, var(--tint) 10%, var(--paper)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent); }
 .room-logo svg { width: 0.85rem; height: 0.85rem; }
 .room-thumb.no-preview { height: 2.3rem; }
 /* 방의 역사, at the top of a room's long-press sheet. */
@@ -1656,12 +1676,14 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
    내가 설정해둔 색깔이랑 비슷하게… 안 진하게"). */
 :root[data-theme="dark"] {
   --glass-shadow: 0 10px 26px color-mix(in srgb, var(--tint) calc(26% * var(--tint-amount, 1)), transparent), 0 2px 6px rgb(0 0 0 / 0.2);
+  --float-shadow: var(--glass-shadow);
   --btn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.38), inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 8px 24px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 5px rgb(0 0 0 / 0.22);
   --btn2-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 6px 16px color-mix(in srgb, var(--tint) calc(22% * var(--tint-amount, 1)), transparent), 0 1px 3px rgb(0 0 0 / 0.2);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --glass-shadow: 0 10px 26px color-mix(in srgb, var(--tint) calc(26% * var(--tint-amount, 1)), transparent), 0 2px 6px rgb(0 0 0 / 0.2);
+    --float-shadow: var(--glass-shadow);
     --btn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.38), inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 8px 24px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 5px rgb(0 0 0 / 0.22);
     --btn2-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 6px 16px color-mix(in srgb, var(--tint) calc(22% * var(--tint-amount, 1)), transparent), 0 1px 3px rgb(0 0 0 / 0.2);
   }
@@ -1944,16 +1966,42 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .tile-frame[data-pulling="tl"] [data-pull="tl"]::before, .tile-frame[data-pulling="t"] [data-pull="t"]::before, .tile-frame[data-pulling="tr"] [data-pull="tr"]::before, .tile-frame[data-pulling="l"] [data-pull="l"]::before,
 .tile-frame[data-pulling="r"] [data-pull="r"]::before, .tile-frame[data-pulling="bl"] [data-pull="bl"]::before, .tile-frame[data-pulling="b"] [data-pull="b"]::before, .tile-frame[data-pulling="br"] [data-pull="br"]::before { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .tile-frame, .tile-frame.leaving { animation: none; transition: none; } }
-/* Motion on what exists (ui/motion.js), in my colour: a light passes over a chosen mode's name (the
-   words never change), a count rolls in out of my colour, a check draws itself in it, a star pops with a
-   ring of it. With reduce motion on, nothing moves: my colour fades in and out where it would have. */
-.shine, .shine-still { position: relative; }
-.shine::after { content: attr(data-shine); position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 1; white-space: nowrap; pointer-events: none; color: transparent;
-  background: linear-gradient(100deg, transparent 0% 33%, var(--accent-ink) 46% 54%, transparent 67% 100%) no-repeat; background-size: 300% 100%;
-  -webkit-background-clip: text; background-clip: text; animation: shine-pass 0.7s cubic-bezier(0.45, 0, 0.25, 1) both; }
-@keyframes shine-pass { from { background-position: 100% 0; } to { background-position: 0 0; } }
-.shine-still { animation: shine-fade 0.7s ease-out; }
-@keyframes shine-fade { 30% { color: var(--accent-ink); } }
+/* Motion on what exists (ui/motion.js), in my colour: my colour blooms in a chosen mode's name (the words
+   never change), a count rolls in out of my colour, a check draws itself in it, a star pops with a ring of
+   it. Light here blooms where it is, as it does on film, with a little neon round it; it never sweeps
+   across like a loading bar (the owner, 6 December: "택스트 옆으로 빛나는거 빼줘… 퍼지는 텍스트 색깔을
+   예쁘게"). My colour grows in the name's letters from the middle, glows, and fades
+   back into the plain words. The words are drawn once: while it blooms their letters are painted by a
+   background clipped to them (a round of my colour growing from the middle over their own colour), so no
+   second set of letters can sit a pixel off. With reduce motion on, nothing moves: my colour fades in and
+   out where it would have. */
+@property --bloom-c { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --bloom-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+/* (Important: a chosen button's own state clears its background - the bloom is laid over that for a moment.)
+   The round grows to --bloom-reach, which bloomLabel measures from the words, so it reaches both ends of a
+   short name and a long one alike. */
+.bloom { --bloom-ink: var(--accent-ink); --bloom-c: var(--bloom-ink); --bloom-r: 0px; background-color: transparent !important;
+  background-image: radial-gradient(circle at 50% 50%, var(--bloom-c) 0 calc(var(--bloom-r) * 0.72), color-mix(in srgb, var(--bloom-c) 45%, var(--bloom-from)) var(--bloom-r), var(--bloom-from) calc(var(--bloom-r) * 1.3 + 1px)) !important;
+  background-position: 0 0 !important; background-size: 100% 100% !important; background-repeat: no-repeat !important;
+  -webkit-background-clip: text !important; background-clip: text !important; -webkit-text-fill-color: transparent;
+  animation: bloom-spread 0.85s cubic-bezier(0.4, 0, 0.2, 1) both; }
+/* The letters stay crisp: in 밝게 a halo round dark letters only blurs them (a 흑백 glass made the word a grey
+   smudge), so the colour alone blooms there. In 어둡게, where light shows as light, my colour comes a little
+   lifted (a 흑백 glass's grey on light letters would only dim them) with a faint neon round it. */
+:root[data-theme="dark"] .bloom { --bloom-ink: color-mix(in srgb, var(--accent-ink) 62%, #ffffff); animation-name: bloom-glow; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bloom { --bloom-ink: color-mix(in srgb, var(--accent-ink) 62%, #ffffff); animation-name: bloom-glow; } }
+@keyframes bloom-spread {
+  0% { --bloom-r: 0px; --bloom-c: var(--bloom-ink); }
+  44% { --bloom-r: var(--bloom-reach, 3em); --bloom-c: var(--bloom-ink); }
+  100% { --bloom-r: var(--bloom-reach, 3em); --bloom-c: var(--bloom-from); }
+}
+@keyframes bloom-glow {
+  0% { --bloom-r: 0px; --bloom-c: var(--bloom-ink); filter: drop-shadow(0 0 0 transparent); }
+  44% { --bloom-r: var(--bloom-reach, 3em); --bloom-c: var(--bloom-ink); filter: drop-shadow(0 0 0.22em color-mix(in srgb, var(--bloom-ink) 40%, transparent)); }
+  100% { --bloom-r: var(--bloom-reach, 3em); --bloom-c: var(--bloom-from); filter: drop-shadow(0 0 0.4em transparent); }
+}
+.bloom-still { animation: bloom-fade 0.85s ease-out; }
+@keyframes bloom-fade { 30% { color: var(--accent-ink); } }
 .rolling { display: inline-block; animation: roll-in 0.42s var(--ease); }
 @keyframes roll-in { from { opacity: 0; transform: translateY(0.55em); color: var(--accent-ink); } 55% { color: var(--accent-ink); } }
 .drawn-check { flex: none; width: 1em; height: 1em; margin-right: 0.3em; vertical-align: -0.12em; fill: none; stroke: var(--accent-ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -2304,7 +2352,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* Home's top right: 설정 and 레퍼런스 side by side; under them ⋮ (찾기와 집 out of an edge) and on its
    right the same panel floating on its own; clear of 창작's title, and above 찾기와 집 when it is out. */
 .home-top { display: grid; grid-template-columns: auto auto; gap: 0.3rem; right: 0.5rem; justify-items: center; z-index: 62; }
-.home-top .icon-btn { width: 2.3rem; height: 2.3rem; }
+.home-top .icon-btn { width: 2.3rem; height: 2.3rem; box-shadow: var(--glass-shine), var(--float-shadow); }
 .home-top .icon-btn svg { width: 1.12rem; height: 1.12rem; }
 /* ⋮ (찾기와 집) at the right end, under 레퍼런스, nothing empty beside it (the owner, 21 November);
    with 레퍼런스 off it stands beside 설정. */

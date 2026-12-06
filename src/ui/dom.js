@@ -1,6 +1,6 @@
 // Small helpers for building the screens. Text always goes in as text, never as markup.
 
-import { shineLabel } from "./motion.js";
+import { bloomLabel } from "./motion.js";
 
 const ICONS = {
   back: '<path d="M15 5l-7 7 7 7"/>',
@@ -254,7 +254,7 @@ export function segmented(options, current, onPick, attr) {
       const changed = e.currentTarget.getAttribute("aria-pressed") !== "true";
       paint(value);
       onPick(value);
-      if (changed) shineLabel(e.currentTarget);
+      if (changed) bloomLabel(e.currentTarget);
     } }));
   }
   paint(current);

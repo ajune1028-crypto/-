@@ -326,6 +326,75 @@ scenario("home: each room says what kind it is as a round logo with only its ico
   assert.notEqual(light.daily[0], dark.daily[0], "the glass wash is lighter in light mode and deeper in dark");
 });
 
+import { fieldSky, hexToOklch } from "../src/core/paint.js";
+
+// The owner, 6 December, on an iPad with the 흑백 glass in 밝게: "왼쪽 위… 아이콘이 겹쳐서 더 찐해져. 지저분해
+// 보이고 그림자가 져서. 왼쪽 끝에는 이상하게 어느 부분이 찐해 보임… 글자인 것까지 합쳐지니까 더 지저분해 보임…
+// 다 해결할 수 있는 클래식 버전으로". The colour frame stays (corners my glass colour, the middles orange and
+// periwinkle); what goes is the grey cloud under the titles and at the bottom left, and the heavy shadows.
+scenario("home 클래식: with 흑백 glass in 밝게 the corners are a clean light of my glass colour - no grey cloud behind the titles or at the bottom left - the middles as they were; the kind logos and the top icons cast no heavy shadow", async ({ open, out }) => {
+  const page = await open({ width: 968, height: 752 });
+  await createRoom(page, { room: "글 방" });
+  await click(page, "#back");
+  const look = (accent) => page.eval(`(() => { window.__app.store.set("settings", { ...window.__app.store.get("settings", {}), accent: ${JSON.stringify(accent)}, theme: "light" }); return true; })()`);
+  await look("#3a3d46");
+  await page.reload();
+  await page.waitFor("window.__app && window.__app.booted");
+  await page.waitFor(q(".room-row .room-logo"));
+  // The corners' light is my glass colour made as light as it can be while it stays itself.
+  const sky = await page.eval(`getComputedStyle(document.documentElement).getPropertyValue("--sky-light").trim()`);
+  assert.equal(sky, fieldSky("#3a3d46"), "the corner light comes from my glass colour");
+  assert.ok(hexToOklch(sky).l >= 0.895, "and is a light, not a grey: " + sky);
+  // What reaches the screen: right of the 일상 title, the top left and the bottom left are all light now
+  // (they were a grey cloud of lightness 0.83-0.87); the middle keeps 일상's orange.
+  const box = await page.eval(`(() => { const g = (s) => document.querySelector(s).getBoundingClientRect().toJSON(); const r = document.createRange(); r.selectNodeContents(document.querySelector(".field.daily .half-title")); return { half: g(".field.daily"), title: g(".field.daily .half-title"), words: r.getBoundingClientRect().width, w: innerWidth }; })()`);
+  const img = await page.pixels();
+  const k = img.width / box.w;
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const okL = (r, g, b) => { const [R, G, B] = [lin(r), lin(g), lin(b)]; return 0.2104542553 * Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B) + 0.793617785 * Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B) - 0.0040720468 * Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B); };
+  const area = (x0, x1, y0, y1) => {
+    const ls = [], rgb = [0, 0, 0];
+    for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) {
+      const i = (Math.round(y * k) * img.width + Math.round(x * k)) * 4;
+      ls.push(okL(img.data[i], img.data[i + 1], img.data[i + 2]));
+      for (let c = 0; c < 3; c++) rgb[c] += img.data[i + c];
+    }
+    return { least: Math.min(...ls), rgb: rgb.map((v) => v / ls.length) };
+  };
+  const { half: hf, title: t } = box;
+  const places = {
+    "right of the title": area(t.left + box.words + 8, hf.right - 8, t.top + 4, t.bottom - 4),
+    "top left": area(hf.left + 2, hf.left + 12, hf.top + 2, hf.top + 12),
+    "bottom left": area(hf.left + 2, hf.left + 30, hf.bottom - 30, hf.bottom - 2),
+  };
+  for (const [where, a] of Object.entries(places)) assert.ok(a.least >= 0.9, where + " is light, no grey cloud: " + a.least.toFixed(3));
+  const middle = area(hf.right - 30, hf.right - 4, hf.top + hf.height * 0.5, hf.top + hf.height * 0.6).rgb;
+  assert.ok(middle[0] - middle[2] > 25, "일상's middle is still orange: " + middle.map(Math.round));
+  await page.shot(out("home-classic-graphite.png"));
+  // The kind logo: a light disc with a hairline ring, no shadow under it.
+  const logo = await page.eval(`getComputedStyle(document.querySelector(".room-row .room-logo")).boxShadow`);
+  const shadows = (css) => css.split(/,(?![^(]*\))/).map((x) => x.trim()).filter((x) => x && x !== "none");
+  assert.ok(shadows(logo).length > 0 && shadows(logo).every((x) => /inset/.test(x)), "the logo has a ring, no shadow: " + logo);
+  // The top icons stand side by side: each a short, faint shadow, never one that piles up with its neighbour's.
+  const tops = await page.eval(`[...document.querySelectorAll(".home-top .icon-btn")].filter((b) => b.offsetParent).map((b) => getComputedStyle(b).boxShadow)`);
+  assert.ok(tops.length >= 2, "the top icons are there");
+  for (const css of tops) {
+    const blurs = shadows(css).filter((x) => !/inset/.test(x)).map((x) => Number(/(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px/.exec(x)[3]));
+    assert.ok(blurs.length && blurs.every((b) => b <= 10), "a short shadow: " + css);
+  }
+  // The frame is kept: with a coloured glass, the corners are that colour (blue here), the middle orange.
+  await look("#2466dc");
+  await page.reload();
+  await page.waitFor("window.__app && window.__app.booted");
+  await page.waitFor(q(".room-row .room-logo"));
+  const blue = await page.pixels();
+  const at = (x, y) => { const i = (Math.round(y * k) * blue.width + Math.round(x * k)) * 4; return [blue.data[i], blue.data[i + 1], blue.data[i + 2]]; };
+  const corner = at(hf.left + 4, hf.bottom - 4), mid = at(hf.right - 12, hf.top + hf.height * 0.55);
+  assert.ok(corner[2] - corner[0] > 20, "the corner is my blue: " + corner);
+  assert.ok(mid[0] - mid[2] > 25, "the middle is still orange: " + mid);
+  await page.shot(out("home-classic-blue.png"));
+});
+
 scenario("home 미리보기: a room's row shows what it holds as it was left - a text room its last line, a song room its notes as bars, a whiteboard a tiny map of its cards", async ({ open, out, fixtures }) => {
   const page = await open();
   await createRoom(page, { room: "글 방" });
@@ -9517,37 +9586,98 @@ scenario("home 꾹 as one flow: the line held wakes a glass knob at the finger t
 
 // The owner's motion references (22 November: "모드 바꿀 때 사람 말이 아닌 것 같은 느낌을 아주 조금", "절대로
 // 뭐 바꾸지 말고 시스템을"), then (27 November): "글자가 잠시 이상하게 됨" of the scramble, and "애니메이션도
-// … 색이 나와야 되는데 하나도 안 나오고". A chosen mode's name: a light in my colour passes over it once
-// while the words stay the words (no glyphs); a starred room's star pops.
-scenario("motion: a chosen mode's name has a light in my colour pass over it (its words never change, no glyphs), and is plain again at once; a star turned on pops", async ({ open }) => {
+// … 색이 나와야 되는데 하나도 안 나오고", then (6 December, on the whiteboard's modes): "택스트 옆으로 빛나는거
+// 빼줘… 그 퍼지는 텍스트 색깔을 예쁘게… 우리의 유아이 본질을 생각해서". A chosen mode's name: my colour
+// spreads through it from its middle, as light blooms on film, with a faint neon round it, and goes; nothing
+// moves sideways and the words stay the words (no glyphs). With 동작 줄이기, my colour only comes and goes.
+// A starred room's star pops.
+scenario("motion: a chosen mode's name blooms in my colour from its middle (nothing passes sideways, its words never change, no glyphs) and is plain again at once, the whiteboard's modes too; still screens get the colour only; a star turned on pops", async ({ open }) => {
   const page = await open({ width: 390, height: 844 });
   await page.waitFor(q("#home-settings"));
   await click(page, "#home-settings");
   await page.waitFor(q('[data-theme-choice="dark"]'));
   await click(page, '[data-key="green"]');
-  await page.eval(`(() => {
+  // What the name looks like each time its marks change: the light over it, how it is laid, what moves.
+  const watch = (sel) => page.eval(`(() => {
     window.__seen = [];
-    const b = document.querySelector('[data-theme-choice="dark"]');
-    const ink = () => { const i = document.createElement("i"); i.style.color = "var(--accent-ink)"; document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c; };
-    const watch = new MutationObserver(() => window.__seen.push({
-      shine: b.classList.contains("shine"), glyphs: b.classList.contains("decoding") || !!b.dataset.scramble, text: b.textContent,
-      light: b.classList.contains("shine") ? getComputedStyle(b, "::after").backgroundImage : "", ink: ink(),
-    }));
-    watch.observe(b, { attributes: true, attributeFilter: ["class", "data-scramble", "data-shine"] });
-    window.__stopSeen = () => watch.disconnect();
+    const b = document.querySelector(${JSON.stringify(sel)});
+    // The colour it blooms in: my colour (lifted a little in 어둡게, where it must read on dark).
+    const ink = () => { const i = document.createElement("i"); i.style.color = "var(--bloom-ink, var(--accent-ink))"; b.append(i); const c = getComputedStyle(i).color; i.remove(); return c; };
+    const words = () => { const r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().width; };
+    const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const rgbOf = (css) => { paint.clearRect(0, 0, 1, 1); paint.fillStyle = "#000"; paint.fillStyle = css; paint.fillRect(0, 0, 1, 1); return [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+    const watch = new MutationObserver(() => {
+      const look = getComputedStyle(b);
+      const moving = b.getAnimations({ subtree: true }).flatMap((a) => a.effect.getKeyframes().flatMap((k) => Object.keys(k)));
+      window.__seen.push({ bloom: b.classList.contains("bloom"), still: b.classList.contains("bloom-still"), old: b.classList.contains("shine") || b.classList.contains("shine-still"),
+        glyphs: b.classList.contains("decoding") || !!b.dataset.scramble, text: b.textContent, twice: !!getComputedStyle(b, "::after").content.replace(/^none$|^normal$|^""$/, ""),
+        light: b.classList.contains("bloom") ? look.backgroundImage : "", at: look.backgroundPosition, clip: look.webkitBackgroundClip || look.backgroundClip,
+        moving: [...new Set(moving)].filter((k) => !["offset", "easing", "composite", "computedOffset"].includes(k)),
+        reach: parseFloat(b.style.getPropertyValue("--bloom-reach")) || 0, wide: words(), box: b.getBoundingClientRect().width, glow: moving.includes("filter"), ink: ink(),
+        first: rgbOf((/radial-gradient\\([^,]*,\\s*((?:oklab|oklch|color|rgba?)\\([^)]*\\))/.exec(look.backgroundImage) || [])[1] || "transparent"), inkRgb: rgbOf(ink()) });
+    });
+    watch.observe(b, { attributes: true, attributeFilter: ["class", "data-scramble"] });
+    // How far the colour has grown, frame by frame, while it blooms (the custom property itself).
+    window.__grow = [];
+    let on = true;
+    const frame = () => { if (!on) return; if (b.classList.contains("bloom")) window.__grow.push(parseFloat(getComputedStyle(b).getPropertyValue("--bloom-r")) || 0); requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
+    window.__stopSeen = () => { watch.disconnect(); on = false; };
     return true;
   })()`);
+  const seenAfter = async (ms) => { await pause(ms); return page.eval(`(() => { window.__stopSeen(); return window.__seen.map((s) => ({ ...s, grow: window.__grow })); })()`); };
+  const bloomed = (seen, what) => {
+    const lit = seen.find((s) => s.bloom && s.light);
+    assert.ok(lit, what + ": my colour bloomed in it: " + JSON.stringify(seen.slice(0, 4)));
+    assert.ok(/radial-gradient/.test(lit.light), what + ": it spreads round from a point, not a band: " + lit.light);
+    assert.ok(lit.first.every((v, i) => Math.abs(v - lit.inkRgb[i]) <= 3), what + ": in my colour: " + JSON.stringify({ first: lit.first, ink: lit.inkRgb, light: lit.light }));
+    assert.ok(/radial-gradient\(circle(,| at (50% 50%|center))/.test(lit.light), what + ": a round from its middle (the centre is left unsaid): " + lit.light);
+    assert.ok(lit.clip.startsWith("text"), what + ": the colour is in the letters themselves: " + lit.clip);
+    assert.ok(seen.every((s) => !s.twice), what + ": the words are drawn once (no second set of letters over them)");
+    const sideways = lit.moving.filter((k) => /position|translate|transform|left|right|inset/i.test(k));
+    assert.deepEqual(sideways, [], what + ": nothing passes sideways: " + lit.moving);
+    // The colour grows from nothing to the words' ends (measured, frame by frame).
+    const grow = lit.grow, top = Math.max(...grow);
+    assert.ok(grow.length > 4 && grow[0] < lit.reach * 0.5 && top >= lit.reach * 0.95, what + ": the colour grows from the middle to its full reach: " + JSON.stringify({ grow: grow.slice(0, 8).map(Math.round), top, reach: lit.reach }));
+    const upTo = grow.indexOf(top);
+    assert.ok(grow.slice(0, upTo + 1).every((r, i) => i === 0 || r >= grow[i - 1] - 0.01), what + ": it only grows until it is full: " + grow.map(Math.round));
+    assert.ok(seen.every((s) => !s.glyphs && !s.old), what + ": no glyphs, no passing light");
+    // It grows by the words' own width (not the button's): fully grown, its colour just covers both ends.
+    assert.ok(lit.reach * 0.72 >= lit.wide / 2 && lit.reach * 0.72 <= lit.wide / 2 + 6 && lit.reach < lit.box / 2, what + ": as wide as the words: " + JSON.stringify({ reach: lit.reach, wide: lit.wide, box: lit.box }));
+    return lit;
+  };
+  const luma = (css) => { const [r, g, b] = rgba(css).map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const accentInk = () => page.eval(`(() => { const i = document.createElement("i"); i.style.color = "var(--accent-ink)"; document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c; })()`);
+  await watch('[data-theme-choice="dark"]');
   await click(page, '[data-theme-choice="dark"]');
-  await pause(950);
-  const seen = await page.eval(`(() => { window.__stopSeen(); return window.__seen; })()`);
-  const lit = seen.find((s) => s.shine && s.light);
-  assert.ok(lit, "a light passed over it: " + JSON.stringify(seen.slice(0, 4)));
-  assert.ok(lit.light.replace(/\s/g, "").includes(lit.ink.replace(/\s/g, "")), "in my colour: " + JSON.stringify(lit));
-  assert.ok(seen.every((s) => !s.glyphs), "no glyphs over the words");
+  let seen = await seenAfter(1000);
+  const dark = bloomed(seen, "어둡게");
+  // In 어둡게 my colour is lifted so the light letters never dim into the dark, and a faint neon comes with it.
+  assert.ok(luma(dark.ink) > luma(await accentInk()), "어둡게: my colour, lifted to read on dark: " + dark.ink);
+  assert.ok(dark.glow, "어둡게: a faint neon round it");
   assert.ok(seen.every((s) => s.text === "어둡게"), "its words never changed");
-  assert.equal(await page.eval(`document.querySelector('[data-theme-choice="dark"]').classList.contains("shine")`), false, "plain again at once");
+  assert.equal(await page.eval(`document.querySelector('[data-theme-choice="dark"]').classList.contains("bloom")`), false, "plain again at once");
+  // 동작 줄이기: my colour comes and goes in the words, nothing grows or glows.
+  await page.media(true, true);
+  await watch('[data-theme-choice="light"]');
+  await click(page, '[data-theme-choice="light"]');
+  seen = await seenAfter(1000);
+  assert.ok(seen.some((s) => s.still) && seen.every((s) => !s.bloom), "still screens: colour only: " + JSON.stringify(seen.slice(0, 3)));
+  await page.media(false, false);
   await page.key("Escape");
   await page.waitFor(`!document.querySelector(".scrim:not(.closing)")`, 2000);
+  // The whiteboard's modes, where the owner saw the passing light.
+  await createBoard(page, { room: "모드 보드" });
+  await page.waitFor(q("#mode-move"));
+  await watch("#mode-move");
+  await click(page, "#mode-move");
+  seen = await seenAfter(1000);
+  const light = bloomed(seen, "이동");
+  // In 밝게 the letters stay crisp: the colour alone, no halo blurring dark letters.
+  assert.ok(!light.glow, "밝게: no halo round the letters: " + light.moving);
+  assert.ok(seen.every((s) => s.text === "이동"), "the mode's words never changed");
+  await click(page, "#back");
+  await page.waitFor(q("#home-settings"));
   await page.eval(`(() => { window.__app.store.set("rooms", [{ id: "starroomaaaa", kind: "daily-text", name: "별 방", memberId: "m1", at: Date.now(), local: true }]); setTimeout(() => location.reload(), 50); return true; })()`);
   await pause(400);
   await page.waitFor(`window.__app?.booted && document.querySelector('.room-star[data-star="starroomaaaa"]')`);

@@ -1,6 +1,6 @@
 // Light and dark, and the scale that keeps the layout at a 360-wide column.
 
-import { accentColors, nearestPeopleColor, filmImage } from "../core/paint.js";
+import { accentColors, nearestPeopleColor, filmImage, fieldSky } from "../core/paint.js";
 import { zoomReader } from "./zoom-reader.js";
 
 const root = document.documentElement;
@@ -176,11 +176,23 @@ const ACCENT_VARS = ["--accent", "--accent-top", "--accent-bottom", "--accent-2"
 /** The app's own colour, when none is chosen (theme.css --accent). */
 const APP_ACCENT = "#2466dc";
 
+/** The clear glass's own --tint (theme.css :root[data-glass="clear"]). */
+const CLEAR_TINT = "#8c919c";
+
+// The corners' light in 밝게 follows my glass colour and how much of it I keep (색 세기).
+let skyTint = APP_ACCENT;
+let skyAmount = 1;
+function paintSky() {
+  root.style.setProperty("--sky-light", fieldSky(skyTint, skyAmount));
+}
+
 /** null puts the app's own colours back. */
 export function applyAccent(hex) {
   for (const name of ACCENT_VARS) root.style.removeProperty(name);
   if (hex === "clear") root.dataset.glass = "clear";
   else delete root.dataset.glass;
+  skyTint = hex === "clear" ? CLEAR_TINT : (!!hex && /^#[0-9a-f]{6}$/i.test(hex) ? hex : APP_ACCENT);
+  paintSky();
   if (hex === "clear") hex = CLEAR_ACCENT;
   const own = !!hex && /^#[0-9a-f]{6}$/i.test(hex);
   const colors = accentColors((own ? hex : APP_ACCENT).toLowerCase());
@@ -203,7 +215,9 @@ export function tintAmount(value) {
 }
 
 export function applyTintAmount(value) {
-  root.style.setProperty("--tint-amount", String(tintAmount(value)));
+  skyAmount = tintAmount(value);
+  root.style.setProperty("--tint-amount", String(skyAmount));
+  paintSky();
 }
 
 export function applyTextScale(scale) {

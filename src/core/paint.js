@@ -355,6 +355,33 @@ export function accentColors(hex) {
   return { "--accent": hex, "--accent-top": top, "--accent-bottom": bottom, "--accent-2": second, "--accent-ink": ink, "--ring": ink, "--on-accent": onAccent };
 }
 
+/** How light the corners' glass colour is at least in 밝게 (OKLCH lightness). */
+export const SKY_LIGHT = 0.9;
+
+/**
+ * The glass colour at the corners of the colour fields in 밝게 (theme.css --sky; the owner, 6 December, on
+ * 흑백: "왼쪽 위… 글자인 것까지 합쳐지니까 더 지저분해 보임", "다 해결할 수 있는 클래식 버전으로"): my colour
+ * mixed into white as before (38% of it, less with 색 세기), but a light, never a cloud — a dark or grey
+ * colour made a grey cloud behind the titles. Its lightness is raised toward SKY_LIGHT as far as its hue
+ * and colourfulness still fit (a grey reaches it; a vivid red stays a little deeper, still itself).
+ * Anything but a #rrggbb colour is the app's own blue.
+ */
+export function fieldSky(tint, amount = 1) {
+  const hex = /^#[0-9a-f]{6}$/i.test(tint || "") ? tint.toLowerCase() : "#2466dc";
+  const t = 0.38 * Math.max(0, Math.min(1, Number(amount) || 0));
+  const mixed = rgbToHex(hexToRgb(hex).map((v) => v * t + (1 - t)));
+  const { l, c, h } = hexToOklch(mixed);
+  if (l >= SKY_LIGHT) return mixed;
+  if (inGamut(oklchToRgb(SKY_LIGHT, c, h))) return oklchToHex(SKY_LIGHT, c, h);
+  let lo = l, hi = SKY_LIGHT;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (inGamut(oklchToRgb(mid, c, h))) lo = mid;
+    else hi = mid;
+  }
+  return oklchToHex(lo, c, h);
+}
+
 /**
  * 모래 (the owner, 17 November: "색 모래 노이즈 필름", then: "너무 지저분하다… 색유리에 색깔을 모래 같은
  * 느낌으로 조금만", "색 그라데이션 된 부분의 유리 버튼에 색 부분에"): a little sand of my colour for the

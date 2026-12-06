@@ -1,30 +1,39 @@
 // Small motions on what already exists (the owner, 22 November: "애니메이션… 절대로 뭐 바꾸지 말고 시스템을…
 // 그냥 뭔가 좋을 것 같은 '애니메이션'"), in my colour (27 November: "애니메이션도 막 그런 걸로 색이 나와야
-// 되는데 하나도 안 나오고"). Nothing here changes what a control says or does: a light is drawn over the
+// 되는데 하나도 안 나오고"). Nothing here changes what a control says or does: my colour blooms in the
 // words and goes, a number is set at once and only rolls in. With 동작 줄이기 (reduce motion) on, nothing
 // moves but my colour still comes and goes (a fade is not motion).
-// Ideas from the references the owner sent (Kokonut UI, MIT: ai-text-loading's light over words;
-// NumberFlow, MIT: rolling numbers), written anew for this app.
+// Light in this app blooms where it is, as it does on film (halation), and glows like neon; it never sweeps
+// across like a loading bar (the owner, 6 December: "택스트 옆으로 빛나는거 빼줘").
+// Ideas from the references the owner sent (NumberFlow, MIT: rolling numbers), written anew for this app.
 
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * A chosen mode's name: a light in my colour passes over it once, left to right (under a second).
- * The words never change shape (the owner, 27 November: "글자가 잠시 이상하게 됨" of the scramble that was
- * here); the light is drawn over them and goes. Still screens: my colour fades in and out instead.
+ * A chosen mode's name: my colour spreads through its letters from the middle, with a faint neon round
+ * them, and settles back into the plain words (under a second). Nothing passes across it (the owner, 6
+ * December: "택스트 옆으로 빛나는거 빼줘… 그 퍼지는 텍스트 색깔을 예쁘게"), and the words never change shape
+ * (27 November: "글자가 잠시 이상하게 됨" of a scramble that was here). Still screens: my colour comes and goes.
  */
-export function shineLabel(el, ms = 700) {
+export function bloomLabel(el, ms = 850) {
   if (!el) return;
   const text = el.textContent;
   if (!text || el.children.length) return; // icons only, or a label with parts: leave it be
-  clearTimeout(el._shine);
-  el.classList.remove("shine", "shine-still");
-  el.dataset.shine = text;
+  clearTimeout(el._bloom);
+  el.classList.remove("bloom", "bloom-still");
   void el.offsetWidth;
-  el.classList.add(still() ? "shine-still" : "shine");
-  el._shine = setTimeout(() => {
-    el.classList.remove("shine", "shine-still");
-    delete el.dataset.shine;
+  // The letters' own colour, which the bloom spreads over and gives back to, and how far it must reach
+  // from the middle to colour both ends of these words.
+  el.style.setProperty("--bloom-from", getComputedStyle(el).color);
+  const words = document.createRange();
+  words.selectNodeContents(el);
+  const wide = words.getBoundingClientRect().width || el.clientWidth;
+  el.style.setProperty("--bloom-reach", Math.round(wide * 0.72 + 4) + "px");
+  el.classList.add(still() ? "bloom-still" : "bloom");
+  el._bloom = setTimeout(() => {
+    el.classList.remove("bloom", "bloom-still");
+    el.style.removeProperty("--bloom-from");
+    el.style.removeProperty("--bloom-reach");
   }, ms + 40);
 }
 
@@ -37,7 +46,7 @@ export function rollTo(el, text) {
   el.classList.add("rolling");
   // Rolled in, the class goes: left on, the roll ran again whenever the number was put back in the page
   // (the animation strip drawn anew a moment later; the owner, 5 December: "두번이나 반복"). A timer, as
-  // for shineLabel: an animationcancel from the roll just replaced would take the new one away.
+  // for bloomLabel: an animationcancel from the roll just replaced would take the new one away.
   clearTimeout(el._roll);
   el._roll = setTimeout(() => el.classList.remove("rolling"), 650);
 }

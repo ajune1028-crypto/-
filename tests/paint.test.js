@@ -176,6 +176,42 @@ test("an accent of your own: text on it reads, and its icons show on both papers
   assert.equal(accentColors("#ffe14d")["--on-accent"], "#111216", "dark text on a light yellow");
 });
 
+// The owner, 6 December, on 흑백 in 밝게: "왼쪽 위… 글자인 것까지 합쳐지니까 더 지저분해 보임", "양 끝부분의
+// 지정색이 검정색으로 할 때 보이듯… 지저분해 보여", "다 해결할 수 있는 클래식 버전으로". The corners keep my
+// glass colour, as light from the corner: never a grey or dark cloud behind the titles.
+test("the corners' glass colour in 밝게 is a light: as light as it can be (L 0.9) while it stays itself, never a grey cloud", async () => {
+  const { fieldSky, hexToOklch, SKY_LIGHT } = await import("../src/core/paint.js");
+  // What the corners were: my colour mixed into white, 38% of it (theme.css), so a dark colour made a grey cloud.
+  const before = (hex, amount = 1) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.38 * amount + 255 * (1 - 0.38 * amount)).toString(16).padStart(2, "0")).join("");
+  assert.equal(SKY_LIGHT, 0.9);
+  // 흑백 and 투명: a grey (L 0.77) became a silver light.
+  assert.ok(hexToOklch(before("#3a3d46")).l < 0.8, "it was a grey cloud");
+  for (const grey of ["#3a3d46", "#8c919c", "#000000"]) {
+    const g = hexToOklch(fieldSky(grey));
+    assert.ok(g.l >= SKY_LIGHT - 0.005 && g.c < 0.02, `${grey} is a silver light: ` + JSON.stringify(g));
+  }
+  // Every glass colour: lighter than it was, still itself (the same hue, no less colour), and either as light
+  // as SKY_LIGHT or as light as that colour can be on a screen (one of red, green, blue at full).
+  for (const hex of ["#d93a3a", "#e0701f", "#d4a514", "#2e9a4f", "#2466dc", "#3346b8", "#7a4ad8", "#8a5a36", "#e05298", "#123456"]) {
+    const was = hexToOklch(before(hex));
+    const sky = fieldSky(hex);
+    const now = hexToOklch(sky);
+    assert.ok(now.l >= was.l - 0.002, `${hex}: never darker (${was.l.toFixed(3)} → ${now.l.toFixed(3)})`);
+    assert.ok(now.l >= SKY_LIGHT - 0.005 || /ff/.test(sky.slice(1, 3) + "," + sky.slice(3, 5) + "," + sky.slice(5)), `${hex}: as light as it can be (${sky}, L ${now.l.toFixed(3)})`);
+    assert.ok(now.c >= was.c * 0.95 - 0.002, `${hex}: its colour kept (${was.c.toFixed(3)} → ${now.c.toFixed(3)})`);
+    if (was.c > 0.02) assert.ok(Math.abs(((now.h - was.h + 540) % 360) - 180) < 4, `${hex}: its hue kept (${was.h.toFixed(1)} → ${now.h.toFixed(1)})`);
+  }
+  // Already light enough: exactly as before.
+  assert.equal(fieldSky("#a0f0ff"), before("#a0f0ff"));
+  // 색 세기 takes the colour out: none at all is white, and less is never darker.
+  assert.equal(fieldSky("#3a3d46", 0), "#ffffff");
+  assert.ok(hexToOklch(fieldSky("#3a3d46", 0.5)).l >= SKY_LIGHT - 0.005);
+  assert.equal(fieldSky("#2466dc", 1.7), fieldSky("#2466dc", 1), "no more than all of it");
+  // Nothing chosen (or nonsense): the app's own blue.
+  assert.equal(fieldSky(null), fieldSky("#2466dc"));
+  assert.equal(fieldSky("red"), fieldSky("#2466dc"));
+});
+
 test("my people colour is the one nearest my glass colour, among those nobody has; grey has no preference", async () => {
   const { nearestPeopleColor } = await import("../src/core/paint.js");
   const index = (key) => PALETTE.findIndex((p) => p.key === key);
