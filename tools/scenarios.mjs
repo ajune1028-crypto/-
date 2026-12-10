@@ -4352,7 +4352,7 @@ async function songThenBoard(page, fixtures) {
 const cardBox = (page, n = 0) => page.eval(`(() => { const c = [...document.querySelectorAll(".card.song")].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)[${n}]; const r = c.getBoundingClientRect(); return { id: c.dataset.id, x: r.left, y: r.top, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; })()`);
 
 // The owner (22 November): "화이트보드에서는 원본 음을 볼 수가 없어. 피아노 음으로 변절된 거밖에".
-scenario("whiteboard 원본: a song card's menu says how it sounds and turns it to 원본 (the card shows the recording itself), 같이 (the notes over it), 피아노 (the notes)", async ({ open, out, fixtures }) => {
+scenario("whiteboard 원본: a song card's menu says how it sounds and turns it to 원본 (the card shows the recording itself), 둘 다 (the notes over it), 피아노 (the notes)", async ({ open, out, fixtures }) => {
   const page = await open();
   const boardId = await createBoard(page, { room: "원본 보드" });
   await click(page, "#back");

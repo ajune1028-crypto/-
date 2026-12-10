@@ -1,6 +1,7 @@
 // The owner's every-word table: each message they sent, one row each, with the
 // state it is in now (⬜ not done, 🐞 bug left, 🟠 part, 🟡 built but not seen on
-// screen, ✅ a scenario runs it). The table stays out of git because the
+// screen, ✅ a scenario runs it; "-" is no feature, "=" says the same as another
+// row and is not counted twice). The table stays out of git because the
 // repository is public (docs/superpowers/source/ is ignored), so it lives only
 // in the container that made it.
 //
@@ -51,12 +52,14 @@ export function parseRows(text) {
       const i = head.findIndex((h) => h.startsWith(name));
       return i >= 0 ? cells[i] ?? "" : null;
     };
+    const state = cell("상태") ?? "";
     rows.push({
       id: cells[0],
       section,
       date: cell("날짜") ?? "",
       text: plain(cell("하신 말") ?? cells[1]),
-      status: stateOf(cell("상태") ?? ""),
+      status: stateOf(state),
+      same: state.trim().startsWith("="),
       note: plain(cell("근거") ?? ""),
     });
   }
@@ -76,17 +79,24 @@ export function pick(rows, words) {
   return [...hit.filter((r) => r.id.startsWith("G")), ...hit.filter((r) => !r.id.startsWith("G"))];
 }
 
-function lastRead(rows) {
+// The row with the highest number among the ids that start with this letter.
+function lastOf(rows, letter) {
   let best = null;
   let n = -1;
+  const re = new RegExp(`^${letter}(\\d+)`);
   for (const r of rows) {
-    const m = /^M(\d+)/.exec(r.id);
+    const m = re.exec(r.id);
     if (m && +m[1] >= n) { n = +m[1]; best = r.id; }
   }
   return best;
 }
 
-export function reminder(rows, path = TABLE, total = null) {
+// Where the old message list ends, as the table says it ("옛 목록 끝 M232").
+export function endOf(text = "") {
+  return /옛 목록 끝 (M\d+)/.exec(text)?.[1] ?? null;
+}
+
+export function reminder(rows, path = TABLE, end = null) {
   if (!rows) {
     return [
       `[하신 말 표] 이 컨테이너에 없어요: ${path} (공개 저장소라 올리지 않는 파일).`,
@@ -95,17 +105,25 @@ export function reminder(rows, path = TABLE, total = null) {
   }
   const c = counts(rows);
   const tally = MARKS.map((m) => `${NAMES[m]} ${c[m]}`).join(" · ");
-  const read = lastRead(rows);
+  const same = rows.filter((r) => r.same).length;
+  const read = lastOf(rows, "M");
+  const work = lastOf(rows, "W");
   return [
     `[하신 말 표] ${path}: 주인의 원문을 한 줄씩, 지금 상태와 함께.`,
-    `${tally}${read ? ` · 읽은 데까지 ${read}${total ? ` / M${total}` : ""}` : ""}`,
+    [
+      tally,
+      same ? `같은 말 ${same}` : "",
+      read ? `읽은 데까지 ${read}${end ? ` / ${end}` : ""}` : "",
+      work ? `작업 중 메시지 ${work}까지` : "",
+    ].filter(Boolean).join(" · "),
     "무엇이든 손대기 전에 `node tools/rows.mjs <낱말>`로 그 부분의 줄을 먼저 보고, 끝나면 그 줄의 상태를 고친다. 안 한 것 전부: `node tools/rows.mjs --open`",
   ].join("\n");
 }
 
-const lineOf = (r) => {
+export const lineOf = (r) => {
   const tag = r.section.split(/[.\s]/)[0];
-  return `[${tag}] ${r.id} ${r.status ?? "-"} ${r.date ? `${r.date} ` : ""}${r.text}${r.note ? ` — ${r.note}` : ""}`;
+  const state = r.same ? "=" : r.status ?? "-";
+  return `[${tag}] ${r.id} ${state} ${r.date ? `${r.date} ` : ""}${r.text}${r.note ? ` — ${r.note}` : ""}`;
 };
 
 function main(argv) {
@@ -114,7 +132,7 @@ function main(argv) {
   const rows = text ? parseRows(text) : null;
   const words = argv.filter((a) => !a.startsWith("--"));
   if (argv.includes("--hook") || argv.length === 0) {
-    console.log(reminder(rows, TABLE, text && /메시지 (\d+)개/.exec(text)?.[1]));
+    console.log(reminder(rows, TABLE, text && endOf(text)));
     return;
   }
   if (!rows) { console.log(reminder(null)); return; }
