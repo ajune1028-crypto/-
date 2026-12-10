@@ -1,6 +1,6 @@
 // Home: two halves side by side. 일상 on the left, 창작 on the right.
 
-import { h, icon, iconButton, mount, inputRow, openSheet, formBox, toast, toggle } from "./dom.js";
+import { h, icon, iconButton, mountKeeping, inputRow, openSheet, formBox, toast, toggle } from "./dom.js";
 import { openHouseArc, closeHouseArc } from "./house-arc.js";
 import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory } from "./room-actions.js";
 import { displaySettings, diagnostics } from "./room-shell.js";
@@ -1043,10 +1043,11 @@ export function showHome(app) {
         : serverKind === "firebase" ? "서버에 연결하지 못해서 방을 이 기기에만 만들었어요. 인터넷을 확인해 주세요"
         : "아직 서버가 없어서 방은 이 기기에만 있어요")
       : app.store.available ? null : "이 기기에는 방 목록이 저장되지 않아요";
-    // A window that is out (설정 while 방 보기 changes) stays out while home draws itself again behind it.
-    const sheetsOut = [...root.querySelectorAll(":scope > .scrim:not(.closing)")];
+    // A window that is out (설정 while 방 보기 changes, 햇살) stays where it is while home draws itself again behind
+    // it: never lifted off, so it keeps its scroll and does not slide in again.
+    const out = [...(panelCtl?.isOpen() ? panelCtl.nodes : []), ...root.querySelectorAll(":scope > .scrim:not(.closing)")];
     // The notice takes its own row above the halves, so it never lies over a button.
-    mount(root,
+    mountKeeping(root, out,
       notice && h("div", { class: "notice", id: "notice", role: "status", text: notice }),
       h("div", { class: "home-wrap" + (getSettings(app.store).reference ? "" : " one-row") },
         h("div", { class: "home", id: "home", style: splitStyle(getSettings(app.store).homeSplit) },
@@ -1066,9 +1067,6 @@ export function showHome(app) {
           h("button", { class: "pill rec-pill", id: "home-record", type: "button", "aria-label": "녹음 (모아 두고 방으로 보내기)", onclick: () => openRef({ tab: "sounds" }) },
             h("span", { class: "dot-rec", "aria-hidden": "true" }), "녹음", refSounds(app.store).length > 0 && h("span", { class: "rec-count", text: String(refSounds(app.store).length) })),
           h("button", { class: "pill", id: "by-code", type: "button", text: "코드로 들어가기", onclick: openCode }))));
-    // 찾기와 집 stays open while home draws itself again behind it.
-    if (panelCtl?.isOpen()) root.append(...panelCtl.nodes);
-    root.append(...sheetsOut);
   }
 
   /** How wide 일상 is against 창작 (a share of the width, 0.5 = halves). */
@@ -1414,8 +1412,7 @@ export function showHome(app) {
       main.append(
         // 나의 고유 코드 first (the owner: "설정에서 잘 보이게").
         myCodeSection(app, root, (title, build) => sheet(title, build), { onChange: codeChanged }),
-        displaySettings(app, { withColors: false, part: "look" }),
-        h("div", { class: "form" }, roomView),
+        displaySettings(app, { withColors: false, part: "look", aboveSize: roomView }),
         h("div", { class: "settings-links" },
           link("feel", "색 세기 · 효과음 · 진동"),
           link("find", "찾기 · 햇살 · 비서"),

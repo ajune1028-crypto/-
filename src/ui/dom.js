@@ -220,6 +220,18 @@ export function mount(root, ...nodes) {
   root.replaceChildren(...nodes.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false));
 }
 
+/**
+ * mount, but the nodes in `keep` (a window that is out) stay where they are and are never lifted off the page:
+ * a node taken off and put back is back at its top and plays its entrance again (the owner, 10 December: "보드모드는
+ * 그거 설정하면 설정창 위로 가는게 있는데 그거 정상화"). What is drawn anew goes in front of them.
+ */
+export function mountKeeping(root, keep, ...nodes) {
+  const kept = new Set(keep.filter(Boolean));
+  for (const child of [...root.childNodes]) if (!kept.has(child)) child.remove();
+  root.prepend(...nodes.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false));
+  for (const n of kept) if (n.parentNode !== root) root.append(n);
+}
+
 /** A labelled input. */
 export function inputRow(id, label, attrs = {}) {
   const input = h("input", { class: "input", id, type: "text", autocomplete: "off", ...attrs });

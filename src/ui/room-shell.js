@@ -27,7 +27,11 @@ import { memberColor, personColor, PALETTE } from "../core/paint.js";
 import { memberOps, makeVerifier, validPin } from "../core/room.js";
 
 /** Theme, and optionally the two colour switches. Shared by home and room settings. */
-export function displaySettings(app, { withColors, part = "all" }) {
+/**
+ * The look and feel rows. `aboveSize` is a row of the caller's own put right above 글자 크기 (home's 방 보기,
+ * the owner, 10 December: "방 보기모드그거 바꾸는거를 글자크기 위에다가").
+ */
+export function displaySettings(app, { withColors, part = "all", aboveSize = null }) {
   const settings = getSettings(app.store);
   const change = (key, value) => {
     setSetting(app.store, key, value);
@@ -66,6 +70,7 @@ export function displaySettings(app, { withColors, part = "all" }) {
     look && h("div", { class: "row" }, h("span", { class: "label", text: "글라스 색 (밝게·어둡게 모두 같은 색)" }), accents),
     feel && h("div", { class: "row" }, h("span", { class: "label", text: "색 세기 (줄이면 밝게는 흰색, 어둡게는 검정이 늘어요)" }),
       h("div", { class: "tint-amount-row" }, slider, amountText, back)),
+    look && aboveSize,
     look && h("div", { class: "row" }, h("span", { class: "label", text: "글자 크기" }),
       segmented(TEXT_SIZES.map(([v, name]) => [String(v), name, "text-" + String(v).replace(".", "-")]), String(settings.textScale || 1), (v) => change("textScale", Number(v)), "textSize")),
     part === "all" && toggle("set-reference", "비서 (나만 보는 메모·녹음, 내 방들 잇기)", settings.reference, (on) => change("reference", on)),

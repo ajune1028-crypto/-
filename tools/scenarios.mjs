@@ -11369,3 +11369,43 @@ scenario("home planet never stays behind: a room held while another finger scrol
     await page.close?.();
   }
 });
+
+scenario("home settings: 방 보기 sits right above 글자 크기, and choosing 보드 leaves the settings window where it was - not lifted off, not back at its top, not sliding in again", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 700 });
+  await page.eval(`(() => { const now = Date.now(); const rooms = [];
+    for (let i = 0; i < 6; i++) rooms.push({ id: "board" + String.fromCharCode(97 + i).repeat(7), kind: i % 3 ? "creative-song" : "daily-text", name: "방 " + (i + 1), memberId: "m1", at: now - 1000 * (i + 1), local: true });
+    window.__app.store.set("rooms", rooms); setTimeout(() => location.reload(), 50); return true; })()`);
+  await pause(400);
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".room-cell").length === 6`);
+  await click(page, "#home-settings");
+  await pause(500);
+  // The order (the owner, 10 December: "방 보기모드그거 바꾸는거를 글자크기 위에다가 있게하고").
+  const order = await page.eval(`(() => { const row = document.getElementById("room-view-board").closest(".row");
+    const next = row.nextElementSibling; return next ? next.querySelector(".label")?.textContent : null; })()`);
+  if (order !== "글자 크기") throw new Error("방 보기 is not right above 글자 크기, the row after it is " + order);
+  // Watch the window: it must never leave the page while home draws itself again behind it.
+  await page.eval(`(() => { window.__lifted = 0; const scrim = document.querySelector(".scrim:not(.closing)");
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.removedNodes) if (n === scrim) window.__lifted++; }).observe(scrim.parentNode, { childList: true });
+    document.getElementById("room-view-board").scrollIntoView({ block: "center" }); return true; })()`);
+  await pause(300);
+  const where = () => page.eval(`(() => { const p = document.querySelector(".scrim:not(.closing) > .panel"); const b = document.getElementById("room-view-board").getBoundingClientRect();
+    const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return { top: Math.round(p.scrollTop), button: Math.round(b.top), onTop: !!hit && !!hit.closest(".panel"), lifted: window.__lifted,
+      moving: p.getAnimations().length + p.parentNode.getAnimations().length }; })()`);
+  const before = await where();
+  if (before.top < 40) throw new Error("the settings window did not scroll down to 방 보기: " + JSON.stringify(before));
+  for (const [id, check] of [["room-view-board", `!!document.querySelector(".home-board")`], ["room-view-list", `!document.querySelector(".home-board")`]]) {
+    await click(page, "#" + id);
+    await page.waitFor(check, 3000);
+    for (const wait of [40, 700]) {
+      await pause(wait);
+      const now = await where();
+      if (now.lifted) throw new Error(id + ": the settings window was lifted off the page " + now.lifted + " time(s)");
+      if (Math.abs(now.top - before.top) > 2) throw new Error(id + ": the settings window scrolled from " + before.top + " to " + now.top);
+      if (Math.abs(now.button - before.button) > 4) throw new Error(id + ": 보드 moved on screen from " + before.button + " to " + now.button);
+      if (!now.onTop) throw new Error(id + ": something lies over the settings window");
+      if (wait === 40 && now.moving) throw new Error(id + ": the settings window slides in again");
+    }
+  }
+  await page.shot(out("home-settings-board-stays.png"));
+});
