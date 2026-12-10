@@ -139,3 +139,69 @@ export function fileOps(clock, { type, data, by, name }) {
   if (name) ops[0].name = String(name).slice(0, 80);
   return { ops, id: ops[0].id };
 }
+
+/** How long a file on its way may go without a new part before it is said to have stopped coming. */
+export const STALL_MS = 20000;
+
+/**
+ * Tells a file still coming from one that stopped coming (the one who put it in closed the page halfway,
+ * or is away): its progress unchanged for `ms`. A page cannot know how long it had stopped before it
+ * looked, so a file is "coming" for the first `ms` it is watched. The time is given (`now`, in ms).
+ */
+export class Stalls {
+  constructor(ms = STALL_MS) {
+    this.ms = ms;
+    this.seen = new Map(); // key → { progress, since }
+  }
+
+  /** "coming" or "stalled" for a file part of the way there; null when it is whole or not begun. */
+  look(key, progress, now) {
+    if (!(progress > 0) || progress >= 1) {
+      this.seen.delete(key);
+      return null;
+    }
+    const last = this.seen.get(key);
+    if (!last || last.progress !== progress) {
+      this.seen.set(key, { progress, since: now });
+      return "coming";
+    }
+    return now - last.since >= this.ms ? "stalled" : "coming";
+  }
+
+  /**
+   * The earliest time after `now` one being watched turns stalled (to look again then), or null. One that
+   * has already turned is not asked for again, so a page waiting on it never spins.
+   */
+  nextAt(now) {
+    let at = null;
+    for (const { since } of this.seen.values()) {
+      const turns = since + this.ms;
+      if (turns > now && (at === null || turns < at)) at = turns;
+    }
+    return at;
+  }
+}
+
+/**
+ * How a sound's original stands for a screen that does not have it (asked only then), the same in the
+ * song room and on the whiteboard: on its way (`p` of it in the room, 0 for one just put in whose first
+ * part has not come yet), stopped on its way (`stalled`: nothing new for a while, so its sender's page
+ * was closed halfway), or never come (`none`); null once all of it is in the room. `mine`: I put it in.
+ * sound: { blob, by, at }; progress: the room's share of it (0..1); wake(at): when the answer may change by itself.
+ */
+export function arrival({ blob, by, at }, { progress, stalls, me, now, wake = () => {} }) {
+  if (!blob || progress >= 1) return null;
+  const mine = by === me;
+  if (progress > 0) {
+    const stalled = stalls.look(blob, progress, now) === "stalled";
+    const next = stalls.nextAt(now);
+    if (next !== null) wake(next);
+    return { p: progress, stalled, mine };
+  }
+  const since = Number(at) || 0;
+  if (now - since < stalls.ms) {
+    wake(since + stalls.ms);
+    return { p: 0, stalled: false, mine };
+  }
+  return { p: 0, none: true, mine };
+}

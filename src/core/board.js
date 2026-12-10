@@ -309,7 +309,7 @@ export class BoardDoc {
   item(id) {
     const it = this.byId.get(id);
     if (!it) return null;
-    const out = { id: it.id, kind: it.kind, data: it.kind === "song" ? playsSung(it.data) : it.data, by: it.by, rm: it.rm, removed: it.rm % 2 === 1 };
+    const out = { id: it.id, kind: it.kind, data: it.kind === "song" ? playsSung(it.data) : it.data, by: it.by, at: it.at, rm: it.rm, removed: it.rm % 2 === 1 };
     for (const [k, { v }] of it.fields) out[k] = v;
     return out;
   }

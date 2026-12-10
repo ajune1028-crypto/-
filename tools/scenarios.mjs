@@ -2518,7 +2518,7 @@ const wavMs = (file) => {
 const lostSound = (page, { name, ms }) => page.eval(`(() => {
   const s = window.__app.session, song = s.doc("song");
   s.clock.atLeast(song.maxN);
-  const src = { t: "src", id: s.clock.next(), dur: ${Math.round(ms)}, peaks: "", by: s.memberId, at: Date.now(), notes: [], blob: "blost" + Math.random().toString(36).slice(2, 10), name: ${JSON.stringify(name)} };
+  const src = { t: "src", id: s.clock.next(), dur: ${Math.round(ms)}, peaks: "", by: s.memberId, at: Date.now() - 86400000, notes: [], blob: "blost" + Math.random().toString(36).slice(2, 10), name: ${JSON.stringify(name)} };
   const clip = { t: "clip", id: s.clock.next(), src: src.id, row: 0, start: 0, offset: 0, length: ${Math.round(ms)}, by: s.memberId, at: Date.now() };
   s.commit("song", [src, clip]);
   return { src: src.id, blob: src.blob, clip: clip.id };
@@ -2580,6 +2580,111 @@ scenario("song: the same file put in again gives a lost sound its original (no s
   assert.equal(await a.eval(`window.__app.blobs.get(${JSON.stringify(lost.blob)}).then((k) => !!k)`), true, "kept here under its key");
   await a.waitFor(`!!window.__app.session.doc("files").named(${JSON.stringify(lost.blob)})`, 15000);
   await importSound(a, fixtures.doremi, 2);
+});
+
+// The same for a whiteboard song card (plan 12월 6일 9.2: "사진·녹음은 한 길"): the trial's whiteboard 'ㄹ'
+// has a card put in before originals went up with the board, so its sound is nowhere but the owner's files.
+scenario("whiteboard: the same file put in again gives a lost song card its original (no second card); once it has one, the same file is a card of its own", async ({ open, fixtures }) => {
+  const a = await open({ dev: "a" });
+  await createBoard(a, { room: "다시 넣는 보드" });
+  const board = `window.__app.session.doc("board")`;
+  const blob = await a.eval(`(() => {
+    const s = window.__app.session, board = s.doc("board");
+    s.clock.atLeast(board.maxN);
+    const blob = "blost" + Math.random().toString(36).slice(2, 10);
+    s.commit("board", [{ t: "item", id: s.clock.next(), kind: "song", x: 0, y: 0, by: s.memberId, at: Date.now() - 86400000,
+      data: { dur: ${Math.round(wavMs(fixtures.doremi))}, peaks: "", notes: [], name: "doremi.wav", blob } }]);
+    return blob;
+  })()`);
+  await a.waitFor(`document.querySelectorAll(".card.song").length === 1`);
+  // Its menu in 원본 says what is heard and why (the song room's clip says the same), only there.
+  await click(a, ".card.song");
+  await a.waitFor(q("#card-sound"));
+  await click(a, "#card-sound");
+  await click(a, "#card-sound");
+  await a.waitFor(`${q("#card-sound")}?.textContent === "원본"`);
+  await a.waitFor(`${q("#card-menu #card-arrival")}?.textContent === "피아노로 들려요 · 원본이 이 방에 없어요"`, 5000);
+  assert.ok(!(await a.eval(q(".card.song .clip-note, .card.song #card-arrival"))), "nothing more on the card itself");
+  await a.key("Escape");
+  await click(a, "#mode-song");
+  await a.setFiles("#board-file", [fixtures.doremi]);
+  await a.waitFor(toastSays("원본이 들어왔어요"), 20000);
+  assert.equal(await a.eval(`${board}.items().length`), 1, "no second card");
+  await click(a, ".card.song");
+  await a.waitFor(`${q("#card-menu #card-play")} && !${q("#card-arrival")}`, 5000);
+  assert.equal(await a.eval(`window.__app.blobs.get(${JSON.stringify(blob)}).then((k) => !!k)`), true, "kept here under its key");
+  await a.waitFor(`${board}.items().length === 1 && window.__app.session.doc("files").namedProgress(${JSON.stringify(blob)}) === 1`, 15000);
+  await a.setFiles("#board-file", [fixtures.doremi]);
+  await a.waitFor(`${board}.items().length === 2`, 20000);
+});
+
+// A recording whose original went up only part of the way (the page that put it in was closed halfway and kept
+// nothing, as the Claude app may): never "받는 중" for ever. After a while without a new part every screen says
+// it stopped; the one who put it in is also told how to finish it, and the same file put in again sends only
+// the parts still missing, so everyone hears the original (the owner: "그냥 그 방에 이게 파일이 올라가고").
+scenario("song 원본 that stopped coming: 'n%에서 멈췄어요' on every screen instead of 받는 중 for ever; the one who put it in is told to put the same file in again, which sends only the missing parts", async ({ open, fixtures }) => {
+  const a = await open({ dev: "a" });
+  const id = await createSongRoom(a, { room: "멈춘 원본 방" });
+  await a.eval(`(() => { window.__app.stallMs = 700; window.__app.blobs.get = async () => null; return true; })()`);
+  const data = readFileSync(fixtures.doremi).toString("base64");
+  const cut = await a.eval(`(() => {
+    const s = window.__app.session, song = s.doc("song");
+    s.clock.atLeast(song.maxN);
+    const blob = "bcut" + Math.random().toString(36).slice(2, 10);
+    const src = { t: "src", id: s.clock.next(), dur: ${Math.round(wavMs(fixtures.doremi))}, peaks: "", by: s.memberId, at: Date.now(), notes: [], blob, name: "doremi.wav" };
+    const clip = { t: "clip", id: s.clock.next(), src: src.id, row: 0, start: 0, offset: 0, length: src.dur, by: s.memberId, at: Date.now() };
+    s.commit("song", [src, clip]);
+    const data = ${JSON.stringify(data)}, size = 40000, n = Math.ceil(data.length / size), parts = [];
+    for (let i = 0; i < n; i++) { const id = s.clock.next(); parts.push({ t: "fpart", id, f: i === 0 ? id : parts[0].id, i, n, type: "audio/wav", data: data.slice(i * size, (i + 1) * size), by: s.memberId }); }
+    parts[0].name = blob;
+    const half = Math.ceil(n / 2);
+    s.commit("files", parts.slice(0, half));
+    return { blob, n, half, pct: Math.round((half / n) * 100) };
+  })()`);
+  assert.ok(cut.n >= 3, "the file goes in several parts: " + cut.n);
+  await click(a, "#mode-original");
+  const note = q(".clip[data-id] .clip-note");
+  await a.waitFor(`${note}?.textContent === "원본 받는 중 ${cut.pct}%"`, 5000);
+  await a.waitFor(`${note}?.textContent === "원본이 ${cut.pct}%에서 멈췄어요 · 같은 파일을 다시 넣으면 이어져요"`, 5000);
+  // A friend: the same, without the part only the one who put it in can do.
+  const b = await open({ dev: "b" });
+  await b.goto(await localLink(a, "b", id));
+  await b.waitFor("window.__app && window.__app.booted");
+  await b.eval(`(() => { window.__app.stallMs = 700; return true; })()`);
+  await joinNew(b, { name: "나래" });
+  await b.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
+  await click(b, "#mode-original");
+  await b.waitFor(`${note}?.textContent === "원본 받는 중 ${cut.pct}%"`, 5000);
+  await b.waitFor(`${note}?.textContent === "원본이 ${cut.pct}%에서 멈췄어요"`, 5000);
+  // The same file put in again: no second clip, only the missing parts go, and it is whole for both.
+  await a.setFiles("#song-file", [fixtures.doremi]);
+  await a.waitFor(toastSays("원본이 들어왔어요"), 20000);
+  await a.waitFor(`window.__app.session.doc("files").namedProgress(${JSON.stringify(cut.blob)}) === 1`, 15000);
+  assert.equal(await a.eval(`document.querySelectorAll(".clip[data-id]").length`), 1, "no second clip");
+  assert.equal(await a.eval(`window.__app.session.doc("files").names.get(${JSON.stringify(cut.blob)}).length`), 1, "the same file finished, not a second one");
+  await a.waitFor(`!${note}`, 10000);
+  await b.waitFor(`!${note}`, 15000);
+});
+
+// The owner (10 December): "음이 이방에서 올린사람만 볼 수 있는 그문제". A friend looking the moment a
+// recording is put in must never read "원본이 이 방에 없어요" while its first part is still on the way.
+scenario("song: a friend sees a recording just put in as 원본 받는 중 while its first part is on the way, never '원본이 이 방에 없어요', and then hears it", async ({ open, fixtures }) => {
+  const a = await open({ dev: "a" });
+  const id = await createSongRoom(a, { room: "막 넣은 방" });
+  const b = await open({ dev: "b" });
+  await b.goto(await localLink(a, "b", id));
+  await b.waitFor("window.__app && window.__app.booted");
+  await joinNew(b, { name: "나래" });
+  await click(b, "#mode-original");
+  // The putter's store takes the song at once but its files only when let (a slow network).
+  await a.eval(`(() => { const s = window.__app.session, real = s.channel.append.bind(s.channel); window.__real = real; window.__held = []; s.channel.append = (doc, ops) => doc === "files" ? new Promise((ok, no) => window.__held.push(() => real(doc, ops).then(ok, no))) : real(doc, ops); return true; })()`);
+  await importSound(a, fixtures.doremi);
+  const note = q(".clip[data-id] .clip-note");
+  await b.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`, 10000);
+  await b.waitFor(`${note}?.textContent === "원본 받는 중 0%"`, 5000);
+  assert.equal(await b.eval(`${note}?.textContent`), "원본 받는 중 0%", "not said to be missing");
+  await a.eval(`(() => { window.__app.session.channel.append = window.__real; for (const go of window.__held.splice(0)) go(); return true; })()`);
+  await b.waitFor(`!${note}`, 20000);
 });
 
 scenario("song: whoever puts a recording in sees how much of its original the room has taken, and is told when all of it is there", async ({ open, fixtures }) => {
@@ -9592,6 +9697,239 @@ scenario("home 꾹 as one flow: the line held wakes a glass knob at the finger t
   const put = await spot("flowbbbbbbbb");
   assert.ok(put.y > from.y, "it stands lower now: " + JSON.stringify({ from, put }));
   assert.equal((await spot("flowaaaaaaaa")).y, a.y, "the first stays");
+});
+
+/** Home with `n` rooms of 일상 made on this device (방 1, 방 2…), in 보드 when asked; `setup` (code, with `s` the store and `rooms`) runs before it opens again. */
+async function homeWith(page, n, { board = false, setup = "" } = {}) {
+  await page.eval(`(async () => { const now = Date.now(); const s = window.__app.store;
+    const rooms = [];
+    for (let i = 0; i < ${n}; i++) rooms.push({ id: ("home" + i + "zzzzzzzzzz").slice(0, 12), kind: "daily-text", name: "방 " + (i + 1), memberId: "m1", at: now - i * 1000, local: true });
+    s.set("rooms", rooms);
+    ${board ? `s.set("settings", { ...(s.get("settings", {}) || {}), roomView: "board" });` : ""}
+    ${setup}
+    setTimeout(() => location.reload(), 50); return true; })()`);
+  await pause(500);
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".half.daily .room-cell").length === ${n}`);
+}
+/** A room's cell on home as it stands (once it has glided there): its spot and where it is on the screen. */
+async function homeSpot(page, id) {
+  await page.waitFor(`!document.querySelector('.room-cell[data-room="${id}"]')?.getAnimations().length`, 1500);
+  return page.eval(`(() => { const c = document.querySelector('.room-cell[data-room="${id}"]'); const r = c.getBoundingClientRect(); return { id: ${JSON.stringify(id)}, x: +c.dataset.x, y: +c.dataset.y, w: +c.dataset.w, h: +c.dataset.h, look: c.dataset.look, cx: r.left + r.width / 2, cy: r.top + r.height / 2, l: r.left, t: r.top, r: r.right, b: r.bottom }; })()`);
+}
+const DAILY_SCROLL = `document.querySelector(".half.daily .half-scroll")`;
+
+// The owner (5 December, the trial in the Claude app on an Android phone): "줌하면. 이렇게 되는데 이것도
+// 막아주공... 어플에서는". Rooms said no to the browser's zoom (3 and 5 December); home was the one screen
+// left where two fingers zoomed the page as a web page. A room held there must still lift and be carried.
+scenario("browser zoom never on home: two fingers spread on a room, the list, a title or the foot leave home at its own size; a room held still is carried and put as ever; in the trial's frame too", async ({ open }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await homeWith(page, 14, { board: true });
+  const centre = (sel) => page.eval(`(() => { const r = ${q(sel)}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  for (const sel of [".half.daily .room-cell", ".half.creative .half-scroll", ".half.daily .half-title", "#by-code"]) {
+    const [x, y] = await centre(sel);
+    await page.pinch([[x - 8, y - 8], [x + 8, y + 8]], [[x - 100, y - 140], [x + 100, y + 140]]);
+    await pause(250);
+    const scale = await page.eval(`visualViewport.scale`);
+    assert.ok(Math.abs(scale - 1) < 0.01, "two fingers spread on " + sel + " zoomed home: " + scale);
+  }
+  // Held still and drawn a row down, the room is carried (the list never slides under it) and put there.
+  const from = await homeSpot(page, "home2zzzzzzz");
+  const row = await page.eval(`(() => { const s = getComputedStyle(document.querySelector(".half.daily .home-board")); return parseFloat(s.gridAutoRows) + parseFloat(s.rowGap); })()`);
+  await page.front();
+  await page.touch("start", [[from.cx, from.cy]]);
+  await pause(650);
+  for (let i = 1; i <= 10; i++) {
+    await page.touch("move", [[from.cx, from.cy + (row * 2.2 * i) / 10]]);
+    await pause(16);
+  }
+  await page.waitFor(q(".half.daily .board-spot"), 1500);
+  assert.equal(await page.eval(`${DAILY_SCROLL}.scrollTop`), 0, "the list stays still under a carried room");
+  await page.touch("end");
+  await page.waitFor(`document.querySelector('.room-cell[data-room="home2zzzzzzz"]')?.dataset.y === "${from.y + 2}"`, 2000);
+  // In the trial the app is a frame inside the Claude app: two fingers on home there leave the host whole.
+  const ns = await page.eval(`new URL(location.href).searchParams.get("ns")`);
+  const origin = await page.eval(`location.origin`);
+  await page.goto(`${origin}/__mock/frame.html?src=${encodeURIComponent(`/index.html?ns=${ns}&dev=a`)}`);
+  const inFrame = (expr) => `(() => { const w = document.getElementById("app-frame").contentWindow; const d = w.document; return (${expr}); })()`;
+  await page.waitFor(inFrame(`!!(w.__app && w.__app.booted && d.querySelector(".half.daily .room-cell"))`), 8000);
+  const [fx, fy] = await page.eval(`(() => { const f = document.getElementById("app-frame"); const r = f.contentDocument.querySelector(".half.daily .room-cell").getBoundingClientRect(); const fr = f.getBoundingClientRect(); return [fr.left + r.left + r.width / 2, fr.top + r.top + r.height / 2]; })()`);
+  await page.pinch([[fx - 8, fy - 8], [fx + 8, fy + 8]], [[fx - 100, fy - 140], [fx + 100, fy + 140]]);
+  await pause(300);
+  const outer = await page.eval(`visualViewport.scale`);
+  assert.ok(Math.abs(outer - 1) < 0.01, "two fingers on home in the frame zoomed the host: " + outer);
+  // (The same spread on the host's own bar does zoom it: the check above means something.)
+  await page.pinch([[170, 28], [220, 28]], [[40, 30], [350, 30]]);
+  await pause(300);
+  assert.ok((await page.eval(`visualViewport.scale`)) > 1.2, "the host's own bar zooms");
+});
+
+// The owner (5 December): "방 크기 지정하면. 처음 즉. 맨위로 올라가는데. 그거. 하지말아줘". Every put (a size, a
+// place, a star) drew home again, and its lists came back made anew, at the top.
+scenario("home 보드 scrolled down: sizing a room, putting one elsewhere or starring one leaves the list where it was (never back to the top)", async ({ open }) => {
+  const page = await open({ width: 390, height: 844 });
+  await homeWith(page, 14, { board: true });
+  await page.eval(`(() => { ${DAILY_SCROLL}.scrollTop = 700; return 1; })()`);
+  await pause(200);
+  const top0 = await page.eval(`${DAILY_SCROLL}.scrollTop`);
+  assert.ok(top0 > 600, "scrolled down for the test: " + top0);
+  const stays = async (what) => {
+    await pause(350);
+    const now = await page.eval(`${DAILY_SCROLL}.scrollTop`);
+    assert.ok(Math.abs(now - top0) < 2, what + ", the list stays where it was: " + JSON.stringify({ top0, now }));
+  };
+  // The rooms in view, top to bottom.
+  const inView = () => page.eval(`[...document.querySelectorAll(".half.daily .home-board > .room-cell")].map((c) => [c.dataset.room, c.getBoundingClientRect()]).filter(([, r]) => r.top > 150 && r.bottom < 600).sort((a, b) => a[1].top - b[1].top).map(([id]) => id)`);
+  const [one, two] = await inView();
+  assert.ok(one && two, "two rooms in view");
+  // 1. Sized: held still, let go, its bottom handle drawn up a row.
+  const m = await homeSpot(page, one);
+  await page.front();
+  await page.touch("start", [[m.cx, m.cy]]);
+  await pause(650);
+  await page.touch("end");
+  await page.waitFor(q('.tile-grip[data-pull="b"]'), 1500);
+  const grip = await page.eval(`(() => { const r = document.querySelector('.tile-grip[data-pull="b"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.touch("start", [grip]);
+  for (let i = 1; i <= 8; i++) await page.touch("move", [[grip[0], grip[1] - (i * (m.b - m.t) * 0.6) / 8]]);
+  await page.touch("end");
+  await page.waitFor(`document.querySelector('.room-cell[data-room="${one}"]')?.dataset.h === "${m.h - 1}"`, 2000);
+  await stays("sized");
+  // 2. Put elsewhere: held and drawn a cell aside.
+  const n = await homeSpot(page, two);
+  await page.touch("start", [[n.cx, n.cy]]);
+  await pause(650);
+  for (let i = 1; i <= 10; i++) {
+    await page.touch("move", [[n.cx, n.cy + (90 * i) / 10]]);
+    await pause(16);
+  }
+  await page.waitFor(q(".half.daily .board-spot"), 1500);
+  await page.touch("end");
+  await page.waitFor(`document.querySelector('.room-cell[data-room="${two}"]')?.dataset.y !== "${n.y}"`, 2000);
+  await stays("put a row lower");
+  // 3. Starred by its star.
+  const card = await page.eval(`(() => { const c = [...document.querySelectorAll(".half.daily .home-board > .tile-card")].find((el) => { const r = el.getBoundingClientRect(); return r.top > 150 && r.bottom < 600; }); return c && c.dataset.room; })()`);
+  assert.ok(card, "a card in view");
+  await click(page, `.room-cell[data-room="${card}"] .room-star`);
+  await page.waitFor(`document.querySelector('.room-cell[data-room="${card}"] .room-star')?.getAttribute("aria-pressed") === "true"`, 1500);
+  await stays("starred");
+});
+
+// The owner (5 December): "방을 꾹눌러서. 아래로 방을 하면 좀많아 그 아래다가 놓을 수 있게끔", and before
+// (#221): a finger at the list's end takes it along, when sizing too. The planet covers the bottom of the
+// screen while a room is carried, so the list runs on just above it.
+scenario("home 보드 with many rooms: a room carried down to just above the planet takes the list down with it and is put far below; let go, the list stays; a handle drawn to the bottom takes the list too", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await homeWith(page, 14, { board: true });
+  const from = await homeSpot(page, "home0zzzzzzz");
+  assert.equal(from.y, 0, "the first room at the top");
+  await page.front();
+  await page.touch("start", [[from.cx, from.cy]]);
+  await pause(650);
+  await page.waitFor(q("#house-dock"), 1500);
+  await pause(600);
+  // Just above the planet where the finger is.
+  const rim = await page.eval(`(() => { const g = document.querySelector("#house-dock .arc-glass").getBoundingClientRect(); const r = g.width / 2, cx = g.left + r, cy = g.top + r; const x = ${from.cx}; return cy - Math.sqrt(Math.max(0, r * r - (x - cx) ** 2)); })()`);
+  const low = rim - 22;
+  for (let i = 1; i <= 12; i++) {
+    await page.touch("move", [[from.cx, from.cy + ((low - from.cy) * i) / 12]]);
+    await pause(16);
+  }
+  // Held there, the list runs down: slowly at first, then on.
+  await pause(250);
+  const early = await page.eval(`${DAILY_SCROLL}.scrollTop`);
+  await pause(1100);
+  const later = await page.eval(`${DAILY_SCROLL}.scrollTop`);
+  assert.ok(later > early + 150 && later > 300, "the list runs down under the finger: " + JSON.stringify({ early, later }));
+  await page.shot(out("home-board-edge-scroll.png"));
+  // Up a little out of the band, it stops; where it is let go, there it stays.
+  await page.touch("move", [[from.cx, low - 140]]);
+  await pause(300);
+  const still = await page.eval(`${DAILY_SCROLL}.scrollTop`);
+  await pause(300);
+  assert.ok(Math.abs((await page.eval(`${DAILY_SCROLL}.scrollTop`)) - still) < 2, "out of the band the list stops");
+  await page.waitFor(q(".half.daily .board-spot"), 1500);
+  await page.touch("end");
+  await page.waitFor(`+document.querySelector('.room-cell[data-room="home0zzzzzzz"]')?.dataset.y > 4`, 2000);
+  await pause(600);
+  const put = await homeSpot(page, "home0zzzzzzz");
+  const after = await page.eval(`${DAILY_SCROLL}.scrollTop`);
+  assert.ok(after > 200, "let go, the list stays down there (not back to the top): " + after);
+  assert.ok(put.t > 100 && put.b < 844, "the room stands in view where it was let go: " + JSON.stringify(put));
+  // A handle drawn to the bottom of the list takes it down too, and the room grows that way.
+  const low2 = await page.eval(`(() => { let best = null; for (const c of document.querySelectorAll(".half.daily .home-board > .room-cell")) { const r = c.getBoundingClientRect(); if (r.bottom < 560 && r.top > 140 && (!best || r.bottom > best.b)) best = { id: c.dataset.room, h: +c.dataset.h, cx: r.left + r.width / 2, cy: r.top + r.height / 2, b: r.bottom }; } return best; })()`);
+  assert.ok(low2, "a room in view");
+  await page.touch("start", [[low2.cx, low2.cy]]);
+  await pause(650);
+  await page.touch("end");
+  await page.waitFor(q('.tile-grip[data-pull="b"]'), 1500);
+  const s0 = await page.eval(`${DAILY_SCROLL}.scrollTop`);
+  const grip = await page.eval(`(() => { const r = document.querySelector('.tile-grip[data-pull="b"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const bottom = await page.eval(`(() => { const s = ${DAILY_SCROLL}.getBoundingClientRect(); const f = document.querySelector(".home-foot").getBoundingClientRect(); return Math.min(s.bottom, f.top); })()`);
+  await page.touch("start", [grip]);
+  for (let i = 1; i <= 10; i++) {
+    await page.touch("move", [[grip[0], grip[1] + ((bottom - 10 - grip[1]) * i) / 10]]);
+    await pause(16);
+  }
+  await pause(900);
+  const s1 = await page.eval(`${DAILY_SCROLL}.scrollTop`);
+  assert.ok(s1 > s0 + 60, "drawn to the bottom, the list follows: " + JSON.stringify({ s0, s1 }));
+  assert.ok(await page.eval(`!!document.querySelector(".tile-frame")`), "the handles stay while the list runs");
+  await page.touch("end");
+  await page.waitFor(`+document.querySelector('.room-cell[data-room="${low2.id}"]')?.dataset.h > ${low2.h}`, 2000);
+});
+
+// The owner (5 December): "크기줄이면… 그 아래에 는 이름이 뜨고 위에는 집과 별이 뜨게 하면 좋을것 같기도 하고",
+// and of the handles "옮기는거 우리색 내가 지정한 색깔로… 지금 회색이여서".
+scenario("home 보드 1칸: a one-cell room shows its icon with its star and its house on its top corners and its whole name below, all inside its cell; its handles are my colour even at rest", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await homeWith(page, 4, { board: true, setup: `
+    s.set("houses", [{ id: "h0", name: "가족", color: "coral", icon: "home", rooms: [rooms[0].id], at: 0 }]);
+    s.set("homeStars", [rooms[0].id]);
+    rooms[0].name = "우리 가족 일기장";
+    s.set("rooms", rooms);
+    s.set("homeBoard", { [rooms[0].id]: [0, 0, 1, 1], [rooms[1].id]: [1, 0, 1, 1] });` });
+  const look = await page.eval(`(() => {
+    const c = document.querySelector('.room-cell[data-room="home0zzzzzzz"]');
+    const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return cs.display === "none" || cs.visibility === "hidden" || !r.width ? null : { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+    const name = c.querySelector(".room-name");
+    return { look: c.dataset.look, cell: box(c), icon: box(c.querySelector(".room-thumb")), name: box(name), lines: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)), full: name.scrollHeight <= name.clientHeight + 1, star: box(c.querySelector(".room-star")), house: box(c.querySelector(".room-house")), other: box(document.querySelector('.room-cell[data-room="home1zzzzzzz"] .room-name')) };
+  })()`);
+  assert.equal(look.look, "icon");
+  assert.ok(look.star && look.house, "its star and its house show: " + JSON.stringify(look));
+  const inside = (b) => b.l >= look.cell.l - 1 && b.r <= look.cell.r + 1 && b.t >= look.cell.t - 1 && b.b <= look.cell.b + 1;
+  for (const k of ["icon", "name", "star", "house"]) assert.ok(inside(look[k]), k + " inside its cell: " + JSON.stringify(look));
+  const overlap = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  assert.ok(look.star.b <= look.icon.t + (look.icon.b - look.icon.t) / 2 && look.house.b <= look.icon.t + (look.icon.b - look.icon.t) / 2, "star and house on the icon's top: " + JSON.stringify(look));
+  assert.ok(look.star.r <= look.house.l, "the star left, the house right");
+  assert.ok(!overlap(look.star, look.name) && !overlap(look.house, look.name), "neither lies on the name");
+  assert.ok(look.name.t >= look.icon.b - 1, "the name under the icon");
+  assert.ok(look.full, "the whole name shows (two lines at most): " + JSON.stringify(look));
+  await page.shot(out("home-board-icon.png"));
+  // Its handles at rest: my colour, faint.
+  const accent = await page.eval(`(() => { const p = document.createElement("span"); p.style.color = "var(--accent-ink)"; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
+  const s = await homeSpot(page, "home0zzzzzzz");
+  await page.front();
+  await page.touch("start", [[s.cx, s.cy]]);
+  await pause(650);
+  await page.touch("end");
+  await page.waitFor(`document.querySelectorAll(".tile-frame .tile-grip").length === 8`, 1500);
+  await pause(300);
+  const rgb = (c) => { const n = c.match(/[\d.]+/g).map(Number); return c.startsWith("color(") ? n.slice(0, 3).map((v) => v * 255) : n.slice(0, 3); };
+  const grips = await page.eval(`(() => { const f = document.querySelector(".tile-frame"); const css = (p) => getComputedStyle(f.querySelector('[data-pull="' + p + '"]'), "::before"); return { corner: css("br").borderBottomColor, side: css("r").backgroundColor }; })()`);
+  for (const [k, c] of Object.entries(grips)) {
+    const [a, b] = [rgb(c), rgb(accent)];
+    assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 8), k + " handle in my colour, not grey: " + JSON.stringify({ c, accent }));
+  }
+  await page.shot(out("home-board-icon-handles.png"));
+  // A tap elsewhere puts them away; a tap on its star opens the room as the rest of it does (there it is a
+  // mark, not a switch: starring is in the room's menu).
+  await page.touch("start", [[300, 140]]);
+  await page.touch("end");
+  await page.waitFor(`!document.querySelector(".tile-frame") && !document.getElementById("house-dock")`, 1500);
+  const star = await page.eval(`(() => { const r = document.querySelector('.room-cell[data-room="home0zzzzzzz"] .room-star').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.tap(star[0], star[1]);
+  await page.waitFor(`location.hash === "#r-home0zzzzzzz"`, 3000);
+  assert.ok(await page.eval(`window.__app.store.get("homeStars", []).includes("home0zzzzzzz")`), "the tap left the star as it was");
 });
 
 // The owner's motion references (22 November: "모드 바꿀 때 사람 말이 아닌 것 같은 느낌을 아주 조금", "절대로

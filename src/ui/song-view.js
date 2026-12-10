@@ -51,6 +51,19 @@ export function wavePath(bytes, fromMs, toMs) {
   return { d: top + `L${n - 1} 0 ` + bottom + "Z", n };
 }
 
+/**
+ * A clip's line about its original on a screen without it: how much has come; that it stopped on its way
+ * (and, to the one who put it in, how to finish it: the same file again sends only what is missing); or,
+ * when nothing of it ever came, that it plays as piano. Empty when there is nothing to say.
+ */
+export function arrivalLine(a) {
+  if (!a) return "";
+  if (a.none) return "피아노로 들려요 · 원본이 이 방에 없어요";
+  const pct = Math.round(a.p * 100);
+  if (a.stalled) return `원본이 ${pct}%에서 멈췄어요` + (a.mine ? " · 같은 파일을 다시 넣으면 이어져요" : "");
+  return `원본 받는 중 ${pct}%`;
+}
+
 export class Timeline {
   /**
    * handlers: seek(ms), tapEmpty(ms, row), select(clipId), move(clipId, startMs, row),
@@ -317,14 +330,16 @@ export class Timeline {
     const hasAudio = model.hasAudio(clip.src);
     const named = model.name ? model.name(clip) : null;
     const up = hasAudio ? model.sending?.(clip.src) : null;
-    const key = [clip.offset, clip.length, model.mode, model.showWave, this.pps, this.rowScale, hasAudio, !hasAudio && Math.round((model.arriving?.(clip.src) || 0) * 20), up === null || up === undefined ? "" : Math.round(up * 100), clip.muted, clip.locked, clip.chords !== false, model.color(clip), named?.title, named?.kind, notes.length, notes.map((n) => n.t + ":" + n.d + ":" + n.p + (n.h ? "h" : "")).join(",")].join("|");
+    // Where this screen's copy of the original stands, said in a line (asked only when it is not here).
+    const coming = hasAudio ? "" : arrivalLine(model.arrival?.(clip.src));
+    const key = [clip.offset, clip.length, model.mode, model.showWave, this.pps, this.rowScale, hasAudio, coming, up === null || up === undefined ? "" : Math.round(up * 100), clip.muted, clip.locked, clip.chords !== false, model.color(clip), named?.title, named?.kind, notes.length, notes.map((n) => n.t + ":" + n.d + ":" + n.p + (n.h ? "h" : "")).join(",")].join("|");
     if (entry.key === key) return;
     entry.key = key;
-    el.replaceChildren(...this.clipInside(clip, source, model, hasAudio, notes));
+    el.replaceChildren(...this.clipInside(clip, source, model, hasAudio, notes, coming));
     el.classList.toggle("no-notes", model.mode !== "original" && !!source && !notes.some((n) => n.t < clip.offset + clip.length && n.t + n.d > clip.offset));
   }
 
-  clipInside(clip, source, model, hasAudio, notes) {
+  clipInside(clip, source, model, hasAudio, notes, coming = "") {
     if (!source) return [];
     const parts = [];
     const piano = model.mode !== "original";
@@ -368,11 +383,9 @@ export class Timeline {
       parts.push(bars);
       if (!any) parts.push(h("span", { class: "clip-note", text: "음을 찾지 못했어요" }));
     } else if (!hasAudio) {
-      // The take's own sound goes up to the room as it is put in and comes here from there. How much of
-      // it has come; with none of it here, said as it is, with nothing for anyone to do (the owner, 5
+      // The take's own sound goes up to the room as it is put in and comes here from there (the owner, 5
       // December: "뭔 원본 넣기가 있고 길이가 다르데.. 그냥 그 방에 이게 파일이 올라가고").
-      const came = model.arriving?.(clip.src) || 0;
-      parts.push(h("span", { class: "clip-note", text: came > 0 ? `원본 받는 중 ${Math.round(came * 100)}%` : "피아노로 들려요 · 원본이 이 방에 없어요" }));
+      if (coming) parts.push(h("span", { class: "clip-note", text: coming }));
     } else {
       // Sent from here: how much the room has taken, so nobody closes the page halfway on faith.
       const up = model.sending?.(clip.src);

@@ -215,3 +215,43 @@ test("a picture put in goes to the room as its own bytes and type; a picture kep
   assert.deepEqual(new Uint8Array((await takeFile(other.app, new FileDoc(), "pic-2")).bytes), jpeg);
   assert.equal(await takeFile({ blobs: { get: async () => null } }, new FileDoc(), "nothing"), null);
 });
+
+test("a file on its way that stops coming is told apart from one still coming: unchanged for the window = stalled; a new part = coming again; whole or not begun = nothing", async () => {
+  const { Stalls } = await import("../src/core/files.js");
+  const stalls = new Stalls(1000);
+  assert.equal(stalls.look("k", 0, 0), null, "not begun");
+  assert.equal(stalls.look("k", 0.4, 0), "coming", "first seen");
+  assert.equal(stalls.look("k", 0.4, 999), "coming", "still within the window");
+  assert.equal(stalls.nextAt(999), 1000, "when it may turn");
+  assert.equal(stalls.look("k", 0.4, 1000), "stalled", "nothing new for the window");
+  assert.equal(stalls.nextAt(1000), null, "a stalled one is not looked at again and again (no busy timer)");
+  assert.equal(stalls.look("k", 0.6, 1500), "coming", "a part came");
+  assert.equal(stalls.look("k", 0.6, 2400), "coming");
+  assert.equal(stalls.look("k", 0.6, 2500), "stalled");
+  assert.equal(stalls.look("k", 1, 2600), null, "whole");
+  assert.equal(stalls.nextAt(2600), null, "nothing left to watch");
+  // Several at once, each on its own.
+  stalls.look("a", 0.2, 0);
+  stalls.look("b", 0.5, 300);
+  assert.equal(stalls.nextAt(10), 1000);
+  assert.equal(stalls.nextAt(1000), 1300, "only times still to come");
+  assert.equal(stalls.look("a", 0.2, 1100), "stalled");
+  assert.equal(stalls.look("b", 0.5, 1100), "coming");
+});
+
+test("arrival: how a sound's original stands for a screen without it, the same in the song room and on the whiteboard: just put in = 받는 중 0%, on its way, stopped, never come; whole = nothing; told when to look again", async () => {
+  const { Stalls, arrival } = await import("../src/core/files.js");
+  const stalls = new Stalls(1000);
+  const wakes = [];
+  const ask = (sound, progress, now, me = "m1") => arrival(sound, { progress, stalls, me, now, wake: (at) => wakes.push(at) });
+  const fresh = { blob: "k1", by: "m1", at: 5000 };
+  assert.deepEqual(ask(fresh, 0, 5200), { p: 0, stalled: false, mine: true }, "just put in, nothing yet: on its way, not 'never'");
+  assert.deepEqual(wakes, [6000], "looked at again when it would turn into 'never come'");
+  assert.deepEqual(ask(fresh, 0, 6000, "m2"), { p: 0, none: true, mine: false }, "nothing for the window: never come, and not mine");
+  assert.deepEqual(ask({ blob: "k2", by: "m1", at: 0 }, 0.5, 7000), { p: 0.5, stalled: false, mine: true }, "half of it here");
+  assert.equal(wakes.at(-1), 8000, "looked at again when it may stall");
+  assert.deepEqual(ask({ blob: "k2", by: "m1", at: 0 }, 0.5, 8000), { p: 0.5, stalled: true, mine: true }, "nothing new for the window: stopped");
+  assert.equal(ask({ blob: "k2", by: "m1", at: 0 }, 1, 8100), null, "whole: nothing to say");
+  assert.equal(ask({ blob: null, by: "m1", at: 0 }, 0, 8100), null, "a sound with no file of its own");
+  assert.deepEqual(ask({ blob: "k3", by: "m1" }, 0, 9000), { p: 0, none: true, mine: true }, "no time known: old");
+});

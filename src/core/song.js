@@ -540,9 +540,17 @@ export function sameLength(a, b) {
  * file is a new recording (the owner, 4 December: "이거 그 올리면 누구나 볼 수 있게끔… 이 방에").
  */
 export function missingOriginal(song, { name, ms }, hasOriginal) {
+  return lostAmong(song.sources.values(), { name, ms }, hasOriginal);
+}
+
+/**
+ * missingOriginal over any sounds ({ id, blob, name, dur }: a song's sources, a whiteboard's song cards):
+ * the one a file of this name and length is the lost original of, the first put in; or null.
+ */
+export function lostAmong(sounds, { name, ms }, hasOriginal) {
   if (!name) return null;
   let found = null;
-  for (const src of song.sources.values()) {
+  for (const src of sounds) {
     if (!src.blob || src.name !== String(name).slice(0, 60) || !sameLength(src.dur, ms) || hasOriginal(src.blob)) continue;
     if (!found || cmpId(src.id, found.id) < 0) found = src;
   }

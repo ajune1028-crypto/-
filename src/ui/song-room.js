@@ -42,6 +42,7 @@ import { KEEP_RATE, RECORDING_TYPES, soundPickers, waysIn as soundWays, pickerHe
 import { shareInHint } from "./share-in.js";
 import { RoomSession } from "../sync/session.js";
 import { addItemOps, cardFromClip, keptFields, setItemOps, cardNotes, cardScale } from "../core/board.js";
+import { Stalls, STALL_MS, arrival } from "../core/files.js";
 
 const MIN_TAKE_MS = 250;
 const PRESENCE_EVERY_MS = 120;
@@ -324,7 +325,7 @@ export function mountSongRoom(body, app, session, frame) {
       clips, source: (id) => song.source(id), notesOf: (id) => song.notesOf(id), color: clipColor, name: clipName, group, mode: settings().songMode, showWave: settings().showWave,
       selected, selectedRow, peers: peerSelections(), rows: Math.max(song.rowCount(), rec ? rec.row + 1 : 1, ...[...peerRecs.values()].map((r) => r.row + 1)),
       end: Math.max(song.end(), rec ? rec.start + rec.ms : 0), hasAudio: (id) => !!audio.get(id) || hasLocalBlob(id),
-      arriving: (id) => { const blob = song.source(id)?.blob; return blob ? roomFiles?.namedProgress(blob) || 0 : 0; },
+      arrival: (id) => arrivalOf(id),
       sending: (id) => sendingOf(id),
       recording: rec && { row: rec.row, start: rec.start, ms: rec.ms, notes: rec.notes },
       others: [...peerRecs.values()].map((r) => ({ row: r.row, start: r.at, ms: performance.now() - r.since, name: r.name, color: r.color })),
@@ -391,7 +392,9 @@ export function mountSongRoom(body, app, session, frame) {
   function draw() {
     if (!alive) return;
     trackPeerRecordings();
+    wakeAt = null;
     timeline.render(model());
+    lookAgainAt(wakeAt);
     placeGroupMenu();
     const showStart = loaded && !song.layout().length && !rec && !readOnly();
     if (showStart && !start.childNodes.length) start.append(h("p", { class: "start-title", text: "내 안의 소리를 꺼내 보자" }), h("p", { class: "help", text: "흥얼거린 음과 길이 그대로 피아노 음이 돼요. 같이 부른 것도, 반주가 있는 것도." }), ...waysIn("start-"));
@@ -470,6 +473,33 @@ export function mountSongRoom(body, app, session, frame) {
 
   /** The original of this sound is somewhere it can reach the room from: here, in the room, or in my place. */
   const originalKept = (key) => !!localBlobs.get(key) || !!roomFiles?.named(key) || !!app.mySounds?.has(key);
+
+  /**
+   * How a sound's original stands for a screen that does not have it (asked only then): on its way
+   * (`p` of it in the room, 0 for one just put in whose first part has not come yet), stopped on its way
+   * (`stalled`: nothing new for a while, so its sender's page was closed halfway), or never come (`none`:
+   * put in long enough ago, nothing of it in the room). `mine` when I put it in (only I can finish it).
+   * Null when all of it is in the room (it is being read). Never "받는 중" for ever, never "없어요" for
+   * one still coming (the owner, 10 December: "음이 이방에서 올린사람만 볼 수 있는 그문제").
+   */
+  const stalls = new Stalls();
+  let wakeAt = null; // when what is shown may change by itself (asked while drawing)
+  let wakeTimer = 0;
+  function arrivalOf(id) {
+    const src = song.source(id);
+    if (!src?.blob) return null;
+    stalls.ms = app.stallMs || STALL_MS;
+    const now = Date.now();
+    return arrival(src, { progress: roomFiles?.namedProgress(src.blob) || 0, stalls, me: session.memberId, now,
+      wake: (at) => { if (at > now && (wakeAt === null || at < wakeAt)) wakeAt = at; } });
+  }
+
+  /** Draws again when what is shown may have changed by itself (a file stopped coming), once. */
+  function lookAgainAt(at) {
+    clearTimeout(wakeTimer);
+    wakeTimer = 0;
+    if (at !== null && alive) wakeTimer = setTimeout(() => { wakeTimer = 0; draw(); }, Math.max(30, at - Date.now() + 30));
+  }
 
   /**
    * How much of this sound's original the room has taken from this device while it is being sent
@@ -1891,6 +1921,7 @@ export function mountSongRoom(body, app, session, frame) {
     },
     close() {
       alive = false;
+      clearTimeout(wakeTimer);
       wideSide.removeEventListener?.("change", onWide);
       menu?.stopGuard?.();
       stopFrames();

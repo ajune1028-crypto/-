@@ -18,7 +18,7 @@ import { h, icon, iconButton, segmented, openSheet, toast, closeOnOutside, swall
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { openNoteEditor } from "./note-editor.js";
-import { timeText, wavePath } from "./song-view.js";
+import { timeText, wavePath, arrivalLine } from "./song-view.js";
 import { SPEEDS } from "./song-room.js";
 import { KEEP_RATE, soundPickers, waysIn, pickerHelp, micRefused } from "./sound-in.js";
 import { photoFile } from "./photo.js";
@@ -27,7 +27,7 @@ import { memberColor, personColor, INK, contrast, PALETTE } from "../core/paint.
 import { UndoStack } from "../core/undo.js";
 import { josa, particle } from "../core/josa.js";
 import { Clock } from "../core/crdt.js";
-import { SongDoc, MAX_TAKE_MS, CLIP_SPEEDS, packMs, noteInSeconds, unpackNote } from "../core/song.js";
+import { SongDoc, MAX_TAKE_MS, CLIP_SPEEDS, packMs, noteInSeconds, unpackNote, lostAmong } from "../core/song.js";
 import {
   addItemOps, setItemOps, removeItemOps, linkOps, unlinkOps, invertBoardOps, playOrder, boardSong, cardsSong,
   cardFromClip, songCardData, splitCardOps, saveSlotOps, useSlotOps, songWidth, keepOf, keptFields, slotOrder, orderOps, nameSlotOps,
@@ -48,6 +48,7 @@ import { keepTake, takeWhere } from "./keep-take.js";
 import { soundTitle } from "./names.js";
 import { buzz as buzzOnce } from "./chime.js";
 import { shareTake, takeSound, holdSound, holdFile, takeFile } from "./share-take.js";
+import { Stalls, STALL_MS, arrival } from "../core/files.js";
 import { reachableRooms, putCardsIntoSong } from "./room-actions.js";
 import { bufferFromSamples, decodeAudioFile } from "../audio/decode.js";
 import { analyzeSamples } from "../audio/analyze.js";
@@ -1229,7 +1230,8 @@ export function mountBoardRoom(body, app, session, frame) {
       menu.forItem = item.id;
       menu.view = "main";
     }
-    const key = [item.id, item.kind, !!item.muted, solo === item.id && !!player?.playing, readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, menu.view, settings().songMode, item.frame, item.round].join("|");
+    const coming = item.kind === "song" ? originalLine(item) : "";
+    const key = [item.id, item.kind, !!item.muted, solo === item.id && !!player?.playing, readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, menu.view, settings().songMode, item.frame, item.round, coming].join("|");
     if (build && menu.dataset.key !== key) {
       menu.dataset.key = key;
       const can = !readOnly();
@@ -1248,6 +1250,8 @@ export function mountBoardRoom(body, app, session, frame) {
       const tintButton = () => can && h("button", { type: "button", id: "card-tint", onclick: (e) => { e.stopPropagation(); menu.view = "tints"; placeMenu(true); } },
         h("span", { class: "menu-swatch", style: { background: item.tint != null ? memberColor(item.tint, currentTheme()) : colorOf(item.by) } }), "색");
       menu.replaceChildren(...(item.kind !== "note" && menu.view === "tints" ? tints() : item.kind === "song" ? [
+        // Where its original stands, for a screen that does not have it (the song room's clip says the same).
+        coming && h("p", { class: "menu-info", id: "card-arrival", text: coming }),
         one("card-play", solo === item.id && player?.playing ? "■ 멈춤" : "▶ 듣기", () => playCard(item.id)),
         one("card-sound", { original: "원본", both: "둘 다" }[settings().songMode] || "피아노", () => toggleSoundMode()),
         can && one("card-cut", "분할", () => { if (cursor?.id === item.id) cutAtMs(item.id, cursor.ms); else { cutting = true; draw(); } }),
@@ -2789,6 +2793,14 @@ export function mountBoardRoom(body, app, session, frame) {
         samples = samples.subarray(0, Math.round((rate * MAX_TAKE_MS) / 1000));
         whole = null;
       }
+      // The same file as a song card whose original is nowhere (put in before originals went up with
+      // the board): it becomes that card's original, for everyone, instead of a second card.
+      const lost = await lostCardOf(file.name, (samples.length / rate) * 1000);
+      if (lost) {
+        await keepOriginal(lost.blob, louder(samples).samples, rate, ctx, whole);
+        toast(root, "이 녹음의 원본이 들어왔어요 · 이제 모두 원본으로 들어요", 3600);
+        return;
+      }
       await analyzeAndPlace(samples, rate, file.name, whole);
     } catch (err) {
       console.warn(err);
@@ -2797,6 +2809,33 @@ export function mountBoardRoom(body, app, session, frame) {
       busy = null;
       showStatus(null);
     }
+  }
+
+  /** The song card on this board a file of this name and length is the lost original of (lostAmong), or null. */
+  async function lostCardOf(name, ms) {
+    const cards = board.items().filter((it) => it.kind === "song" && it.data?.blob)
+      .map((it) => ({ id: it.id, blob: it.data.blob, name: it.data.name, dur: it.data.dur }));
+    // This device's own copies are looked up first: a card whose original is here is not lost.
+    const here = new Set();
+    const same = cards.filter((c) => c.name && c.name === String(name || "").slice(0, 60));
+    await Promise.all(same.map((c) => app.blobs.get(c.blob).then((kept) => { if (kept) here.add(c.blob); }, () => {})));
+    const kept = (key) => here.has(key) || !!sounds.get(key) || !!roomFiles?.named(key) || !!app.mySounds?.has(key);
+    return lostAmong(cards, { name, ms }, kept);
+  }
+
+  /**
+   * A card's original from here on: kept on this device under the card's own key, heard at once, sent
+   * to the room like any take (so friends hear the voice, not the piano) and kept in my place.
+   */
+  async function keepOriginal(key, samples, rate, ctx, file = null) {
+    const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
+    // Up to the room from what is in hand (not read back from this device's store, which may keep nothing).
+    holdSound(key, { samples, rate, file });
+    asked.add(key);
+    shareTake(app, session, key);
+    await app.blobs.put(key, encodeWav(kept, KEEP_RATE), "audio/wav");
+    sounds.set(key, bufferFromSamples(ctx, samples, rate));
+    app.mySounds?.keep(key);
   }
 
   async function startRecording() {
@@ -2906,6 +2945,33 @@ export function mountBoardRoom(body, app, session, frame) {
     }
     return reading.get(key);
   }
+  /**
+   * What a song card's menu says of its original in 원본 or 둘 다 when this device does not have it:
+   * on its way, stopped, or never come (arrival, as in the song room). Nothing until this device has
+   * looked for it here and in my place, and nothing once it is here or all of it is in the room.
+   */
+  const stalls = new Stalls();
+  const lookedUp = new Set(); // blob keys this device has looked for
+  let wakeTimer = 0;
+  function originalLine(item) {
+    const blob = item.data?.blob;
+    if (!blob || (settings().songMode || "piano") === "piano" || sounds.get(blob)) return "";
+    if (!lookedUp.has(blob)) {
+      if (!reading.has(blob)) {
+        audioContext({ wake: false }).then((ctx) => ctx && soundOf(blob, ctx)).then(() => { lookedUp.add(blob); if (alive) draw(); }, () => {});
+      }
+      return "";
+    }
+    stalls.ms = app.stallMs || STALL_MS;
+    const now = Date.now();
+    return arrivalLine(arrival({ blob, by: item.by, at: item.at }, { progress: roomFiles?.namedProgress(blob) || 0, stalls, me: session.memberId, now,
+      wake: (at) => {
+        // What is shown may change by itself (a file stops coming): drawn again then, once.
+        clearTimeout(wakeTimer);
+        wakeTimer = setTimeout(() => { wakeTimer = 0; if (alive) draw(); }, Math.max(30, at - now + 30));
+      } }));
+  }
+
   async function recordingsOf(song, ctx, waitMs = 350) {
     const original = settings().songMode === "original" || settings().songMode === "both";
     const wanted = [...song.sources.values()].filter((src) => src.blob && (original || !src.notes?.length));
@@ -3100,6 +3166,8 @@ export function mountBoardRoom(body, app, session, frame) {
       if (doc === INK_DOC) inkSoon();
       // A full picture all come: it takes the small one's place.
       if (doc === "files" && roomFiles) wantPhotos(true);
+      // A chosen song card's menu says how far its original has come.
+      if (doc === "files" && menu && board.item(selected)?.kind === "song") placeMenu(true);
     }),
     onThemeChange(draw),
   ];
@@ -3163,6 +3231,7 @@ export function mountBoardRoom(body, app, session, frame) {
     close() {
       finishWriting();
       alive = false;
+      clearTimeout(wakeTimer);
       for (const got of photoShown.values()) if (got?.url) URL.revokeObjectURL(got.url);
       insetWatch.disconnect();
       boardInk?.destroy();
