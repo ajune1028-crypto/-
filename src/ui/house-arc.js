@@ -18,6 +18,14 @@ import { planet, slotAngle, snapTurn, spotAt, seen } from "./house-arc-geometry.
 const NS = "http://www.w3.org/2000/svg";
 const RISE = "cubic-bezier(0.22, 1.12, 0.36, 1)";
 
+// Only one planet is ever out: a new one puts away the one before (the owner, 8 December, two photos:
+// a planet stayed for good over home and then over a room, "행성이 지속돼… 방 들어가도 안 사라지고").
+let current = null;
+/** Puts away whatever planet is out (home is left; a held room went back). */
+export function closeHouseArc() {
+  current?.close();
+}
+
 /**
  * houses: [{ id, name }], shapeOf(house) → its house element. Returns { el, choose(onPick), follow(x, y),
  * pick(x, y), onSpin, close() }: choose() keeps it open for a tap (onPick(id), id "new" for +); follow()
@@ -25,6 +33,7 @@ const RISE = "cubic-bezier(0.22, 1.12, 0.36, 1)";
  * read again); pick() is the house that takes the room there (null for none); close() sinks it away.
  */
 export function openHouseArc({ houses, shapeOf }) {
+  current?.close();
   const w = innerWidth;
   const hgt = innerHeight;
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -127,6 +136,7 @@ export function openHouseArc({ houses, shapeOf }) {
   let holdAt = null; // the held room's finger, when it is near an end
   // onClose: told once when it goes, however it goes (a house picked, a press elsewhere, put away).
   const api = { el: box, choose, follow, pick, near, close, onSpin: null, onClose: null };
+  current = api;
   function frame(now, last) {
     const dt = Math.min(0.033, (now - last) / 1000);
     if (holdAt) {
@@ -225,8 +235,11 @@ export function openHouseArc({ houses, shapeOf }) {
   function close() {
     if (closed) return;
     closed = true;
+    if (current === api) current = null;
     cancelAnimationFrame(spin);
     stopOutside?.();
+    // Going, it takes no more presses (they reach what is under it).
+    box.classList.add("leaving");
     api.onClose?.();
     if (reduced || !box.animate) return void box.remove();
     box.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${Math.round(g.cap * 0.4)}px)` }], { duration: 220, easing: "ease-in", fill: "forwards" })
@@ -342,6 +355,12 @@ export function openHouseArc({ houses, shapeOf }) {
    * held again raises the planet again (the owner, 3 December: "떼고 다시 누르거나… 같은 거 누르거나…
    * 그다음으로부터는 안 되네": a sheet over the whole screen ate that press, and the next). Anything else
    * is only for putting it away (it reaches nothing underneath).
+   *
+   * Any press does, whichever finger it is (the owner, 8 December: "아무것도 안 눌러도 또한 눌러도 행성이
+   * 지속돼… 방에는 들어가나": a press counted as a second finger was let by, so a phone still counting a
+   * finger it had taken never put the planet away, while its taps still opened rooms). Only a finger
+   * turning it keeps it. A touch that comes without its pointer press, and a click with no press at all
+   * (a key, a screen reader), do the same.
    */
   function choose(onPick, { pass = null } = {}) {
     if (closed) return;
@@ -349,15 +368,36 @@ export function openHouseArc({ houses, shapeOf }) {
     unpick();
     // Whatever the number of houses, it turns (the owner, 28 November: "행성 스크롤도 내가 할 수 없어요").
     hint.textContent = houses.length ? "넣을 집을 눌러요 · 옆으로 밀면 행성이 돌아요" : "새 집을 눌러 지어 넣어요";
+    let pressed = false;
+    const away = (e) => closed || drag || box.contains(e.target);
     const outside = (e) => {
-      if (closed || box.contains(e.target)) return;
-      if (e.pointerType === "touch" && !e.isPrimary) return;
+      pressed = true;
+      if (away(e)) return;
       if (pass?.(e)) return void close();
       swallowPress(e);
       close();
     };
-    window.addEventListener("pointerdown", outside, true);
-    stopOutside = () => window.removeEventListener("pointerdown", outside, true);
+    const touched = (e) => {
+      pressed = true;
+      if (away(e)) return;
+      if (pass?.(e)) return void close();
+      if (e.cancelable) e.preventDefault();
+      close();
+    };
+    const clicked = (e) => {
+      if (closed || box.contains(e.target)) return;
+      // The click of the press that let the room go (a mouse sends one) is not a new press.
+      if (!pressed && e.detail > 0) return;
+      if (pass?.(e)) return void close();
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      close();
+    };
+    const on = [["pointerdown", outside], ["touchstart", touched], ["click", clicked]];
+    for (const [type, fn] of on) window.addEventListener(type, fn, { capture: true, passive: false });
+    stopOutside = () => {
+      for (const [type, fn] of on) window.removeEventListener(type, fn, true);
+    };
     for (const { tile } of slots) {
       tile.addEventListener("click", () => {
         // A slide (or a catch) that began on a house is not a pick; a tap after it is.

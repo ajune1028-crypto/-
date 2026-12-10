@@ -2161,6 +2161,8 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* The world of houses (ui/house-arc.js): the top third of a big circle rising from the bottom, its
    rings drawn out from the middle, the houses standing on its rim, + at the top. */
 .house-arc { position: fixed; inset: 0; z-index: 80; pointer-events: none; }
+/* Going away, it takes no presses: they reach what is under it. */
+.house-arc.leaving, .house-arc.leaving * { pointer-events: none !important; }
 .arc-world { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .arc-face { filter: drop-shadow(0 -12px 30px color-mix(in srgb, var(--tint) 26%, transparent)); }
 .arc-glow-top { stop-color: color-mix(in srgb, var(--paper) 90%, var(--tint)); stop-opacity: 0.95; }

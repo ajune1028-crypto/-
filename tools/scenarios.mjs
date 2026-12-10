@@ -6313,7 +6313,7 @@ scenario("행성 while a room is held: another finger slides the planet round; a
 // + and the last house, past them a rubber band), a house slid over and then tapped did not take the room, a
 // held finger the phone took away closed it, and the room's finger pulled the planet back while another one
 // turned it. It turns on and on now, as a globe: the houses go round its bare back and come up again.
-scenario("행성 with two houses turns on and on: the ground follows the finger and + comes round again; a house slid to the middle takes the room at a tap; thrown it coasts and a finger put on it stops it; the held finger taken away leaves it waiting; another finger turning it leads", async ({ open, out }) => {
+scenario("행성 with two houses turns on and on: the ground follows the finger and + comes round again; a house slid to the middle takes the room at a tap; thrown it coasts and a finger put on it stops it; the held finger taken away puts the room back and the planet away (let go, it waits); another finger turning it leads", async ({ open, out }) => {
   const page = await open({ width: 390, height: 844 });
   await createRoom(page, { room: "첫 방" });
   await click(page, "#back");
@@ -6386,14 +6386,20 @@ scenario("행성 with two houses turns on and on: the ground follows the finger 
   assert.ok((await middle()).off < 2 && (await page.eval(q("#house-dock.choosing"))), "it settles with one in the middle and still waits for a tap");
   await tapAt([195, 30]);
   await page.waitFor(`!document.getElementById("house-dock")`, 2000);
-  // The finger holding the room taken away by the phone (another finger zoomed, a notification pulled down):
-  // the planet stays and waits for a tap, as when the room is let go where it was.
+  // The finger holding the room taken away by the phone (a notification pulled down): the room goes back
+  // and the planet with it (the owner, 8 December: a planet left waiting then read as stuck for good).
   await page.touch("start", [at]);
   await pause(700);
   await page.waitFor(q("#house-dock"));
   await page.touch("cancel");
-  await pause(400);
-  assert.ok(await page.eval(q("#house-dock.choosing")), "the planet waits");
+  await page.waitFor(`!document.getElementById("house-dock")`, 2000);
+  assert.equal(await page.eval(`document.querySelectorAll(".room-row.lifted").length`), 0, "the room is back where it was");
+  // Let go where it was, the planet waits for a tap on a house.
+  await page.touch("start", [at]);
+  await pause(700);
+  await page.waitFor(q("#house-dock"));
+  await page.touch("end");
+  await page.waitFor(q("#house-dock.choosing"), 2000);
   await pause(800);
   const h1 = (await spots()).h1;
   await tapAt([h1.x, h1.y]);
@@ -10904,4 +10910,124 @@ scenario("whiteboard lines while the board moves: what lies beyond the screen co
   // At rest it is all there, sharp.
   const after = await inkIn(100, 380, where.top + 420 - 30, where.top + 420 + 30);
   assert.ok(after > 200, "the line is whole at rest: " + after);
+});
+
+// The owner (8 December, two photos): "그걸 들고 있는 즉 터치 도중에 스크롤하려고 하면 그 방이 사라지고 행성은
+// 멈추고 스크롤 안 되고… 아무것도 안 눌러도 또한 눌러도 행성이 지속돼… 방 들어가도 안 사라지고… 모든 방의 모드에서".
+// Held, a room stays in hand while another finger scrolls the list; the planet goes whenever its work is done.
+scenario("home planet never stays behind: a room held while another finger scrolls stays in hand and the list moves (목록·카드·보드), a redraw while held keeps it, the phone taking the finger puts the planet away, any press or click puts a waiting planet away, entering a room leaves nothing, never two planets", async ({ open }) => {
+  // Room ids as the app makes them (12 of a-z, 2-7), so a room can be opened.
+  const id = (i) => "rmtestroomx" + "abcdefghijklmn"[i];
+  for (const view of ["list", "cards", "board"]) {
+    const page = await open({ width: 390, height: 844 });
+    await page.eval(`(() => { const st = window.__app.store; const now = Date.now(); st.set("rooms", Array.from({ length: 14 }, (_, i) => ({ id: "rmtestroomx" + "abcdefghijklmn"[i], kind: "daily-text", name: "방 " + i, memberId: "me" + i, local: true, at: now - i * 60000 }))); st.set("houses", ["가족", "친구", "일", "취미", "놀이", "공부"].map((name, i) => ({ id: "h" + i, name, color: ["coral", "blue", "green", "violet", "coral", "blue"][i], icon: "home", rooms: [], at: i }))); st.set("settings", { ...st.get("settings", {}), roomView: ${JSON.stringify(view)} }); location.reload(); return true; })()`);
+    await pause(300);
+    await page.waitFor(`window.__app?.booted && document.querySelectorAll(".room-row").length >= 14`, 5000);
+    const at = (name) => page.eval(`(() => { const r = [...document.querySelectorAll(".room-row")].find((x) => x.querySelector(".room-name").firstChild.textContent === ${JSON.stringify(name)}); r.scrollIntoView({ block: "center" }); const b = r.getBoundingClientRect(); return [Math.round(b.left + b.width / 2), Math.round(b.top + Math.min(b.height, 40) / 2)]; })()`);
+    const planets = () => page.eval(`document.querySelectorAll(".house-arc").length`);
+    const planet = () => page.eval(`(() => { const d = [...document.querySelectorAll(".house-arc")].filter((x) => getComputedStyle(x).opacity !== "0"); return d.length ? (d[d.length - 1].classList.contains("choosing") ? "choosing" : "up") : "none"; })()`);
+    const held = () => page.eval(`document.querySelectorAll(".room-row.lifted").length`);
+    const scrolled = () => page.eval(`Math.round(document.querySelector(".half.daily .half-scroll").scrollTop)`);
+    const houseAt = (id) => page.eval(`(() => { const b = document.querySelector('#house-dock [data-house="${id}"] .dock-body').getBoundingClientRect(); return [Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)]; })()`);
+    const carry = async (from, to, id = 0) => {
+      for (let i = 1; i <= 10; i++) {
+        await page.touchIds("move", [[id, from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10]]);
+        await pause(16);
+      }
+    };
+    const inHouse = (room, house) => page.eval(`window.__app.store.get("houses", []).find((h) => h.id === ${JSON.stringify(house)}).rooms.includes(${JSON.stringify(room)})`);
+
+    // 1. Held, another finger on the list (over another room, a while, then pushing up) scrolls it; the
+    // room stays in hand, the planet stays up, the other room is not taken hold of.
+    const a = await at("방 1");
+    await page.touchIds("start", [[0, ...a]]);
+    await pause(750);
+    assert.equal(await planet(), "up", view + ": held, the planet is up");
+    // The other finger on another room of the list, above the planet (on the planet it turns it).
+    const b = await page.eval(`(() => { const s = document.querySelector(".half.daily .half-scroll").getBoundingClientRect(); const sky = document.querySelector("#house-dock .arc-glass").getBoundingClientRect().top - 24; const r = [...document.querySelectorAll(".half.daily .room-row:not(.lifted)")].map((x) => x.getBoundingClientRect()).find((q) => q.top >= s.top + 30 && q.top + Math.min(q.height, 40) <= sky); return r ? [Math.round(r.left + Math.min(30, r.width / 2)), Math.round(r.top + Math.min(r.height, 40) / 2)] : null; })()`);
+    assert.ok(b, view + ": a room above the planet for the other finger");
+    assert.equal(await page.eval(`!!document.elementFromPoint(${b[0]}, ${b[1]}).closest("#house-dock")`), false, view + ": the other finger is not on the planet");
+    const top0 = await scrolled();
+    await page.touchIds("start", [[0, ...a], [1, ...b]]);
+    await pause(650);
+    for (let i = 1; i <= 10; i++) {
+      await page.touchIds("move", [[0, ...a], [1, b[0], b[1] - i * 18]]);
+      await pause(16);
+    }
+    assert.ok((await scrolled()) - top0 >= 120, `${view}: the list went with the other finger (${top0} → ${await scrolled()})`);
+    assert.equal(await held(), 1, view + ": the room is still in hand");
+    assert.equal(await planet(), "up", view + ": the planet is still up for it");
+    assert.equal(await planets(), 1, view + ": one planet, the room under the other finger was not taken hold of");
+    // The other finger lifted, the room goes into a house.
+    await page.touchIds("end", [[1, b[0], b[1] - 180]]);
+    const h0 = await houseAt("h0");
+    await carry(a, h0);
+    await page.waitFor(`document.querySelector('#house-dock [data-house="h0"]').classList.contains("over")`, 2000);
+    await page.touchIds("end", []);
+    await page.waitFor(`!document.querySelector(".house-arc")`, 3000);
+    assert.ok(await inHouse(id(1), "h0"), view + ": it went into the house");
+
+    // 2. Home drawn again while a room is held (a change from another device): the room stays in hand.
+    const c = await at("방 2");
+    await page.touchIds("start", [[0, ...c]]);
+    await pause(750);
+    await page.eval(`window.__app.events.emit("me-changed", { settings: [] })`);
+    await pause(250);
+    assert.equal(await held(), 1, view + ": drawn again, the room is still in hand");
+    const h1 = await houseAt("h1");
+    await carry(c, h1);
+    await page.waitFor(`document.querySelector('#house-dock [data-house="h1"]').classList.contains("over")`, 2000);
+    await page.touchIds("end", []);
+    await page.waitFor(`!document.querySelector(".house-arc")`, 3000);
+    assert.ok(await inHouse(id(2), "h1"), view + ": and went into the house");
+
+    // 3. The phone takes the finger (a notification pulled down): the room goes back, the planet goes.
+    const d = await at("방 3");
+    await page.touchIds("start", [[0, ...d]]);
+    await pause(750);
+    assert.equal(await planet(), "up");
+    await page.touch("cancel");
+    await page.waitFor(`!document.querySelector(".house-arc")`, 2000);
+    assert.equal(await held(), 0, view + ": the room is back");
+
+    // 4. Let go where it was, the planet waits; a click that comes without a press (a screen that sends
+    // no pointer events) still puts it away, and does not open the room under it.
+    const e = await at("방 6");
+    await page.touchIds("start", [[0, ...e]]);
+    await pause(750);
+    await page.touchIds("end", []);
+    await page.waitFor(q(".house-arc.choosing"), 2000);
+    await page.eval(`[...document.querySelectorAll(".room-row")].find((x) => x.querySelector(".room-name").firstChild.textContent === "방 8").click()`);
+    await page.waitFor(`!document.querySelector(".house-arc")`, 2000);
+    assert.equal(await page.eval(`location.hash`), "", view + ": that click only put the planet away");
+
+    // 5. Waiting, and a room is opened some other way: nothing of home stays over the room.
+    const f = await at("방 7");
+    await page.touchIds("start", [[0, ...f]]);
+    await pause(750);
+    await page.touchIds("end", []);
+    await page.waitFor(q(".house-arc.choosing"), 2000);
+    await page.eval(`window.__app.go("r-${id(7)}")`);
+    await page.waitFor(`location.hash === "#r-${id(7)}" && !document.querySelector(".home-wrap")`, 5000);
+    await pause(400);
+    assert.equal(await planets(), 0, view + ": no planet in the room");
+    assert.equal(await page.eval(`document.querySelectorAll(".room-ghost, .tile-frame, .board-spot").length`), 0, view + ": nothing carried in the room");
+
+    // 6. With a mouse: held and let go, the click the button makes is not a press elsewhere (it waits);
+    // a click elsewhere puts it away and presses nothing.
+    await page.eval(`window.__app.go("")`);
+    await page.waitFor(`document.querySelectorAll(".room-row").length >= 14`, 5000);
+    const m = await at("방 9");
+    await page.press(m[0], m[1]);
+    await pause(750);
+    await page.release(m[0], m[1]);
+    await pause(300);
+    assert.equal(await planet(), "choosing", view + ": let go with a mouse, the planet waits");
+    assert.equal(await page.eval(`location.hash`), "", view + ": and the room did not open");
+    await page.press(30, 40);
+    await page.release(30, 40);
+    await page.waitFor(`!document.querySelector(".house-arc:not(.leaving)")`, 2000);
+    assert.equal(await page.eval(`document.querySelectorAll(".scrim:not(.closing)").length + location.hash.length`), 0, view + ": that click pressed nothing");
+    await page.close?.();
+  }
 });

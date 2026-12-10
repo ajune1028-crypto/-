@@ -1,7 +1,7 @@
 // Home: two halves side by side. 일상 on the left, 창작 on the right.
 
 import { h, icon, iconButton, mount, inputRow, openSheet, formBox, toast, toggle } from "./dom.js";
-import { openHouseArc } from "./house-arc.js";
+import { openHouseArc, closeHouseArc } from "./house-arc.js";
 import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory } from "./room-actions.js";
 import { displaySettings, diagnostics } from "./room-shell.js";
 import { rememberRoom, forgetRoom } from "../identity.js";
@@ -172,6 +172,18 @@ export function showHome(app) {
   let others = [];
   let slow = false;
   let closeSheet = null;
+  // The room held right now, if any (one at a time: another finger meanwhile scrolls the list or turns
+  // the planet), and the put-away of a board room's size handles while they are out. Home is not drawn
+  // again under either: drawn again, the held room's row was a new one, and the planet it had raised
+  // stayed for good (the owner, 8 December: "아무것도 안 눌러도 또한 눌러도 행성이 지속돼"). What came
+  // meanwhile (a change from another device) is drawn once they are done.
+  let holding = null;
+  let sizingDone = null;
+  let drawLater = false;
+  const drawWaiting = () => {
+    if (!drawLater || holding || sizingDone) return;
+    queueMicrotask(() => { if (drawLater && !holding && !sizingDone) draw(); });
+  };
 
   // A room's row says what kind of room it is, so a whiteboard is told from a song room at a glance.
   // A long press (or a right click) brings the room's actions: 복제, 링크 복사, 화이트보드에 넣기, 목록에서 빼기.
@@ -266,7 +278,7 @@ export function showHome(app) {
     // (or 마우스 왼쪽·오른쪽 together, or the right button): roomMenu.
     let lift = null;
     const hold = () => {
-      if (fingers.size > 1) return;
+      if (fingers.size > 1 || holding || !row.isConnected) return;
       held = true;
       clearTimeout(timer);
       // The world of houses rises from below, always (the same on a phone and an iPad: the owner, 27
@@ -277,19 +289,87 @@ export function showHome(app) {
       const floats = !!(panelCtl?.isOpen() && panelCtl.floating);
       lift = { x: start.x, y: start.y, moved: false, over: null, ghost: null, dock: floats ? null : houseArc() };
       if (lift.dock) lift.dock.onSpin = () => { if (lift?.moved && lift.at) overAt(...lift.at); };
+      // Where it was taken hold of within its cell, read before anything scrolls.
+      if (spot) lift.grabAt = cell.getBoundingClientRect();
+      lift.unwatch = watchOthers();
+      holding = { row, cancel: putBack };
       row.classList.add("lifted");
       try { row.setPointerCapture(start.id); } catch { /* the pointer may be gone already */ }
       buzz(app, 10);
     };
     const endLift = ({ keep = false } = {}) => {
       row.classList.remove("lifted", "carried");
+      lift?.unwatch?.();
       lift?.ghost?.remove();
       lift?.spotMark?.remove();
       lift?.over?.classList.remove("over");
       lift?.dock?.unpick?.();
       const dock = lift?.dock;
       lift = null;
+      if (holding?.row === row) holding = null;
       if (dock && !keep) dock.close();
+      drawWaiting();
+    };
+    /** Taken from the hand (the phone took the finger, home was left): back where it was, the planet gone. */
+    const putBack = () => {
+      if (!lift) return;
+      endLift();
+      shine(room.id, "back-home", 650);
+    };
+    /**
+     * While the room is held, another finger scrolls whatever it is on (a half's rooms, 햇살's list; the
+     * held room's half when it is on nothing that scrolls), or turns the planet by the planet's own
+     * handlers; it presses nothing, takes hold of no other room, and the browser neither scrolls nor
+     * zooms meanwhile: either would take the holding finger away (the owner, 8 December: "그걸 들고 있는
+     * 즉 터치 도중에 스크롤하려고 하면 그 방이 사라지고 행성은 멈추고 스크롤 안 되고"). So a phone's home
+     * screen turns its pages under an icon one finger holds. Scrolled, the room comes up off its place
+     * under the holding finger, and what is under it is read again. Returns what stops the watch.
+     */
+    const watchOthers = () => {
+      const others = new Map();
+      const mine = (e) => e.pointerId === start?.id;
+      const down = (e) => {
+        if (mine(e) || e.pointerType !== "touch" || e.target.closest?.("#house-dock")) return;
+        e.stopPropagation();
+        const t = e.target instanceof Element ? e.target : null;
+        others.set(e.pointerId, { y: e.clientY, list: scrollerOf(t) || t?.closest(".half")?.querySelector(".half-scroll") || row.closest(".half-scroll") });
+      };
+      const move = (e) => {
+        const o = others.get(e.pointerId);
+        if (!o) return;
+        e.stopPropagation();
+        const dy = e.clientY - o.y;
+        o.y = e.clientY;
+        if (!dy || !o.list || !lift) return;
+        if (!lift.moved) carryAt(...(lift.now || [lift.x, lift.y]));
+        o.list.scrollTop -= dy;
+      };
+      const up = (e) => {
+        if (others.delete(e.pointerId)) e.stopPropagation();
+      };
+      // The browser does nothing with any finger meanwhile (no scroll, no zoom, no click).
+      const still = (e) => { if (e.cancelable) e.preventDefault(); };
+      const eat = (e) => {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      };
+      const reread = () => {
+        if (!lift?.moved || !lift.at) return;
+        overAt(...lift.at);
+        if (spot) boardAim(...lift.at);
+      };
+      // Should the room miss its finger's lift (it never should), the window still ends the hold.
+      const lost = (e) => {
+        if (!mine(e) || !lift) return;
+        if (e.type === "pointerup") drop();
+        else putBack();
+      };
+      const on = [["pointerdown", down, true], ["pointermove", move, true], ["pointerup", up, true], ["pointercancel", up, true],
+        ["touchmove", still, true], ["click", eat, true], ["scroll", reread, true], ["pointerup", lost, false], ["pointercancel", lost, false]];
+      for (const [type, fn, capture] of on) window.addEventListener(type, fn, { capture, passive: false });
+      return () => {
+        for (const [type, fn, capture] of on) window.removeEventListener(type, fn, capture);
+      };
     };
     const putRoom = (id) => {
       if (!id) return;
@@ -306,7 +386,12 @@ export function showHome(app) {
       toast(root, `'${houses(app.store).find((x) => x.id === id)?.name || "집"}'에 넣었어요`);
     };
     const dragTo = (x, y) => {
+      lift.now = [x, y];
       if (!lift.moved && Math.hypot(x - lift.x, y - lift.y) < 8) return;
+      carryAt(x, y);
+    };
+    /** The room off its place under the finger at (x, y), and what it would go into there. */
+    const carryAt = (x, y) => {
       if (!lift.moved) {
         lift.moved = true;
         // What is carried is the room as a small glass icon (its kind's logo) with its name under it, a
@@ -355,7 +440,7 @@ export function showHome(app) {
         return;
       }
       if (!lift.grab) {
-        const r = cell.getBoundingClientRect();
+        const r = lift.grabAt || cell.getBoundingClientRect();
         lift.grab = { x: Math.max(0, Math.floor((start.x - r.left) / (c.colW + c.gap))), y: Math.max(0, Math.floor((start.y - r.top) / (c.rowH + c.rowGap))) };
       }
       const to = { x: Math.max(0, Math.min(board.cols - me.w, c.x - lift.grab.x)), y: Math.max(0, c.y - lift.grab.y) };
@@ -430,6 +515,7 @@ export function showHome(app) {
     let two = null;
     let lastKind = "mouse";
     row.addEventListener("pointerdown", (e) => {
+      if (holding && holding.row !== row) return;
       lastKind = e.pointerType || "mouse";
       if (e.pointerType === "touch") {
         fingers.set(e.pointerId, [e.clientX, e.clientY]);
@@ -465,9 +551,12 @@ export function showHome(app) {
       clearTimeout(timer);
       fingers.delete(e.pointerId);
       if (!fingers.size) two = null;
-      // The phone took the finger holding the room (another finger zoomed, a notification pulled down…):
-      // the room goes back where it was and the planet waits for a tap, as when it is let go there.
-      if (lift && e.pointerId === start?.id) wait();
+      // The phone took the finger holding the room (a notification pulled down, the screen turned…): the
+      // room goes back where it was and the planet with it, as a phone's home screen puts back an icon
+      // whose drag was cut short (the owner, 8 December: a planet left waiting after the room was taken
+      // from the hand read as stuck, "그 방이 사라지고 행성은 멈추고… 행성이 지속돼"). Another finger no
+      // longer takes it: it scrolls (watchOthers).
+      if (lift && e.pointerId === start?.id) putBack();
     });
     row.addEventListener("pointerleave", () => { if (!lift) clearTimeout(timer); });
     // Lifted, the finger moves the room, not the list.
@@ -553,6 +642,8 @@ export function showHome(app) {
     function done() {
       if (gone) return;
       gone = true;
+      if (sizingDone === done) sizingDone = null;
+      drawWaiting();
       document.removeEventListener("pointerdown", away, true);
       scroller?.removeEventListener("scroll", done);
       cell.classList.remove("sizing-ready", "sizing");
@@ -561,6 +652,9 @@ export function showHome(app) {
       frame.classList.add("leaving");
       setTimeout(() => frame.remove(), 190);
     }
+    // One frame at a time; home is not drawn again under it (its room would be a new one).
+    sizingDone?.();
+    sizingDone = done;
     setTimeout(() => document.addEventListener("pointerdown", away, true), 0);
     scroller?.addEventListener("scroll", done);
     frame.addEventListener("pointerdown", (e) => {
@@ -609,6 +703,15 @@ export function showHome(app) {
     frame.addEventListener("pointerup", lift);
     frame.addEventListener("pointercancel", lift);
     return () => { if (!drag) done(); };
+  }
+
+  /** The nearest thing from el up that scrolls up and down (a half's rooms, 햇살's list…), or null. */
+  function scrollerOf(el) {
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      const oy = getComputedStyle(n).overflowY;
+      if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight + 1) return n;
+    }
+    return null;
   }
 
   /** The click that the press just let go makes (if any) goes nowhere; a new press ends the watch. */
@@ -932,6 +1035,8 @@ export function showHome(app) {
 
   function draw() {
     if (!alive) return;
+    if (holding || sizingDone) return void (drawLater = true);
+    drawLater = false;
     const serverKind = app.transport?.info().kind;
     const notice = app.limited
       ? (!app.store.available ? "다른 기기와 연결되지 않아요. 이 화면을 닫으면 여기서 만든 방은 사라져요"
@@ -1400,6 +1505,12 @@ export function showHome(app) {
 
   return () => {
     alive = false;
+    // Nothing of home stays over what comes next (the owner, 8 December: "방 들어가도 안 사라지고"): a held
+    // room goes back, a planet waiting for a house sinks away, a board room's size handles go.
+    holding?.cancel();
+    closeHouseArc();
+    sizingDone?.();
+    document.querySelectorAll(".room-ghost, .tile-frame").forEach((n) => n.remove());
     clearTimeout(slowTimer);
     clearTimeout(welcome);
     clearTimeout(homeHint);
