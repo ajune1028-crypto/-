@@ -11409,3 +11409,101 @@ scenario("home settings: 방 보기 sits right above 글자 크기, and choosing
   }
   await page.shot(out("home-settings-board-stays.png"));
 });
+
+// The owner (10 December): "집에다가 가까이 하면 집 빛나는거 반응속도가 느린데. 속도좀 딱딱 맞게", "빛나는거 좀 이상하게
+// 끊기고 다시 빛나고 막 그런 지저분한거", "그 갈색이면.. 지정색이 갈색아니여도 등등 너무 그 집이 뒤에가 빛나는데", "손가락을
+// 그 행성거기에다가 두려고 좀 옆으로 돌리는순간 잡고있던것도 사라지고".
+scenario("행성 houses answer at once and hold still: no light behind a house (brown or any colour), the taker grows quickly without a wobble, a finger at the edge of reach or between two houses never makes it flicker, and a room carried sideways along the planet stays in hand", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  for (const room of ["첫 방", "둘째 방"]) {
+    await createRoom(page, { room });
+    await click(page, "#back");
+    await page.waitFor(q("#home"));
+  }
+  const names = ["가족", "친구", "일", "취미", "여행", "운동", "공부", "요리", "음악"];
+  await page.eval(`(() => { const st = window.__app.store; st.set("houses", ${JSON.stringify(names)}.map((name, i) => ({ id: "h" + i, name, color: ["coral", "blue", "green", "violet"][i % 4], icon: "home", rooms: [], at: i })));
+    st.set("settings", { ...(st.get("settings", {}) || {}), accent: "#8a5a36" }); location.reload(); return true; })()`);
+  await pause(300);
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".room-row").length === 2`);
+  const at = await page.eval(`(() => { const b = [...document.querySelectorAll(".room-row")].find((r) => r.querySelector(".room-name").textContent === "첫 방").getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+  // Every touchmove while the room is held must be kept from the browser (else the phone takes the finger).
+  await page.eval(`(() => { window.__moves = { all: 0, free: 0 }; addEventListener("touchmove", (e) => { if (!document.querySelector(".room-row.lifted")) return; window.__moves.all++; if (!e.defaultPrevented) window.__moves.free++; }); return true; })()`);
+  await page.front();
+  await page.touch("start", [at]);
+  await pause(700);
+  await page.waitFor(q("#house-dock"));
+  await pause(1100);
+  const body = (id) => page.eval(`(() => { const r = document.querySelector('#house-dock [data-house="${id}"] .dock-body').getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top, w: r.width }; })()`);
+  const mid = await page.eval(`(() => { let best = null, d = 1e9; for (const t of document.querySelectorAll("#house-dock .dock-house")) { const r = t.querySelector(".dock-body").getBoundingClientRect(); const x = Math.abs(r.left + r.width / 2 - innerWidth / 2); if (x < d) { d = x; best = t.dataset.house; } } return best; })()`);
+  const base = await body(mid);
+  // Count every time a house starts or stops being the one that takes the room.
+  await page.eval(`(() => { window.__flips = []; for (const t of document.querySelectorAll("#house-dock .dock-house")) new MutationObserver(() => { const on = t.classList.contains("over"); if (on !== t.__on) { t.__on = on; window.__flips.push(t.dataset.house + (on ? "+" : "-")); } }).observe(t, { attributes: true, attributeFilter: ["class"] }); return true; })()`);
+  // Down toward it from well above, 3 px at a time, until it takes the room.
+  let y = base.top - 150;
+  let finger = [at[0], at[1]];
+  const go = async (to, steps = 6) => { for (let i = 1; i <= steps; i++) await page.touch("move", [[finger[0] + ((to[0] - finger[0]) * i) / steps, finger[1] + ((to[1] - finger[1]) * i) / steps]]); finger = to; };
+  await go([base.x, y], 10);
+  await pause(200);
+  let yIn = null;
+  for (; y < base.top + 20; y += 3) {
+    await page.touch("move", [[base.x, y]]);
+    finger = [base.x, y];
+    if (await page.eval(`document.querySelector('#house-dock [data-house="${mid}"]').classList.contains("over")`)) { yIn = y; break; }
+  }
+  assert.ok(yIn !== null, "the house takes the room when the finger comes close");
+  // It answers at once: its size follows within a tenth of a second and never overshoots.
+  const series = await page.eval(`new Promise((done) => { const el = document.querySelector('#house-dock [data-house="${mid}"] .dock-body'); const t0 = performance.now(); const out = [];
+    const tick = () => { out.push([performance.now() - t0, el.getBoundingClientRect().width]); if (performance.now() - t0 < 420) requestAnimationFrame(tick); else done(out); }; tick(); })`);
+  const final = series[series.length - 1][1];
+  const from = series[0][1];
+  const reached = series.find(([, w]) => Math.abs(w - final) <= Math.abs(final - from) * 0.1 + 0.2);
+  assert.ok(reached && reached[0] <= 140, "the taker grows at once (within 140 ms): " + JSON.stringify(series.slice(0, 12).map(([t, w]) => [Math.round(t), +w.toFixed(1)])));
+  const top = Math.max(...series.map(([, w]) => w));
+  assert.ok(top <= final * 1.01 + 0.2, "no wobble past its size: top " + top + " final " + final);
+  // At the edge of reach the finger trembles a few px in and out: it stays the taker, no flicker.
+  await page.eval(`window.__flips.length = 0`);
+  for (let i = 0; i < 4; i++) {
+    await page.touch("move", [[base.x, yIn - 7]]);
+    await pause(30);
+    await page.touch("move", [[base.x, yIn + 1]]);
+    await pause(30);
+  }
+  finger = [base.x, yIn + 1];
+  assert.deepEqual(await page.eval(`window.__flips.slice()`), [], "a trembling finger at the edge of reach keeps the same house");
+  // Halfway to the next house the finger trembles side to side: the house does not jump back and forth.
+  const next = await page.eval(`(() => { const ids = [...document.querySelectorAll("#house-dock .dock-house:not(.far)")].map((t) => t.dataset.house); const i = ids.indexOf(${JSON.stringify(mid)}); return ids[i + 1] || ids[i - 1]; })()`);
+  const other = await body(next);
+  const half = [(base.x + other.x) / 2, Math.min(base.top, other.top) + 6];
+  await go(half, 8);
+  await pause(120);
+  await page.eval(`window.__flips.length = 0`);
+  for (let i = 0; i < 4; i++) {
+    await page.touch("move", [[half[0] - 4, half[1]]]);
+    await pause(30);
+    await page.touch("move", [[half[0] + 4, half[1]]]);
+    await pause(30);
+  }
+  finger = [half[0] + 4, half[1]];
+  const flips = await page.eval(`window.__flips.slice()`);
+  assert.ok(flips.length <= 2, "between two houses it settles on one, not back and forth: " + flips.join(" "));
+  // Carried sideways along the planet to its end, the planet turns and the room stays in hand.
+  await go([380, half[1] + 10], 14);
+  await pause(600);
+  assert.ok(await page.eval(`!!document.querySelector(".room-row.lifted") && !!document.querySelector(".room-ghost") && !!document.getElementById("house-dock")`), "carried sideways, the room is still in hand and the planet still out");
+  await go([20, half[1] + 10], 20);
+  await pause(600);
+  assert.ok(await page.eval(`!!document.querySelector(".room-row.lifted") && !!document.querySelector(".room-ghost")`), "carried to the other side, still in hand");
+  const moves = await page.eval(`window.__moves`);
+  assert.ok(moves.all > 20 && moves.free === 0, "every move while it is held is kept from the browser: " + JSON.stringify(moves));
+  // Let go on a house: it goes in and the planet goes.
+  const end = await page.eval(`(() => { const t = [...document.querySelectorAll("#house-dock .dock-house:not(.far)")].filter((t) => t.dataset.house !== "new")[0]; const r = t.querySelector(".dock-body").getBoundingClientRect(); return { id: t.dataset.house, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await go([end.x, end.y], 10);
+  await page.waitFor(`document.querySelector('#house-dock [data-house="${end.id}"]')?.classList.contains("over")`, 2000);
+  await pause(300);
+  // Nothing glows behind it, in my colour or its own.
+  const look = await page.eval(`(() => { const t = document.querySelector('#house-dock [data-house="${end.id}"]'); return { body: getComputedStyle(t.querySelector(".dock-body")).filter, shape: getComputedStyle(t.querySelector(".house-shape")).filter, tile: getComputedStyle(t).filter }; })()`);
+  await page.shot(out("planet-taker-clean.png"));
+  for (const [part, f] of Object.entries(look)) assert.ok(!/ 0px 0px (?!0px)[\d.]+px/.test(f) && !/blur\(/.test(f), "no light around the house (" + part + "): " + f);
+  await page.touch("end");
+  await page.waitFor(`!document.getElementById("house-dock") && window.__app.store.get("houses", []).find((h) => h.id === ${JSON.stringify(end.id)}).rooms.length === 1`, 3000);
+});
