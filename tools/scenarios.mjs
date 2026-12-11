@@ -11890,7 +11890,9 @@ scenario("브러쉬 고리 (ArtCraft's brush cursor): a mouse or a pen held abov
 // tiles, finished the whole picture before every such read (seconds a line), so the board's pictures were
 // never made in time. Now a smudge reads its region once for a run of dabs and writes it back once, and
 // comes out as it did.
-scenario("문지르기 한 번에: a smudge line reads the picture it draws on once for a run of dabs, not once a dab, and comes out as the dab-by-dab way made it", async ({ open }) => {
+scenario("문지르기 한 번에: a smudge line reads the picture it draws on once for a run of dabs, not once a dab, and comes out as the dab-by-dab way made it", async ({ open, dist }) => {
+  // (It paints with the source modules themselves; the bundle carries the very same code.)
+  if (dist) return;
   const page = await open({ width: 412, height: 915, mobile: true, scale: 2.625 });
   const r = await page.eval(`(async () => {
     const { paintStroke } = await import("./src/ui/ink.js");
@@ -11986,4 +11988,63 @@ scenario("문지르기 한 번에: a smudge line reads the picture it draws on o
   // (The dab-by-dab way's 8-bit rounding left faint tails a little further: a few steps of see-through.)
   assert.ok(r.alphaMean < 4 && r.alphaFar < 0.005, "the smear has the dab-by-dab way's shape: " + JSON.stringify(r));
   for (let c = 0; c < 3; c++) assert.ok(r.most[c] <= r.was[c] + 3 && r.least[c] >= r.wasLeast[c] - 3, "no colour that was not there (channel " + c + "): " + JSON.stringify(r));
+});
+
+// The owner (11 December, on an iPad): "아이패드에서 보드모드는 왜 또 그 꾹 눌렀을때 뭐 되는게 없니?… 걍
+// 늘리라는거잖아", then "이 기계는 없는 방을 내가 잘못 눌렀나 봐". A room this device did not have yet (made on
+// another device, under 다른 기기에서 만든 방) answered no press at all: no hold, no star, no two fingers. Every
+// room on home answers alike: held, it lifts and the planet rises, and from then on it is one of mine here.
+// And the iPad is the phone made bigger: a room of mine on its board lifts and sizes as on a phone.
+scenario("home on an iPad: a room made on another device lifts when held like any room, the planet rises, and it becomes one of mine here on the board, where held again it lifts and its handles come", async ({ open, out }) => {
+  const a = await open({ dev: "a" });
+  const id = await createRoom(a, { room: "폰에서 만든 방" });
+  const b = await open({ dev: "b", width: 820, height: 1180 });
+  await b.waitFor(q(`#others .room-row[data-id="${id}"]`));
+  await click(b, "#home-settings");
+  await click(b, "#room-view-board");
+  await b.key("Escape");
+  await b.waitFor(`!document.querySelector(".scrim")`, 2000);
+  await b.waitFor(q(`#others .room-row[data-id="${id}"]`));
+  const centre = (sel) => b.eval(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await b.front();
+  await b.touch("start", [await centre(`#others .room-row[data-id="${id}"]`)]);
+  await pause(650);
+  assert.ok(await b.eval(`!!document.querySelector('.room-row.lifted[data-id="${id}"]')`), "held, a room from another device lifts");
+  await b.waitFor(q("#house-dock"), 1500);
+  await b.touch("end");
+  // Let go where it was: the planet waits for a house, and the room stands among mine, on the board.
+  await b.waitFor(`!!document.querySelector('.half.daily .home-board > .room-cell[data-room="${id}"]')`, 2000);
+  assert.ok(await b.eval(`!document.querySelector('#others .room-row[data-id="${id}"]')`), "no longer under 다른 기기에서 만든 방");
+  assert.ok(await b.eval(`window.__app.store.get("rooms", []).some((r) => r.id === "${id}")`), "on this device's list");
+  await b.shot(out("home-ipad-other-room.png"));
+  // Held again on the board (the planet still waiting gives the press to the room): it lifts, and let go
+  // where it was, its handles come, as on a phone.
+  await b.touch("start", [await centre(`.home-board > .room-cell[data-room="${id}"] .room-row`)]);
+  await pause(650);
+  assert.ok(await b.eval(`!!document.querySelector('.room-row.lifted[data-id="${id}"]')`), "held on the board, it lifts");
+  await b.touch("end");
+  await b.waitFor(q(".tile-grip"), 1500);
+  await b.key("Escape");
+  // A second room from the other device, carried from the list onto the board's right side: it stands
+  // there, and letting go there does not open it.
+  await click(a, "#back");
+  const id2 = await createRoom(a, { room: "둘째 방" });
+  await b.reload();
+  await b.waitFor(q(`#others .room-row[data-id="${id2}"]`));
+  const aim = await b.eval(`(() => { const el = document.querySelector(".half.daily .home-board"); const r = el.getBoundingClientRect(); const st = getComputedStyle(el); const cols = Number(el.dataset.cols); const gap = parseFloat(st.columnGap) || 0; const colW = (r.width - gap * (cols - 1)) / cols; const rowH = parseFloat(st.gridAutoRows); return { cols, x: r.left + 2 * (colW + gap) + colW / 2, y: r.top + rowH / 2 }; })()`);
+  assert.ok(aim.cols >= 4, "an iPad's half has room for four columns or more: " + aim.cols);
+  const from = await centre(`#others .room-row[data-id="${id2}"]`);
+  await b.front();
+  await b.touch("start", [from]);
+  await pause(650);
+  for (let i = 1; i <= 12; i++) await b.touch("move", [[from[0] + ((aim.x - from[0]) * i) / 12, from[1] + ((aim.y - from[1]) * i) / 12]]);
+  await b.waitFor(q(".half.daily .board-spot"), 1500);
+  // It stands where its mark showed (a card three cells wide: on four columns as far right as it goes,
+  // over the first room by a cell, on top).
+  const mark = await b.eval(`(() => { const m = document.querySelector(".half.daily .board-spot"); return [parseInt(m.style.gridColumn, 10) - 1, parseInt(m.style.gridRow, 10) - 1]; })()`);
+  assert.ok(mark[0] >= 1 && mark[1] === 0, "the mark is to the right in the first row: " + mark);
+  await b.touch("end");
+  await b.waitFor(`(() => { const c = document.querySelector('.home-board > .room-cell[data-room="${id2}"]'); return c && +c.dataset.x === ${mark[0]} && +c.dataset.y === ${mark[1]}; })()`, 2000);
+  await pause(300);
+  assert.ok(await b.eval(`!location.hash.startsWith("#r-")`), "letting go did not open it");
 });

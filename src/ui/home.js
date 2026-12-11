@@ -179,6 +179,9 @@ export function showHome(app) {
   // meanwhile (a change from another device) is drawn once they are done.
   let holding = null;
   let sizingDone = null;
+  // The room just let go and when: the tap a lift ends in is not a press that opens it, even when home
+  // was drawn anew under the finger meanwhile (a room from another device, taken in as it was held).
+  let lastLift = null;
   let drawLater = false;
   const drawWaiting = () => {
     if (!drawLater || holding || sizingDone) return;
@@ -206,10 +209,12 @@ export function showHome(app) {
     app.store.set("homeBoard", { ...savedSpots(), ...keptSpots(layout) });
   }
   /** The board of a half as it stands: its rooms in their order, its columns, their spots. */
-  function boardOfHalf(side) {
+  function boardOfHalf(side, also = null) {
     const el = root.querySelector(`.half.${side} .home-board`);
     if (!el) return null;
     const ids = [...el.querySelectorAll(":scope > .room-cell")].map((c) => c.dataset.room);
+    // A room carried in from under 다른 기기에서 만든 방 takes a place on the board too.
+    if (also && !ids.includes(also)) ids.push(also);
     const cols = Number(el.dataset.cols) || 3;
     return { el, cols, layout: boardLayout(ids, savedSpots(), cols) };
   }
@@ -231,6 +236,18 @@ export function showHome(app) {
     return { x: Math.floor((x - r.left) / (m.colW + m.gap)), y: Math.floor((y - r.top) / (m.rowH + m.rowGap)), ...m };
   }
 
+  /**
+   * A room home shows that this device does not have yet (made on another device, under 다른 기기에서 만든
+   * 방) becomes one of mine here once it is handled: held, starred or put into a house. Every room on home
+   * answers the same presses (the owner, 11 December, on an iPad: a long press on such a room did nothing
+   * at all, and read as the iPad going its own way). Returns whether it was taken in just now.
+   */
+  function own(room) {
+    if (app.store.get("rooms", []).some((r) => r.id === room.id)) return false;
+    rememberRoom(app.store, { id: room.id, kind: room.kind, name: room.name, memberId: null });
+    return true;
+  }
+
   function roomRow(room, when, mine = false, spot = null) {
     const kind = kindInfo(room.kind);
     const side = sideOf(room.kind);
@@ -241,8 +258,9 @@ export function showHome(app) {
     let start = null;
     const pic = ["creative-draw", "creative-anim", "creative-board"].includes(room.kind) ? pictureOf(app.store, room.id) : null;
     const row = h("button", { class: "room-row" + (isStarred ? " starred" : ""), type: "button", data: { id: room.id, roomKind: room.kind || "daily-text" }, onclick: (e) => {
-      // A tap that put the planet away (a room pressed while it waited) only does that.
-      if (held || Date.now() - Number(row.dataset.quiet || 0) < 700) {
+      // A tap that put the planet away (a room pressed while it waited) only does that; nor does the tap
+      // a lift ends in.
+      if (held || Date.now() - Number(row.dataset.quiet || 0) < 700 || (lastLift?.id === room.id && Date.now() - lastLift.at < 600)) {
         held = false;
         e.preventDefault();
         return;
@@ -261,11 +279,11 @@ export function showHome(app) {
         // Who is behind the door: the colours of the people in it, once it is more than me.
         room.people?.length > 1 && h("span", { class: "room-people", role: "img", "aria-label": `${room.people.length}명이 있는 방` },
           room.people.map((c) => h("span", { class: "dot", style: { background: memberColor(c, currentTheme()) } })))));
-    if (!mine) return row;
     // 별표 (the owner: "별표 표시한 방은 맨 위에"): starred rooms lead their half.
     const star = h("button", { class: "room-star", type: "button", data: { star: room.id }, "aria-pressed": String(isStarred), "aria-label": isStarred ? "별표 빼기" : "별표 (맨 위에 두기)",
       onclick: (e) => {
         e.stopPropagation();
+        own(room);
         const on = toggleStar(app.store, room.id);
         buzz(app);
         draw();
@@ -277,10 +295,15 @@ export function showHome(app) {
     // owner, 21 November: "꾹 누르면 어디 집에 넣을지"). Its details and actions are two fingers' tap
     // (or 마우스 왼쪽·오른쪽 together, or the right button): roomMenu.
     let lift = null;
+    // A room from another device aims at its half's board too (it is put there, as one of mine).
+    const aimsBoard = () => !!spot || (!mine && boardView());
     const hold = () => {
       if (fingers.size > 1 || holding || !row.isConnected) return;
       held = true;
       clearTimeout(timer);
+      // Held, a room from another device is mine here from now on: once it is let go, home shows it
+      // among mine (where it was put, or in the first free place).
+      if (own(room)) drawLater = true;
       // The world of houses rises from below, always (the same on a phone and an iPad: the owner, 27
       // November, "아이패드에서 꾹 누르니까 행성이 안 나와" - with 햇살 left out, as a big screen keeps it,
       // it never came); 햇살's own houses take the room too while it is out.
@@ -298,6 +321,7 @@ export function showHome(app) {
       buzz(app, 10);
     };
     const endLift = ({ keep = false } = {}) => {
+      lastLift = { id: room.id, at: Date.now() };
       row.classList.remove("lifted", "carried");
       lift?.unwatch?.();
       lift?.ghost?.remove();
@@ -356,7 +380,7 @@ export function showHome(app) {
       const reread = () => {
         if (!lift?.moved || !lift.at) return;
         overAt(...lift.at);
-        if (spot) boardAim(...lift.at);
+        if (aimsBoard()) boardAim(...lift.at);
       };
       // Should the room miss its finger's lift (it never should), the window still ends the hold.
       const lost = (e) => {
@@ -406,7 +430,7 @@ export function showHome(app) {
       lift.ghost.style.translate = `${x}px ${y}px`;
       lift.at = [x, y];
       overAt(x, y);
-      if (spot) boardAim(x, y);
+      if (aimsBoard()) boardAim(x, y);
       // Near either end of the planet, it turns to bring the houses further along.
       lift.dock?.follow(x, y);
     };
@@ -430,7 +454,7 @@ export function showHome(app) {
      * the finger (held where it was taken hold of). Over a house, the house takes it instead.
      */
     const boardAim = (x, y) => {
-      const board = (lift.board ||= boardOfHalf(side));
+      const board = (lift.board ||= boardOfHalf(side, spot ? null : room.id));
       const me = board?.layout.get(room.id);
       const c = !lift.over && me ? cellAt(board, x, y) : null;
       if (!c) {
@@ -440,8 +464,9 @@ export function showHome(app) {
         return;
       }
       if (!lift.grab) {
-        const r = lift.grabAt || cell.getBoundingClientRect();
-        lift.grab = { x: Math.max(0, Math.floor((start.x - r.left) / (c.colW + c.gap))), y: Math.max(0, Math.floor((start.y - r.top) / (c.rowH + c.rowGap))) };
+        // Taken from a list (not yet on the board), it stands with its first cell under the finger.
+        const r = spot ? lift.grabAt || cell.getBoundingClientRect() : null;
+        lift.grab = r ? { x: Math.max(0, Math.floor((start.x - r.left) / (c.colW + c.gap))), y: Math.max(0, Math.floor((start.y - r.top) / (c.rowH + c.rowGap))) } : { x: 0, y: 0 };
       }
       const to = { x: Math.max(0, Math.min(board.cols - me.w, c.x - lift.grab.x)), y: Math.max(0, c.y - lift.grab.y) };
       if (lift.boardTo && lift.boardTo.x === to.x && lift.boardTo.y === to.y) return;
@@ -976,14 +1001,14 @@ export function showHome(app) {
         h("button", { class: "btn quiet", type: "button", id: "room-send", text: "보내기", onclick: () => pickWhere() }),
         h("button", { class: "btn quiet", type: "button", id: "room-to-board", text: "화이트보드에 넣기", onclick: () => pickBoard() }),
         // 별표 and 집 from the menu too (a mouse, or whoever does not drag).
-        h("button", { class: "btn quiet", type: "button", id: "room-star", text: starred(app.store).has(room.id) ? "별표 빼기" : "별표 (맨 위에)", onclick: () => { const on = toggleStar(app.store, room.id); close(); draw(); toast(root, on ? "별표: 맨 위에 둘게요" : "별표를 뺐어요", 1600); } }),
+        h("button", { class: "btn quiet", type: "button", id: "room-star", text: starred(app.store).has(room.id) ? "별표 빼기" : "별표 (맨 위에)", onclick: () => { own(room); const on = toggleStar(app.store, room.id); close(); draw(); toast(root, on ? "별표: 맨 위에 둘게요" : "별표를 뺐어요", 1600); } }),
         houseOf(app.store, room.id)
           ? h("button", { class: "btn quiet", type: "button", id: "room-out-of-house", text: `'${houseOf(app.store, room.id).name}'에서 꺼내기`, onclick: () => { takeOutOfHouse(app.store, room.id); close(); draw(); } })
           : h("button", { class: "btn quiet", type: "button", id: "room-into-house", text: "집에 넣기", onclick: () => {
             panel.querySelector("#room-actions").replaceChildren(
               h("p", { class: "help", text: "어느 집에 넣을까요?" }),
-              ...houses(app.store).map((x) => h("button", { class: "btn quiet", type: "button", data: { intoHouse: x.id }, text: x.name, onclick: () => { putInHouse(app.store, room.id, x.id); close(); draw(); toast(root, `'${x.name}'에 넣었어요`); } })),
-              h("button", { class: "btn", type: "button", id: "room-new-house", text: "새 집 짓기", onclick: () => { close(); openPanel({ edge: "bottom", strength: 0.3, view: { name: "build", room: room.id } }); } }));
+              ...houses(app.store).map((x) => h("button", { class: "btn quiet", type: "button", data: { intoHouse: x.id }, text: x.name, onclick: () => { own(room); putInHouse(app.store, room.id, x.id); close(); draw(); toast(root, `'${x.name}'에 넣었어요`); } })),
+              h("button", { class: "btn", type: "button", id: "room-new-house", text: "새 집 짓기", onclick: () => { own(room); close(); openPanel({ edge: "bottom", strength: 0.3, view: { name: "build", room: room.id } }); } }));
           } }),
         h("button", { class: "btn quiet", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { forgetRoom(app.store, room.id); close(); draw(); toast(root, "목록에서 뺐어요. 방은 그대로 있어요"); } })));
     }, { side: true });
