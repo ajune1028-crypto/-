@@ -116,7 +116,7 @@ export function reminder(rows, path = TABLE, end = null) {
       read ? `읽은 데까지 ${read}${end ? ` / ${end}` : ""}` : "",
       work ? `작업 중 메시지 ${work}까지` : "",
     ].filter(Boolean).join(" · "),
-    "무엇이든 손대기 전에 `node tools/rows.mjs <낱말>`로 그 부분의 줄을 먼저 보고, 끝나면 그 줄의 상태를 고친다. 안 한 것 전부: `node tools/rows.mjs --open`",
+    "무엇이든 손대기 전에 `node tools/rows.mjs <낱말>`로 그 부분의 줄을 먼저 보고, 끝나면 그 줄의 상태를 고친다. 안 한 것 전부: `node tools/rows.mjs --open`. 할 일 차례: 표 맨 위 0절(= `docs/superpowers/plans/2026-12-11-todo.md`), 그 차례대로 한다.",
   ].join("\n");
 }
 
