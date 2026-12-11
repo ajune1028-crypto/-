@@ -227,6 +227,8 @@ const UNDER_PIXELS = 2.5e6;
 const UNDER_SIDE = 4096;
 /** Past this share of the picture, lines that went or came are drawn again whole (in pieces), not in place. */
 const PATCH_SHARE = 0.35;
+/** Lines being drawn whose settled marks are held as a picture at once (mine and friends' at the same time). */
+const MAX_HELD = 4;
 
 /** Where a stroke can leave paint, worked out once for each stroke (a stroke never changes). */
 const strokeBoxes = new WeakMap();
@@ -515,10 +517,13 @@ export class InkLayer {
     host.append(this.canvas);
     // (Its layer from the canvas, not enumerable: what a scenario reads of a line being drawn.)
     Object.defineProperty(this.canvas, "inkLayer", { value: this });
-    // The settled marks of the line being drawn, painted once (paintLive); how much a frame painted.
-    this.held = null;
+    // Lines being drawn (mine, and friends' as they come): the marks that can no longer change are
+    // painted once onto a picture held for each line (paintGrowing); how much a frame painted.
+    this.helds = new Map();
+    this.paints = 0;
     this.liveWork = { marks: 0, painted: 0 };
-    // True paints the line being drawn whole every frame, as before 11 December (to compare against).
+    this.friendWork = { marks: 0, painted: 0 };
+    // True paints a line being drawn whole every frame, as before 11 December (to compare against).
     this.paintsWhole = false;
     this.resize = new ResizeObserver(() => this.render());
     this.resize.observe(host);
@@ -1076,9 +1081,9 @@ export class InkLayer {
     }
     // The line being drawn as it will be kept (the same points), or the shape it became.
     const locked = !!this.inside();
+    this.paints++;
     if (live?.shapeNow) this.paint(g, live.shapeNow.pts, st.color, this.pxOf(st), live.brush, true, st.opacity, locked);
-    else if (live?.pts && !wet) this.paintLive(g, live, st, locked);
-    if (this.held && this.held.live !== live) this.dropHeld();
+    else if (live?.pts && !wet) this.liveWork = this.paintGrowing(g, "me", live, thinPoints(live.pts), st.color, this.pxOf(st), live.brush, st.opacity, locked);
     // 손떨림 보정 (중·강): the string from the hand to the brush, so the lag reads as a pull.
     if (live?.lazy && live.rope && !live.shape) this.paintRope(g, live);
     // 올가미: the loop being drawn, or the one that holds strokes (moving with them).
@@ -1087,9 +1092,11 @@ export class InkLayer {
     // Friends' lines as they draw them, in their brushes; their pen with their colour and name.
     const tips = [];
     for (const line of this.share?.lines() || []) {
-      this.paint(g, line.pts, line.c, widthOf(line), line.b, false, opacityOf(line));
+      this.friendWork = this.paintGrowing(g, line.key ? "f:" + line.key : null, line.key, line.pts, line.c, widthOf(line), line.b, opacityOf(line), false);
       if (line.live) tips.push(line);
     }
+    // A line no longer painted (kept, put away, a friend's whose stroke came) lets its picture go.
+    for (const [slot, held] of this.helds) if (held.paint !== this.paints) this.dropHeld(slot);
     // Pointer lights: friends' and mine; while one still glows, the next frame comes.
     const now = performance.now();
     let glowing = false;
@@ -1882,35 +1889,37 @@ export class InkLayer {
   }
 
   /**
-   * The line being drawn, as it will be kept. A dab brush (연필, 크레용, 에어브러시) stamps hundreds of
-   * marks on a long line and was painted whole every frame, slower the longer it got (the owner,
-   * 11 December: "브러쉬나 여러 가지를 먼저"); its settled marks never change (settledMarks), so they are
-   * stamped once onto a picture of their own and only the last few each frame. Stamping onto that
-   * picture and laying it on is the same as stamping on the page: both source-over and source-atop
-   * (알파 잠금) give the same however the marks are grouped.
+   * A line being drawn (mine, or a friend's as it comes), as it will be kept. A dab brush (연필,
+   * 크레용, 에어브러시) stamps hundreds of marks on a long line and was painted whole every frame,
+   * slower the longer it got (the owner, 11 December: "브러쉬나 여러 가지를 먼저"); its settled marks
+   * never change (settledMarks), so they are stamped once onto a picture held for that line (`slot`,
+   * while its `owner` stays the same) and only the last few each frame. Stamping onto that picture and
+   * laying it on is the same as stamping on the page: both source-over and source-atop (알파 잠금)
+   * give the same however the marks are grouped. What the frame did: { marks, painted }.
    */
-  paintLive(g, live, st, locked) {
-    const pts = thinPoints(live.pts);
-    const px = this.pxOf(st);
-    const color = this.fixedInk ? fixedInk(st.color) : st.color;
-    if (this.paintsWhole || brushLook(live.brush).kind !== "dabs" || live.brush === "erase") {
-      this.liveWork = { marks: 0, painted: 0 };
-      this.paint(g, pts, st.color, px, live.brush, false, st.opacity, locked);
-      return;
+  paintGrowing(g, slot, owner, pts, color, px, brush, opacity, locked) {
+    const room = this.helds.has(slot) || this.helds.size < MAX_HELD;
+    if (!slot || !room || this.paintsWhole || brushLook(brush).kind !== "dabs" || brush === "erase") {
+      this.paint(g, pts, color, px, brush, false, opacity, locked);
+      return { marks: 0, painted: 0 };
     }
-    const plan = dabPlan(pts, color, px, live.brush, st.opacity);
+    const plan = dabPlan(pts, this.fixedInk ? fixedInk(color) : color, px, brush, opacity);
     let settled = settledMarks(plan.marks, pts.length / 3);
     // A crayon mark turns to the next one: it settles once the next has.
     if (plan.look.crayon) settled = Math.max(0, settled - 1);
     const t = g.getTransform();
-    const key = [g.canvas.width, g.canvas.height, t.a, t.b, t.c, t.d, t.e, t.f, color, px, live.brush, st.opacity].join("|");
-    let held = this.held;
-    if (!held || held.live !== live || held.key !== key || held.done > settled) {
+    // (Pressure read or not changes every mark: a line whose pen began to press starts again.)
+    const key = [g.canvas.width, g.canvas.height, t.a, t.b, t.c, t.d, t.e, t.f, plan.ink, px, brush, opacity, plan.real].join("|");
+    let held = this.helds.get(slot);
+    if (!held || held.owner !== owner || held.key !== key || held.done > settled) {
       const canvas = held?.canvas || document.createElement("canvas");
+      // (Setting the size clears it, even the same size.)
       canvas.width = g.canvas.width;
       canvas.height = g.canvas.height;
-      held = this.held = { live, key, canvas, done: 0 };
+      held = { owner, key, canvas, done: 0, paint: 0 };
+      this.helds.set(slot, held);
     }
+    held.paint = this.paints;
     let painted = 0;
     if (settled > held.done) {
       const hg = held.canvas.getContext("2d");
@@ -1931,14 +1940,16 @@ export class InkLayer {
     paintDabs(g, plan, held.done, plan.shown.length);
     g.restore();
     painted += plan.shown.length - held.done;
-    this.liveWork = { marks: plan.shown.length, painted };
+    return { marks: plan.shown.length, painted };
   }
 
-  /** The held line's picture let go (the line was kept, or another began). */
-  dropHeld() {
-    if (!this.held) return;
-    this.held.canvas.width = this.held.canvas.height = 0;
-    this.held = null;
+  /** A held line's picture let go (every one, without a slot). */
+  dropHeld(slot) {
+    for (const [s, held] of this.helds) {
+      if (slot !== undefined && s !== slot) continue;
+      held.canvas.width = held.canvas.height = 0;
+      this.helds.delete(s);
+    }
   }
 
   paint(g, pts, color, px, brush, shaped = false, alpha = 1, inside = false) {

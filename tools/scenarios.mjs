@@ -11755,6 +11755,75 @@ scenario("긋는 중인 연필 선: a long pencil (then crayon) line held on a p
     await page.stylus("up", ...at(180));
     kept++;
     await page.waitFor(`(() => { const l = window.__app.session.doc("draw").layers()[0]; return window.__app.session.doc("k:L" + l.id).strokes().length === ${kept}; })()`, 5000);
-    assert.equal(await page.eval(layer + ".held"), null, brush + ": the line kept, its picture is let go");
+    assert.equal(await page.eval(layer + ".helds.size"), 0, brush + ": the line kept, its picture is let go");
   }
 });
+
+// 같이가 기본: a friend's long pencil line, coming in pieces while they draw, is painted on my screen
+// the same way as my own - its settled marks once, only the newest each frame - and looks the same
+// as the whole line painted at once; when their stroke arrives the held picture goes.
+scenario("친구가 긋는 연필 선: on my screen a friend's long pencil line paints only its newest marks each frame as its pieces come, looks as the whole line painted at once, and its picture goes when the stroke arrives", async ({ open }) => {
+  const a = await open({ dev: "a", width: 420, height: 860 });
+  await click(a, "#add-creative");
+  await click(a, '[data-kind="creative-draw"]');
+  await fill(a, "#room-name", "같이 긴 연필");
+  await fill(a, "#my-name", "가람");
+  await click(a, "#create-room");
+  await a.waitFor(`location.hash.startsWith("#r-") && ${q("#invite-done")}`);
+  await click(a, "#invite-done");
+  await a.waitFor(`${q("#draw-page canvas.ink")} && window.__app.session.doc("draw").layers().length === 1`);
+  const id = await a.eval("location.hash.slice(3)");
+  const b = await open({ dev: "b", hash: "r-" + id, width: 420, height: 860, scale: 3 });
+  await joinNew(b, { name: "나래" });
+  await b.waitFor(`${q("#draw-page canvas.ink")} && window.__app.session.doc("draw").layers().length === 1`);
+  const doc = await a.eval(`"k:L" + window.__app.session.doc("draw").layers()[0].id`);
+  await pickBrush(a, "pencil");
+  const layer = `document.querySelector("#draw-page canvas.ink").inkLayer`;
+  const box = await a.eval(`(() => { const r = document.getElementById("draw-page").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+  const at = (i) => [box.x + box.w * (0.2 + 0.6 * (0.5 + 0.5 * Math.sin(i / 19))), box.y + box.h * (0.15 + 0.7 * (i / 160)) + Math.sin(i / 4) * 10];
+  const friend = (min) => `(() => { const lines = window.__app.session.liveInk?.linesOn(${JSON.stringify(doc)}) || []; return lines.length === 1 && lines[0].pts.length >= ${min} * 3 && !!lines[0].key; })()`;
+  // (The drawing screen in front: a page behind gets no pen moves.)
+  await a.front();
+  await a.stylus("down", ...at(0));
+  const work = [];
+  for (let i = 1; i <= 160; i++) {
+    await a.stylus("move", ...at(i));
+    if (i % 8 === 0) {
+      // My screen paints as each piece of the friend's line comes.
+      await b.waitFor(friend(i - 4), 5000);
+      work.push(await b.eval(`(() => { const l = ${layer}; l.render(); return l.friendWork; })()`));
+    }
+  }
+  // The whole line here (its last piece too), so nothing comes between the two pictures below.
+  await b.waitFor(friend(161), 5000);
+  await pause(300);
+  const count = () => b.eval(`window.__app.session.liveInk.linesOn(${JSON.stringify(doc)})[0].pts.length / 3`);
+  const n = await count();
+  const last = await b.eval(`(() => { const l = ${layer}; l.render(); return l.friendWork; })()`);
+  console.log("     the friend's line, marks / painted in a frame:", JSON.stringify([...work, last].map((w) => [w.marks, w.painted])));
+  assert.ok(last.marks > 250, "a long line: " + JSON.stringify(last));
+  for (const w of work.slice(4)) assert.ok(w.painted <= 120 && w.painted < w.marks / 2, "only the newest marks each frame: " + JSON.stringify(w));
+  assert.ok(last.painted < last.marks / 8, "the whole line here, a frame paints only its end: " + JSON.stringify(last));
+  const pixels = `(() => { const c = document.querySelector("#draw-page canvas.ink"); return Array.from(c.getContext("2d").getImageData(0, 0, c.width, c.height).data); })()`;
+  await b.eval(`(() => { ${layer}.render(); return true; })()`);
+  const mine = await b.eval(pixels, 30000);
+  await b.eval(`(() => { const l = ${layer}; l.paintsWhole = true; l.render(); return true; })()`);
+  const whole = await b.eval(pixels, 30000);
+  await b.eval(`(() => { const l = ${layer}; l.paintsWhole = false; l.render(); return true; })()`);
+  assert.equal(await count(), n, "no piece came between the two pictures");
+  let inked = 0, off = 0, most = 0;
+  for (let i = 3; i < whole.length; i += 4) {
+    if (whole[i] > 8 || mine[i] > 8) inked++;
+    const d = Math.max(Math.abs(whole[i] - mine[i]), Math.abs(whole[i - 1] - mine[i - 1]), Math.abs(whole[i - 2] - mine[i - 2]), Math.abs(whole[i - 3] - mine[i - 3]));
+    most = Math.max(most, d);
+    if (d > 3) off++;
+  }
+  console.log("     inked px", inked, "differing by more than 3:", off, "most:", most);
+  assert.ok(inked > 5000, "the friend's line is drawn: " + inked);
+  assert.ok(off <= inked * 0.002 && most <= 12, "painted in parts it looks as painted whole: " + JSON.stringify({ inked, off, most }));
+  assert.equal(await b.eval(`${layer}.helds.size`), 1, "one picture held, for the friend's line");
+  await a.stylus("up", ...at(160));
+  await b.waitFor(`window.__app.session.doc(${JSON.stringify(doc)}).strokes().length === 1 && (window.__app.session.liveInk?.linesOn(${JSON.stringify(doc)}) || []).length === 0`, 5000);
+  assert.equal(await b.eval(`(() => { const l = ${layer}; l.render(); return l.helds.size; })()`), 0, "the stroke came: the held picture is let go");
+});
+
