@@ -376,41 +376,31 @@ scenario("home 클래식: with 흑백 glass in 밝게 the corners are a clean li
   const shadows = (css) => css.split(/,(?![^(]*\))/).map((x) => x.trim()).filter((x) => x && x !== "none");
   assert.ok(shadows(logo).length > 0 && shadows(logo).every((x) => /inset/.test(x)), "the logo has a ring, no shadow: " + logo);
   // The top icons cast no shadow at all, only the glass's own inset edge (the owner, 6 December: the shadow
-  // only, not the colour inside); and inside they keep the colour they had before 6 December's classic
-  // corners made them pale. The colours below were measured on that version (2b6c852) at this size.
+  // only, not the colour inside); and nothing laid inside them either: the glass alone, as before v40
+  // (the owner, 11 December, of v40's added wash: "명암을 아이콘에 왜 추가를 하는데, 이상하게 찐해지잖아").
   const topIcons = async () => {
     const tops = await page.eval(`[...document.querySelectorAll(".home-top .icon-btn")].filter((b) => b.offsetParent).map((b) => { const r = b.getBoundingClientRect(); return { id: b.id, css: getComputedStyle(b).boxShadow, x: r.x + r.width / 2, y: r.y + r.height / 2, R: r.width / 2 }; })`);
     assert.ok(tops.length >= 2, "the top icons are there");
     for (const t of tops) assert.ok(shadows(t.css).every((x) => /inset/.test(x)), "no shadow under " + t.id + ": " + t.css);
+    const glass = await page.eval(`(() => { const probe = document.createElement("div"); probe.style.background = "var(--glass-bg)"; document.querySelector(".home-top").append(probe); const ref = getComputedStyle(probe); const want = ref.backgroundImage + "|" + ref.backgroundColor; probe.remove(); return [...document.querySelectorAll(".home-top .icon-btn")].filter((b) => b.offsetParent).map((b) => [b.id, getComputedStyle(b).backgroundImage + "|" + getComputedStyle(b).backgroundColor === want]); })()`);
+    for (const [id, same] of glass) assert.ok(same, "nothing laid inside " + id + ": the glass alone, as the floating chrome");
     return tops;
   };
-  const okLab = (r, g, b) => {
-    const [R, G, B] = [lin(r), lin(g), lin(b)];
-    const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B), m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B), s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
-    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
-  };
-  // The ring between the icon's drawing and its rim (its top left out, where the glass's edge shines).
-  const inside = (img, t) => {
-    const kk = img.width / box.w, sum = [0, 0, 0];
-    let n = 0;
-    for (let a = 0; a < 360; a += 4) {
-      if (a > 225 && a < 315) continue;
-      for (let rr = 0.74; rr <= 0.9; rr += 0.04) {
-        const x = Math.round((t.x + Math.cos(a * Math.PI / 180) * rr * t.R) * kk), y = Math.round((t.y + Math.sin(a * Math.PI / 180) * rr * t.R) * kk);
-        const i = (y * img.width + x) * 4;
-        for (let c = 0; c < 3; c++) sum[c] += img.data[i + c];
-        n++;
-      }
-    }
-    return okLab(...sum.map((v) => v / n));
-  };
-  const asBefore = (img, tops, was, what) => {
-    const t = tops.find((x) => x.id === "home-settings");
-    const now = inside(img, t);
-    const dE = Math.hypot(now[0] - was[0], now[1] - was[1], now[2] - was[2]) * 100;
-    assert.ok(dE <= 2.2, what + ": the icon's inside keeps its colour from before (OKLab " + now.map((v) => v.toFixed(4)) + " vs " + was + ", ΔE " + dE.toFixed(1) + ")");
-  };
-  asBefore(img, await topIcons(), [0.8823, 0.0001, -0.0042], "흑백, 밝게");
+  await topIcons();
+  // Pulled, 햇살 grows and takes on my colour (it had lost that to v40's wash: "햇살은 스와이프 같은 거 할 때
+  // 좀 진해지거나… 너가 없앰").
+  const sunAt = await page.eval(`(() => { const r = document.getElementById("home-more").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const sunRest = await page.eval(`getComputedStyle(document.getElementById("home-more")).backgroundImage + "|" + getComputedStyle(document.getElementById("home-more")).backgroundColor`);
+  await page.press(sunAt[0], sunAt[1]);
+  await page.moveTo(sunAt[0] - 6, sunAt[1] + 6);
+  await page.waitFor(`getComputedStyle(document.getElementById("home-more")).scale === "1.14"`, 2000);
+  await pause(250);
+  const sunPulled = await page.eval(`(() => { const st = getComputedStyle(document.getElementById("home-more")); return { look: st.backgroundImage + "|" + st.backgroundColor, scale: st.scale, charging: document.getElementById("home-more").classList.contains("charging") }; })()`);
+  assert.ok(sunPulled.charging && sunPulled.scale === "1.14" && sunPulled.look !== sunRest, "pulled, 햇살 grows and deepens: " + JSON.stringify({ sunRest, sunPulled }));
+  await page.release(sunAt[0] - 6, sunAt[1] + 6);
+  await page.waitFor(`!document.getElementById("home-more").classList.contains("charging")`);
+  await page.eval(`(() => { document.querySelector("#panel-close, .panel-close")?.click(); return 1; })()`);
+  await page.key("Escape");
   // The frame is kept: with a coloured glass, the corners are that colour (blue here), the middle orange.
   await look("#2466dc");
   await page.reload();
@@ -421,14 +411,14 @@ scenario("home 클래식: with 흑백 glass in 밝게 the corners are a clean li
   const corner = at(hf.left + 4, hf.bottom - 4), mid = at(hf.right - 12, hf.top + hf.height * 0.55);
   assert.ok(corner[2] - corner[0] > 20, "the corner is my blue: " + corner);
   assert.ok(mid[0] - mid[2] > 25, "the middle is still orange: " + mid);
-  asBefore(blue, await topIcons(), [0.9051, -0.0078, -0.0394], "파랑, 밝게");
+  await topIcons();
   await page.shot(out("home-classic-blue.png"));
   // In 어둡게 too (the owner's own: 갈색): no shadow, and the colour inside as it was.
   await page.eval(`(() => { window.__app.store.set("settings", { ...window.__app.store.get("settings", {}), accent: "#8a5a36", theme: "dark" }); return true; })()`);
   await page.reload();
   await page.waitFor("window.__app && window.__app.booted");
   await page.waitFor(q(".room-row .room-logo"));
-  asBefore(await page.pixels(), await topIcons(), [0.3214, 0.0183, 0.0253], "갈색, 어둡게");
+  await topIcons();
   await page.shot(out("home-icons-brown-dark.png"));
 });
 
@@ -11826,6 +11816,7 @@ scenario("친구가 긋는 연필 선: on my screen a friend's long pencil line 
   await b.waitFor(`window.__app.session.doc(${JSON.stringify(doc)}).strokes().length === 1 && (window.__app.session.liveInk?.linesOn(${JSON.stringify(doc)}) || []).length === 0`, 5000);
   assert.equal(await b.eval(`(() => { const l = ${layer}; l.render(); return l.helds.size; })()`), 0, "the stroke came: the held picture is let go");
 });
+
 
 scenario("브러쉬 고리 (ArtCraft's brush cursor): a mouse or a pen held above the paper shows the brush as a ring, its own colour and the very width it draws; the eraser its own look; none for the 올가미; gone when the pointer leaves or the pen touches", async ({ open, out }) => {
   const a = await open({ width: 390, height: 844 });
