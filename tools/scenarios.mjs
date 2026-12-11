@@ -375,13 +375,42 @@ scenario("home 클래식: with 흑백 glass in 밝게 the corners are a clean li
   const logo = await page.eval(`getComputedStyle(document.querySelector(".room-row .room-logo")).boxShadow`);
   const shadows = (css) => css.split(/,(?![^(]*\))/).map((x) => x.trim()).filter((x) => x && x !== "none");
   assert.ok(shadows(logo).length > 0 && shadows(logo).every((x) => /inset/.test(x)), "the logo has a ring, no shadow: " + logo);
-  // The top icons stand side by side: each a short, faint shadow, never one that piles up with its neighbour's.
-  const tops = await page.eval(`[...document.querySelectorAll(".home-top .icon-btn")].filter((b) => b.offsetParent).map((b) => getComputedStyle(b).boxShadow)`);
-  assert.ok(tops.length >= 2, "the top icons are there");
-  for (const css of tops) {
-    const blurs = shadows(css).filter((x) => !/inset/.test(x)).map((x) => Number(/(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px/.exec(x)[3]));
-    assert.ok(blurs.length && blurs.every((b) => b <= 10), "a short shadow: " + css);
-  }
+  // The top icons cast no shadow at all, only the glass's own inset edge (the owner, 6 December: the shadow
+  // only, not the colour inside); and inside they keep the colour they had before 6 December's classic
+  // corners made them pale. The colours below were measured on that version (2b6c852) at this size.
+  const topIcons = async () => {
+    const tops = await page.eval(`[...document.querySelectorAll(".home-top .icon-btn")].filter((b) => b.offsetParent).map((b) => { const r = b.getBoundingClientRect(); return { id: b.id, css: getComputedStyle(b).boxShadow, x: r.x + r.width / 2, y: r.y + r.height / 2, R: r.width / 2 }; })`);
+    assert.ok(tops.length >= 2, "the top icons are there");
+    for (const t of tops) assert.ok(shadows(t.css).every((x) => /inset/.test(x)), "no shadow under " + t.id + ": " + t.css);
+    return tops;
+  };
+  const okLab = (r, g, b) => {
+    const [R, G, B] = [lin(r), lin(g), lin(b)];
+    const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B), m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B), s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  // The ring between the icon's drawing and its rim (its top left out, where the glass's edge shines).
+  const inside = (img, t) => {
+    const kk = img.width / box.w, sum = [0, 0, 0];
+    let n = 0;
+    for (let a = 0; a < 360; a += 4) {
+      if (a > 225 && a < 315) continue;
+      for (let rr = 0.74; rr <= 0.9; rr += 0.04) {
+        const x = Math.round((t.x + Math.cos(a * Math.PI / 180) * rr * t.R) * kk), y = Math.round((t.y + Math.sin(a * Math.PI / 180) * rr * t.R) * kk);
+        const i = (y * img.width + x) * 4;
+        for (let c = 0; c < 3; c++) sum[c] += img.data[i + c];
+        n++;
+      }
+    }
+    return okLab(...sum.map((v) => v / n));
+  };
+  const asBefore = (img, tops, was, what) => {
+    const t = tops.find((x) => x.id === "home-settings");
+    const now = inside(img, t);
+    const dE = Math.hypot(now[0] - was[0], now[1] - was[1], now[2] - was[2]) * 100;
+    assert.ok(dE <= 2.2, what + ": the icon's inside keeps its colour from before (OKLab " + now.map((v) => v.toFixed(4)) + " vs " + was + ", ΔE " + dE.toFixed(1) + ")");
+  };
+  asBefore(img, await topIcons(), [0.8823, 0.0001, -0.0042], "흑백, 밝게");
   // The frame is kept: with a coloured glass, the corners are that colour (blue here), the middle orange.
   await look("#2466dc");
   await page.reload();
@@ -392,7 +421,15 @@ scenario("home 클래식: with 흑백 glass in 밝게 the corners are a clean li
   const corner = at(hf.left + 4, hf.bottom - 4), mid = at(hf.right - 12, hf.top + hf.height * 0.55);
   assert.ok(corner[2] - corner[0] > 20, "the corner is my blue: " + corner);
   assert.ok(mid[0] - mid[2] > 25, "the middle is still orange: " + mid);
+  asBefore(blue, await topIcons(), [0.9051, -0.0078, -0.0394], "파랑, 밝게");
   await page.shot(out("home-classic-blue.png"));
+  // In 어둡게 too (the owner's own: 갈색): no shadow, and the colour inside as it was.
+  await page.eval(`(() => { window.__app.store.set("settings", { ...window.__app.store.get("settings", {}), accent: "#8a5a36", theme: "dark" }); return true; })()`);
+  await page.reload();
+  await page.waitFor("window.__app && window.__app.booted");
+  await page.waitFor(q(".room-row .room-logo"));
+  asBefore(await page.pixels(), await topIcons(), [0.3214, 0.0183, 0.0253], "갈색, 어둡게");
+  await page.shot(out("home-icons-brown-dark.png"));
 });
 
 scenario("home 미리보기: a room's row shows what it holds as it was left - a text room its last line, a song room its notes as bars, a whiteboard a tiny map of its cards", async ({ open, out, fixtures }) => {
