@@ -232,3 +232,24 @@ DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
 OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+## Google Ink의 선 다듬기 (Apache-2.0: 슬라이딩 창 방식을 JavaScript로 옮김)
+
+`src/core/stroke-model.js`는 Google Ink(안드로이드 Jetpack Ink의 바탕)의 `strokes/internal/stroke_input_modeler/sliding_window_input_modeler.cc`를 읽고 JavaScript로 옮긴 것이다: 점마다 그 둘레 20ms 동안 펜이 지나간 길을 평균한다(입력 사이를 곧은 길로 보고 사다리꼴로 더함), 입력이 드문 곳은 채움(1초에 60개 이상, 한 틈에 100개까지), 앞 점과 가까운 점은 버림, 양 끝에서는 창이 0으로 좁아져 선이 펜에서 시작하고 펜에서 끝남, 창이 지나간 점은 굳어서 다시 바뀌지 않음(그래서 한 번만 그림), 굳지 않은 점과 예측한 점은 입력마다 다시 셈. 바꾼 것: 좌표를 0.1 단위·힘을 정수로 저장, 같은 시각의 입력을 0.001ms씩 밀어 순서를 지킴, 오래된 입력을 버리는 자리를 굳은 마지막 점 기준으로.
+https://github.com/google/ink
+
+```
+Copyright 2025 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
