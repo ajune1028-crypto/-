@@ -16,6 +16,7 @@ import { getSettings, setSetting } from "../identity.js";
 import { placePieces, railParts, railBand, RAIL_TOP, RAIL_FOOT } from "./ink-pieces.js";
 import { INK_COLORS, thinPoints, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
 import { closeLoop, insideLoop as loopHas } from "../core/board.js";
+import { cardStamp, cardState, QUAD } from "./ink-gpu.js";
 import { brushLook, strokePoints, outline, dabs, settledMarks, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
 import { LIGHT_MS } from "./live-ink.js";
 import { fillMask, maskRings, simplifyRing, ringsToPoints, pointsToRings } from "../core/fill.js";
@@ -276,61 +277,86 @@ export function dabPlan(pts, color, px, brush, alpha = 1) {
   return { look, size, ink: inkColor(color), real, ...markPlan(look, points, size, real, pts) };
 }
 
+/**
+ * Where marks from..to of a tip brush's plan lie in device pixels under `base` (g's transform): QUAD
+ * numbers each - the middle, the tip picture's two axes (it is spread over the square -1..1), how
+ * strong - the same for the 2D canvas and the graphics card.
+ */
+function markQuads(plan, from, to, base) {
+  const { look, size, real, shown } = plan;
+  const out = new Float64Array((to - from) * QUAD);
+  for (let i = from, o = 0; i < to; i++, o += QUAD) {
+    const m = shown[i];
+    let cos = 1;
+    let sin = 0;
+    let rx;
+    let ry;
+    let k;
+    if (look.chalk) {
+      // 연필: Klecks' chalk tip, each turned by where it lies (so the grain never repeats), harder
+      // pressure a bigger and stronger mark.
+      const p = real ? m.p : 0.62;
+      rx = ry = (size / 2) * (0.5 + 0.5 * p);
+      const turn = chalkTurn(m.x, m.y);
+      cos = Math.cos(turn);
+      sin = Math.sin(turn);
+      k = look.alpha * (0.25 + 0.5 * p);
+    } else if (look.crayon) {
+      // 크레용: Easy-Brush's uneven marks pressed flat along the way the line goes, each the chalk
+      // tip (the paper's tooth shows through the wax).
+      cos = Math.cos(m.angle);
+      sin = Math.sin(m.angle);
+      rx = m.rx;
+      ry = m.ry;
+      k = look.alpha * m.alpha;
+    } else {
+      // 에어브러시: one soft round of mist.
+      const p = real ? m.p : 0.6;
+      rx = ry = (size / 2) * (0.75 + 0.35 * p);
+      k = look.alpha * (0.45 + 0.55 * p);
+    }
+    out[o] = base.a * m.x + base.c * m.y + base.e;
+    out[o + 1] = base.b * m.x + base.d * m.y + base.f;
+    out[o + 2] = (base.a * cos + base.c * sin) * rx;
+    out[o + 3] = (base.b * cos + base.d * sin) * rx;
+    out[o + 4] = (-base.a * sin + base.c * cos) * ry;
+    out[o + 5] = (-base.b * sin + base.d * cos) * ry;
+    out[o + 6] = k;
+  }
+  return out;
+}
+
+/** Fewer marks than this are quicker stamped here than sent to the graphics card and back. */
+const CARD_MARKS = 32;
+
 /** Marks from..to of a dab brush's plan, stamped in order on g (in its transform and compositing). */
 export function paintDabs(g, plan, from = 0, to = plan.shown.length) {
   const { look, size, ink, real, seed, shown } = plan;
   if (to <= from) return;
-  if (look.chalk) {
-    // 연필: Klecks' chalk tip stamped along the line, each turned by where it lies (so the grain
-    // never repeats), harder pressure a bigger and stronger mark.
-    const tip = chalkFor(ink);
+  if (look.chalk || look.crayon || look.soft) {
+    const tip = look.soft ? mistFor(ink) : chalkFor(ink);
     const base = g.getTransform();
-    for (let i = from; i < to; i++) {
-      const m = shown[i];
-      const p = real ? m.p : 0.62;
-      const r = (size / 2) * (0.5 + 0.5 * p);
-      const turn = chalkTurn(m.x, m.y);
-      const cos = Math.cos(turn);
-      const sin = Math.sin(turn);
-      g.setTransform(base.a * cos + base.c * sin, base.b * cos + base.d * sin, -base.a * sin + base.c * cos, -base.b * sin + base.d * cos, base.a * m.x + base.c * m.y + base.e, base.b * m.x + base.d * m.y + base.f);
-      g.globalAlpha = look.alpha * (0.25 + 0.5 * p);
-      g.drawImage(tip, -r, -r, r * 2, r * 2);
-    }
-    g.setTransform(base);
-  } else if (look.crayon) {
-    // 크레용: Easy-Brush's uneven marks pressed flat along the way the line goes, each one the
-    // chalk tip (the paper's tooth shows through the wax).
-    const tip = chalkFor(ink);
-    const base = g.getTransform();
-    for (let i = from; i < to; i++) {
-      const m = shown[i];
-      const cos = Math.cos(m.angle);
-      const sin = Math.sin(m.angle);
-      g.setTransform((base.a * cos + base.c * sin) * m.rx, (base.b * cos + base.d * sin) * m.rx, (-base.a * sin + base.c * cos) * m.ry, (-base.b * sin + base.d * cos) * m.ry, base.a * m.x + base.c * m.y + base.e, base.b * m.x + base.d * m.y + base.f);
-      g.globalAlpha = look.alpha * m.alpha;
+    const quads = markQuads(plan, from, to, base);
+    const n = to - from;
+    // Many at once go to the graphics card in one draw (ui/ink-gpu.js); where it cannot, here.
+    if (n >= CARD_MARKS && cardStamp(g, tip, quads, n)) return;
+    for (let o = 0; o < n * QUAD; o += QUAD) {
+      g.setTransform(quads[o + 2], quads[o + 3], quads[o + 4], quads[o + 5], quads[o], quads[o + 1]);
+      g.globalAlpha = quads[o + 6];
       g.drawImage(tip, -1, -1, 2, 2);
     }
     g.setTransform(base);
-  } else if (look.soft) {
-    const mist = mistFor(ink);
-    for (let i = from; i < to; i++) {
-      const m = shown[i];
-      const p = real ? m.p : 0.6;
-      const r = (size / 2) * (0.75 + 0.35 * p);
-      g.globalAlpha = look.alpha * (0.45 + 0.55 * p);
-      g.drawImage(mist, m.x - r, m.y - r, r * 2, r * 2);
-    }
-  } else {
-    g.fillStyle = look.grain ? grainFor(g, ink) : ink;
-    for (let i = from; i < to; i++) {
-      const m = shown[i];
-      const p = real ? m.p : 0.62;
-      const r = (size / 2) * (0.55 + 0.45 * p);
-      g.globalAlpha = look.alpha * (0.3 + 0.5 * p);
-      g.beginPath();
-      g.arc(m.x + wobble(m.i, seed) * r * 0.18, m.y + wobble(m.i + 7919, seed) * r * 0.18, r, 0, Math.PI * 2);
-      g.fill();
-    }
+    return;
+  }
+  g.fillStyle = look.grain ? grainFor(g, ink) : ink;
+  for (let i = from; i < to; i++) {
+    const m = shown[i];
+    const p = real ? m.p : 0.62;
+    const r = (size / 2) * (0.55 + 0.45 * p);
+    g.globalAlpha = look.alpha * (0.3 + 0.5 * p);
+    g.beginPath();
+    g.arc(m.x + wobble(m.i, seed) * r * 0.18, m.y + wobble(m.i + 7919, seed) * r * 0.18, r, 0, Math.PI * 2);
+    g.fill();
   }
 }
 
@@ -525,6 +551,8 @@ export class InkLayer {
     this.friendWork = { marks: 0, painted: 0 };
     // True paints a line being drawn whole every frame, as before 11 December (to compare against).
     this.paintsWhole = false;
+    // The graphics card's stamping (ui/ink-gpu.js), shared by every layer: what a scenario switches.
+    this.card = cardState;
     this.resize = new ResizeObserver(() => this.render());
     this.resize.observe(host);
     this.wire();
