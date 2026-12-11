@@ -1172,6 +1172,13 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .paper.inking > .layers { pointer-events: none; }
 .paper canvas.ink.on { pointer-events: auto; touch-action: none; cursor: crosshair; }
 .paper canvas.ink[data-tool="eraser"] { cursor: cell; }
+/* 브러쉬 고리 (ui/ink.js ringAt): the brush under a mouse or a pen held above the paper, the very width it
+   draws. A thin rim in the brush's colour over a faint fill of it, with a pale and a soft dark edge so it
+   shows on any paper; the eraser pale with a dark rim. It never takes a press. */
+.ink-ring { position: fixed; left: 0; top: 0; z-index: 40; box-sizing: border-box; border-radius: 50%; pointer-events: none; border: 1.5px solid var(--ring, rgb(40 40 40)); background: color-mix(in srgb, var(--ring, rgb(40 40 40)) 14%, transparent); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7), 0 0 2px 1px rgb(0 0 0 / 0.25); will-change: transform; }
+.ink-ring[data-kind="erase"] { border: 1px solid rgb(0 0 0 / 0.62); background: rgb(255 255 255 / 0.3); }
+.ink-ring[data-kind="smudge"] { background: none; }
+.ink-ring[hidden] { display: none; }
 .ink-tools, .sel-tools {
   display: flex;
   flex-direction: column;

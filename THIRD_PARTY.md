@@ -200,6 +200,10 @@ https://github.com/storytold/artcraft 를 받아 `frontend/libs/components/paged
 - `SideToolbar.tsx`의 배치: 화면 가장자리의 세로 유리 막대, 아이콘만, 지금 붓 버튼에 지금 색, 누르면 옆으로 나오는 작은 창(색·크기) → `src/ui/ink.js`의 `drawInkTools`(그리기 도구 막대와 붓·색·지우개 창).
 - `PaintSurface.tsx`의 투명 배경(체커보드 무늬)과 배경색 도구 → 그림 방의 '종이'(`src/core/draw.js`의 `PAPERS`·`paperOps`, `src/ui/draw-room.js`).
 - `moodboard/interactions/useSelection.ts`의 올가미 고르기(둘러싼 것 대부분이 들어 있으면 잡힘) → `src/core/ink.js`의 `strokesWithinLoop`(선의 점 절반 넘게 안이거나 가운데가 안).
+- (12월 11일, 12월 9일 판 ff18747) `PaintSurface.tsx`의 붓 커서: 펜 끝에 붓의 실제 지름(크기의 절반이 반지름)으로 붓 색을 채운 고리와 옅은 테, 지우개는 옅은 속과 진한 테, 화면 확대와 상관없이 그리는 굵기 그대로, 그림 위에서는 시스템 화살표를 숨김 → `src/ui/ink.js`의 `ringAt`·`ringLook`(모든 그리기 방이 같이 쓰는 그리기 층; 마우스와 띄운 펜에서, 펜이 닿으면 선이 크기를 보여 주므로 숨김).
+- (12월 11일) 영상 편집기(`video-editor`, OpenCut을 옮긴 것)의 합성 방식(`services/renderer/compositor/wasm-compositor.ts`: 레이어마다 그림을 한 번 그려 두고 바뀔 때만 다시, 겹치기는 그래픽카드) → 문지르기를 점마다 그림을 읽지 않고 영역마다 한 번 읽어 숫자로 섞음(`src/core/smudge.js`, `src/ui/ink.js`의 `smudgeAlong`).
+
+Copyright (c) 2026 ArtCraft Team and the ArtCraft contributors. MIT License 또는 Apache License 2.0. OpenCut 부분은 OpenCut의 MIT License.
 
 
 ## Squoosh의 공유 받기 (Apache-2.0, 생각만)

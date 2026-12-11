@@ -11827,3 +11827,172 @@ scenario("친구가 긋는 연필 선: on my screen a friend's long pencil line 
   assert.equal(await b.eval(`(() => { const l = ${layer}; l.render(); return l.helds.size; })()`), 0, "the stroke came: the held picture is let go");
 });
 
+scenario("브러쉬 고리 (ArtCraft's brush cursor): a mouse or a pen held above the paper shows the brush as a ring, its own colour and the very width it draws; the eraser its own look; none for the 올가미; gone when the pointer leaves or the pen touches", async ({ open, out }) => {
+  const a = await open({ width: 390, height: 844 });
+  await click(a, "#add-creative");
+  await click(a, '[data-kind="creative-draw"]');
+  await fill(a, "#room-name", "고리");
+  await fill(a, "#my-name", "가람");
+  await click(a, "#create-room");
+  await a.waitFor(`location.hash.startsWith("#r-") && ${q("#invite-done")}`);
+  await click(a, "#invite-done");
+  await a.waitFor(`${q("#draw-page canvas.ink")} && window.__app.session.doc("draw").layers().length === 1`);
+  await pickBrush(a, "marker");
+  // A bold brush (the size bar to its top): on a phone the whole page is shown small, and the default
+  // brush is only a few pixels across there.
+  await a.waitFor(`!${q("#size-rail")}.hidden`);
+  const rail = await a.eval(`(() => { const r = document.getElementById("size-rail").getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top, bottom: r.bottom }; })()`);
+  await a.press(rail.x, rail.bottom - 30);
+  for (let k = 1; k <= 8; k++) await a.moveTo(rail.x, rail.bottom - 30 - ((rail.bottom - rail.top) * k) / 8);
+  await a.release(rail.x, rail.top - 10);
+  const box = await a.eval(`(() => { const r = document.getElementById("draw-page").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+  const hover = (x, y, pointerType = "mouse") => a.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0, pointerType });
+  const ringNow = `(() => { const r = document.querySelector(".ink-ring"); if (!r || r.hidden || !r.isConnected) return null; const b = r.getBoundingClientRect(); return { cx: b.left + b.width / 2, cy: b.top + b.height / 2, d: b.width, kind: r.dataset.kind, colour: getComputedStyle(r).borderTopColor, cursor: getComputedStyle(document.querySelector("#draw-page canvas.ink")).cursor }; })()`;
+  await a.front();
+  const x = box.x + box.w * 0.5;
+  const y = box.y + box.h * 0.35;
+  await hover(x, y);
+  const ring = await a.waitFor(ringNow, 3000);
+  assert.ok(Math.abs(ring.cx - x) < 1.5 && Math.abs(ring.cy - y) < 1.5, "the ring is round the pointer: " + JSON.stringify(ring));
+  assert.equal(ring.kind, "brush");
+  assert.equal(ring.cursor, "none", "the arrow gives way to the ring");
+  // The very width the marker draws: a line drawn across, its height on the screen.
+  const ly = box.y + box.h * 0.6;
+  await a.press(box.x + box.w * 0.2, ly);
+  for (let k = 1; k <= 10; k++) await a.moveTo(box.x + box.w * (0.2 + k * 0.05), ly);
+  await a.release(box.x + box.w * 0.7, ly);
+  await a.waitFor(`window.__app.session.doc("k:L" + window.__app.session.doc("draw").layers()[0].id).strokes().length === 1`);
+  const drawn = await a.eval(`(() => { const c = document.querySelector("#draw-page canvas.ink"); const r = c.getBoundingClientRect(); const s = c.width / r.width; const col = Math.round((r.width * 0.45) * s); const g = c.getContext("2d"); const d = g.getImageData(col, 0, 1, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 127) n++; return n / s; })()`);
+  assert.ok(Math.abs(drawn - ring.d) <= Math.max(1.5, drawn * 0.12), "the ring is the width the line came out: ring " + ring.d.toFixed(1) + " px, line " + drawn.toFixed(1) + " px");
+  // A finer brush, a smaller ring.
+  await pickBrush(a, "pen");
+  await hover(x + 3, y);
+  const pen = await a.waitFor(`(() => { const r = ${ringNow}; return r && r.d < ${ring.d - 2} && r; })()`, 3000);
+  // The eraser: its own look.
+  await click(a, "#ink-tools #eraser");
+  await hover(x, y + 4);
+  const eraser = await a.waitFor(`(() => { const r = ${ringNow}; return r && r.kind === "erase" && r; })()`, 3000);
+  await a.shot(out("brush-ring-eraser.png"));
+  // The 올가미 has no ring.
+  await click(a, "#ink-lasso");
+  await hover(x + 6, y + 6);
+  await a.waitFor(`!${ringNow}`, 3000);
+  await click(a, "#ink-lasso");
+  // A pen held above the paper shows it too; touching down, the line itself shows the size.
+  await hover(x, y, "pen");
+  await a.waitFor(`!!${ringNow}`, 3000);
+  await a.stylus("down", x, y);
+  await a.waitFor(`!${ringNow}`, 3000);
+  await a.stylus("move", x + 30, y + 10);
+  await a.stylus("up", x + 30, y + 10);
+  // Off the paper (onto the bars), it goes.
+  await hover(x, y + 2);
+  await a.waitFor(`!!${ringNow}`, 3000);
+  await hover(x, 8);
+  await a.waitFor(`!${ringNow}`, 3000);
+  console.log("     rings:", JSON.stringify({ marker: ring.d, line: +drawn.toFixed(1), pen: pen.d, eraser: eraser.d }));
+});
+
+// The owner, 11 December (photo: the whiteboard's lines cut off where it was pushed, and the board standing
+// still: "이것도 뭐 끊기고… 아예 안 되잖아"). Their board holds four 문지르기 lines, and the canvas way laid
+// each dab by copying the patch out of the very picture it drew on: a phone's graphics chip, drawing in
+// tiles, finished the whole picture before every such read (seconds a line), so the board's pictures were
+// never made in time. Now a smudge reads its region once for a run of dabs and writes it back once, and
+// comes out as it did.
+scenario("문지르기 한 번에: a smudge line reads the picture it draws on once for a run of dabs, not once a dab, and comes out as the dab-by-dab way made it", async ({ open }) => {
+  const page = await open({ width: 412, height: 915, mobile: true, scale: 2.625 });
+  const r = await page.eval(`(async () => {
+    const { paintStroke } = await import("./src/ui/ink.js");
+    const { strokePoints, dabs, brushLook, hasPressure } = await import("./src/core/brush.js");
+    // A phone screen's picture: coloured bands, and empty paper on the right.
+    const make = () => {
+      const c = document.createElement("canvas");
+      c.width = 1080; c.height = 1500;
+      const g = c.getContext("2d");
+      ["#e0453a", "#2f6fe0", "#2fae5a", "#f2c230", "#7a3fd0"].forEach((col, i) => { g.fillStyle = col; g.fillRect(0, i * 300, 700, 300); });
+      g.fillStyle = "rgba(20, 20, 20, 0.6)";
+      g.fillRect(300, 0, 60, 1500);
+      g.setTransform(0.42, 0, 0, 0.42, 0, 0);
+      return { c, g };
+    };
+    // A long zig-zag smudge like the owner's (size 19.8, pressure from a finger), in stroke units.
+    const pts = [];
+    for (let k = 0; k < 400; k++) pts.push(Math.round(200 + k * 5.5), Math.round(600 + Math.sin(k / 9) * 900 + k * 4), 50);
+    // The way it was until 11 December, dab by dab with the canvas (kept here to compare against).
+    const canvasWay = (g, points, size, look, real) => {
+      const t = g.getTransform();
+      const scale = Math.hypot(t.a, t.b) || 1;
+      const rr = Math.max(2, Math.round((size / 2) * scale));
+      const d = rr * 2;
+      const marks = dabs(points, { step: size * look.spacing });
+      const s = document.createElement("canvas");
+      s.width = d; s.height = d;
+      const sg = s.getContext("2d");
+      const fade = sg.createRadialGradient(rr, rr, 0, rr, rr, rr);
+      fade.addColorStop(0, "rgba(0,0,0,1)"); fade.addColorStop(0.5, "rgba(0,0,0,0.85)"); fade.addColorStop(1, "rgba(0,0,0,0)");
+      const px = (m) => [Math.round(t.a * m.x + t.c * m.y + t.e - rr), Math.round(t.b * m.x + t.d * m.y + t.f - rr)];
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+      let [fx, fy] = px(marks[0]);
+      for (let i = 1; i < marks.length; i++) {
+        const [tx, ty] = px(marks[i]);
+        sg.globalCompositeOperation = "source-over"; sg.clearRect(0, 0, d, d);
+        sg.drawImage(g.canvas, fx, fy, d, d, 0, 0, d, d);
+        sg.globalCompositeOperation = "destination-in"; sg.fillStyle = fade; sg.fillRect(0, 0, d, d);
+        g.globalAlpha = look.alpha * (real ? 0.45 + 0.55 * marks[i].p : 0.85);
+        g.globalCompositeOperation = "destination-out"; g.fillStyle = fade;
+        g.translate(tx, ty); g.fillRect(0, 0, d, d);
+        g.globalCompositeOperation = "lighter"; g.drawImage(s, 0, 0); g.translate(-tx, -ty);
+        fx = tx; fy = ty;
+      }
+      g.restore();
+      return marks.length;
+    };
+    const look = brushLook("smudge");
+    const size = 19.8 * (100 / 16) * look.scale;
+    const before = make();
+    const dabCount = canvasWay(before.g, strokePoints(pts, { streamline: look.streamline }), size, look, hasPressure(pts));
+    // Now: count how often the picture being drawn on is read while the line is laid.
+    const now = make();
+    let reads = 0;
+    const draw = CanvasRenderingContext2D.prototype.drawImage;
+    const get = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.drawImage = function (img, ...rest) { if (img === now.c) reads++; return draw.call(this, img, ...rest); };
+    CanvasRenderingContext2D.prototype.getImageData = function (...a) { if (this.canvas === now.c) reads++; return get.apply(this, a); };
+    const t0 = performance.now();
+    try { paintStroke(now.g, pts, "black", 19.8, "smudge"); } finally {
+      CanvasRenderingContext2D.prototype.drawImage = draw;
+      CanvasRenderingContext2D.prototype.getImageData = get;
+    }
+    const ms = performance.now() - t0;
+    const a = before.c.getContext("2d").getImageData(0, 0, 1080, 1500).data;
+    const b = now.c.getContext("2d").getImageData(0, 0, 1080, 1500).data;
+    // The shape of the smear (where paper shows through and where it is covered) against the dab-by-dab
+    // way's; and the colours: a smudge mixes the colours that are there and makes none brighter (the
+    // dab-by-dab way's 8-bit sums drifted brighter: its blue came out sky blue).
+    const blank = make().c.getContext("2d").getImageData(0, 0, 1080, 1500).data;
+    let alphaSum = 0, alphaFar = 0, changed = 0;
+    const most = [0, 0, 0], oldMost = [0, 0, 0], least = [255, 255, 255];
+    const was = [0, 0, 0], wasLeast = [255, 255, 255];
+    for (let i = 0; i < a.length; i += 4) {
+      const da = Math.abs(a[i + 3] - b[i + 3]);
+      alphaSum += da;
+      if (da > 32) alphaFar++;
+      if (a[i] !== blank[i] || a[i + 3] !== blank[i + 3]) changed++;
+      for (let c = 0; c < 3; c++) {
+        // (Only where the colour is solid enough to read: a nearly see-through pixel's colour is rounding.)
+        if (blank[i + 3] > 64) { was[c] = Math.max(was[c], blank[i + c]); wasLeast[c] = Math.min(wasLeast[c], blank[i + c]); }
+        if (b[i + 3] > 64) { most[c] = Math.max(most[c], b[i + c]); least[c] = Math.min(least[c], b[i + c]); }
+        if (a[i + 3] > 64) oldMost[c] = Math.max(oldMost[c], a[i + c]);
+      }
+    }
+    const n = a.length / 4;
+    return { dabCount, reads, ms: Math.round(ms), alphaMean: alphaSum / n, alphaFar: alphaFar / n, changed: changed / n, most, least, was, wasLeast, oldMost };
+  })()`);
+  console.log("     smudge:", JSON.stringify(r));
+  assert.ok(r.changed > 0.05, "the line smudged a good part of the picture: " + JSON.stringify(r));
+  assert.ok(r.dabCount > 100, "a long line of many dabs: " + r.dabCount);
+  assert.ok(r.reads <= Math.max(12, r.dabCount / 8), "read once a run of dabs, not once a dab: " + r.reads + " reads for " + r.dabCount + " dabs");
+  // (The dab-by-dab way's 8-bit rounding left faint tails a little further: a few steps of see-through.)
+  assert.ok(r.alphaMean < 4 && r.alphaFar < 0.005, "the smear has the dab-by-dab way's shape: " + JSON.stringify(r));
+  for (let c = 0; c < 3; c++) assert.ok(r.most[c] <= r.was[c] + 3 && r.least[c] >= r.wasLeast[c] - 3, "no colour that was not there (channel " + c + "): " + JSON.stringify(r));
+});

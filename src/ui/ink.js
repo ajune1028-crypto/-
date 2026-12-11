@@ -15,6 +15,7 @@ import { h, icon, iconButton, closeOnOutside, mount, flashHint } from "./dom.js"
 import { getSettings, setSetting } from "../identity.js";
 import { placePieces, railParts, railBand, RAIL_TOP, RAIL_FOOT } from "./ink-pieces.js";
 import { INK_COLORS, thinPoints, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
+import { smudgeMask, smudgeDabs, premultiply, unpremultiply } from "../core/smudge.js";
 import { closeLoop, insideLoop as loopHas } from "../core/board.js";
 import { cardStamp, cardState, QUAD } from "./ink-gpu.js";
 import { brushLook, strokePoints, outline, dabs, settledMarks, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
@@ -61,6 +62,15 @@ export function fixedInk(c) {
 }
 
 const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+
+// 브러쉬 고리: one ring for the whole page (one pointer hovers at a time), kept by the layer under it.
+let ringEl = null;
+let ringOwner = null;
+function ringNode() {
+  ringEl ||= h("div", { class: "ink-ring", "aria-hidden": "true", hidden: true });
+  if (!ringEl.isConnected) document.body.append(ringEl);
+  return ringEl;
+}
 
 /** The colour of a canvas at a point of the screen as "#rrggbb", or null where it is see-through. */
 export function pixelAt(canvas, x, y) {
@@ -577,6 +587,56 @@ export class InkLayer {
     this.canvas.classList.toggle("on", !!tool);
     this.host.classList.toggle("inking", !!tool);
     this.canvas.dataset.tool = tool || "";
+    this.ringAgain();
+  }
+
+  // ---- 브러쉬 고리 (ArtCraft's paint surface cursor; Photoshop's and Krita's brush outline) ----------
+
+  /** What the ring shows for the tool now: its look and how wide it is in stroke units, or null. */
+  ringLook() {
+    if (this.tool === "eraser-stroke") return { kind: "erase", units: 80 }; // strokeAt's reach, both ways
+    if (this.tool === "eraser") return { kind: "erase", units: this.pxOf(this.styleNow()) * (100 / 16) * brushLook("erase").scale };
+    // 채우기 fills where it is let go; 올가미 and 가리키기 draw nothing of a width.
+    if (this.tool !== "pen" || this.brush === "fill") return null;
+    const units = this.pxOf(this.styleNow()) * (100 / 16) * brushLook(this.brush).scale;
+    if (this.brush === "smudge") return { kind: "smudge", units };
+    return { kind: "brush", units, color: inkColor(this.color, this.fixedInk) };
+  }
+
+  /**
+   * A mouse, or a pen held above the paper (not yet touching), shows the brush as a ring round the
+   * point: the very width it draws at this zoom, in its colour; the eraser pale with a dark edge. A
+   * finger has no hover, and a pen touching shows the line itself; a mouse keeps it while drawing
+   * (it is its pointer: the arrow gives way to it).
+   */
+  ringAt(e) {
+    const hover = e.pointerType === "mouse" || (e.pointerType === "pen" && !e.buttons);
+    const look = hover && !this.gone ? this.ringLook() : null;
+    if (!look) return void this.ringOff();
+    const d = Math.max(5, look.units / (this.unitsPerPx() || 1));
+    const el = ringNode();
+    ringOwner = this;
+    this.ringPlace = { clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType, buttons: e.buttons };
+    el.dataset.kind = look.kind;
+    if (look.color) el.style.setProperty("--ring", look.color);
+    else el.style.removeProperty("--ring");
+    el.style.width = el.style.height = d.toFixed(1) + "px";
+    el.style.transform = `translate(${(e.clientX - d / 2).toFixed(1)}px, ${(e.clientY - d / 2).toFixed(1)}px)`;
+    el.hidden = false;
+    this.canvas.style.cursor = e.pointerType === "mouse" ? "none" : "";
+  }
+
+  /** The ring again where it was (the tool, size or zoom changed under a still pointer). */
+  ringAgain() {
+    if (this.ringPlace) this.ringAt(this.ringPlace);
+  }
+
+  ringOff() {
+    this.ringPlace = null;
+    this.canvas.style.cursor = "";
+    if (ringOwner !== this) return;
+    ringOwner = null;
+    if (ringEl) ringEl.hidden = true;
   }
 
   /** size: a width of my own in px (그림 방's slider), null for the width's; opacity: 0.05 to 1. */
@@ -587,6 +647,7 @@ export class InkLayer {
     if (size !== undefined) this.size = size;
     if (opacity !== undefined) this.opacity = Math.max(0.05, Math.min(1, Number(opacity) || 1));
     if (this.live?.style) this.splitLive();
+    this.ringAgain();
   }
 
   /** The pen's look now: what a line begun now keeps as its own while it is drawn. */
@@ -740,7 +801,12 @@ export class InkLayer {
     const c = this.canvas;
     // A line belongs to the finger (or pen) that began it. Another touch while it is
     // being drawn, such as a resting palm or a second finger, is left out of it.
+    // 브러쉬 고리: over the paper a mouse or a hovering pen shows the brush; off it, nothing.
+    c.addEventListener("pointerleave", () => this.ringOff());
+    // A wheel zooms the page under a still mouse: the ring takes the new size.
+    c.addEventListener("wheel", () => requestAnimationFrame(() => requestAnimationFrame(() => this.ringAgain())), { passive: true });
     c.addEventListener("pointerdown", (e) => {
+      this.ringAt(e);
       if (!this.tool || this.live || this.blocked()) return;
       e.preventDefault();
       c.setPointerCapture?.(e.pointerId);
@@ -798,6 +864,7 @@ export class InkLayer {
       }
     });
     c.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "touch") this.ringAt(e);
       if (!this.live || e.pointerId !== this.live.pointer) return;
       this.xrayAt(e.clientX, e.clientY);
       if (this.live.erase) return void this.eraseAt(e);
@@ -1991,6 +2058,7 @@ export class InkLayer {
       this.onLasso?.(null);
     }
     this.gone = true;
+    this.ringOff();
     this.dropHeld();
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.working);
@@ -2011,7 +2079,14 @@ export class InkLayer {
 // every screen.
 // from/upto: the dabs to lay (a line still being drawn lays only its new ones each frame); it
 // returns where it stopped.
-let smudgeScratch = null;
+// The most pixels one read of the picture holds: a run of dabs whose patches and places lie within it is
+// blended as numbers at once (core/smudge.js), and the region written back once. Reading the picture
+// after every dab, as the canvas way did, made a phone's tiled graphics chip finish the whole picture
+// each time: seconds a line, and a whiteboard holding a few smudges never got its pictures made.
+const SMUDGE_REGION = 700 * 700;
+let smudgeHold = null;
+let smudgeNums = new Float32Array(0);
+const smudgeMasks = new Map();
 function smudgeAlong(g, points, size, look, real, from = 1, upto = Infinity) {
   if (points.length < 2 || !g.canvas) return from;
   const t = g.getTransform();
@@ -2022,55 +2097,67 @@ function smudgeAlong(g, points, size, look, real, from = 1, upto = Infinity) {
   const end = Math.min(upto, marks.length);
   from = Math.max(1, from);
   if (end <= from) return from;
-  smudgeScratch ||= document.createElement("canvas");
-  const s = smudgeScratch;
-  if (s.width !== d || s.height !== d) {
-    s.width = d;
-    s.height = d;
+  let mask = smudgeMasks.get(r);
+  if (!mask) {
+    if (smudgeMasks.size > 8) smudgeMasks.clear();
+    smudgeMasks.set(r, (mask = smudgeMask(r)));
   }
-  const sg = s.getContext("2d");
-  if (!sg) return from;
-  const fade = sg.createRadialGradient(r, r, 0, r, r, r);
-  fade.addColorStop(0, "rgba(0,0,0,1)");
-  fade.addColorStop(0.5, "rgba(0,0,0,0.85)");
-  fade.addColorStop(1, "rgba(0,0,0,0)");
+  smudgeHold ||= document.createElement("canvas");
+  // Read often: held in plain memory, so reading it back costs nothing.
+  const hg = smudgeHold.getContext("2d", { willReadFrequently: true });
+  if (!hg) return from;
   const px = (m) => [Math.round(t.a * m.x + t.c * m.y + t.e - r), Math.round(t.b * m.x + t.d * m.y + t.f - r)];
-  g.save();
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  let [fx, fy] = px(marks[from - 1]);
   const W = g.canvas.width;
   const H = g.canvas.height;
-  for (let i = from; i < end; i++) {
-    const [tx, ty] = px(marks[i]);
-    // A dab that lands wholly off the canvas changes nothing on it (a board zoomed far in shows a
-    // little of a big smudge): skipped, the picture the same.
-    if (tx >= W || ty >= H || tx + d <= 0 || ty + d <= 0) {
+  let [fx, fy] = px(marks[from - 1]);
+  let i = from;
+  while (i < end) {
+    // A run of dabs: the patch under where the finger was and where it is now, all in one region.
+    let x0 = fx, y0 = fy, x1 = fx + d, y1 = fy + d;
+    const spots = [];
+    while (i < end) {
+      const [tx, ty] = px(marks[i]);
+      const nx0 = Math.min(x0, tx), ny0 = Math.min(y0, ty), nx1 = Math.max(x1, tx + d), ny1 = Math.max(y1, ty + d);
+      if (spots.length && (nx1 - nx0) * (ny1 - ny0) > SMUDGE_REGION) break;
+      x0 = nx0; y0 = ny0; x1 = nx1; y1 = ny1;
+      // Harder pressed, more of it.
+      spots.push(fx, fy, tx, ty, look.alpha * (real ? 0.45 + 0.55 * marks[i].p : 0.85));
       fx = tx;
       fy = ty;
-      continue;
+      i++;
     }
-    // The patch under where the finger was, softened to a round dab.
-    sg.globalCompositeOperation = "source-over";
-    sg.clearRect(0, 0, d, d);
-    sg.drawImage(g.canvas, fx, fy, d, d, 0, 0, d, d);
-    sg.globalCompositeOperation = "destination-in";
-    sg.fillStyle = fade;
-    sg.fillRect(0, 0, d, d);
-    // Where it is now: what is there gives way by the dab's share, and the patch fills that share
-    // (a blend that carries see-through as well as colour). Harder pressed, more of it.
-    const a = look.alpha * (real ? 0.45 + 0.55 * marks[i].p : 0.85);
-    g.globalAlpha = a;
-    g.globalCompositeOperation = "destination-out";
-    g.fillStyle = fade;
-    g.translate(tx, ty);
-    g.fillRect(0, 0, d, d);
-    g.globalCompositeOperation = "lighter";
-    g.drawImage(s, 0, 0);
-    g.translate(-tx, -ty);
-    fx = tx;
-    fy = ty;
+    // Only what is on the canvas is read and written (beyond it is empty paper: a dab wholly off it
+    // changes nothing, as a board zoomed far in shows a little of a big smudge).
+    const rx0 = Math.max(0, x0), ry0 = Math.max(0, y0);
+    const rw = Math.min(W, x1) - rx0, rh = Math.min(H, y1) - ry0;
+    if (rw <= 0 || rh <= 0) continue;
+    if (smudgeHold.width < rw || smudgeHold.height < rh) {
+      smudgeHold.width = Math.max(smudgeHold.width, rw);
+      smudgeHold.height = Math.max(smudgeHold.height, rh);
+    }
+    hg.clearRect(0, 0, rw, rh);
+    hg.drawImage(g.canvas, rx0, ry0, rw, rh, 0, 0, rw, rh);
+    const img = hg.getImageData(0, 0, rw, rh);
+    if (smudgeNums.length < rw * rh * 4) smudgeNums = new Float32Array(rw * rh * 4);
+    const nums = smudgeNums.subarray(0, rw * rh * 4);
+    premultiply(img.data, nums);
+    for (let k = 0; k < spots.length; k += 5) {
+      spots[k] -= rx0;
+      spots[k + 1] -= ry0;
+      spots[k + 2] -= rx0;
+      spots[k + 3] -= ry0;
+    }
+    smudgeDabs(nums, rw, rh, mask, d, spots);
+    unpremultiply(nums, img.data);
+    hg.putImageData(img, 0, 0);
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = "source-over";
+    g.clearRect(rx0, ry0, rw, rh);
+    g.drawImage(smudgeHold, 0, 0, rw, rh, rx0, ry0, rw, rh);
+    g.restore();
   }
-  g.restore();
   return end;
 }
 
