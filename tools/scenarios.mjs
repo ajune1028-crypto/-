@@ -5024,10 +5024,17 @@ scenario("whiteboard photo: a see-through picture stays see-through, without a f
   assert.equal(await text(a, "#card-menu #card-frame"), "테두리 넣기");
   assert.equal(await text(a, "#card-menu #card-round"), "모서리 각지게");
   assert.ok(!(await a.eval(q("#card-menu #card-tint"))), "no 색 without a frame");
-  // 테두리 넣기: the glass frame comes, for the friend too, and 색 with it.
+  // 테두리 넣기: the glass frame comes, for the friend too, and 색 with it. The picture keeps its size and
+  // place, the frame goes round it (the owner, 11 December: "테두리 넣기나 테두리 없을 때 이미지가 크기
+  // 달라진 거도 고쳐 줘").
+  const picture = () => a.eval(`(() => { const r = document.querySelector(".card.photo img").getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 2) / 2); })()`);
+  const plain = await picture();
   await click(a, "#card-menu #card-frame");
   await a.waitFor(`!document.querySelector(".card.photo").classList.contains("bare") && ${q("#card-menu #card-tint")}`);
   assert.equal(await text(a, "#card-menu #card-frame"), "테두리 없애기");
+  const same = (now, was) => now.every((v, i) => Math.abs(v - was[i]) <= 1);
+  const framed = await picture();
+  assert.ok(same(framed, plain), "framed, the picture is as big as it was and where it was: " + JSON.stringify({ framed, plain }));
   await b.waitFor(`!document.querySelector(".card.photo").classList.contains("bare")`);
   // 모서리 각지게: square corners, the frame's and the picture's.
   await click(a, "#card-menu #card-round");
@@ -5041,6 +5048,8 @@ scenario("whiteboard photo: a see-through picture stays see-through, without a f
   await a.waitFor(`!document.querySelector(".card.photo").classList.contains("square")`);
   await click(a, "#board-undo");
   await a.waitFor(`document.querySelector(".card.photo").classList.contains("bare")`);
+  const bare = await picture();
+  assert.ok(same(bare, plain), "without its frame again, the picture is as it was: " + JSON.stringify({ bare, plain }));
   await b.waitFor(`document.querySelector(".card.photo").classList.contains("bare") && !document.querySelector(".card.photo").classList.contains("square")`);
 });
 

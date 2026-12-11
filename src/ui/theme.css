@@ -1389,12 +1389,13 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .board-loops path.chain-line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: none; }
 .card[data-chain]::after { content: attr(data-chain); position: absolute; top: -0.6rem; right: -0.6rem; display: grid; place-items: center; min-width: 1.5rem; height: 1.5rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.75rem; font-weight: 800; box-shadow: 0 2px 8px rgb(30 50 100 / 0.25); }
 .card[data-chain] { box-shadow: 0 0 0 3px var(--accent), 0 6px 18px rgb(30 50 100 / 0.2); }
-/* A picture card. */
-.card.photo { padding: 0.3rem; background: var(--gloss), var(--paper); }
+/* A picture card. The picture is the card's own size; its frame goes round it, outside (the owner, 11
+   December: with the frame inside, putting it on or taking it off made the picture smaller or bigger). */
+.card.photo { box-sizing: content-box; margin: calc(-0.3rem - 1.5px); padding: 0.3rem; background: var(--gloss), var(--paper); }
 .card-photo { display: block; width: 100%; height: auto; border-radius: 0.75rem; pointer-events: none; -webkit-user-drag: none; }
 /* A photo without its frame: the picture alone on the board, a see-through one showing the board
    through it (the owner: "그대로 그 투명색"). Chosen, a dashed line says so, as for plain words. */
-.card.photo.bare { padding: 0; border-color: transparent; background: none; box-shadow: none; }
+.card.photo.bare { margin: 0; padding: 0; border-width: 0; background: none; box-shadow: none; }
 .card.photo.bare.chosen { box-shadow: none; outline: 2px dashed color-mix(in srgb, var(--ink) 45%, transparent); outline-offset: 3px; }
 /* Square corners, the frame's and the picture's. */
 .card.photo.square, .card.photo.square .card-photo { border-radius: 0; }
