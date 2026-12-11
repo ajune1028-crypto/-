@@ -5,6 +5,7 @@
 
 import { h } from "./dom.js";
 import { pickingNow } from "./ink.js";
+import { penDrawing } from "./fingers.js";
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -56,7 +57,8 @@ export function pageStage(body, { id, width, height, onPinch = () => {}, avoid =
   resize.observe(stage);
   const touches = new Map();
   stage.addEventListener("pointerdown", (e) => {
-    if (e.pointerType !== "touch") return;
+    // (While the pen draws, a touch is the hand resting beside it: no pinch.)
+    if (e.pointerType !== "touch" || penDrawing()) return;
     touches.set(e.pointerId, [e.clientX, e.clientY]);
     if (touches.size === 2) {
       // A second finger: no line from it; the page follows the fingers.

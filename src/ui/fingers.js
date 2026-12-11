@@ -15,13 +15,27 @@
  * undoing by itself: the owner, 27 November, did not want a finger at rest to set anything off).
  * Four fingers tapped together hide or show the tools (`four`). Returns stop().
  */
+// The pen on the glass, as the drawing layer tells (ui/ink.js): while it draws, the hand resting on the
+// screen is no gesture (no zoom, no pan, no undo tap) - on an iPad the palm touches down beside the
+// Apple Pencil, and read as a second finger it moved the board under the line being drawn (the owner,
+// 11 December: "애플 펜슬로… 자꾸 끊겨", "펜으로 그리면 더 그럼"). Pen moves keep it fresh; it lapses
+// by itself should the pen's lift never come.
+let penAt = 0;
+const PEN_LAPSE_MS = 2500;
+export function notePen(down) {
+  penAt = down ? performance.now() : 0;
+}
+export function penDrawing() {
+  return penAt > 0 && performance.now() - penAt < PEN_LAPSE_MS;
+}
+
 export function watchFingerTaps(el, { two = null, three = null, four = null, slop = 14, within = 360, together = 160 } = {}) {
   const down = new Map();
   let most = 0;
   let start = 0;
   let spoiled = false;
   const press = (e) => {
-    if (e.pointerType !== "touch") return;
+    if (e.pointerType !== "touch" || penDrawing()) return;
     if (!down.size) {
       start = e.timeStamp;
       most = 0;
@@ -79,8 +93,11 @@ export function toggleBare(room, hint) {
  */
 export function touchesOn(el, e) {
   const out = [];
+  if (penDrawing()) return out;
   for (let i = 0; i < e.touches.length; i++) {
     const t = e.touches[i];
+    // On an iPad the Apple Pencil is a touch too (touchType "stylus"): a pen, never a finger.
+    if (t.touchType === "stylus") continue;
     const at = t.target;
     if (!at?.isConnected || el.contains(at)) out.push(t);
   }

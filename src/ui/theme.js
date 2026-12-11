@@ -135,7 +135,7 @@ export function guardZoom({ onZoomed = null } = {}) {
   // While zoomed, two fingers are the browser's (to zoom back out): the room's own pinches (board,
   // timeline, writing) do not take them, so nothing stops the browser.
   const yield2 = (e) => {
-    if (zoomed && e.touches.length >= 2) e.stopImmediatePropagation();
+    if (zoomed && [...e.touches].filter((t) => t.touchType !== "stylus").length >= 2) e.stopImmediatePropagation();
   };
   document.addEventListener("touchstart", yield2, { capture: true, passive: true });
   document.addEventListener("touchmove", yield2, { capture: true, passive: true });

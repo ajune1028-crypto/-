@@ -16,6 +16,7 @@ import { getSettings, setSetting } from "../identity.js";
 import { placePieces, railParts, railBand, RAIL_TOP, RAIL_FOOT } from "./ink-pieces.js";
 import { INK_COLORS, thinPoints, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
 import { smudgeMask, smudgeDabs, premultiply, unpremultiply } from "../core/smudge.js";
+import { notePen } from "./fingers.js";
 import { closeLoop, insideLoop as loopHas } from "../core/board.js";
 import { cardStamp, cardState, QUAD } from "./ink-gpu.js";
 import { brushLook, strokePoints, outline, dabs, settledMarks, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
@@ -230,6 +231,8 @@ export function paintLayers(g, layers, w, hgt, at, colour = fixedInk) {
 
 /** After the last move of a board's view, its lines are drawn again sharp this long after. */
 const VIEW_REST_MS = 140;
+// After the pen was on or over the glass, a touch this soon is the hand resting, not a finger drawing.
+const PALM_MS = 1200;
 /** How long one frame may spend drawing a board's lines again (ms): the rest is the screen's and the hand's. */
 const SLICE_MS = 7;
 /** The most pixels in a board's small picture of all its lines (what fills in beyond the screen's picture). */
@@ -805,8 +808,26 @@ export class InkLayer {
     c.addEventListener("pointerleave", () => this.ringOff());
     // A wheel zooms the page under a still mouse: the ring takes the new size.
     c.addEventListener("wheel", () => requestAnimationFrame(() => requestAnimationFrame(() => this.ringAgain())), { passive: true });
+    // Apple Pencil: iPadOS may take a stylus touch for its own (handwriting into text, the magnifier, a
+    // text selection) and cut the line short; on a drawing layer the pen's touches are the layer's.
+    const stylus = (e) => {
+      if (this.tool && e.cancelable && [...(e.changedTouches || [])].some((t) => t.touchType === "stylus")) e.preventDefault();
+    };
+    c.addEventListener("touchstart", stylus, { passive: false });
+    c.addEventListener("touchmove", stylus, { passive: false });
     c.addEventListener("pointerdown", (e) => {
       this.ringAt(e);
+      if (e.pointerType === "pen") {
+        this.penAt = performance.now();
+        if (this.tool && !this.blocked()) notePen(true);
+        // A line a finger began just before is a palm come down ahead of the pen: it goes, the pen draws.
+        if (this.live && this.live.kind === "touch") this.cancelTouch();
+      } else if (e.pointerType === "touch" && this.tool && performance.now() - (this.penAt || -Infinity) < PALM_MS) {
+        // A touch right after the pen is the hand resting: it draws nothing and presses nothing under it.
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (!this.tool || this.live || this.blocked()) return;
       e.preventDefault();
       c.setPointerCapture?.(e.pointerId);
@@ -864,6 +885,10 @@ export class InkLayer {
       }
     });
     c.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "pen") {
+        this.penAt = performance.now();
+        if (this.live?.pointer === e.pointerId) notePen(true);
+      }
       if (e.pointerType !== "touch") this.ringAt(e);
       if (!this.live || e.pointerId !== this.live.pointer) return;
       this.xrayAt(e.clientX, e.clientY);
@@ -911,6 +936,10 @@ export class InkLayer {
       this.renderSoon();
     });
     const end = (e) => {
+      if (e.pointerType === "pen") {
+        this.penAt = performance.now();
+        notePen(false);
+      }
       if (!this.live || e.pointerId !== this.live.pointer) return;
       this.xrayEnd();
       const live = this.live;
@@ -1729,6 +1758,16 @@ export class InkLayer {
       }
     }
     if (!this.xrWide || this.live?.moving) return;
+    // Only with a bar within reach of the pen is there anything to show through: elsewhere no look is
+    // made, for a look reads the picture back from the graphics chip, and on a tablet each one held the
+    // line being drawn (the owner, 11 December: "애플 펜슬로… 자꾸 끊겨").
+    if (!this.xr.some(({ r }) => x > r.left - XRAY_REACH && x < r.right + XRAY_REACH && y > r.top - XRAY_REACH && y < r.bottom + XRAY_REACH)) {
+      clearTimeout(this.xrLookTimer);
+      let showing = false;
+      for (const spot of this.xrSpots?.values() || []) if (spot.to) { spot.to = 0; showing = true; }
+      if (showing) this.xrayRun();
+      return;
+    }
     // A look many times a second, and one more just after the pen stops (a line closed and held still).
     // A screen where a look takes long looks less often, so the line being drawn never waits for it.
     clearTimeout(this.xrLookTimer);

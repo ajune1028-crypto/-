@@ -12057,3 +12057,53 @@ scenario("home on an iPad: a room made on another device lifts when held like an
   await pause(300);
   assert.ok(await b.eval(`!location.hash.startsWith("#r-")`), "letting go did not open it");
 });
+
+// The owner (11 December): "애플 펜슬로 화이트보드나… 그림 그리기에서도… 브러쉬로 초반부터 계속 터치하고
+// 그리려 했는데 자꾸 끊겨". A line drawn far from every bar never reads the picture back from the graphics
+// chip (the see-through glass looked round the pen many times a second wherever it was, and each look
+// held a tablet's drawing); and a palm that touched first never keeps the pen from drawing.
+scenario("펜슬로 끊김 없이: a pen line in the middle of the board reads nothing back from the picture while it is drawn; a palm resting beside the pen neither zooms nor moves the board under it, nor draws; a palm come down first leaves the pen its line", async ({ open }) => {
+  const page = await open({ width: 820, height: 1180 });
+  await createBoard(page);
+  await click(page, "#board-pen");
+  await page.eval(`(() => { window.__reads = 0; const was = CanvasRenderingContext2D.prototype.getImageData; CanvasRenderingContext2D.prototype.getImageData = function (...a) { window.__reads++; return was.apply(this, a); }; return true; })()`);
+  const lines = `window.__app.session.doc("k:board").strokes().length`;
+  const view = `document.querySelector("#board .board-content, .board-content").style.transform`;
+  const before = await page.eval(lines);
+  const was = await page.eval(view);
+  // A long line with bends across the middle of the board (more than a reach from every bar: the left rail
+  // ends at 76, the right one starts at 746), the pen at a hand's pace; meanwhile a palm of two contacts
+  // lands beside it and spreads as a hand settles.
+  await page.front();
+  await page.stylus("down", 300, 560);
+  for (let i = 1; i <= 60; i++) {
+    await page.stylus("move", 300 + i * 3.6, 560 + Math.sin(i / 6) * 40);
+    if (i === 10) await page.touch("start", [[600, 900], [640, 960]]);
+    if (i > 10 && i <= 30) await page.touch("move", [[600 - (i - 10) * 3, 900 - (i - 10) * 2], [640 + (i - 10) * 3, 960 + (i - 10) * 2]]);
+    await pause(16);
+  }
+  const reads = await page.eval(`window.__reads`);
+  assert.equal(await page.eval(view), was, "the board did not move or zoom under the pen");
+  await page.stylus("up", 516, 560);
+  await page.touch("end");
+  await page.waitFor(`${lines} === ${before + 1}`, 2000);
+  assert.equal(reads, 0, "nothing read back while the line was drawn far from the bars");
+  const one = await page.eval(`(() => { const s = window.__app.session.doc("k:board").strokes().at(-1); return s.pts.length / 3; })()`);
+  assert.ok(one >= 40, "one whole line from the pen: " + one + " points");
+  // A palm lands first and rests; then the pen draws: the pen's line is the one kept, and the palm drew none.
+  await pause(1300);
+  await page.touch("start", [[620, 900]]);
+  await pause(80);
+  await page.stylus("down", 300, 700);
+  for (let i = 1; i <= 20; i++) {
+    await page.stylus("move", 300 + i * 8, 700);
+    await pause(16);
+  }
+  await page.stylus("up", 460, 700);
+  await page.touch("end");
+  await page.waitFor(`${lines} === ${before + 2}`, 2000);
+  const last = await page.eval(`(() => { const s = window.__app.session.doc("k:board").strokes().at(-1); return { n: s.pts.length / 3 }; })()`);
+  assert.ok(last.n >= 10, "the pen's line, whole: " + JSON.stringify(last));
+  await pause(300);
+  assert.equal(await page.eval(lines), before + 2, "the palm drew nothing");
+});
