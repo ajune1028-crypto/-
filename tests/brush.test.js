@@ -363,3 +363,86 @@ test("dabs: the marks of a line being drawn that are settled stay exactly as the
     assert.ok(settledSeen > 2000, brush + ": most of the line settles as it goes on: " + settledSeen);
   }
 });
+
+// A line smoothed as it was drawn (core/stroke-model.js, a stroke marked m: 1) is kept in whole units.
+// A whole unit stands for anywhere within half a unit of it, so the line is drawn as the smoothest that
+// stays within those: the rounding's roughness goes, and no point moves further than it was rounded.
+test("a smoothed line (m: 1) is drawn the smoothest within its points' rounding: no point moves more than half a unit, the ends stay, the rounding's roughness goes", async () => {
+  const { withinRounding } = await import("../src/core/brush.js");
+  // A gentle arc, rounded to whole units, points about a px apart (a pen at 240 a second).
+  const exact = [];
+  for (let i = 0; i <= 120; i++) {
+    const a = (i / 120) * Math.PI * 0.8;
+    exact.push(600 + 500 * Math.cos(a), 600 - 500 * Math.sin(a));
+  }
+  const pts = [];
+  for (let i = 0; i < exact.length; i += 2) pts.push(Math.round(exact[i]), Math.round(exact[i + 1]), 50);
+  const smooth = withinRounding(pts);
+  assert.equal(smooth.length, pts.length);
+  for (let i = 0; i < pts.length; i += 3) {
+    assert.ok(Math.abs(smooth[i] - pts[i]) <= 0.5 + 1e-9 && Math.abs(smooth[i + 1] - pts[i + 1]) <= 0.5 + 1e-9, "within its rounding at " + i / 3);
+    assert.equal(smooth[i + 2], pts[i + 2], "the pressure as it was");
+  }
+  assert.deepEqual(smooth.slice(0, 3), pts.slice(0, 3));
+  assert.deepEqual(smooth.slice(-3), pts.slice(-3));
+  // Closer to the true arc than the rounded points were.
+  const off = (list) => {
+    let sum = 0;
+    for (let i = 0; i < list.length; i += 3) sum += Math.abs(Math.hypot(list[i] - 600, list[i + 1] - 600) - 500);
+    return sum / (list.length / 3);
+  };
+  assert.ok(off(smooth) < off(pts) * 0.8, `nearer the arc: ${off(smooth).toFixed(3)} vs ${off(pts).toFixed(3)}`);
+  // Drawn so (strokePoints with modelled), nothing eases behind the hand: the curve goes through
+  // every point's rounding, the last at the pen.
+  const drawn = strokePoints(pts, { modelled: true, streamline: 0.9 });
+  const last = drawn[drawn.length - 1];
+  assert.deepEqual([last.x, last.y], pts.slice(-3, -1));
+  for (let i = 3; i < pts.length - 3; i += 3) {
+    const near = Math.min(...drawn.map((q) => Math.hypot(q.x - pts[i], q.y - pts[i + 1])));
+    assert.ok(near <= 0.75, "the line passes by point " + i / 3 + ": " + near.toFixed(2));
+  }
+});
+
+test("a smoothed line being drawn: the marks settled from its settled points stay exactly as they are while its moving end is worked out again and again", async () => {
+  const { settledModelMarks, crayonMarks } = await import("../src/core/brush.js");
+  const { StrokeModel } = await import("../src/core/stroke-model.js");
+  let seed = 11;
+  const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  // A wandering hand at 240 a second with a little shake and changing pressure.
+  const inputs = [];
+  let x = 600, y = 1800, a = 0;
+  for (let i = 0; i < 400; i++) {
+    a += (rnd() - 0.5) * 0.5;
+    const go = 2 + rnd() * 14;
+    x += Math.cos(a) * go + (rnd() - 0.5) * 3;
+    y += Math.sin(a) * go + (rnd() - 0.5) * 3;
+    inputs.push({ x: Math.round(x), y: Math.round(y), p: Math.round(30 + 60 * rnd()), t: i * (1000 / 240) });
+  }
+  for (const brush of ["pencil", "airbrush", "crayon"]) {
+    const look = brushLook(brush);
+    const size = 4 * (100 / 16) * look.scale;
+    const m = new StrokeModel();
+    const frames = [];
+    for (const q of inputs) {
+      m.add(q);
+      const pts = m.points.slice();
+      const marks = dabs(strokePoints(pts, { modelled: true }), { step: size * look.spacing });
+      const shown = brush === "crayon" ? crayonMarks(marks, { size, seed: 3, pressure: true }) : marks;
+      let settled = settledModelMarks(marks, m.stable);
+      if (brush === "crayon") settled = Math.max(0, settled - 1);
+      frames.push({ shown, settled });
+    }
+    m.finish();
+    const finalMarks = dabs(strokePoints(m.points, { modelled: true }), { step: size * look.spacing });
+    const finalShown = brush === "crayon" ? crayonMarks(finalMarks, { size, seed: 3, pressure: true }) : finalMarks;
+    let seen = 0;
+    for (const [k, { shown, settled }] of frames.entries()) {
+      for (const later of [frames[k + 1]?.shown, frames[k + 5]?.shown, finalShown]) {
+        if (!later) continue;
+        for (let i = 0; i < settled; i++) assert.deepEqual(later[i], shown[i], `${brush}: mark ${i} of ${settled} settled at input ${k} changed`);
+      }
+      seen += settled;
+    }
+    assert.ok(seen > frames.length * frames.at(-1).shown.length * 0.3, brush + ": most of the line settles as it goes on: " + seen);
+  }
+});

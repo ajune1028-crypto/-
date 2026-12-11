@@ -8,12 +8,14 @@
 // left, with pressure 0..100: the same place on every screen size, because
 // the whole layout is measured in rem.
 //
-//   stroke  { id, pts: [x, y, p, x, y, p, …], c: colour, w: width, z?: size, b?: brush, s?: style, q?: 1, by, at }
+//   stroke  { id, pts: [x, y, p, x, y, p, …], c: colour, w: width, z?: size, b?: brush, s?: style, q?: 1, m?: 1, by, at }
 //
 // `w` is one of three widths (2, 4, 8 px at 1 rem = 16 px); `z` a size of its own in tenths of a px
 // (그림 방's size slider, 0.5 to 40 px), with `w` its nearest width for a device from before.
 // `b` is a brush every device knows; `s` names a newer brush (만년필, 붓펜, 에어브러시) that a
-// device from before draws as its `b`. `q: 1` is a shape made straight (its points are exact).
+// device from before draws as its `b`. `q: 1` is a shape made straight (its points are exact). `m: 1`
+// is a line smoothed as it was drawn (core/stroke-model.js): drawn as it is, not smoothed again (a
+// device from before smooths it a little more, as it does every line).
 //   srm     { id, s: stroke id, n: removes counter }
 //
 // Used by the text room's sheets ("k:<day>" documents) and meant for the
@@ -65,6 +67,7 @@ export class InkDoc {
         // A style is a name; one this version does not know is drawn as its brush.
         (op.s === undefined || (typeof op.s === "string" && /^[a-z]{1,20}$/.test(op.s))) &&
         (op.q === undefined || op.q === 1) &&
+        (op.m === undefined || op.m === 1) &&
         (op.z === undefined || isInt(op.z, SIZE_MIN * 10, SIZE_MAX * 10)) &&
         (op.o === undefined || isInt(op.o, 5, 99)) &&
         // 알파 잠금: drawn inside what its layer already had (a 그림 방 layer's lock).
@@ -75,6 +78,7 @@ export class InkDoc {
       if (op.o) stroke.o = op.o;
       if (op.s) stroke.s = op.s;
       if (op.q) stroke.q = 1;
+      if (op.m) stroke.m = 1;
       if (op.a) stroke.a = 1;
       this.byId.set(op.id, stroke);
       this.done(op);
@@ -194,7 +198,12 @@ export function nearestWidth(px) {
   return px < 2 * Math.SQRT2 ? 1 : px < 4 * Math.SQRT2 ? 2 : 3;
 }
 
-export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.now(), brush = "pen", style, shape = false, opacity, inside = false }) {
+/** How a stroke was drawn, as strokeOps takes it again: a move, a copy, a new colour keep all of it. */
+export function drawnAs(s) {
+  return { color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a, modelled: !!s.m };
+}
+
+export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.now(), brush = "pen", style, shape = false, opacity, inside = false, modelled = false }) {
   clock.atLeast(ink.maxN);
   // A shape's points are already few and exact (thinning would cut its corners).
   const op = { t: "stroke", id: clock.next(), pts: shape ? pts.slice(0, MAX_POINTS * 3) : thinToFit(pts), c: color, w: width, by, at };
@@ -211,6 +220,8 @@ export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.n
   if (brush !== "pen") op.b = brush;
   if (style) op.s = style;
   if (shape) op.q = 1;
+  // Smoothed as it was drawn: drawn as it is.
+  else if (modelled) op.m = 1;
   // 불투명 (Procreate's second slider) as a whole percent, 5 to 99; full strength is left out so
   // devices from before it draw the stroke as they always did.
   if (Number.isFinite(opacity) && opacity < 0.995) op.o = Math.max(5, Math.min(99, Math.round(opacity * 100)));
@@ -286,7 +297,7 @@ export function moveStrokesOps(clock, ink, ids, dx, dy, by) {
     if (!s || s.rm % 2 === 1) continue;
     const gone = eraseOps(clock, ink, id);
     const pts = s.pts.map((v, i) => (i % 3 === 0 ? Math.round(v + dx) : i % 3 === 1 ? Math.round(v + dy) : v));
-    const made = strokeOps(clock, ink, { pts, color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a });
+    const made = strokeOps(clock, ink, { ...drawnAs(s), pts, by });
     ops.push(...gone.ops, ...made.ops);
     atoms.push(...gone.atoms, ...made.atoms);
   }
@@ -332,7 +343,7 @@ export function copyStrokesOps(clock, ink, ids, dx, dy, by) {
     const s = ink.get(id);
     if (!s || s.rm % 2 === 1) continue;
     const pts = s.pts.map((v, i) => (i % 3 === 0 ? Math.round(v + dx) : i % 3 === 1 ? Math.round(v + dy) : v));
-    const made = strokeOps(clock, ink, { pts, color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a });
+    const made = strokeOps(clock, ink, { ...drawnAs(s), pts, by });
     ops.push(...made.ops);
     atoms.push(...made.atoms);
   }
@@ -348,7 +359,7 @@ export function recolorStrokesOps(clock, ink, ids, color, by) {
     const s = ink.get(id);
     if (!s || s.rm % 2 === 1 || s.c === color || s.b === "erase") continue;
     const gone = eraseOps(clock, ink, id);
-    const made = strokeOps(clock, ink, { pts: s.pts, color, width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a });
+    const made = strokeOps(clock, ink, { ...drawnAs(s), pts: s.pts, color, by });
     ops.push(...gone.ops, ...made.ops);
     atoms.push(...gone.atoms, ...made.atoms);
   }
@@ -498,6 +509,7 @@ export function carryStrokes(ink, ids, unitsPerPx) {
     b: s.b || "pen",
     ...(s.s ? { s: s.s } : {}),
     ...(s.q ? { q: 1 } : {}),
+    ...(s.m ? { m: 1 } : {}),
     ...(opacityOf(s) < 1 ? { o: Math.round(opacityOf(s) * 100) } : {}),
   }));
 }
@@ -529,7 +541,7 @@ export function landStrokesOps(clock, ink, carried, unitsPerPx, cx, cy, by, colo
   for (const s of carried) {
     if (!Array.isArray(s.pts) || s.pts.length < 3) continue;
     const pts = s.pts.map((v, i) => (i % 3 === 0 ? Math.round(ox + v * k) : i % 3 === 1 ? Math.round(oy + v * k) : v));
-    const made = strokeOps(clock, ink, { pts, color: color(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: s.o ? s.o / 100 : undefined });
+    const made = strokeOps(clock, ink, { pts, color: color(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: s.o ? s.o / 100 : undefined, modelled: s.m === 1 });
     ops.push(...made.ops);
     atoms.push(...made.atoms);
   }
@@ -546,7 +558,8 @@ export function mergeStrokesOps(clock, above, below, by) {
   const from = { ops: [], atoms: [] };
   clock.atLeast(Math.max(above.maxN, below.maxN));
   for (const s of above.strokes()) {
-    const made = strokeOps(clock, below, { pts: s.pts, color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: true, opacity: opacityOf(s), inside: !!s.a });
+    // Each as it was (a hand's line stays one: its points were thinned once already and stay so).
+    const made = strokeOps(clock, below, { ...drawnAs(s), pts: s.pts, by });
     into.ops.push(...made.ops);
     into.atoms.push(...made.atoms);
     const gone = eraseOps(clock, above, s.id);

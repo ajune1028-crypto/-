@@ -75,12 +75,14 @@ function deviation(pts) {
 
 test("stroke model: a shaking hand draws a calm line, the same at 120 and 240 points a second; today's smoothing let a faster pen shake more", () => {
   const before = (hz) => wobble(strokePoints(thinPoints(sampled(hz, 0.8).flatMap((q) => [Math.round(q.x), Math.round(q.y), q.p])), { streamline: brushLook("pen").streamline }));
-  const after = (hz) => wobble(asPoints(modelled(sampled(hz, 0.8))));
+  // As each is drawn: a line marked m: 1 is the smoothest within its whole units, on a curve through them.
+  const after = (hz) => wobble(strokePoints(modelled(sampled(hz, 0.8)), { modelled: true }));
   const was240 = before(240);
   const now120 = after(120);
   const now240 = after(240);
   assert.ok(now240 <= was240 / 3, `a 240 Hz pen shakes a third or less of before: ${now240.toFixed(3)} vs ${was240.toFixed(3)}`);
   assert.ok(now240 <= now120 * 2 && now120 <= now240 * 2, `the same calm at either rate: 120 Hz ${now120.toFixed(3)}, 240 Hz ${now240.toFixed(3)}`);
+  assert.ok(after(60) <= before(60), `a finger's line as calm as before at least: ${after(60).toFixed(3)} vs ${before(60).toFixed(3)}`);
   // And it stays on the hand's path.
   const d = deviation(asPoints(modelled(sampled(240, 0.8))));
   assert.ok(d.mean < 0.25 && d.most < 0.8, "on the path: " + JSON.stringify(d));
@@ -91,9 +93,11 @@ test("stroke model: a clean line stays where it was drawn, starts where the pen 
   const pts = modelled(inputs);
   const d = deviation(asPoints(pts));
   assert.ok(d.mean < 0.15 && d.most < 0.5, "on the path: " + JSON.stringify(d));
-  assert.deepEqual(pts.slice(0, 2), [inputs[0].x, inputs[0].y].map((v) => Math.round(v * 10) / 10));
+  assert.deepEqual(pts.slice(0, 2), [inputs[0].x, inputs[0].y].map(Math.round));
   const last = inputs[inputs.length - 1];
-  assert.deepEqual(pts.slice(-3, -1), [last.x, last.y].map((v) => Math.round(v * 10) / 10));
+  assert.deepEqual(pts.slice(-3, -1), [last.x, last.y].map(Math.round));
+  // Whole stroke units, as the drawing document keeps them: what is drawn is what is kept.
+  assert.ok(pts.every(Number.isInteger), "whole units");
 });
 
 test("stroke model: the points that are settled never change however the line goes on (so they are painted once); the rest are worked out again", () => {
@@ -169,4 +173,51 @@ test("stroke model: points the browser predicts lengthen the line ahead of the p
 
 test("stroke model: the window is 20 ms, as Google's Ink models a stroke", () => {
   assert.equal(WINDOW_MS, 20);
+});
+
+test("stroke model: points that came together with one time (as some browsers give a frame's points) are spread over the time since the last, by how far the pen went", () => {
+  // A quick small loop at 240 a second, handed over four points to a frame, all four at the frame's time.
+  const loop = [];
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    loop.push({ x: Math.round((200 + 30 * Math.cos(a)) * U), y: Math.round((200 + 30 * Math.sin(a)) * U), p: 50, t: (i * 1000) / 240 });
+  }
+  const own = new StrokeModel();
+  for (const q of loop) own.add(q);
+  own.finish();
+  const together = new StrokeModel();
+  together.add(loop[0]);
+  for (let i = 1; i < loop.length; i += 4) {
+    const frame = loop.slice(i, i + 4);
+    const t = frame[frame.length - 1].t;
+    together.addAll(frame.map((q) => ({ ...q, t })));
+  }
+  together.finish();
+  // Every point of the one lies within a px of the other line.
+  const a = asPoints(own.points);
+  const b = asPoints(together.points);
+  let most = 0;
+  for (const q of b) most = Math.max(most, Math.min(...a.map((r) => Math.hypot(q.x - r.x, q.y - r.y))));
+  assert.ok(most / U < 1, "the same loop: " + (most / U).toFixed(2) + " px apart");
+  // A frame whose time did not move on at all is still drawn, in order.
+  const still = new StrokeModel();
+  still.addAll([{ x: 0, y: 0, p: 50, t: 5 }]);
+  still.addAll([{ x: 40, y: 0, p: 50, t: 5 }, { x: 80, y: 0, p: 50, t: 5 }]);
+  still.finish();
+  assert.deepEqual(still.points.filter((_, i) => i % 3 === 0), [0, 40, 80]);
+});
+
+test("stroke model: the settled points are one list that only grows (what a friend is sent), the start of the points; the last input begins the next part of a line", () => {
+  const m = new StrokeModel();
+  const list = m.settled;
+  const inputs = sampled(120, 0.8);
+  for (const q of inputs) {
+    m.add(q);
+    assert.equal(m.settled, list, "the same list");
+    assert.deepEqual(list, m.points.slice(0, m.stable * 3));
+  }
+  const before = list.length;
+  m.finish();
+  assert.ok(list.length > before && list.length === m.points.length, "finished, all of it is settled");
+  assert.deepEqual(m.lastInput, { x: inputs.at(-1).x, y: inputs.at(-1).y, p: 50, t: inputs.at(-1).t });
 });

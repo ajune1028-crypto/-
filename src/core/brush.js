@@ -107,13 +107,39 @@ export function throughCurve(pts, gap = CURVE_GAP) {
 }
 
 /**
+ * A line smoothed as it was drawn (core/stroke-model.js: a stroke marked m: 1) is kept in whole units,
+ * each standing for anywhere within half a unit of it. It is drawn as the smoothest line within those:
+ * each inner point is where a parabola through it and two points either side puts it (Savitzky-Golay's
+ * five points: -3, 12, 17, 12, -3 over 35, which keeps a curve's bend where plain averaging would pull
+ * it in), never further than its rounding. So the rounding's roughness goes - a pen at 240 a second
+ * gives points a px apart, where a sixth of a px turns the line - and nothing the hand drew moves. The
+ * ends stay where the pen was; the points beside them take their two neighbours' middle.
+ */
+export function withinRounding(pts) {
+  const n = Math.floor(pts.length / 3);
+  const out = pts.slice();
+  for (let i = 1; i < n - 1; i++) {
+    for (let c = 0; c < 2; c++) {
+      const o = pts[i * 3 + c];
+      const v = i >= 2 && i <= n - 3
+        ? (-3 * pts[(i - 2) * 3 + c] + 12 * pts[(i - 1) * 3 + c] + 17 * o + 12 * pts[(i + 1) * 3 + c] - 3 * pts[(i + 2) * 3 + c]) / 35
+        : (pts[(i - 1) * 3 + c] + pts[(i + 1) * 3 + c]) / 2;
+      out[i * 3 + c] = v < o - 0.5 ? o - 0.5 : v > o + 0.5 ? o + 0.5 : v;
+    }
+  }
+  return out;
+}
+
+/**
  * The line as the brush follows it: on a curve through the hand's points (not for a shape made
  * exact: `exact`), each point eased toward the hand by `streamline` (0 follows exactly), the last one
- * where the hand is. Each point: { x, y, p (0..1), vx, vy (the unit step back to the point before),
- * d (that step's length), run (length so far) }.
+ * where the hand is. A line smoothed as it was drawn (`modelled`, m: 1) is eased no further: it is
+ * drawn the smoothest within its points' rounding. Each point: { x, y, p (0..1), vx, vy (the unit step
+ * back to the point before), d (that step's length), run (length so far) }.
  */
-export function strokePoints(input, { streamline = 0.5, exact = false } = {}) {
-  const pts = exact ? input : throughCurve(input);
+export function strokePoints(input, { streamline = 0.5, exact = false, modelled = false } = {}) {
+  if (modelled && !exact) streamline = 0;
+  const pts = exact ? input : throughCurve(modelled ? withinRounding(input) : input);
   const hand = pts.hand;
   const seg = pts.seg;
   const n = Math.floor(pts.length / 3);
@@ -354,6 +380,15 @@ export function settledMarks(marks, inputs) {
   let k = 0;
   while (k < marks.length && marks[k].seg !== undefined && marks[k].seg <= last) k++;
   return k;
+}
+
+/**
+ * The same for a line smoothed as it is drawn (m: 1) whose first `final` points never change (the
+ * model's settled ones): a mark between points i and i + 1 depends on points i - 3 to i + 4 (the curve
+ * looks one point either side, withinRounding two more), so the marks up to segment final - 5 are settled.
+ */
+export function settledModelMarks(marks, final) {
+  return settledMarks(marks, final - 1);
 }
 
 // ---- ported brush parts --------------------------------------------------------------------

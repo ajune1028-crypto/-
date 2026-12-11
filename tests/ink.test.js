@@ -378,3 +378,38 @@ test("boxes: meeting, lying inside, the box around both", () => {
   assert.deepEqual(boxAround(null, [1, 2, 3, 4]), [1, 2, 3, 4]);
   assert.equal(boxAround(null, null), null);
 });
+
+// A line smoothed as it was drawn (core/stroke-model.js) says so: m: 1. Every screen then draws it
+// without smoothing it again, and it keeps saying so wherever it is moved, copied or carried.
+test("a line smoothed as it was drawn is kept as such (m: 1) and stays so moved, copied, recoloured, carried, landed and merged down; anything else in m is set aside", async () => {
+  const { copyStrokesOps, carryStrokes, landStrokesOps, mergeStrokesOps, drawnAs } = await import("../src/core/ink.js");
+  const clock = new Clock("a");
+  const ink = new InkDoc();
+  const made = strokeOps(clock, ink, { pts: [0, 0, 50, 40, 10, 60, 90, 30, 70], color: "red", width: 2, by: "a", modelled: true });
+  assert.equal(made.ops[0].m, 1);
+  for (const op of made.ops) ink.apply(op);
+  const id = made.ops[0].id;
+  assert.equal(ink.get(id).m, 1);
+  assert.equal(drawnAs(ink.get(id)).modelled, true);
+  // A stroke from before has none.
+  const old = strokeOps(clock, ink, { pts: [0, 0, 50, 40, 10, 60], color: "red", width: 2, by: "a" });
+  assert.equal(old.ops[0].m, undefined);
+  const moved = moveStrokesOps(clock, ink, [id], 10, 10, "a");
+  assert.equal(moved.ops.find((o) => o.t === "stroke").m, 1, "moved");
+  assert.equal(copyStrokesOps(clock, ink, [id], 5, 5, "a").ops[0].m, 1, "copied");
+  assert.equal(recolorStrokesOps(clock, ink, [id], "blue", "a").ops.find((o) => o.t === "stroke").m, 1, "recoloured");
+  const carried = carryStrokes(ink, [id], 2);
+  assert.equal(carried[0].m, 1, "carried in the 바구니");
+  const other = new InkDoc();
+  assert.equal(landStrokesOps(new Clock("b"), other, carried, 3, 500, 500, "b").ops[0].m, 1, "landed in another room");
+  const below = new InkDoc();
+  const merged = mergeStrokesOps(clock, ink, below, "a");
+  const down = merged.into.ops.find((o) => o.pts.length === 9);
+  assert.equal(down.m, 1, "merged down");
+  assert.equal(down.q, undefined, "and a hand's line merged down is still a hand's line, not a shape made exact");
+  // A device that knows m reads only 1.
+  const bad = { ...made.ops[0], id: "99@z", m: 2 };
+  const doc = new InkDoc();
+  doc.apply(bad);
+  assert.ok(!doc.get("99@z"), "m other than 1 is set aside");
+});
