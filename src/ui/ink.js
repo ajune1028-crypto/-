@@ -16,7 +16,7 @@ import { getSettings, setSetting } from "../identity.js";
 import { placePieces, railParts, railBand, RAIL_TOP, RAIL_FOOT } from "./ink-pieces.js";
 import { INK_COLORS, thinPoints, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
 import { closeLoop, insideLoop as loopHas } from "../core/board.js";
-import { brushLook, strokePoints, outline, dabs, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
+import { brushLook, strokePoints, outline, dabs, settledMarks, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
 import { LIGHT_MS } from "./live-ink.js";
 import { fillMask, maskRings, simplifyRing, ringsToPoints, pointsToRings } from "../core/fill.js";
 import { currentTheme } from "./theme.js";
@@ -254,6 +254,84 @@ function stillBegins(strokes, ids) {
   return true;
 }
 
+/** Where a dab brush's marks go along its points, and the seed its marks' unevenness comes from. */
+function markPlan(look, points, size, real, pts) {
+  const marks = dabs(points, { step: size * look.spacing });
+  const seed = (pts[0] * 31 + pts[1]) | 0;
+  return { marks, seed, shown: look.crayon ? crayonMarks(marks, { size, seed, pressure: real }) : marks };
+}
+
+/**
+ * A dab brush's line worked out once (every mark where it goes and how strong), to be painted whole or
+ * a part at a time: a line being drawn paints its settled marks once and only the rest each frame.
+ */
+export function dabPlan(pts, color, px, brush, alpha = 1) {
+  const base = brushLook(brush);
+  const look = alpha < 1 ? { ...base, alpha: base.alpha * alpha } : base;
+  const size = (px || 4) * (100 / 16) * look.scale;
+  const real = hasPressure(pts);
+  const points = strokePoints(pts, { streamline: look.streamline });
+  return { look, size, ink: inkColor(color), real, ...markPlan(look, points, size, real, pts) };
+}
+
+/** Marks from..to of a dab brush's plan, stamped in order on g (in its transform and compositing). */
+export function paintDabs(g, plan, from = 0, to = plan.shown.length) {
+  const { look, size, ink, real, seed, shown } = plan;
+  if (to <= from) return;
+  if (look.chalk) {
+    // 연필: Klecks' chalk tip stamped along the line, each turned by where it lies (so the grain
+    // never repeats), harder pressure a bigger and stronger mark.
+    const tip = chalkFor(ink);
+    const base = g.getTransform();
+    for (let i = from; i < to; i++) {
+      const m = shown[i];
+      const p = real ? m.p : 0.62;
+      const r = (size / 2) * (0.5 + 0.5 * p);
+      const turn = chalkTurn(m.x, m.y);
+      const cos = Math.cos(turn);
+      const sin = Math.sin(turn);
+      g.setTransform(base.a * cos + base.c * sin, base.b * cos + base.d * sin, -base.a * sin + base.c * cos, -base.b * sin + base.d * cos, base.a * m.x + base.c * m.y + base.e, base.b * m.x + base.d * m.y + base.f);
+      g.globalAlpha = look.alpha * (0.25 + 0.5 * p);
+      g.drawImage(tip, -r, -r, r * 2, r * 2);
+    }
+    g.setTransform(base);
+  } else if (look.crayon) {
+    // 크레용: Easy-Brush's uneven marks pressed flat along the way the line goes, each one the
+    // chalk tip (the paper's tooth shows through the wax).
+    const tip = chalkFor(ink);
+    const base = g.getTransform();
+    for (let i = from; i < to; i++) {
+      const m = shown[i];
+      const cos = Math.cos(m.angle);
+      const sin = Math.sin(m.angle);
+      g.setTransform((base.a * cos + base.c * sin) * m.rx, (base.b * cos + base.d * sin) * m.rx, (-base.a * sin + base.c * cos) * m.ry, (-base.b * sin + base.d * cos) * m.ry, base.a * m.x + base.c * m.y + base.e, base.b * m.x + base.d * m.y + base.f);
+      g.globalAlpha = look.alpha * m.alpha;
+      g.drawImage(tip, -1, -1, 2, 2);
+    }
+    g.setTransform(base);
+  } else if (look.soft) {
+    const mist = mistFor(ink);
+    for (let i = from; i < to; i++) {
+      const m = shown[i];
+      const p = real ? m.p : 0.6;
+      const r = (size / 2) * (0.75 + 0.35 * p);
+      g.globalAlpha = look.alpha * (0.45 + 0.55 * p);
+      g.drawImage(mist, m.x - r, m.y - r, r * 2, r * 2);
+    }
+  } else {
+    g.fillStyle = look.grain ? grainFor(g, ink) : ink;
+    for (let i = from; i < to; i++) {
+      const m = shown[i];
+      const p = real ? m.p : 0.62;
+      const r = (size / 2) * (0.55 + 0.45 * p);
+      g.globalAlpha = look.alpha * (0.3 + 0.5 * p);
+      g.beginPath();
+      g.arc(m.x + wobble(m.i, seed) * r * 0.18, m.y + wobble(m.i + 7919, seed) * r * 0.18, r, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+}
+
 export function paintStroke(g, pts, color, px, brush, shaped = false, alpha = 1, inside = false) {
   if (!pts || pts.length < 3) return;
   const base = brushLook(brush);
@@ -308,56 +386,7 @@ export function paintStroke(g, pts, color, px, brush, shaped = false, alpha = 1,
     return;
   }
   if (look.kind === "dabs") {
-    const marks = dabs(points, { step: size * look.spacing });
-    const seed = (pts[0] * 31 + pts[1]) | 0;
-    if (look.chalk) {
-      // 연필: Klecks' chalk tip stamped along the line, each turned by where it lies (so the grain
-      // never repeats), harder pressure a bigger and stronger mark.
-      const tip = chalkFor(ink);
-      const base = g.getTransform();
-      for (const m of marks) {
-        const p = real ? m.p : 0.62;
-        const r = (size / 2) * (0.5 + 0.5 * p);
-        const turn = chalkTurn(m.x, m.y);
-        const cos = Math.cos(turn);
-        const sin = Math.sin(turn);
-        g.setTransform(base.a * cos + base.c * sin, base.b * cos + base.d * sin, -base.a * sin + base.c * cos, -base.b * sin + base.d * cos, base.a * m.x + base.c * m.y + base.e, base.b * m.x + base.d * m.y + base.f);
-        g.globalAlpha = look.alpha * (0.25 + 0.5 * p);
-        g.drawImage(tip, -r, -r, r * 2, r * 2);
-      }
-      g.setTransform(base);
-    } else if (look.crayon) {
-      // 크레용: Easy-Brush's uneven marks pressed flat along the way the line goes, each one the
-      // chalk tip (the paper's tooth shows through the wax).
-      const tip = chalkFor(ink);
-      const base = g.getTransform();
-      for (const m of crayonMarks(marks, { size, seed, pressure: real })) {
-        const cos = Math.cos(m.angle);
-        const sin = Math.sin(m.angle);
-        g.setTransform((base.a * cos + base.c * sin) * m.rx, (base.b * cos + base.d * sin) * m.rx, (-base.a * sin + base.c * cos) * m.ry, (-base.b * sin + base.d * cos) * m.ry, base.a * m.x + base.c * m.y + base.e, base.b * m.x + base.d * m.y + base.f);
-        g.globalAlpha = look.alpha * m.alpha;
-        g.drawImage(tip, -1, -1, 2, 2);
-      }
-      g.setTransform(base);
-    } else if (look.soft) {
-      const mist = mistFor(ink);
-      for (const m of marks) {
-        const p = real ? m.p : 0.6;
-        const r = (size / 2) * (0.75 + 0.35 * p);
-        g.globalAlpha = look.alpha * (0.45 + 0.55 * p);
-        g.drawImage(mist, m.x - r, m.y - r, r * 2, r * 2);
-      }
-    } else {
-      g.fillStyle = look.grain ? grainFor(g, ink) : ink;
-      for (const m of marks) {
-        const p = real ? m.p : 0.62;
-        const r = (size / 2) * (0.55 + 0.45 * p);
-        g.globalAlpha = look.alpha * (0.3 + 0.5 * p);
-        g.beginPath();
-        g.arc(m.x + wobble(m.i, seed) * r * 0.18, m.y + wobble(m.i + 7919, seed) * r * 0.18, r, 0, Math.PI * 2);
-        g.fill();
-      }
-    }
+    paintDabs(g, { look, size, ink, real, ...markPlan(look, points, size, real, pts) });
   } else {
     const thinning = shaped ? 0 : real ? look.thinning : look.fingerThinning || 0;
     const poly = outline(points, {
@@ -484,6 +513,13 @@ export class InkLayer {
     this.live = null;
     this.canvas = h("canvas", { class: "ink", "aria-hidden": "true" });
     host.append(this.canvas);
+    // (Its layer from the canvas, not enumerable: what a scenario reads of a line being drawn.)
+    Object.defineProperty(this.canvas, "inkLayer", { value: this });
+    // The settled marks of the line being drawn, painted once (paintLive); how much a frame painted.
+    this.held = null;
+    this.liveWork = { marks: 0, painted: 0 };
+    // True paints the line being drawn whole every frame, as before 11 December (to compare against).
+    this.paintsWhole = false;
     this.resize = new ResizeObserver(() => this.render());
     this.resize.observe(host);
     this.wire();
@@ -1041,7 +1077,8 @@ export class InkLayer {
     // The line being drawn as it will be kept (the same points), or the shape it became.
     const locked = !!this.inside();
     if (live?.shapeNow) this.paint(g, live.shapeNow.pts, st.color, this.pxOf(st), live.brush, true, st.opacity, locked);
-    else if (live?.pts && !wet) this.paint(g, thinPoints(live.pts), st.color, this.pxOf(st), live.brush, false, st.opacity, locked);
+    else if (live?.pts && !wet) this.paintLive(g, live, st, locked);
+    if (this.held && this.held.live !== live) this.dropHeld();
     // 손떨림 보정 (중·강): the string from the hand to the brush, so the lag reads as a pull.
     if (live?.lazy && live.rope && !live.shape) this.paintRope(g, live);
     // 올가미: the loop being drawn, or the one that holds strokes (moving with them).
@@ -1844,6 +1881,66 @@ export class InkLayer {
     if (this.host.style.minHeight !== next) this.host.style.minHeight = next;
   }
 
+  /**
+   * The line being drawn, as it will be kept. A dab brush (연필, 크레용, 에어브러시) stamps hundreds of
+   * marks on a long line and was painted whole every frame, slower the longer it got (the owner,
+   * 11 December: "브러쉬나 여러 가지를 먼저"); its settled marks never change (settledMarks), so they are
+   * stamped once onto a picture of their own and only the last few each frame. Stamping onto that
+   * picture and laying it on is the same as stamping on the page: both source-over and source-atop
+   * (알파 잠금) give the same however the marks are grouped.
+   */
+  paintLive(g, live, st, locked) {
+    const pts = thinPoints(live.pts);
+    const px = this.pxOf(st);
+    const color = this.fixedInk ? fixedInk(st.color) : st.color;
+    if (this.paintsWhole || brushLook(live.brush).kind !== "dabs" || live.brush === "erase") {
+      this.liveWork = { marks: 0, painted: 0 };
+      this.paint(g, pts, st.color, px, live.brush, false, st.opacity, locked);
+      return;
+    }
+    const plan = dabPlan(pts, color, px, live.brush, st.opacity);
+    let settled = settledMarks(plan.marks, pts.length / 3);
+    // A crayon mark turns to the next one: it settles once the next has.
+    if (plan.look.crayon) settled = Math.max(0, settled - 1);
+    const t = g.getTransform();
+    const key = [g.canvas.width, g.canvas.height, t.a, t.b, t.c, t.d, t.e, t.f, color, px, live.brush, st.opacity].join("|");
+    let held = this.held;
+    if (!held || held.live !== live || held.key !== key || held.done > settled) {
+      const canvas = held?.canvas || document.createElement("canvas");
+      canvas.width = g.canvas.width;
+      canvas.height = g.canvas.height;
+      held = this.held = { live, key, canvas, done: 0 };
+    }
+    let painted = 0;
+    if (settled > held.done) {
+      const hg = held.canvas.getContext("2d");
+      if (hg) {
+        hg.save();
+        hg.setTransform(t);
+        paintDabs(hg, plan, held.done, settled);
+        hg.restore();
+      }
+      painted += settled - held.done;
+      held.done = settled;
+    }
+    g.save();
+    g.globalCompositeOperation = locked ? "source-atop" : "source-over";
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(held.canvas, 0, 0);
+    g.setTransform(t);
+    paintDabs(g, plan, held.done, plan.shown.length);
+    g.restore();
+    painted += plan.shown.length - held.done;
+    this.liveWork = { marks: plan.shown.length, painted };
+  }
+
+  /** The held line's picture let go (the line was kept, or another began). */
+  dropHeld() {
+    if (!this.held) return;
+    this.held.canvas.width = this.held.canvas.height = 0;
+    this.held = null;
+  }
+
   paint(g, pts, color, px, brush, shaped = false, alpha = 1, inside = false) {
     paintStroke(g, pts, this.fixedInk ? fixedInk(color) : color, px, brush, shaped, alpha, inside);
   }
@@ -1855,6 +1952,7 @@ export class InkLayer {
       this.onLasso?.(null);
     }
     this.gone = true;
+    this.dropHeld();
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.working);
     clearTimeout(this.restTimer);

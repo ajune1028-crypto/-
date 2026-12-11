@@ -11697,3 +11697,64 @@ scenario("trial runtime, two screens, whiteboard: a sound put on the board on on
   assert.equal(await page.eval(inScreen("b", `w.__app.session.doc("files").named(${JSON.stringify(mine.blob)}).data.length`)), chars, "the whole file, the same on both screens");
   assert.ok(await page.eval(inScreen("b", `!!d.querySelector("#card-menu #card-play")`)), "and it can be played there");
 });
+
+// The owner (10 and 11 December): brushes heavy with many marks should not slow the hand ("브러쉬나 여러
+// 가지를 먼저"). A pencil line being drawn was painted whole every frame, slower the longer it got. Now
+// its settled marks are painted once and only the last few each frame: the work of a frame stays small
+// however long the line, and what shows is the same as painting it whole.
+scenario("긋는 중인 연필 선: a long pencil (then crayon) line held on a phone's screen paints only its last few marks each frame, and looks exactly as the whole line painted at once", async ({ open, out }) => {
+  const page = await open({ width: 420, height: 860, scale: 3 });
+  await click(page, "#add-creative");
+  await click(page, '[data-kind="creative-draw"]');
+  await fill(page, "#room-name", "긴 연필");
+  await fill(page, "#my-name", "가람");
+  await click(page, "#create-room");
+  await page.waitFor(`location.hash.startsWith("#r-") && ${q("#invite-done")}`);
+  await click(page, "#invite-done");
+  await page.waitFor(q("#draw-page canvas.ink"));
+  const layer = `document.querySelector("#draw-page canvas.ink").inkLayer`;
+  const box = await page.eval(`(() => { const r = document.getElementById("draw-page").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+  const pixels = `(() => { const c = document.querySelector("#draw-page canvas.ink"); return Array.from(c.getContext("2d").getImageData(0, 0, c.width, c.height).data); })()`;
+  let kept = 0;
+  for (const [n, brush] of ["pencil", "crayon"].entries()) {
+    await pickBrush(page, brush);
+    // A long wandering line, the second beside the first (over it in places).
+    const at = (i) => [box.x + box.w * (0.15 + 0.3 * n + 0.4 * (0.5 + 0.5 * Math.sin(i / 23))), box.y + box.h * (0.15 + 0.7 * (i / 180)) + Math.sin(i / 5) * 12];
+    await page.stylus("down", ...at(0));
+    const work = [];
+    for (let i = 1; i <= 180; i++) {
+      await page.stylus("move", ...at(i));
+      await pause(6);
+      if (i % 30 === 0) {
+        await pause(40);
+        work.push(await page.eval(layer + ".liveWork"));
+      }
+    }
+    await pause(120);
+    const last = await page.eval(layer + ".liveWork");
+    console.log("     " + brush + ": marks of the line / painted in a frame:", JSON.stringify([...work, last].map((w) => [w.marks, w.painted])));
+    assert.ok(last.marks > 300, brush + ": a long line: " + JSON.stringify(last));
+    for (const w of [...work.slice(1), last]) assert.ok(w.painted <= 40, brush + ": only the last few marks each frame, however long the line: " + JSON.stringify(w));
+    // The same moment painted the old way (the whole line at once): the same picture.
+    await page.eval(`(() => { ${layer}.render(); return true; })()`);
+    const mine = await page.eval(pixels, 30000);
+    await page.eval(`(() => { const l = ${layer}; l.paintsWhole = true; l.render(); return true; })()`);
+    const whole = await page.eval(pixels, 30000);
+    await page.eval(`(() => { ${layer}.paintsWhole = false; return true; })()`);
+    let inked = 0, off = 0, most = 0;
+    for (let i = 3; i < whole.length; i += 4) {
+      if (whole[i] > 8 || mine[i] > 8) inked++;
+      const d = Math.max(Math.abs(whole[i] - mine[i]), Math.abs(whole[i - 1] - mine[i - 1]), Math.abs(whole[i - 2] - mine[i - 2]), Math.abs(whole[i - 3] - mine[i - 3]));
+      most = Math.max(most, d);
+      if (d > 3) off++;
+    }
+    console.log("     " + brush + ": inked px", inked, "differing by more than 3:", off, "most:", most);
+    assert.ok(inked > 5000, brush + ": the line is drawn: " + inked);
+    assert.ok(off <= inked * 0.002 && most <= 12, brush + ": painted in parts it looks as painted whole: " + JSON.stringify({ inked, off, most }));
+    await page.shot(out("held-" + brush + ".png"));
+    await page.stylus("up", ...at(180));
+    kept++;
+    await page.waitFor(`(() => { const l = window.__app.session.doc("draw").layers()[0]; return window.__app.session.doc("k:L" + l.id).strokes().length === ${kept}; })()`, 5000);
+    assert.equal(await page.eval(layer + ".held"), null, brush + ": the line kept, its picture is let go");
+  }
+});

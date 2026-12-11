@@ -319,3 +319,47 @@ test("a fast small curve drawn from few points comes out round: the line follows
   const tri = strokePoints([0, 0, 50, 600, 0, 50, 300, 500, 50, 0, 0, 50], { streamline: 0, exact: true });
   assert.equal(tri.length, 4);
 });
+
+test("dabs: the marks of a line being drawn that are settled stay exactly as they are however the line goes on (so only what is new is painted each frame); a crayon's one fewer, each mark turning to the next", async () => {
+  const { settledMarks, crayonMarks } = await import("../src/core/brush.js");
+  const { thinPoints } = await import("../src/core/ink.js");
+  // A hand's wandering path with pressure (the same every run).
+  let seed = 7;
+  const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  const raw = [];
+  let x = 100, y = 300, a = 0;
+  for (let i = 0; i < 240; i++) {
+    a += (rnd() - 0.5) * 0.6;
+    const go = 1 + rnd() * 10;
+    x += Math.cos(a) * go * 6;
+    y += Math.sin(a) * go * 6;
+    raw.push(Math.round(x), Math.round(y), Math.round(25 + rnd() * 70));
+  }
+  for (const brush of ["pencil", "airbrush", "crayon"]) {
+    const look = brushLook(brush);
+    const size = 4 * (100 / 16) * look.scale;
+    const marksOf = (k) => {
+      const t = thinPoints(raw.slice(0, k * 3));
+      const marks = dabs(strokePoints(t, { streamline: look.streamline }), { step: size * look.spacing });
+      return { marks, n: t.length / 3 };
+    };
+    let settledSeen = 0;
+    for (let k = 2; k <= 240; k++) {
+      const now = marksOf(k);
+      let settled = settledMarks(now.marks, now.n);
+      const shown = brush === "crayon" ? crayonMarks(now.marks, { size, seed: 3, pressure: true }) : now.marks;
+      if (brush === "crayon") settled = Math.max(0, settled - 1);
+      assert.ok(settled <= now.marks.length);
+      for (const later of [k + 1, k + 2, k + 9, 240]) {
+        if (later > 240 || later <= k) continue;
+        const next = marksOf(later).marks;
+        const nextShown = brush === "crayon" ? crayonMarks(next, { size, seed: 3, pressure: true }) : next;
+        for (let i = 0; i < settled; i++) {
+          assert.deepEqual(nextShown[i], shown[i], `${brush}: mark ${i} of the ${settled} settled at ${k} points changed at ${later}`);
+        }
+      }
+      settledSeen += settled;
+    }
+    assert.ok(settledSeen > 2000, brush + ": most of the line settles as it goes on: " + settledSeen);
+  }
+});

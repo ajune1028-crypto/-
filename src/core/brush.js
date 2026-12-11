@@ -64,12 +64,14 @@ const CURVE_GAP = 12;
 /**
  * The points [x, y, p, …] with more between them along a curve through them, at most `gap` apart.
  * Its `hand` holds, for each point, how far the hand went between the two points it lies between
- * (how quick it was: what simulated pressure reads).
+ * (how quick it was: what simulated pressure reads), and its `seg` which two: segment i runs from the
+ * hand's point i to point i + 1 (what a line still being drawn can still move: settledMarks).
  */
 export function throughCurve(pts, gap = CURVE_GAP) {
   const n = Math.floor(pts.length / 3);
   if (n < 3) return pts;
   const hand = [0];
+  const seg = [0];
   const at = (i) => {
     if (i < 0) return [2 * pts[0] - pts[3], 2 * pts[1] - pts[4], pts[2]];
     if (i >= n) return [2 * pts[3 * n - 3] - pts[3 * n - 6], 2 * pts[3 * n - 2] - pts[3 * n - 5], pts[3 * n - 1]];
@@ -84,6 +86,7 @@ export function throughCurve(pts, gap = CURVE_GAP) {
     const t1 = knot(p0, p1), t2 = t1 + knot(p1, p2), t3 = t2 + knot(p2, p3);
     for (let j = 1; j <= k; j++) {
       hand.push(len);
+      seg.push(i);
       if (j === k) { out.push(p2[0], p2[1], p2[2]); break; }
       const t = t1 + ((t2 - t1) * j) / k;
       const mix = (a, b, ta, tb) => (a * (tb - t) + b * (t - ta)) / (tb - ta);
@@ -99,6 +102,7 @@ export function throughCurve(pts, gap = CURVE_GAP) {
     }
   }
   out.hand = hand;
+  out.seg = seg;
   return out;
 }
 
@@ -111,10 +115,11 @@ export function throughCurve(pts, gap = CURVE_GAP) {
 export function strokePoints(input, { streamline = 0.5, exact = false } = {}) {
   const pts = exact ? input : throughCurve(input);
   const hand = pts.hand;
+  const seg = pts.seg;
   const n = Math.floor(pts.length / 3);
   if (!n) return [];
   const t = 0.15 + (1 - streamline) * 0.85;
-  const out = [{ x: pts[0], y: pts[1], p: pts[2] / 100, vx: 0, vy: 0, d: 0, run: 0 }];
+  const out = [{ x: pts[0], y: pts[1], p: pts[2] / 100, vx: 0, vy: 0, d: 0, run: 0, seg: 0 }];
   let px = pts[0];
   let py = pts[1];
   let run = 0;
@@ -126,7 +131,7 @@ export function strokePoints(input, { streamline = 0.5, exact = false } = {}) {
     if (x === px && y === py) continue;
     const d = Math.hypot(x - px, y - py);
     run += d;
-    out.push({ x, y, p: pts[i * 3 + 2] / 100, vx: (px - x) / d, vy: (py - y) / d, d, run, sd: hand ? hand[i] : d });
+    out.push({ x, y, p: pts[i * 3 + 2] / 100, vx: (px - x) / d, vy: (py - y) / d, d, run, sd: hand ? hand[i] : d, seg: seg ? seg[i] : i - 1 });
     px = x;
     py = y;
   }
@@ -318,7 +323,7 @@ export function dabs(points, { step }) {
   const out = [];
   if (!points.length) return out;
   step = Math.max(1, step);
-  out.push({ x: points[0].x, y: points[0].y, p: points[0].p, i: 0 });
+  out.push({ x: points[0].x, y: points[0].y, p: points[0].p, i: 0, seg: points[0].seg ?? 0 });
   let carry = 0;
   for (let k = 1; k < points.length; k++) {
     const a = points[k - 1];
@@ -327,12 +332,28 @@ export function dabs(points, { step }) {
     let at = step - carry;
     while (at <= len) {
       const t = at / len;
-      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, p: a.p + (b.p - a.p) * t, i: out.length });
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, p: a.p + (b.p - a.p) * t, i: out.length, seg: b.seg ?? k - 1 });
       at += step;
     }
     carry = len - (at - step);
   }
   return out;
+}
+
+/**
+ * How many of the first marks of a line still being drawn can never change, however the line goes on:
+ * `inputs` is how many points (after thinPoints) the marks came from. The last of those points is
+ * where the hand is now (thinPoints may yet drop it for the next), and the curve between two points
+ * looks one point further on, so the last two segments are still the hand's; every mark before them
+ * is settled (the streamline and the marks' spacing only ever look back). A line being drawn paints
+ * those once and only the rest again each frame (11 December: a long line was painted whole every
+ * frame, slower the longer it got).
+ */
+export function settledMarks(marks, inputs) {
+  const last = inputs - 4;
+  let k = 0;
+  while (k < marks.length && marks[k].seg !== undefined && marks[k].seg <= last) k++;
+  return k;
 }
 
 // ---- ported brush parts --------------------------------------------------------------------
