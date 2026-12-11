@@ -11544,3 +11544,156 @@ scenario("행성 houses answer at once and hold still: no light behind a house (
   await page.touch("end");
   await page.waitFor(`!document.getElementById("house-dock") && window.__app.store.get("houses", []).find((h) => h.id === ${JSON.stringify(end.id)}).rooms.length === 1`, 3000);
 });
+
+// ---- two screens on the trial's runtime -------------------------------------------------------------
+
+/**
+ * One stand-in runtime for the whole tab, shared by every frame in it: the top page makes it, and each
+ * app in a frame of tests/mocks/two.html is its own open screen (`view()`) of the same store and channel,
+ * as two devices are on the trial page.
+ */
+const SHARED_RUNTIME = `(() => {
+  const ready = window === window.top
+    ? (window.__rtReady = import("/__mock/claude-runtime.js").then((m) => (window.__rt = m.makeRuntime())))
+    : window.top.__rtReady;
+  const view = ready.then((rt) => rt.view());
+  window.claude = { use: (name) => view.then((v) => v.use(name)) };
+})();`;
+/** An expression run inside one screen of two.html: w is its window, d its document. */
+const inScreen = (f, expr) => `(() => { const w = document.getElementById("frame-${f}").contentWindow; const d = w.document; return (${expr}); })()`;
+const screenWait = (page, f, expr, ms) => page.waitFor(inScreen(f, `!!(${expr})`), ms);
+/** A finger on an element of one screen: the press goes to whatever is on top at its centre there. */
+const screenTap = async (page, f, sel) => {
+  const at = await page.eval(inScreen(f, `(async () => {
+    const el = d.querySelector(${JSON.stringify(sel)});
+    if (!el) throw new Error("no element " + ${JSON.stringify(sel)} + " on screen ${f}");
+    // As click() does: let a sheet sliding in come to rest first, never for long.
+    const moving = d.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.contains(el) && a.effect.getComputedTiming().iterations !== Infinity);
+    await Promise.race([Promise.all(moving.map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 500))]);
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const r = el.getBoundingClientRect(), fr = w.frameElement.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const hit = d.elementFromPoint(x, y);
+    if (!hit || !(hit === el || el.contains(hit))) throw new Error(${JSON.stringify(sel)} + " on screen ${f} cannot be pressed: " + (hit ? hit.tagName + "#" + hit.id : "nothing") + " is on top");
+    return { x: fr.left + x, y: fr.top + y };
+  })()`));
+  await page.tap(at.x, at.y);
+};
+const screenFill = async (page, f, sel, words) => {
+  await screenTap(page, f, sel);
+  await page.eval(inScreen(f, `(() => { const el = d.querySelector(${JSON.stringify(sel)}); if (d.activeElement !== el) throw new Error("tapping " + ${JSON.stringify(sel)} + " did not put the caret in it"); el.select && el.select(); return true; })()`));
+  await page.type(words);
+};
+
+scenario("trial runtime, two screens: a sound put in on one reaches the friend's - its clip with the same note bars, then its original (never '없어요' on the way) and the voice itself, with every live message dropped (the store alone carries it, in documents under 256 KiB)", async ({ open, fixtures }) => {
+  const page = await open({ width: 820, height: 900, init: SHARED_RUNTIME });
+  const ns = await page.eval(`new URL(location.href).searchParams.get("ns")`);
+  const origin = await page.eval(`location.origin`);
+  // Like the trial page, neither device keeps anything of its own (its store never answers), so a sound
+  // can reach the friend only through the room. (The screens share this page's origin so that one store
+  // serves both; the trial's sealed frame is played by S#62 and the store that never answers by ?blobs=none.)
+  const screen = (dev, hash = "") => `/index.html?ns=${ns}&dev=${dev}&blobs=none${hash}`;
+  await page.goto(`${origin}/__mock/two.html?a=${encodeURIComponent(screen("a"))}&b=${encodeURIComponent(screen("b"))}`);
+  for (const f of ["a", "b"]) {
+    await screenWait(page, f, `w.__app && w.__app.booted`, 15000);
+    const how = await page.eval(inScreen(f, `({ limited: w.__app.limited, transport: w.__app.transport?.constructor?.name, trace: w.__app.traceText?.() })`));
+    assert.ok(!how.limited, "screen " + f + " is on the shared runtime: " + JSON.stringify(how));
+  }
+  // The trial's live channel may drop any message: here it drops them all.
+  await page.eval(`(() => { window.__rt.lossy = true; return true; })()`);
+  // 가람 makes a song room on screen a and puts a recording in.
+  await screenTap(page, "a", "#add-creative");
+  await screenTap(page, "a", '[data-kind="creative-song"]');
+  await screenFill(page, "a", "#room-name", "둘이 노래");
+  await screenFill(page, "a", "#my-name", "가람");
+  await screenTap(page, "a", "#create-room");
+  await screenWait(page, "a", `w.location.hash.startsWith("#r-") && d.querySelector("#invite-done")`, 15000);
+  await screenTap(page, "a", "#invite-done");
+  await screenWait(page, "a", `d.querySelector("#timeline")`);
+  const id = await page.eval(inScreen("a", `w.location.hash.slice(3)`));
+  await page.setFilesIn(inScreen("a", `d.querySelector("#song-file")`), [fixtures.doremi]);
+  await screenWait(page, "a", `d.querySelectorAll(".clip[data-id]").length === 1 && d.querySelector("#song-status").hidden`, 20000);
+  const notesA = await page.eval(inScreen("a", `[...d.querySelectorAll(".clip[data-id] .note")].map((n) => n.textContent)`));
+  assert.ok(notesA.length >= 3, "the notes were found: " + notesA);
+  // 나래 opens the room's link on screen b, another device.
+  await page.eval(`(() => { document.getElementById("frame-b").src = ${JSON.stringify(screen("b", "#r-" + id))}; return true; })()`);
+  await screenWait(page, "b", `w.__app && w.__app.booted && d.querySelector("#join-name")`, 15000);
+  await screenFill(page, "b", "#join-name", "나래");
+  await screenTap(page, "b", "#enter");
+  await screenWait(page, "b", `d.querySelector("#room-title")`, 15000);
+  // The clip and its note bars come at once: they are in the room's song.
+  await screenWait(page, "b", `d.querySelectorAll(".clip[data-id] .note").length === ${notesA.length}`, 15000);
+  assert.deepEqual(await page.eval(inScreen("b", `[...d.querySelectorAll(".clip[data-id] .note")].map((n) => n.textContent)`)), notesA, "the friend sees the same note bars");
+  // The original comes through the room: on the way it says so, never that it is not there.
+  await screenTap(page, "b", "#mode-original");
+  const said = new Set();
+  const until = Date.now() + 40000;
+  for (;;) {
+    const note = await page.eval(inScreen("b", `d.querySelector(".clip[data-id] .clip-note")?.textContent ?? null`));
+    if (note === null) break;
+    said.add(note);
+    assert.ok(!/없어요/.test(note), "the friend is told the original is not there: " + note);
+    assert.ok(Date.now() < until, "the original never came: " + [...said].join(" / "));
+    await pause(150);
+  }
+  const src = await page.eval(inScreen("b", `[...w.__app.session.doc("song").sources.values()][0].id`));
+  await screenTap(page, "b", "#play");
+  await screenWait(page, "b", `!!w.__app.player?.audioFor(${JSON.stringify(src)})`, 10000);
+  const rms = await page.eval(inScreen("b", `(() => { const x = w.__app.player.audioFor(${JSON.stringify(src)}).getChannelData(0); let e = 0; for (const v of x) e += v * v; return Math.sqrt(e / x.length); })()`));
+  assert.ok(rms > 0.01, "the voice itself on the friend's screen: rms " + rms);
+  // All of it went through the shared store, in documents the trial accepts.
+  const docs = await page.eval(`[...window.__rt.store.entries()].filter(([k]) => k.includes("/logs/")).map(([, v]) => JSON.stringify(v).length)`);
+  assert.ok(docs.length > 0 && docs.every((n) => n <= 256 * 1024), "stored in documents under 256 KiB: " + docs);
+});
+
+scenario("trial runtime, two screens, whiteboard: a sound put on the board on one screen reaches the friend's card - its notes, then its original (never '없어요' on the way), the whole file in the friend's room, with every live message dropped", async ({ open, fixtures }) => {
+  const page = await open({ width: 820, height: 900, init: SHARED_RUNTIME });
+  const ns = await page.eval(`new URL(location.href).searchParams.get("ns")`);
+  const origin = await page.eval(`location.origin`);
+  const screen = (dev, hash = "") => `/index.html?ns=${ns}&dev=${dev}&blobs=none${hash}`;
+  await page.goto(`${origin}/__mock/two.html?a=${encodeURIComponent(screen("a"))}&b=${encodeURIComponent(screen("b"))}`);
+  for (const f of ["a", "b"]) await screenWait(page, f, `w.__app && w.__app.booted && !w.__app.limited`, 15000);
+  await page.eval(`(() => { window.__rt.lossy = true; return true; })()`);
+  // 가람 makes a whiteboard on screen a and puts a recording on it.
+  await screenTap(page, "a", "#add-creative");
+  await screenTap(page, "a", '[data-kind="creative-board"]');
+  await screenFill(page, "a", "#room-name", "둘이 보드");
+  await screenFill(page, "a", "#my-name", "가람");
+  await screenTap(page, "a", "#create-room");
+  await screenWait(page, "a", `w.location.hash.startsWith("#r-") && d.querySelector("#invite-done")`, 15000);
+  await screenTap(page, "a", "#invite-done");
+  await screenWait(page, "a", `d.querySelector("#board")`);
+  const id = await page.eval(inScreen("a", `w.location.hash.slice(3)`));
+  await screenTap(page, "a", "#mode-song");
+  await page.setFilesIn(inScreen("a", `d.querySelector("#board-file")`), [fixtures.doremi]);
+  await screenWait(page, "a", `d.querySelectorAll(".card.song").length === 1`, 20000);
+  const card = (f) => page.eval(inScreen(f, `(() => { const it = w.__app.session.doc("board").items().find((i) => i.kind === "song"); return it ? { blob: it.data.blob, notes: (it.data.notes || []).length } : null; })()`));
+  const mine = await card("a");
+  assert.ok(mine && mine.blob && mine.notes >= 3, "the card holds its notes and its file: " + JSON.stringify(mine));
+  await screenWait(page, "a", `w.__app.session.doc("files").namedProgress(${JSON.stringify(mine.blob)}) === 1`, 20000);
+  const chars = await page.eval(inScreen("a", `w.__app.session.doc("files").named(${JSON.stringify(mine.blob)}).data.length`));
+  // 나래 opens the board's link on screen b.
+  await page.eval(`(() => { document.getElementById("frame-b").src = ${JSON.stringify(screen("b", "#r-" + id))}; return true; })()`);
+  await screenWait(page, "b", `w.__app && w.__app.booted && d.querySelector("#join-name")`, 15000);
+  await screenFill(page, "b", "#join-name", "나래");
+  await screenTap(page, "b", "#enter");
+  await screenWait(page, "b", `d.querySelectorAll(".card.song").length === 1`, 15000);
+  assert.deepEqual(await card("b"), mine, "the friend's card has the same notes and the same file");
+  // Heard as 원본 on the friend's screen: on the way it says it is coming, never that it is not there.
+  await screenTap(page, "b", ".card.song");
+  await screenWait(page, "b", `d.querySelector("#card-sound")`, 5000);
+  for (let i = 0; i < 3 && (await page.eval(inScreen("b", `d.querySelector("#card-sound")?.textContent`))) !== "원본"; i++) await screenTap(page, "b", "#card-sound");
+  assert.equal(await page.eval(inScreen("b", `d.querySelector("#card-sound")?.textContent`)), "원본", "the card plays its original");
+  const said = new Set();
+  const until = Date.now() + 40000;
+  for (;;) {
+    const now = await page.eval(inScreen("b", `({ note: d.querySelector("#card-menu #card-arrival")?.textContent ?? null, have: w.__app.session.doc("files").namedProgress(${JSON.stringify(mine.blob)}) })`));
+    if (now.note) said.add(now.note);
+    assert.ok(!/없어요/.test(now.note || ""), "the friend is told the original is not there: " + now.note);
+    if (now.have === 1 && !now.note) break;
+    assert.ok(Date.now() < until, "the original never came: " + JSON.stringify(now) + " " + [...said].join(" / "));
+    await pause(150);
+  }
+  assert.equal(await page.eval(inScreen("b", `w.__app.session.doc("files").named(${JSON.stringify(mine.blob)}).data.length`)), chars, "the whole file, the same on both screens");
+  assert.ok(await page.eval(inScreen("b", `!!d.querySelector("#card-menu #card-play")`)), "and it can be played there");
+});

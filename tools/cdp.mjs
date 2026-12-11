@@ -222,6 +222,12 @@ export async function launch({ port = 9333, args = [] } = {}) {
         if (!result.objectId) throw new Error("no element " + selector);
         await s("DOM.setFileInputFiles", { files, objectId: result.objectId });
       },
+      /** The same, for a file input an expression finds (one inside a frame, say). */
+      setFilesIn: async (expression, files) => {
+        const { result } = await s("Runtime.evaluate", { expression });
+        if (!result.objectId) throw new Error("no element from " + expression);
+        await s("DOM.setFileInputFiles", { files, objectId: result.objectId });
+      },
       dblTap: async (x, y) => {
         await mouse("mousePressed", x, y, 1); await mouse("mouseReleased", x, y, 1);
         await sleep(60);
