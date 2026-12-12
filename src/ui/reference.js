@@ -281,8 +281,9 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
     /** Notes found, the sound kept on this device and in my place, a line in the list. */
     async function keep(samples, rate, name, { example = false } = {}) {
       samples = louder(samples).samples;
-      say("음을 찾는 중…");
-      const result = await analyzeSamples(samples, rate, { onProgress: (p) => say(`음을 찾는 중… ${Math.round(p * 100)}%`) });
+      const words = getSettings(app.store).piano ? "음을 찾는 중" : "녹음을 넣는 중";
+      say(words + "…");
+      const result = await analyzeSamples(samples, rate, { onProgress: (p) => say(`${words}… ${Math.round(p * 100)}%`) });
       const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
       const blob = newBlobId();
       await app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");

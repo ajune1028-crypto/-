@@ -424,6 +424,7 @@ scenario("home 클래식: with 흑백 glass in 밝게 the corners are a clean li
 
 scenario("home 미리보기: a room's row shows what it holds as it was left - a text room its last line, a song room its notes as bars, a whiteboard a tiny map of its cards", async ({ open, out, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await createRoom(page, { room: "글 방" });
   await focusEnd(page);
   await page.type("첫 줄");
@@ -1908,6 +1909,16 @@ async function createSongRoom(page, { room = "우리 노래", name = "가람" } 
   return page.eval("location.hash.slice(3)");
 }
 
+/** The piano on (it is off by default since 12 December): for the scenarios that test what it does. */
+async function pianoOn(page) {
+  await page.eval(`(() => { const s = window.__app.store.get("settings", {}); window.__app.store.set("settings", { ...s, piano: true }); return true; })()`);
+}
+
+/** 원본: with the piano off (the default) it is all there is; with the piano on, 원본 in the switch. */
+async function toOriginal(page) {
+  if (await page.eval(`!!document.querySelector("#mode-original")?.offsetParent`)) await click(page, "#mode-original");
+}
+
 /** Puts a sound file into the song room as if picked from the phone, and waits for its clip. */
 async function importSound(page, file, clips = 1) {
   await page.setFiles("#song-file", [file]);
@@ -1958,6 +1969,7 @@ async function tapTime(page, ms) {
 scenario("song: a hummed recording becomes a clip whose bars are the notes sung, named 도레미", async ({ open, out, fixtures }) => {
   for (const dark of [false, true]) {
     const page = await open({ dark, dev: dark ? "d" : "a" });
+    await pianoOn(page);
     await createSongRoom(page);
     // An empty room offers every way in at once: record here, and bring in what the recorder app keeps.
     await page.waitFor(`!${q("#song-start")}.hidden`);
@@ -1979,6 +1991,7 @@ scenario("song: a hummed recording becomes a clip whose bars are the notes sung,
 
 scenario("song: 원본 | 피아노 at the top right switches between waveform and notes, per device", async ({ open, out, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   await importSound(page, fixtures.doremi);
   const right = await page.eval(`(() => { const r = document.querySelector(".mode-switch").getBoundingClientRect(); return r.right > innerWidth * 0.7 && r.top < 140; })()`);
@@ -1995,6 +2008,7 @@ scenario("song: 원본 | 피아노 at the top right switches between waveform an
 
 scenario("song: the microphone records a take, notes appear while singing, and the take keeps them", async ({ open, out }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   assert.equal(await page.eval(`${q("#record")}.hidden`), false, "the record button is there where a microphone is");
   await click(page, "#record");
@@ -2038,6 +2052,7 @@ scenario("song: a clip that lands on a row below the screen comes into view, and
 
 scenario("song: split at the playhead, copy, paste on another row, mute, delete, then undo it all", async ({ open, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   await importSound(page, fixtures.doremi);
   const [first] = await songClips(page);
@@ -2284,6 +2299,7 @@ scenario("song: playing moves the playhead and the play button turns into pause"
 
 scenario("song: the tone button switches the piano between 밝게 and 어둡게 and remembers it", async ({ open }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   assert.equal(await page.eval(`${q("#tone")}.dataset.tone`), "bright");
   await click(page, "#tone");
@@ -2299,6 +2315,7 @@ scenario("song: the tone button switches the piano between 밝게 and 어둡게 
 
 scenario("song: where the page may not use the microphone, the record button says why and offers what the recorder app keeps", async ({ open, fixtures }) => {
   const page = await open({ init: "Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });" });
+  await pianoOn(page);
   await createSongRoom(page);
   assert.ok(await page.eval(`!!${q("#song-tools .rec-btn")} && !${q("#song-tools .rec-btn")}.hidden`), "the record button is always there");
   assert.match(await text(page, "#start-mic-reason"), /녹음 앱·파일에서 가져오기/);
@@ -2319,6 +2336,7 @@ scenario("song: where the page may not use the microphone, the record button say
 // door shows sounds only (no videos or photos), so the take just made in the recorder app is on top.
 scenario("song ● where the microphone is closed (inside Claude): ● is at once the door to the recordings (sounds only), no question first; the take comes in", async ({ open, fixtures }) => {
   const page = await open({ width: 390, height: 844, init: "Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });" });
+  await pianoOn(page);
   await createSongRoom(page);
   await page.waitFor(q("#song-tools #record-import"), 3000);
   assert.ok(!(await page.eval(q("#song-tools #record"))), "no ● that could only say it cannot");
@@ -2400,6 +2418,7 @@ for (const ext of ["m4a", "mp3", "webm"]) {
   scenario(`song: a ${ext} recording (as phones save them) is read and its notes found`, async ({ open, fixtures }) => {
     if (!fixtures[ext]) return console.log(`     (skipped: ffmpeg could not make a ${ext} file here)`);
     const page = await open();
+    await pianoOn(page);
     await createSongRoom(page);
     await importSound(page, fixtures[ext]);
     assert.deepEqual(await noteNames(page), ["도", "레", "미", "파", "솔"]);
@@ -2410,6 +2429,7 @@ for (const ext of ["m4a", "mp3", "webm"]) {
 scenario("song: a camera video (.mov, what an iPad gives for 'record a sound') brings its sound in, also where the browser reads no sound from a video (Safari)", async ({ open, fixtures }) => {
   if (!fixtures.mov) return console.log("     (skipped: ffmpeg could not make a .mov here)");
   const page = await open();
+  await pianoOn(page);
   // Like Safari: a file that holds a picture track gives no sound.
   await page.eval(`(() => {
     const real = AudioContext.prototype.decodeAudioData;
@@ -2434,6 +2454,7 @@ scenario("song: a camera video (.mov, what an iPad gives for 'record a sound') b
 
 scenario("song: a take recorded far from the phone (34 dB soft) still gives every note, and is made loud enough to hear", async ({ open, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   await importSound(page, fixtures.quiet);
   assert.deepEqual(await noteNames(page), ["도", "레", "미", "파", "솔"]);
@@ -2496,9 +2517,11 @@ scenario("song: when the mic is refused, a sheet's one button asks the browser a
 // The owner: "다른 기기에서 올린 거는 다른 기기에서 못 보게 원본이 여기 없다고 뜨는데… 고쳐줘".
 scenario("song: a friend's device shows the same clips, plays them as piano, and gets the take's own sound through the room (원본 plays there too)", async ({ open, fixtures }) => {
   const a = await open({ dev: "a" });
+  await pianoOn(a);
   const id = await createSongRoom(a, { room: "같이 부르는 방" });
   await importSound(a, fixtures.doremi);
   const b = await open({ dev: "b" });
+  await pianoOn(b);
   await b.goto(await localLink(a, "b", id));
   await b.waitFor("window.__app && window.__app.booted");
   await joinNew(b, { name: "나래" });
@@ -2555,6 +2578,7 @@ const toastSays = (text) => `[...document.querySelectorAll(".toast")].some((t) =
 
 scenario("song: a sound whose original is nowhere says so plainly, with nothing to do (no 원본 넣기, no '길이가 달라요')", async ({ open, fixtures, out }) => {
   const a = await open({ dev: "a", width: 390, height: 844 });
+  await pianoOn(a);
   await createSongRoom(a, { room: "원본 없는 방" });
   await lostSound(a, { name: "doremi.wav", ms: wavMs(fixtures.doremi) });
   await a.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
@@ -2586,7 +2610,7 @@ scenario("song: a file put in goes up to the room as the same file even when thi
   await b.waitFor("window.__app && window.__app.booted");
   await joinNew(b, { name: "나래" });
   await b.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
-  await click(b, "#mode-original");
+  await toOriginal(b);
   await b.waitFor(`!${q(".clip[data-id] .clip-note")}`, 15000);
   const src = await b.eval(`[...window.__app.session.doc("song").sources.values()][0].id`);
   await click(b, "#play");
@@ -2613,6 +2637,7 @@ scenario("song: the same file put in again gives a lost sound its original (no s
 // has a card put in before originals went up with the board, so its sound is nowhere but the owner's files.
 scenario("whiteboard: the same file put in again gives a lost song card its original (no second card); once it has one, the same file is a card of its own", async ({ open, fixtures }) => {
   const a = await open({ dev: "a" });
+  await pianoOn(a);
   await createBoard(a, { room: "다시 넣는 보드" });
   const board = `window.__app.session.doc("board")`;
   const blob = await a.eval(`(() => {
@@ -2669,7 +2694,7 @@ scenario("song 원본 that stopped coming: 'n%에서 멈췄어요' on every scre
     return { blob, n, half, pct: Math.round((half / n) * 100) };
   })()`);
   assert.ok(cut.n >= 3, "the file goes in several parts: " + cut.n);
-  await click(a, "#mode-original");
+  await toOriginal(a);
   const note = q(".clip[data-id] .clip-note");
   await a.waitFor(`${note}?.textContent === "원본 받는 중 ${cut.pct}%"`, 5000);
   await a.waitFor(`${note}?.textContent === "원본이 ${cut.pct}%에서 멈췄어요 · 같은 파일을 다시 넣으면 이어져요"`, 5000);
@@ -2680,7 +2705,7 @@ scenario("song 원본 that stopped coming: 'n%에서 멈췄어요' on every scre
   await b.eval(`(() => { window.__app.stallMs = 700; return true; })()`);
   await joinNew(b, { name: "나래" });
   await b.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
-  await click(b, "#mode-original");
+  await toOriginal(b);
   await b.waitFor(`${note}?.textContent === "원본 받는 중 ${cut.pct}%"`, 5000);
   await b.waitFor(`${note}?.textContent === "원본이 ${cut.pct}%에서 멈췄어요"`, 5000);
   // The same file put in again: no second clip, only the missing parts go, and it is whole for both.
@@ -2702,7 +2727,7 @@ scenario("song: a friend sees a recording just put in as 원본 받는 중 while
   await b.goto(await localLink(a, "b", id));
   await b.waitFor("window.__app && window.__app.booted");
   await joinNew(b, { name: "나래" });
-  await click(b, "#mode-original");
+  await toOriginal(b);
   // The putter's store takes the song at once but its files only when let (a slow network).
   await a.eval(`(() => { const s = window.__app.session, real = s.channel.append.bind(s.channel); window.__real = real; window.__held = []; s.channel.append = (doc, ops) => doc === "files" ? new Promise((ok, no) => window.__held.push(() => real(doc, ops).then(ok, no))) : real(doc, ops); return true; })()`);
   await importSound(a, fixtures.doremi);
@@ -2717,7 +2742,7 @@ scenario("song: a friend sees a recording just put in as 원본 받는 중 while
 scenario("song: whoever puts a recording in sees how much of its original the room has taken, and is told when all of it is there", async ({ open, fixtures }) => {
   const a = await open({ dev: "a" });
   await createSongRoom(a, { room: "올리는 방" });
-  await click(a, "#mode-original");
+  await toOriginal(a);
   // The room's store answers only when let (a slow network).
   await a.eval(`(() => { const s = window.__app.session, real = s.channel.append.bind(s.channel); window.__real = real; window.__held = []; s.channel.append = (doc, ops) => new Promise((ok, no) => window.__held.push(() => real(doc, ops).then(ok, no))); return true; })()`);
   await importSound(a, fixtures.doremi);
@@ -3552,6 +3577,7 @@ scenario("drawing: pen, brushes and both erasers on today's sheet; the other dev
 
 scenario("song: 잇기 joins the two halves of a split back into one, and two takes into one clip", async ({ open, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   await importSound(page, fixtures.doremi);
   const [first] = await songClips(page);
@@ -3588,6 +3614,7 @@ scenario("song: 잇기 joins the two halves of a split back into one, and two ta
 // key names; 음 다듬기 in 음 편집 moves the notes sung a little off to the ones that fit, and back.
 scenario("song: what was sung plays first; no key names in the clip menu; 음 다듬기 in 음 편집 moves the off notes to the ones that fit and back", async ({ open }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   await page.eval(`(() => {
     const s = window.__app.session;
@@ -3616,6 +3643,7 @@ scenario("song: what was sung plays first; no key names in the clip menu; 음 �
 
 scenario("song: 음 편집 moves a note up a step, adds one, removes one, and undo puts each back", async ({ open, out, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   await importSound(page, fixtures.doremi);
   await choose(page, ".clip[data-id]");
@@ -3645,6 +3673,7 @@ scenario("song: 음 편집 moves a note up a step, adds one, removes one, and un
 
 scenario("song 박자: tempo and meter from the clock; bars on the ruler; tap and 노래에서 찾기; the metronome clicks; clips snap; 박자 맞추기; one undo step", async ({ open, out, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   await importSound(page, fixtures.doremi);
   const song = `window.__app.session.doc("song")`;
@@ -3794,6 +3823,7 @@ scenario("song: two fingers on a rectangle zoom it (sideways = time, up and down
 
 scenario("song: two fingers in 음 편집 zoom the roll and never move, stretch or add a note", async ({ open, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   await importSound(page, fixtures.doremi);
   await choose(page, ".clip[data-id]");
@@ -4076,6 +4106,7 @@ scenario("whiteboard 올가미 closing and kinds: drawn, its line is neon and wh
 // The owner: "두번째나 두번 이상인 것들은 내가 터치한 그 부분의 초로 가게 돼… 세로선이… 거기서 재생하면 거기서부터… 분할을 누르면 분할".
 scenario("whiteboard song card: the first tap shows its menu (▶ first); a second tap puts a line with its time where tapped; ▶ plays from there and the menu stays; 분할 cuts there", async ({ open, out, fixtures }) => {
   const page = await open({ width: 600, height: 800 });
+  await pianoOn(page);
   await songThenBoard(page, fixtures);
   await click(page, "#mode-song");
   await click(page, "#my-songs");
@@ -4323,6 +4354,7 @@ scenario("whiteboard 글쓰기: a tap writes right there and a friend sees the w
 
 scenario("whiteboard: song clips arrive by 보내기 and by + 노래; 잇기 sets the playing order with numbered rainbow lines", async ({ open, out, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   const boardId = await createBoard(page, { room: "순서 보드" });
   assert.match(await text(page, "#board-hint"), /보내기/);
   await click(page, "#back");
@@ -4381,6 +4413,7 @@ const cardBox = (page, n = 0) => page.eval(`(() => { const c = [...document.quer
 // The owner (22 November): "화이트보드에서는 원본 음을 볼 수가 없어. 피아노 음으로 변절된 거밖에".
 scenario("whiteboard 원본: a song card's menu says how it sounds and turns it to 원본 (the card shows the recording itself), 둘 다 (the notes over it), 피아노 (the notes)", async ({ open, out, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   const boardId = await createBoard(page, { room: "원본 보드" });
   await click(page, "#back");
   await createSongRoom(page, { room: "흥얼 방" });
@@ -4403,8 +4436,8 @@ scenario("whiteboard 원본: a song card's menu says how it sounds and turns it 
   await click(page, "#card-sound");
   await page.waitFor(`${q("#card-sound")}?.textContent === "둘 다" && !!document.querySelector(".card.song .card-wave.under") && !!document.querySelector(".card.song .card-notes")`);
   await click(page, "#card-sound");
-  await page.waitFor(`${q("#card-sound")}?.textContent === "원본" && !!document.querySelector(".card.song .card-wave:not(.under)") && !document.querySelector(".card.song .card-notes")`);
-  const wave = await page.eval(`(() => { const w = document.querySelector(".card.song .card-wave"); const r = w.getBoundingClientRect(); return { w: r.width, h: r.height, d: w.querySelector("path").getAttribute("d").length }; })()`);
+  await page.waitFor(`${q("#card-sound")}?.textContent === "원본" && !!document.querySelector(".card.song .card-wave-box") && !document.querySelector(".card.song .card-notes")`);
+  const wave = await page.eval(`(() => { const w = document.querySelector(".card.song .card-wave-box"); const r = w.getBoundingClientRect(); return { w: r.width, h: r.height, d: w.querySelector("path").getAttribute("d").length }; })()`);
   assert.ok(wave.w > 40 && wave.h > 10 && wave.d > 40, "the recording's own shape across the card: " + JSON.stringify(wave));
   assert.equal(await page.eval(`window.__app.store.get("settings", {}).songMode`), "original", "and it sounds as recorded");
   await page.shot(out("board-original.png"));
@@ -4426,6 +4459,7 @@ scenario("비서 녹음: a take is saved to the phone (the share sheet where the
 
 scenario("whiteboard 노래 모드: modes on top, each mode's tools on the right; 내 노래 slides in from the right; song cards are as long as their songs and stretch sideways", async ({ open, out, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await songThenBoard(page, fixtures);
   assert.deepEqual(await page.eval(`[...document.querySelectorAll(".board-modes button")].map((b) => b.textContent)`), ["전체", "이동", "글쓰기", "잇기", "노래", "올가미"]);
   const rail = () => page.eval(`[...document.querySelectorAll("#board-rail button, #board-rail label")].map((b) => b.id)`);
@@ -4462,6 +4496,7 @@ scenario("whiteboard 노래 모드: modes on top, each mode's tools on the right
 
 scenario("whiteboard 노래 모드: cut a card where it is tapped, mute it, edit its notes, copy it; a sound goes straight onto the board", async ({ open, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await songThenBoard(page, fixtures);
   await click(page, "#mode-song");
   await click(page, "#my-songs");
@@ -4676,6 +4711,7 @@ scenario("whiteboard 올가미: a loop drawn round one card with a finger closes
 scenario("toolbars say what each button does: captions under every icon in the text room, the song room and the whiteboard; the bars fit 360 and 320 wide; the board's ▶ is 전체 재생", async ({ open, fixtures }) => {
   for (const width of [360, 320]) {
     const page = await open({ width, height: 760 });
+    await pianoOn(page);
     // What is shown (내리기 shows only while the keyboard is up).
     const caps = (sel) => page.eval(`[...document.querySelectorAll(${JSON.stringify(sel + " .icon-btn")})].filter((b) => b.getClientRects().length).map((b) => getComputedStyle(b, "::after").content.replace(/"/g, ""))`);
     const fits = (sel) => page.eval(`(() => { const r = ${q(sel)}.getBoundingClientRect(); const buttons = [...document.querySelectorAll(${JSON.stringify(sel + " .icon-btn")})].filter((b) => b.getClientRects().length).map((b) => b.getBoundingClientRect()); return r.left >= 0 && r.right <= innerWidth && buttons.every((b, i, all) => i === 0 || b.left >= all[i - 1].right - 0.5); })()`);
@@ -4815,6 +4851,7 @@ scenario("whiteboard: text is plain text with a colour and a size; the 올가미
 // The owner: "한 개에 여러 개를 잇는 거는… 뒤늦게 한 거가 2번으로" and "겹치는 게 있을 때 녹음이 뭐가 먼저 되고".
 scenario("whiteboard 잇기 branches: tap A then B, tap A again and C: two lines out of A, the later one numbered 2; it plays A, B, C; a card already following another is not taken twice", async ({ open, fixtures }) => {
   const page = await open({ width: 600, height: 800 });
+  await pianoOn(page);
   await songThenBoard(page, fixtures);
   await click(page, "#mode-song");
   for (let n = 1; n <= 3; n++) {
@@ -5094,6 +5131,7 @@ scenario("whiteboard: two fingers zoom the board; they never move a card or star
 
 scenario("레퍼런스 녹음: a file and an in-app take are kept on this device, heard, and put into a song room as a clip and onto a whiteboard as a card", async ({ open, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await page.waitFor(q("#home"));
   await click(page, "#home-reference");
   await page.waitFor(q("#ref-tab-sounds"));
@@ -5141,6 +5179,7 @@ scenario("레퍼런스 녹음: a file and an in-app take are kept on this device
 // and "너가 예시로 한번 아티팩트에 녹음 있는 걸 넣어 볼래".
 scenario("home 녹음: the button opens the kept recordings with an example take to try (heard, seven notes); 보내기 puts a take into a song room as a clip and onto a whiteboard as a card; the book button opens and closes 레퍼런스", async ({ open, out }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page, { room: "보낼 노래 방" });
   await click(page, "#back");
   await createBoard(page, { room: "보낼 보드" });
@@ -5209,7 +5248,7 @@ scenario("home 녹음 → 보내기: the take's original goes into the room righ
   const blob = await b.eval(`[...window.__app.session.doc("song").sources.values()][0].blob`);
   assert.ok(blob, "the clip knows its recording");
   await b.waitFor(`!!window.__app.session.doc("files").named(${JSON.stringify(blob)})`, 15000);
-  await click(b, "#mode-original");
+  await toOriginal(b);
   await b.waitFor(`!document.querySelector(".clip[data-id] .clip-note")`, 8000);
   assert.ok(await a.eval(`!!document.getElementById("home") || !!document.querySelector(".home")`), "the sender never opened the room");
 });
@@ -5436,6 +5475,7 @@ scenario("song: each recording has its own 빠르기: the menu steps 1× 1.5× 2
 // The owner: "빠르기를 설정하는데 화이트보드에서 왜 크기까지 녹음 직사각형이 바뀌는지" - the card keeps its size at any speed.
 scenario("whiteboard: a song card has its own 빠르기 too: it keeps its size at any speed, its length and speed in its head; 분할 keeps the speed in both halves", async ({ open, fixtures }) => {
   const page = await open({ width: 600, height: 800 });
+  await pianoOn(page);
   await songThenBoard(page, fixtures);
   await click(page, "#mode-song");
   await click(page, "#my-songs");
@@ -5469,6 +5509,7 @@ scenario("whiteboard: a song card has its own 빠르기 too: it keeps its size a
 
 scenario("whiteboard 화음: a voice over piano put straight onto the board is a card with the tune and, lighter, the chords' notes; 화음 끄기 leaves them out (seen and played), 화음 켜기 brings them back; the colour dots are plain colours", async ({ open, fixtures }) => {
   const page = await open({ width: 600, height: 800 });
+  await pianoOn(page);
   await createBoard(page);
   await click(page, "#mode-song");
   await page.setFiles("#board-file", [fixtures.duet]);
@@ -5716,6 +5757,7 @@ scenario("settings: 효과음 and 진동 can be turned off (and the chime then s
 // Accepted from the UI review: "모드 막대 옮기기", "막대 꾸미기", "오른쪽 도구도 직접 옮기기", "그릴 때 막대 옅어지기".
 scenario("song 화음: a voice over piano chords comes in as the tune with the chords' notes under it, drawn lighter; 화음 끄기 leaves them out (seen and heard) for everyone and 화음 켜기 brings them back; in 음 편집 a harmony note is made tune, and 화음 모두 지우기 takes the rest out in one undo step", async ({ open, out, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page);
   await importSound(page, fixtures.duet);
   const song = `window.__app.session.doc("song")`;
@@ -5875,6 +5917,7 @@ scenario("song 옆 패널 again: the actions are a grid of buttons with the word
 // The owner: "노래 모드랑 어디 모드로 갈 때 그냥 단지 그 모드로 가는 게 아니라… 물처럼 작아졌다가 거기까지 가는".
 scenario("motion: the chosen mark runs like a drop of water from one mode to the next - smaller on the way, the same size as the new choice where it settles; in the song room 원본/피아노 too", async ({ open, fixtures }) => {
   const page = await open();
+  await pianoOn(page);
   await createBoard(page);
   const box = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
   await page.waitFor(`document.querySelector(".board-modes").classList.contains("has-pill")`);
@@ -5995,6 +6038,7 @@ scenario("whiteboard bar: a long press opens 막대 꾸미기 (icons only, a mod
 // ▶ 듣기 and the toolbar's 전체 재생), as piano and as 원본.
 scenario("whiteboard sound: ▶ on a card, ▶ 듣기 and 전체 재생 really start the sound within a moment, as piano and as 원본", async ({ open, fixtures }) => {
   const page = await open({ width: 600, height: 800 });
+  await pianoOn(page);
   await createBoard(page);
   await click(page, "#mode-song");
   await page.setFiles("#board-file", [fixtures.doremi]);
@@ -10073,6 +10117,7 @@ scenario("motion: a chosen mode's name blooms in my colour from its middle (noth
 // at the side are mine to arrange, and the phone's floating menu keeps the same tiles.
 scenario("song 벤토: held, the side panel's tiles shake to be arranged - '−' puts one away, '+' brings it back, a tap makes a tile wide, dragged onto another it goes before it; 완료 keeps it, and the phone's menu has the same tiles", async ({ open, fixtures, out }) => {
   const page = await open({ width: 1180, height: 820 });
+  await pianoOn(page);
   await createSongRoom(page);
   await importSound(page, fixtures.doremi);
   await page.waitFor(q("#song-side #clip-menu #clip-copy"));
@@ -10148,7 +10193,7 @@ scenario("song 원본 to a friend: the maker leaves the room right after putting
   await b.waitFor("window.__app && window.__app.booted");
   await joinNew(b, { name: "나래" });
   await b.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
-  await click(b, "#mode-original");
+  await toOriginal(b);
   const words = await b.eval(`document.querySelector(".clip[data-id] .clip-note")?.textContent || ""`);
   assert.ok(!/아직 오지 않았어요/.test(words), "never the cold words: " + words);
   // The file itself goes (a WAV is big: many parts, paced), so this may take a while.
@@ -10330,6 +10375,7 @@ scenario("공유로 받기: a sound shared from the phone's recorder app (posted
 // any of them into the room I am in, in that room's form - two steps for "the other room's thing here".
 scenario("비서 바구니: a clip copied in one song room goes into another with 여기에 놓기; words copied in a text room go into a whiteboard as a text card; newest first, each once; only what a room can take shows 여기에 놓기", async ({ open, fixtures, out }) => {
   const page = await open();
+  await pianoOn(page);
   await createSongRoom(page, { room: "첫 노래" });
   await importSound(page, fixtures.doremi);
   await choose(page, ".clip[data-id]");
@@ -11664,6 +11710,7 @@ scenario("trial runtime, two screens: a sound put in on one reaches the friend's
   await page.goto(`${origin}/__mock/two.html?a=${encodeURIComponent(screen("a"))}&b=${encodeURIComponent(screen("b"))}`);
   for (const f of ["a", "b"]) {
     await screenWait(page, f, `w.__app && w.__app.booted`, 15000);
+    await page.eval(inScreen(f, `(() => { const s = w.__app.store.get("settings", {}); w.__app.store.set("settings", { ...s, piano: true }); return true; })()`));
     const how = await page.eval(inScreen(f, `({ limited: w.__app.limited, transport: w.__app.transport?.constructor?.name, trace: w.__app.traceText?.() })`));
     assert.ok(!how.limited, "screen " + f + " is on the shared runtime: " + JSON.stringify(how));
   }
@@ -11720,7 +11767,10 @@ scenario("trial runtime, two screens, whiteboard: a sound put on the board on on
   const origin = await page.eval(`location.origin`);
   const screen = (dev, hash = "") => `/index.html?ns=${ns}&dev=${dev}&blobs=none${hash}`;
   await page.goto(`${origin}/__mock/two.html?a=${encodeURIComponent(screen("a"))}&b=${encodeURIComponent(screen("b"))}`);
-  for (const f of ["a", "b"]) await screenWait(page, f, `w.__app && w.__app.booted && !w.__app.limited`, 15000);
+  for (const f of ["a", "b"]) {
+    await screenWait(page, f, `w.__app && w.__app.booted && !w.__app.limited`, 15000);
+    await page.eval(inScreen(f, `(() => { const s = w.__app.store.get("settings", {}); w.__app.store.set("settings", { ...s, piano: true }); return true; })()`));
+  }
   await page.eval(`(() => { window.__rt.lossy = true; return true; })()`);
   // 가람 makes a whiteboard on screen a and puts a recording on it.
   await screenTap(page, "a", "#add-creative");
@@ -12224,4 +12274,123 @@ scenario("펜슬이 늘 잡힌다: with a hand resting on the glass in two place
     assert.equal(await a.eval(room.count), 2, `${room.kind}: both pen lines drawn while the hand rested`);
     assert.equal(await a.eval(view), was, `${room.kind}: the page did not move under the hand`);
   }
+});
+
+
+// The owner, 12 December: "걍 피아노 없애자 너가 너무… 피아노 인식을 못해" (and on 10 December "피아노 기능은
+// 빼자… 나중에 생각"): the recording itself is what is heard and seen; the piano is one line in settings, off.
+scenario("피아노 없이: a new device hears and sees the recording itself - clips and cards are waveforms, no 원본·피아노·둘 다, no 음 편집; one line in 노래 settings brings the piano back", async ({ open, out, fixtures }) => {
+  const page = await open({ width: 820, height: 1180 });
+  await createSongRoom(page, { room: "흥얼 방" });
+  await importSound(page, fixtures.doremi);
+  const shown = (sel) => page.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && !!e.offsetParent && getComputedStyle(e).visibility !== "hidden"; })()`);
+  assert.ok(await page.eval(`!!document.querySelector(".clip[data-id] .wave") && !document.querySelector(".clip[data-id] .notes")`), "the clip is its waveform");
+  assert.ok(!(await shown("#mode-piano")) && !(await shown("#tone")), "no 원본·피아노·둘 다 and no 음색");
+  await choose(page, ".clip[data-id]");
+  assert.ok(!(await page.eval(`!!document.getElementById("clip-notes") || !!document.getElementById("clip-chords")`)), "no 음 편집 or 화음 in its menu");
+  // The piano, back from settings: the switch, the notes and 음 편집 return.
+  await click(page, "#room-settings");
+  await page.waitFor(q("#set-piano"));
+  assert.ok(!(await page.eval(`!!document.getElementById("tone-dark")`)), "the piano's tone only with the piano");
+  await click(page, 'label[for="set-piano"]');
+  await page.waitFor(q("#tone-dark"));
+  await page.key("Escape");
+  await page.waitFor(`${q(".clip[data-id] .notes")} && ${q("#mode-piano")}?.offsetParent`);
+  assert.equal(await page.eval(`window.__app.store.get("settings", {}).piano`), true);
+  await click(page, "#room-settings");
+  await page.waitFor(q("#set-piano"));
+  await click(page, 'label[for="set-piano"]');
+  await page.key("Escape");
+  await page.waitFor(`${q(".clip[data-id] .wave")} && !${q(".clip[data-id] .notes")}`);
+  // The whiteboard: the card is its waveform; no 듣기 방식 on the card or on the right; no 음 편집.
+  await click(page, "#back");
+  await page.waitFor(q('.room-row[data-room-kind="creative-song"] .room-preview-song .pv-clip'));
+  assert.ok(!(await page.eval(`!!document.querySelector(".room-preview-song .pv-note")`)), "home shows the takes, not notes");
+  await createBoard(page, { room: "노래 보드" });
+  await click(page, "#mode-song");
+  const rail = await page.eval(`[...document.querySelectorAll("#board-rail button, #board-rail label")].map((b) => b.id)`);
+  assert.ok(!rail.includes("board-sound-mode"), "no 듣기 방식 on the right: " + rail.join(","));
+  await click(page, "#my-songs");
+  await page.waitFor(`document.querySelector("#song-drawer .song-pick")`, 8000);
+  await click(page, "#song-drawer .song-pick");
+  await page.waitFor(q(".card.song .card-wave-box"), 8000);
+  assert.ok(!(await page.eval(`!!document.querySelector(".card.song .card-notes")`)), "no notes on the card");
+  const c = await cardBox(page);
+  await page.tap(c.cx, c.cy);
+  await page.waitFor(q("#card-play"));
+  assert.ok(!(await page.eval(`!!document.getElementById("card-sound") || !!document.getElementById("card-notes")`)), "no 듣기 방식 or 음 편집 in its menu");
+  await page.shot(out("no-piano-board.png"));
+});
+
+// The owner, 12 December: "원본이 안들리고 피아노만 들리고. 다른 방으로 내노래 가져갔을때": a clip brought onto a
+// board from 내 노래 brings its original with it (from the song room's files: this device need not have it), and
+// a card put there before that finds its original in my other rooms.
+scenario("원본이 따라온다: a clip brought from another room by 내 노래 brings its original into the board's files, from that room's files; an older card without one finds it in my rooms", async ({ open, fixtures }) => {
+  const a = await open({ dev: "a" });
+  const songId = await createSongRoom(a, { room: "흥얼 방" });
+  await importSound(a, fixtures.doremi);
+  const blob = await a.eval(`window.__app.session.doc("song").layout().map((c) => window.__app.session.doc("song").source(c.src).blob)[0]`);
+  await a.waitFor(`window.__app.session.doc("files")?.namedProgress(${JSON.stringify(blob)}) >= 1`, 20000);
+  // My other device: nothing kept on it, the song room joined by its link.
+  const b = await open({ dev: "b", hash: "r-" + songId, query: "blobs=none" });
+  await joinNew(b, { name: "가람" });
+  await b.waitFor(q(".clip[data-id]"), 8000);
+  await click(b, "#back");
+  await b.waitFor(q("#home"));
+  await createBoard(b, { room: "노래 보드" });
+  await click(b, "#mode-song");
+  await click(b, "#my-songs");
+  await b.waitFor(`document.querySelector("#song-drawer .song-pick")`, 8000);
+  await click(b, "#song-drawer .song-pick");
+  await b.waitFor(q(".card.song"), 8000);
+  await b.waitFor(`window.__app.session.doc("files")?.namedProgress(${JSON.stringify(blob)}) >= 1`, 20000);
+  // An older card (put there before originals followed): the board's files lose nothing, so a second
+  // board is made with a card whose original is only in the song room.
+  await click(b, "#back");
+  await b.waitFor(q("#home"));
+  await createBoard(b, { room: "옛 보드" });
+  await b.eval(`(() => { const s = window.__app.session; const song = { dur: 2500, notes: [], peaks: "", blob: ${JSON.stringify(blob)}, name: "doremi.wav" }; s.clock.atLeast(s.doc("board").maxN); s.commit("board", [{ t: "item", id: s.clock.next(), kind: "song", x: 40, y: 80, data: song, by: s.memberId, at: Date.now() }]); return true; })()`);
+  await click(b, "#back");
+  await b.waitFor(q("#home"));
+  await b.eval(`(() => { const r = window.__app.store.get("rooms", []).find((x) => x.name === "옛 보드"); location.hash = "#r-" + r.id; return true; })()`);
+  await b.waitFor(q(".card.song"), 8000);
+  await b.waitFor(`window.__app.session.doc("files")?.namedProgress(${JSON.stringify(blob)}) >= 1`, 30000);
+});
+
+// The owner, 12 December: "녹음할때 색깔이 굳이 빨강이 되는거 촌스러우니까", "약간 내색인데, 그 녹음 재생될때, 약간
+// 차이를 줘도", "원본 뭐시기 됬을때, 어디 재생되는지 바도 안뜨고": recording and playing are in my colour (no
+// red), and a line runs across the waveform while a card plays.
+scenario("녹음·재생은 내 색: the take being recorded and the record button are in my colour, never red; a playing card glows in my colour and a line runs across its waveform", async ({ open, out, fixtures }) => {
+  const page = await open({ width: 820, height: 1180 });
+  await createSongRoom(page, { room: "흥얼 방" });
+  const red = (c) => /229,\s*72,\s*77|#e5484d/i.test(c);
+  await click(page, "#record");
+  await page.waitFor(q("#rec-clip"), 6000);
+  await pause(1200);
+  const rec = await page.eval(`(() => { const r = getComputedStyle(document.getElementById("rec-clip")); const b = getComputedStyle(document.getElementById("record")); return { border: r.borderColor, bg: r.backgroundColor, button: b.backgroundColor, wave: !!document.querySelector("#rec-clip .wave"), notes: document.querySelectorAll("#rec-clip .note").length }; })()`);
+  await page.shot(out("rec-my-colour.png"));
+  await click(page, "#record");
+  await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1 && ${q("#song-status")}.hidden`, 20000);
+  assert.ok(!red(rec.border) && !red(rec.bg) && !red(rec.button), "no red while recording: " + JSON.stringify(rec));
+  assert.ok(rec.wave && rec.notes === 0, "the take grows as its waveform: " + JSON.stringify(rec));
+  const mine = await page.eval(`getComputedStyle(document.querySelector(".clip[data-id]")).getPropertyValue("--c").trim()`);
+  assert.ok(mine && !red(mine), "my clip's colour: " + mine);
+  // On a board, ▶ on the card: it glows (no red) and a line crosses the waveform.
+  await click(page, "#back");
+  await createBoard(page, { room: "노래 보드" });
+  await click(page, "#mode-song");
+  await click(page, "#my-songs");
+  await page.waitFor(`document.querySelector("#song-drawer .song-pick")`, 8000);
+  await click(page, "#song-drawer .song-pick");
+  await page.waitFor(q(".card.song .card-wave-box"), 8000);
+  await page.eval(`document.querySelector(".card.song .card-play").click(), true`);
+  await page.waitFor(q(".card.song.playing .card-wave-box .card-line"), 6000);
+  const at = () => page.eval(`parseFloat(document.querySelector(".card.song .card-line").style.left)`);
+  const first = await at();
+  await pause(500);
+  const later = await at();
+  const look = await page.eval(`(() => { const c = document.querySelector(".card.song.playing"); return { ring: getComputedStyle(c).boxShadow, play: getComputedStyle(c.querySelector(".card-play")).backgroundColor, line: getComputedStyle(c.querySelector(".card-line")).backgroundColor }; })()`);
+  await page.shot(out("play-my-colour.png"));
+  assert.ok(later > first, `the line moves along the waveform: ${first} → ${later}`);
+  assert.ok(!red(look.ring) && !red(look.play) && !red(look.line), "no red while playing: " + JSON.stringify(look));
 });

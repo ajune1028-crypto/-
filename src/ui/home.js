@@ -112,7 +112,7 @@ function pictureView(pic) {
     h("i", { class: "pv-pic", style: { backgroundImage: `url("${pic.img}")`, "--n": String(pic.n), "--ms": (pic.ms || 1000) + "ms" } }));
 }
 
-function previewOf(room, pic = null) {
+function previewOf(room, pic = null, piano = false) {
   const shown = pictureView(pic);
   if (shown) return shown;
   const p = room.preview;
@@ -123,7 +123,8 @@ function previewOf(room, pic = null) {
     const pct = (v) => v / 10 + "%";
     return h("span", { class: "room-preview room-preview-song", "aria-hidden": "true" },
       (p.clips || []).map(([x, w]) => h("span", { class: "pv-clip", style: { left: pct(x), width: pct(w) } })),
-      p.notes.map(([x, w, y]) => h("span", { class: "pv-note", style: { left: pct(x), width: pct(w), top: 8 + y * 0.62 + "%" } })));
+      // The notes only where the piano is on: without it the room shows its takes, and so does this.
+      (piano ? p.notes : []).map(([x, w, y]) => h("span", { class: "pv-note", style: { left: pct(x), width: pct(w), top: 8 + y * 0.62 + "%" } })));
   }
   const NS = "http://www.w3.org/2000/svg";
   if (p.t === "draw") {
@@ -273,7 +274,7 @@ export function showHome(app) {
       h("span", { class: "room-name" }, room.name, house && h("span", { class: "room-house", role: "img", "aria-label": `${house.name}에 있어요`, title: house.name }, houseShape(house))),
       h("span", { class: "room-thumb" + (validPreview(room.preview) || pic ? "" : " no-preview") },
         h("span", { class: "room-logo", role: "img", "aria-label": kind?.name || "새 버전의 방", title: kind?.name || "새 버전의 방" }, icon(kind?.icon || "lines")),
-        previewOf(room, pic)),
+        previewOf(room, pic, !!getSettings(app.store).piano)),
       h("span", { class: "room-meta" },
         when && h("span", { class: "room-when", text: when }),
         // Who is behind the door: the colours of the people in it, once it is more than me.

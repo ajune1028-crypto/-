@@ -11,6 +11,7 @@
 // piano between 밝게 and 어둡게. Those three are this device's own choice.
 
 import { h, icon, iconButton, segmented, toggle, openSheet, toast, closeOnOutside, mount } from "./dom.js";
+import { pianoChoice } from "./piano-choice.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { Timeline, timeText } from "./song-view.js";
 import { openNoteEditor } from "./note-editor.js";
@@ -22,7 +23,7 @@ import {
   joinClipOps, joinWithSourceOps, combinedSource,
   packMs, noteInSeconds, missingOriginal,
 } from "../core/song.js";
-import { getSettings, setSetting, roomEntry } from "../identity.js";
+import { getSettings, setSetting, roomEntry, songModeOf } from "../identity.js";
 import { stepMs, beatMs, barMs, barBeat, snapMs, estimateTempo, tapTempo, countIn, METERS, GRIDS, MIN_BPM, MAX_BPM } from "../core/beat.js";
 import { copyItem, clipboardItem, newestOf } from "../clipboard.js";
 import { audioContext, SongPlayer } from "../audio/engine.js";
@@ -55,6 +56,8 @@ export function mountSongRoom(body, app, session, frame) {
   const undo = new UndoStack(100, 0);
   const audio = new Map(); // source id → AudioBuffer, or null when this device has no recording
   const settings = () => getSettings(app.store);
+  // What the song is heard and seen as: the recording itself, unless the piano is on (settings).
+  const songMode = () => songModeOf(settings());
   let loaded = false;
   let selected = null;
   let selectedRow = 0;
@@ -322,12 +325,12 @@ export function mountSongRoom(body, app, session, frame) {
     let empty = null;
     if (!loaded) empty = "노래를 불러오는 중…";
     return {
-      clips, source: (id) => song.source(id), notesOf: (id) => song.notesOf(id), color: clipColor, name: clipName, group, mode: settings().songMode, showWave: settings().showWave,
+      clips, source: (id) => song.source(id), notesOf: (id) => song.notesOf(id), color: clipColor, name: clipName, group, mode: songMode(), piano: !!settings().piano, showWave: settings().showWave,
       selected, selectedRow, peers: peerSelections(), rows: Math.max(song.rowCount(), rec ? rec.row + 1 : 1, ...[...peerRecs.values()].map((r) => r.row + 1)),
       end: Math.max(song.end(), rec ? rec.start + rec.ms : 0), hasAudio: (id) => !!audio.get(id) || hasLocalBlob(id),
       arrival: (id) => arrivalOf(id),
       sending: (id) => sendingOf(id),
-      recording: rec && { row: rec.row, start: rec.start, ms: rec.ms, notes: rec.notes },
+      recording: rec && { row: rec.row, start: rec.start, ms: rec.ms, notes: rec.notes, color: colorOf(session.memberId), peaks: songMode() === "original" ? rec.analyzer.peaks?.values : null },
       others: [...peerRecs.values()].map((r) => ({ row: r.row, start: r.at, ms: performance.now() - r.since, name: r.name, color: r.color })),
       playhead, empty, tempo: song.tempo(), heads: rowHeads(),
     };
@@ -415,6 +418,8 @@ export function mountSongRoom(body, app, session, frame) {
     recordButton.replaceChildren(icon(rec || counting ? "stop" : "record"));
     recordButton.setAttribute("aria-label", rec ? "녹음 끝내기" : counting ? "녹음 그만두기" : "녹음");
     recordButton.classList.toggle("on", !!rec || counting);
+    // ● in my colour (the owner, 12 December: "녹음할때 색깔이 굳이 빨강이 되는거 촌스러우니까").
+    toolbar.style.setProperty("--me", colorOf(session.memberId));
     recordButton.classList.toggle("no-mic", !mic.ok);
     recordButton.disabled = readOnly() || (!!busy && !rec && !counting);
     const way = recordWay();
@@ -431,7 +436,10 @@ export function mountSongRoom(body, app, session, frame) {
     toneButton.replaceChildren(icon(dark ? "moon" : "sun"));
     toneButton.setAttribute("aria-label", "피아노 음색: " + (dark ? "어둡게" : "밝게"));
     toneButton.dataset.tone = dark ? "dark" : "bright";
-    for (const b of modeSwitch.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === settings().songMode));
+    for (const b of modeSwitch.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === songMode()));
+    // Without the piano (the owner, 12 December: "걍 피아노 없애자") there is nothing to choose between.
+    modeSwitch.hidden = !settings().piano;
+    toneButton.hidden = !settings().piano;
     clockTime.textContent = timeText(playhead);
     const tempo = song.tempo();
     if (tempo) {
@@ -556,7 +564,8 @@ export function mountSongRoom(body, app, session, frame) {
   function makePlayer(ctx) {
     if (player) return player;
     player = new SongPlayer(ctx, { song: () => heard(), audioFor: (id) => audio.get(id) || null, onEnd: () => { playhead = player.position; stopFrames(); draw(); } });
-    player.setMode(settings().songMode);
+    player.setMode(songMode());
+    player.pianoFallback = !!settings().piano;
     player.setTone(settings().pianoTone);
     player.setSpeed(settings().songSpeed || 1);
     app.player = player; // for the scenarios: is the metronome clicking?
@@ -572,7 +581,14 @@ export function mountSongRoom(body, app, session, frame) {
     }
     makePlayer(ctx);
     // ▶ does not wait long for the recordings: one not read in a moment plays as piano this time.
-    if (hearsOriginal()) await Promise.race([loadRecordings(ctx), new Promise((resolve) => setTimeout(resolve, 350))]);
+    if (hearsOriginal()) {
+      // Without the piano nothing stands in while an original is read: wait for it (saying so).
+      const alone = !settings().piano;
+      const saying = alone ? setTimeout(() => showStatus("원본을 읽는 중…"), 400) : 0;
+      await Promise.race([loadRecordings(ctx), new Promise((resolve) => setTimeout(resolve, alone ? 6000 : 350))]);
+      clearTimeout(saying);
+      if (alone) showStatus(null);
+    }
     return ctx;
   }
 
@@ -664,7 +680,8 @@ export function mountSongRoom(body, app, session, frame) {
     if (clip.chords === false) one.apply({ t: "cset", id: "3@solo", c: clip.id, f: { chords: false } });
     soloPlayer?.close();
     soloPlayer = new SongPlayer(ctx, { song: () => one, audioFor: (sid) => audio.get(sid) || null, onEnd: () => stopSolo() });
-    soloPlayer.setMode(settings().songMode);
+    soloPlayer.setMode(songMode());
+    soloPlayer.pianoFallback = !!settings().piano;
     soloPlayer.setTone(settings().pianoTone);
     soloPlayer.setSpeed(settings().songSpeed || 1);
     soloClip = id;
@@ -681,7 +698,7 @@ export function mountSongRoom(body, app, session, frame) {
   }
 
   /** 원본 or 같이: the recordings are heard, so they are read ahead. */
-  function hearsOriginal() { return settings().songMode === "original" || settings().songMode === "both"; }
+  function hearsOriginal() { return songMode() === "original" || songMode() === "both"; }
 
   function setMode(mode) {
     setSetting(app.store, "songMode", mode);
@@ -888,10 +905,10 @@ export function mountSongRoom(body, app, session, frame) {
     // guitar under it takes a moment more.
     busy = "import";
     drawButtons();
-    showStatus("음을 찾는 중…");
+    showStatus(settings().piano ? "음을 찾는 중…" : "소리를 넣는 중…");
     let result;
     try {
-      result = await r.analyzer.finishAll({ onProgress: (p) => showStatus(`음을 찾는 중… ${Math.round(p * 100)}%`) });
+      result = await r.analyzer.finishAll({ onProgress: (p) => showStatus(`${settings().piano ? "음을 찾는 중" : "소리를 넣는 중"}… ${Math.round(p * 100)}%`) });
     } finally {
       busy = null;
       showStatus(null);
@@ -942,11 +959,11 @@ export function mountSongRoom(body, app, session, frame) {
         toast(root, "이 녹음의 원본이 들어왔어요 · 이제 모두 원본으로 들어요", 3600);
         return;
       }
-      const result = await analyzeSamples(samples, rate, { onProgress: (p) => showStatus(`음을 찾는 중… ${Math.round(p * 100)}%`) });
+      const result = await analyzeSamples(samples, rate, { onProgress: (p) => showStatus(`${settings().piano ? "음을 찾는 중" : "소리를 넣는 중"}… ${Math.round(p * 100)}%`) });
       const row = song.freeRow(playhead, Math.max(1, Math.round(result.duration * 1000)), selectedRow);
       if (row === null) throw Object.assign(new Error("no room"), { reason: "rows" });
       await addTake({ samples, rate, result, start: playhead, row, name: file.name, file: whole });
-      if (!result.notes.length) toast(root, "음을 찾지 못했어요. 원본으로 들을 수 있어요", 3600);
+      if (!result.notes.length && settings().piano) toast(root, "음을 찾지 못했어요. 원본으로 들을 수 있어요", 3600);
     } catch (err) {
       console.warn(err);
       toast(root, err?.reason === "rows" ? "이 자리에는 줄이 더 없어요" : "이 파일은 읽을 수 없어요", 3600);
@@ -1182,7 +1199,8 @@ export function mountSongRoom(body, app, session, frame) {
       if (groupRepeat && group.size && alive) return void groupSolo.play(0);
       stopGroup();
     } });
-    groupSolo.setMode(settings().songMode);
+    groupSolo.setMode(songMode());
+    groupSolo.pianoFallback = !!settings().piano;
     groupSolo.setTone(settings().pianoTone);
     groupSolo.setSpeed(settings().songSpeed || 1);
     groupSolo.play(0);
@@ -1498,13 +1516,13 @@ export function mountSongRoom(body, app, session, frame) {
       item("clip-paste", "붙여넣기", () => (newestOf(app.store, ["song-clip", "song-clips"])?.kind === "song-clips" ? pasteGroup() : pasteClip()), !!(clipboardItem(app.store, "song-clip") || clipboardItem(app.store, "song-clips")) && !readOnly(), "paste"),
       item("clip-mute", clip.muted ? "소리 켜기" : "음소거", () => toggleMute(clip.id), !readOnly(), "muted"),
       // 화음: the harmony found under the tune, left out or brought back (only when there is some).
-      item("clip-chords", clip.chords === false ? "화음 켜기" : "화음 끄기", () => { apply(setClipOps(session.clock, song, clip.id, { chords: clip.chords === false })); draw(); }, !readOnly() && song.hasHarmony(clip.src), "chords"),
+      item("clip-chords", clip.chords === false ? "화음 켜기" : "화음 끄기", () => { apply(setClipOps(session.clock, song, clip.id, { chords: clip.chords === false })); draw(); }, !!settings().piano && !readOnly() && song.hasHarmony(clip.src), "chords"),
       // Its own 빠르기 (1×, 1.5×, 2×, 3×, 0.5×), on top of the whole song's.
       item("clip-speed", `빠르기 ${clip.speed || 1}×`, () => { apply(setClipOps(session.clock, song, clip.id, { speed: CLIP_SPEEDS[(CLIP_SPEEDS.indexOf(clip.speed || 1) + 1) % CLIP_SPEEDS.length] })); draw(); }, !locked && !readOnly(), "speed"),
       !locked && h("button", { type: "button", id: "clip-tint", class: docked ? "side-btn" : null, onclick: (e) => { e.stopPropagation(); menuView = "tints"; placeMenu(); } },
         h("span", { class: "menu-swatch", style: { background: clipColor(clip) } }), docked ? h("span", { class: "side-btn-word", text: "색" }) : "색"),
       item("clip-join", "잇기", () => joinClip(clip.id), !locked && !!next && !next.locked && !busy, "join"),
-      item("clip-notes", "음 편집", () => editNotes(clip.id), true, "roll"),
+      item("clip-notes", "음 편집", () => editNotes(clip.id), !!settings().piano, "roll"),
       item("clip-send", "보내기", () => sendClip(clip.id), true, "send"),
       item("clip-lock", clip.locked ? "잠금 풀기" : "잠금", () => toggleLock(clip.id), !readOnly(), "lock"),
       item("clip-delete", "삭제", () => deleteClip(clip.id), !locked, "trash"),
@@ -1815,20 +1833,27 @@ export function mountSongRoom(body, app, session, frame) {
   // ---- settings sheet ----------------------------------------------------------------
 
   function settingsSection(close) {
-    const s = settings();
-    const sync = h("input", { type: "range", id: "set-sync", min: "-300", max: "300", step: "10", value: String(s.syncMs || 0), class: "range" });
-    const syncText = h("span", { class: "help", id: "sync-text", text: syncLabel(s.syncMs || 0) });
-    sync.addEventListener("input", () => {
-      setSetting(app.store, "syncMs", Number(sync.value));
-      syncText.textContent = syncLabel(Number(sync.value));
-    });
-    return h("div", { class: "section" }, h("p", { class: "section-title", text: "노래" }),
-      h("div", { class: "form" },
-        h("div", { class: "row" }, h("span", { class: "label", text: "피아노 음색" }),
-          segmented([["bright", "밝게", "tone-bright"], ["dark", "어둡게", "tone-dark"]], s.pianoTone, (v) => setTone(v), "toneChoice")),
-        toggle("set-wave", "피아노로 볼 때 원본 파형도 흐리게 보기", s.showWave, (on) => { setSetting(app.store, "showWave", on); app.events.emit("settings"); draw(); }),
-        h("div", { class: "row" }, h("label", { for: "set-sync", text: "싱크 보정: 겹쳐 녹음한 소리가 늦거나 이르게 놓일 때" }), sync, syncText),
-        h("button", { class: "btn quiet", id: "settings-import", type: "button", text: "소리 넣기 (녹음·녹음 앱·파일)", onclick: () => { close(); openAddSheet(); } })));
+    const box = h("div", { class: "section" });
+    // Drawn again when the piano is turned on or off: its own lines come and go with it.
+    const paint = () => {
+      const s = settings();
+      const sync = h("input", { type: "range", id: "set-sync", min: "-300", max: "300", step: "10", value: String(s.syncMs || 0), class: "range" });
+      const syncText = h("span", { class: "help", id: "sync-text", text: syncLabel(s.syncMs || 0) });
+      sync.addEventListener("input", () => {
+        setSetting(app.store, "syncMs", Number(sync.value));
+        syncText.textContent = syncLabel(Number(sync.value));
+      });
+      box.replaceChildren(h("p", { class: "section-title", text: "노래" }),
+        h("div", { class: "form" },
+          pianoChoice(app, () => { for (const p of [player, soloPlayer]) if (p) { p.setMode(songMode()); p.pianoFallback = !!settings().piano; } paint(); draw(); }),
+          s.piano && h("div", { class: "row" }, h("span", { class: "label", text: "피아노 음색" }),
+            segmented([["bright", "밝게", "tone-bright"], ["dark", "어둡게", "tone-dark"]], s.pianoTone, (v) => setTone(v), "toneChoice")),
+          s.piano && toggle("set-wave", "피아노로 볼 때 원본 파형도 흐리게 보기", s.showWave, (on) => { setSetting(app.store, "showWave", on); app.events.emit("settings"); draw(); }),
+          h("div", { class: "row" }, h("label", { for: "set-sync", text: "싱크 보정: 겹쳐 녹음한 소리가 늦거나 이르게 놓일 때" }), sync, syncText),
+          h("button", { class: "btn quiet", id: "settings-import", type: "button", text: "소리 넣기 (녹음·녹음 앱·파일)", onclick: () => { close(); openAddSheet(); } })));
+    };
+    paint();
+    return box;
   }
 
   const syncLabel = (v) => (v === 0 ? "자동" : v > 0 ? `${v}ms 앞으로 당겨요` : `${-v}ms 뒤로 밀어요`);

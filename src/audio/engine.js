@@ -251,8 +251,8 @@ export class SongPlayer {
       for (const seg of song.audioSegments(from, until, opts)) {
         const buf = this.audioFor(seg.src);
         if (buf) this.playAudio(this.atSpeed(seg.src, buf, seg.speed || 1), seg);
-        // A clip whose recording is not on this device plays as piano.
-        else this.fallback.add(seg.clip);
+        // A clip whose recording is not on this device plays as piano (unless the piano is off).
+        else if (this.pianoFallback !== false) this.fallback.add(seg.clip);
       }
       if (this.fallback.size) for (const ev of song.noteEvents(from, until, opts)) if (this.fallback.has(ev.clip)) this.playNote(ev);
     } else {

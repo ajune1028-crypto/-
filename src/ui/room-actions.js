@@ -6,13 +6,13 @@ import { RoomSession } from "../sync/session.js";
 import { newRoomId, newMemberId, joinOps } from "../core/room.js";
 import { myPeopleColor } from "./theme.js";
 import { addItemOps, cardFromClip, setItemOps, songCardData, keepOf, keptFields, cardNotes, cardScale } from "../core/board.js";
-import { shareTake, shareDone } from "./share-take.js";
+import { shareTake, shareDone, holdFrom } from "./share-take.js";
 import { sourceOp, addClipOps, setClipOps, noteInSeconds, unpackNote } from "../core/song.js";
 import { rememberRoom, roomEntry, getSettings } from "../identity.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function openRoom(app, id) {
+export async function openRoom(app, id) {
   const session = new RoomSession({ transport: await app.transportFor(id), roomId: id, store: app.store });
   if ((await session.open()) !== "ok") {
     session.close();
@@ -81,7 +81,9 @@ async function sent(session) {
  * 떠"): this device has them, so it sends them into the room now, before the room is closed, and
  * not only the next time the room is opened here.
  */
-async function sendOriginals(app, session, keys) {
+async function sendOriginals(app, session, keys, fromFiles = null) {
+  // From the room they came from when this device never kept them (another device put them in).
+  for (const key of keys) if (key && fromFiles) holdFrom(fromFiles, key);
   for (const key of keys) if (key) shareTake(app, session, key);
   await shareDone(session);
 }
@@ -163,6 +165,9 @@ export async function putIntoBoard(app, entry, boardEntry) {
           y = 40;
         }
       });
+      // Their sounds and pictures go with them, from that room's files when this device never kept them.
+      const keys = cards.map((c) => (c.kind === "song" ? c.data?.blob : c.kind === "photo" ? c.data?.file : null)).filter(Boolean);
+      if (keys.length) await sendOriginals(app, to, keys, await from.load("files").catch(() => null));
       await sent(to);
       return cards.length;
     } finally {
@@ -211,7 +216,7 @@ export async function putSoundInto(app, entry, sound, me = null) {
  * 노래 방으로 보내기: whiteboard song cards, in this order, back to back on one row of a song room,
  * after everything it holds; each keeps its own speed, colour and mute. Resolves with how many.
  */
-export async function putCardsIntoSong(app, entry, cards, me = null) {
+export async function putCardsIntoSong(app, entry, cards, me = null, fromFiles = null) {
   const to = await openRoom(app, entry.id);
   try {
     const by = roomEntry(app.store, entry.id)?.memberId || meIn(app, to, entry, me || { name: app.store.get("last", null)?.name });
@@ -237,7 +242,7 @@ export async function putCardsIntoSong(app, entry, cards, me = null) {
       at += Math.round(d.dur / (card.speed || 1));
       n++;
     }
-    await sendOriginals(app, to, cards.map((c) => c.data.blob));
+    await sendOriginals(app, to, cards.map((c) => c.data.blob), fromFiles);
     await sent(to);
     return n;
   } finally {
@@ -252,7 +257,9 @@ export async function putCardsIntoSong(app, entry, cards, me = null) {
 export async function putRoomIntoSong(app, entry, songEntry) {
   const from = await openRoom(app, entry.id);
   let cards = [];
+  let files = null;
   try {
+    files = await from.load("files").catch(() => null);
     if (entry.kind === "creative-board") {
       const board = await from.load("board");
       cards = board.view().order.filter((i) => i.kind === "song");
@@ -263,5 +270,5 @@ export async function putRoomIntoSong(app, entry, songEntry) {
     from.close();
   }
   if (!cards.length) return 0;
-  return putCardsIntoSong(app, songEntry, cards);
+  return putCardsIntoSong(app, songEntry, cards, null, files);
 }

@@ -990,7 +990,7 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 /* A song card's own ▶ (one tap plays just that card). */
 .card-play { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; margin: -0.35rem 0.05rem -0.35rem -0.3rem; border-radius: 50%; background: color-mix(in srgb, var(--c) 24%, var(--paper)); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent); cursor: pointer; }
 .card-play svg { width: 0.95rem; height: 0.95rem; }
-.card.playing .card-play { background: #e5484d; color: #fff; }
+
 
 /* ---- song room -------------------------------------------------------------- */
 /* The timeline is a bright, nearly solid sheet like the writing paper, so the
@@ -1092,11 +1092,14 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .clip.muted { opacity: 0.45; filter: saturate(0.35); }
 .clip.no-notes { border-style: dashed; background: color-mix(in srgb, var(--c) 6%, var(--paper)); }
 .clip.lifted { z-index: 6; cursor: grabbing; box-shadow: 0 14px 30px rgb(20 40 90 / 0.3); transition: none; }
-.clip.rec { --c: #e5484d; z-index: 2; border-color: #e5484d; background: color-mix(in srgb, #e5484d 14%, var(--paper)); animation: rec-glow 1.4s ease-in-out infinite; }
-.wave { position: absolute; inset: 0.2rem 0; pointer-events: none; }
-.wave svg { display: block; width: 100%; height: 100%; }
-.wave path { fill: color-mix(in srgb, var(--c) 72%, transparent); }
-.wave.faint path { fill: color-mix(in srgb, var(--c) 20%, transparent); }
+/* A take being recorded is in the recorder's own colour, breathing (12 December: no red). */
+.clip.rec { z-index: 2; border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, var(--paper)); animation: rec-glow 1.6s ease-in-out infinite; }
+/* The waveform as round bars (a voice memo's): a stroke that keeps its width however the box stretches. */
+.wave { position: absolute; inset: 0.35rem 0.25rem; pointer-events: none; }
+.wave svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.wave path { fill: none; stroke: color-mix(in srgb, var(--c) 80%, var(--ink)); stroke-width: 2.4px; stroke-linecap: round; }
+.wave.faint path { stroke: color-mix(in srgb, var(--c) 22%, transparent); }
+.wave.away path { stroke: color-mix(in srgb, var(--c) 32%, transparent); }
 .notes { position: absolute; inset: 0.25rem 0.1rem; pointer-events: none; }
 /* A note: higher is higher; its name sits inside when it fits. */
 .note {
@@ -1115,11 +1118,11 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
-.clip-note { position: absolute; top: 50%; left: 0.55rem; right: 0.4rem; overflow: hidden; color: var(--muted); font-size: 0.68rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; transform: translateY(-50%); }
+.clip-note { position: absolute; top: 50%; left: 0.55rem; right: 0.4rem; overflow: hidden; color: var(--muted); font-size: 0.68rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; transform: translateY(-50%); pointer-events: none; }
 .flags { position: absolute; top: 0.2rem; left: 0.3rem; display: flex; gap: 0.15rem; color: var(--ink); }
 .flags svg { width: 0.85rem; height: 0.85rem; }
-.rec-time { position: absolute; top: 0.2rem; right: 0.4rem; color: #b3262b; font-size: 0.62rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-@keyframes rec-glow { 50% { box-shadow: 0 0 0 3px rgb(229 72 77 / 0.25); } }
+.clip.rec .rec-time { position: absolute; top: 0.2rem; right: 0.45rem; color: color-mix(in srgb, var(--c) 75%, var(--ink)); font-size: 0.62rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+@keyframes rec-glow { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 26%, transparent), 0 0 18px color-mix(in srgb, var(--c, var(--accent)) 30%, transparent); } }
 
 .clip-menu {
   position: absolute;
@@ -1139,8 +1142,8 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .clip-menu #clip-delete { color: var(--danger); }
 .song-status { position: absolute; top: 2.6rem; left: 50%; z-index: 9; padding: 0.45rem 0.95rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 86%, transparent); color: var(--paper); font-size: 0.78rem; white-space: nowrap; transform: translateX(-50%); }
 
-.song-tools .rec-btn { color: #e5484d; }
-.song-tools .rec-btn.on { background: #e5484d; color: #fff; animation: rec-glow 1.4s ease-in-out infinite; }
+.song-tools .rec-btn { color: var(--me, var(--accent)); }
+.song-tools .rec-btn.on { --c: var(--me, var(--accent)); background: var(--me, var(--accent)); color: #fff; animation: rec-glow 1.6s ease-in-out infinite; }
 .song-tools #play[aria-pressed="true"] { color: var(--accent-ink); }
 .song-tools #tone[data-tone="dark"] { color: var(--soft); }
 
@@ -1417,12 +1420,19 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .lasso-chip .lasso-more { min-width: 2.2rem; padding: 0 0.4rem; font-size: 1.1rem; }
 .card.chosen { box-shadow: var(--gloss-edge), 0 0 0 2px var(--ink), 0 6px 18px rgb(30 50 100 / 0.2); }
 .card.link-from { box-shadow: 0 0 0 3px var(--accent), 0 6px 18px rgb(30 50 100 / 0.2); }
-.card.playing { box-shadow: var(--gloss-edge), 0 0 0 3px #e5484d, 0 0 22px rgb(229 72 77 / 0.35); }
+/* Playing: the card's own colour, a little lighter (the owner, 12 December: "약간 내색인데… 재생될때, 약간
+   차이를"). --play is that lighter colour; versions B (a neighbouring hue) and C (deeper) were shown too. */
+.card { --play: color-mix(in oklab, var(--c, var(--accent)) 62%, white); }
+.card.playing { box-shadow: var(--gloss-edge), 0 0 0 3px var(--play), 0 0 26px color-mix(in srgb, var(--play) 55%, transparent); }
 .card-text { white-space: pre-wrap; font-size: 0.85rem; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 .card-head { display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 800; }
 .card-order { display: grid; place-items: center; min-width: 1.3rem; height: 1.3rem; padding: 0 0.25rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.66rem; }
 .card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-len { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.card-len { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A short song card (its width is its length) keeps one tidy line: ▶ and its number; the name and
+   length come back as soon as there is room (container query on the card's own width). */
+.card.song { container-type: inline-size; }
+@container (max-width: 10.5rem) { .card-head .card-name, .card-head .card-len { display: none; } }
 .card-notes { position: relative; height: 3.4rem; margin-top: 0.35rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--c) 8%, transparent); }
 /* A chosen song card shows its seconds (a light tick each), and where it was tapped again: a line with its time. */
 .card-notes.ticks { background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--sec) - 1px), color-mix(in srgb, var(--c) 30%, transparent) calc(var(--sec) - 1px) var(--sec)); }
@@ -1459,7 +1469,17 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card.muted { opacity: 0.55; }
 /* What sounds: a glow, and on the board a line running through the notes. */
 .clip.playing { box-shadow: 0 0 0 2px var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 45%, transparent); }
-.card-line { position: absolute; top: -0.25rem; bottom: -0.25rem; z-index: 1; width: 2px; margin-left: -1px; border-radius: 1px; background: #e5484d; box-shadow: 0 0 6px rgb(229 72 77 / 0.6); pointer-events: none; }
+.card-line { position: absolute; top: -0.25rem; bottom: -0.25rem; z-index: 1; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--paper) 70%, transparent), 0 0 10px var(--play, var(--accent)); pointer-events: none; }
+/* The card's recording: round bars, all of it light and the part already heard full (--played while it plays). */
+.card-wave-box { position: relative; height: 3.4rem; margin-top: 0.35rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--c) 8%, transparent); }
+.card-wave-box.ticks { background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--sec) - 1px), color-mix(in srgb, var(--c) 30%, transparent) calc(var(--sec) - 1px) var(--sec)); }
+.card-wave-box svg { position: absolute; inset: 0.4rem 0.3rem; width: calc(100% - 0.6rem); height: calc(100% - 0.8rem); overflow: visible; pointer-events: none; }
+.card-wave-box path { fill: none; stroke-width: 2.6px; stroke-linecap: round; }
+.card-wave-box .wave-all path { stroke: color-mix(in srgb, var(--c) 42%, transparent); }
+.card-wave-box .wave-played { clip-path: inset(-2px calc((1 - var(--played, 0)) * 100%) -2px -2px); }
+.card-wave-box .wave-played path { stroke: color-mix(in srgb, var(--c) 88%, var(--ink)); }
+.card-wave-box.away .wave-all path { stroke: color-mix(in srgb, var(--c) 22%, transparent); stroke-dasharray: 0.01 0; }
+.card.playing .card-play { background: var(--c); color: #fff; box-shadow: 0 0 12px color-mix(in srgb, var(--play) 70%, transparent); }
 .card-muted svg { width: 0.9rem; height: 0.9rem; }
 .card.cut-ready { cursor: crosshair; box-shadow: 0 0 0 2px var(--accent), 0 6px 18px rgb(30 50 100 / 0.2); }
 .card-notes .note, .pick-notes .note { overflow: hidden; white-space: nowrap; }
@@ -1587,7 +1607,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .w.locked { position: relative; }
 .w.locked::before { content: ""; position: absolute; inset: -0.05em -0.12em; z-index: -1; border-radius: 0.3em; background: color-mix(in srgb, var(--muted) 20%, transparent); pointer-events: none; }
 .w.lock-end::before { right: -0.78em; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f9c' stroke-width='2.4' stroke-linecap='round'%3E%3Crect x='5.5' y='10.5' width='13' height='9' rx='2'/%3E%3Cpath d='M8.5 10.5V8a3.5 3.5 0 017 0v2.5'/%3E%3C/svg%3E") right 0.08em center / 0.58em 0.58em no-repeat, color-mix(in srgb, var(--muted) 20%, transparent); }
-.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
 .board-hint { position: absolute; left: 1.4rem; right: 1.4rem; bottom: 0.8rem; z-index: 2; padding: 0.4rem 0.8rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 80%, transparent); color: var(--paper); font-size: 0.74rem; text-align: center; pointer-events: none; word-break: keep-all; }
 .text-btn { width: auto; min-width: 2.6rem; padding: 0 0.5rem; font-size: 0.8rem; font-weight: 800; }
 .note-area { height: auto; min-height: 7rem; padding: 0.7rem 0.85rem; line-height: 1.5; resize: vertical; }
@@ -1617,6 +1637,8 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 
 /* ---- cover less (the owner: "많이 가리지 말자", the background shows, no heavy margins) ---- */
 .clip-menu { gap: 0; padding: 0.12rem 0.18rem; background: color-mix(in srgb, var(--paper) 70%, transparent); }
+/* On the board a card's menu stands over drawings and photos: almost solid, so its words read. */
+.card-menu { background: color-mix(in srgb, var(--paper) 92%, transparent); }
 .clip-menu button { padding: 0.3rem 0.42rem; font-size: 0.7rem; }
 .clip-menu .menu-act { padding: 0.3rem 0.55rem; font-size: 0.7rem; }
 .board-hint { left: 50%; right: auto; width: max-content; max-width: min(80%, 21rem); transform: translateX(-50%); padding: 0.25rem 0.75rem; border: 1px solid var(--glass-edge); background: color-mix(in srgb, var(--paper) 72%, transparent); color: var(--soft); font-size: 0.68rem; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); animation: hint-fade 8s ease-in forwards; }

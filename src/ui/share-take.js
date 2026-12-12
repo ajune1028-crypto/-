@@ -54,6 +54,19 @@ export function holdFile(key, { data, type }) {
   if (key && typeof data === "string" && FILE_TYPES.includes(type)) held.set(key, { data, type });
 }
 
+/**
+ * A file another room carries, taken along (the owner, 12 December: "원본이 안들리고 피아노만 들리고. 다른
+ * 방으로 내노래 가져갔을때"): when `files` (that room's files document) has it whole, it is held here as
+ * those same bytes, so `shareTake` sends it into the room it now goes to even when this device never
+ * kept it. True when it was there.
+ */
+export function holdFrom(files, key) {
+  const f = key && files?.named?.(key);
+  if (!f || typeof f.data !== "string" || !FILE_TYPES.includes(f.type)) return false;
+  if (!held.has(key)) held.set(key, { data: f.data, type: f.type });
+  return true;
+}
+
 const isPicture = (type) => typeof type === "string" && type.startsWith("image/") && FILE_TYPES.includes(type);
 
 /** The data to send for a sound in hand: the file itself, else the smaller copy; null when even that is too long. */
@@ -179,6 +192,14 @@ export function sendingShare(session, files, key) {
  */
 export async function takeSound(app, files, key, ctx = null) {
   if (!key) return null;
+  // What is in hand on this page first: a take just made, or a file just brought from another room
+  // (heard at once, before all of it is in this room's files).
+  const inHand = held.get(key);
+  if (inHand?.samples && inHand.rate) return { samples: inHand.samples, rate: inHand.rate, own: true };
+  if (inHand && typeof inHand.data === "string" && String(inHand.type).startsWith("audio/")) {
+    const sound = await sharedSound(inHand, ctx).catch(() => null);
+    if (sound) return { samples: sound.samples, rate: sound.rate, own: false };
+  }
   const kept = await app.blobs.get(key).catch(() => null);
   const wav = kept && decodeWav(kept.data);
   if (wav) return { samples: toMono(wav.channels), rate: wav.rate, own: true };

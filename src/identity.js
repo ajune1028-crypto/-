@@ -10,7 +10,9 @@ export const DEFAULT_SETTINGS = {
   // Your own accent colour (null: the app's blue) and the size of written text.
   accent: null, textScale: 1,
   // Song room: what to hear and see, the piano's tone, a faint waveform behind the notes, and the overdub delay fix in ms.
-  songMode: "piano", pianoTone: "bright", showWave: true, syncMs: 0, songSpeed: 1,
+  // The piano is off unless asked for (the owner, 12 December: "걍 피아노 없애자"): recordings are heard and
+  // seen as themselves; with it on, songMode chooses 원본 · 피아노 · 둘 다 as before.
+  piano: false, songMode: "piano", pianoTone: "bright", showWave: true, syncMs: 0, songSpeed: 1,
   // 박자: clicks while playing and recording, snapping to the grid, and the grid's note value (8 = eighths).
   metronome: false, snap: true, grid: 8,
   // Drawing: the brush, and whether the eraser rubs out an area or whole strokes.
@@ -92,6 +94,11 @@ export function openStore(storage, prefix = "") {
 
 export function getSettings(store) {
   return { ...DEFAULT_SETTINGS, ...store.get("settings", {}) };
+}
+
+/** What a song is heard and seen as: the recording itself unless the piano is on (then 원본 · 피아노 · 둘 다). */
+export function songModeOf(s) {
+  return s.piano ? s.songMode || "piano" : "original";
 }
 
 export function setSetting(store, key, value) {

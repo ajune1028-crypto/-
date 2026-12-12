@@ -52,13 +52,57 @@ export function wavePath(bytes, fromMs, toMs) {
 }
 
 /**
+ * The waveform as round bars, as a voice memo shows it: `count` bars across fromMs..toMs, each as tall
+ * as the loudest moment of its part (a quiet one is a dot). Drawn with a stroke that keeps its width
+ * (vector-effect), so the bars stay round however the box is stretched. { d, n } or null.
+ */
+export function waveBars(bytes, fromMs, toMs, count) {
+  const per = 1000 / PEAKS_PER_SECOND;
+  const i0 = Math.max(0, Math.floor(fromMs / per));
+  const i1 = Math.min(bytes.length, Math.ceil(toMs / per));
+  if (i1 <= i0 || !(count >= 1)) return null;
+  const n = Math.max(1, Math.min(Math.floor(count), i1 - i0));
+  let d = "";
+  for (let b = 0; b < n; b++) {
+    const a = i0 + Math.floor((b * (i1 - i0)) / n);
+    const z = Math.max(a + 1, i0 + Math.floor(((b + 1) * (i1 - i0)) / n));
+    let v = 0;
+    for (let i = a; i < z; i++) v = Math.max(v, bytes[i]);
+    const y = Math.max(0.06, (v / 255) * 0.9).toFixed(3);
+    d += `M${b + 0.5} ${-y}V${y}`;
+  }
+  return { d, n };
+}
+
+/** An SVG of those bars, in a box that sets its size (`cls` on the svg). */
+export function waveSvg(bars, cls = "") {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  if (cls) svg.setAttribute("class", cls);
+  svg.setAttribute("viewBox", `0 -1 ${bars.n} 2`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", bars.d);
+  path.setAttribute("vector-effect", "non-scaling-stroke");
+  svg.append(path);
+  return svg;
+}
+
+/** What a recording whose original is in no room says, with the piano off. */
+export const NO_ORIGINAL = "원본이 이 방에 없어요 · 같은 파일을 '소리 넣기'로 넣으면 들려요";
+
+/** A bar every this many px. */
+export const BAR_PX = 4.5;
+
+/**
  * A clip's line about its original on a screen without it: how much has come; that it stopped on its way
  * (and, to the one who put it in, how to finish it: the same file again sends only what is missing); or,
  * when nothing of it ever came, that it plays as piano. Empty when there is nothing to say.
  */
-export function arrivalLine(a) {
+export function arrivalLine(a, piano = true) {
   if (!a) return "";
-  if (a.none) return "피아노로 들려요 · 원본이 이 방에 없어요";
+  // Without the piano nothing stands in for it: what would make it heard is said instead.
+  if (a.none) return piano ? "피아노로 들려요 · 원본이 이 방에 없어요" : NO_ORIGINAL;
   const pct = Math.round(a.p * 100);
   if (a.stalled) return `원본이 ${pct}%에서 멈췄어요` + (a.mine ? " · 같은 파일을 다시 넣으면 이어져요" : "");
   return `원본 받는 중 ${pct}%`;
@@ -331,7 +375,8 @@ export class Timeline {
     const named = model.name ? model.name(clip) : null;
     const up = hasAudio ? model.sending?.(clip.src) : null;
     // Where this screen's copy of the original stands, said in a line (asked only when it is not here).
-    const coming = hasAudio ? "" : arrivalLine(model.arrival?.(clip.src));
+    // What it is heard as meanwhile: the piano where it is on (in 원본 too, as its stand-in), else nothing.
+    const coming = hasAudio ? "" : arrivalLine(model.arrival?.(clip.src), !!model.piano);
     const key = [clip.offset, clip.length, model.mode, model.showWave, this.pps, this.rowScale, hasAudio, coming, up === null || up === undefined ? "" : Math.round(up * 100), clip.muted, clip.locked, clip.chords !== false, model.color(clip), named?.title, named?.kind, notes.length, notes.map((n) => n.t + ":" + n.d + ":" + n.p + (n.h ? "h" : "")).join(",")].join("|");
     if (entry.key === key) return;
     entry.key = key;
@@ -346,11 +391,9 @@ export class Timeline {
     const lo = clip.offset;
     const hi = clip.offset + clip.length;
     if (!piano || model.showWave) {
-      const wave = wavePath(peaksOf(source), lo, hi);
-      if (wave) {
-        parts.push(h("span", { class: "wave" + (piano ? " faint" : "") }));
-        parts[parts.length - 1].innerHTML = `<svg viewBox="0 -1 ${Math.max(1, wave.n - 1)} 2" preserveAspectRatio="none" aria-hidden="true"><path d="${wave.d}"/></svg>`;
-      }
+      const bars = waveBars(peaksOf(source), lo, hi, ((hi - lo) * this.pps) / 1000 / BAR_PX);
+      // Without its original here the shape is still drawn, lighter (what is said beside it tells why).
+      if (bars) parts.push(h("span", { class: "wave" + (piano ? " faint" : "") + (!piano && !hasAudio ? " away" : "") }, waveSvg(bars)));
     }
     if (piano) {
       const win = pitchWindow(notes);
@@ -419,6 +462,20 @@ export class Timeline {
     if (fresh) this.reveal(rec.row, rec.start);
     else this.follow(rec.start + rec.ms);
     el.querySelector(".rec-time").textContent = timeText(rec.ms);
+    // In my colour (the owner, 12 December: "녹음할때 색깔이 굳이 빨강이 되는거 촌스러우니까").
+    if (rec.color) el.style.setProperty("--c", rec.color);
+    if (rec.peaks) {
+      // Without the piano the take grows as its own waveform, bar by bar.
+      const n = rec.peaks.length;
+      if (el.dataset.peaks === String(n)) return;
+      el.dataset.peaks = String(n);
+      el.querySelector(".notes")?.remove();
+      let wave = el.querySelector(".wave");
+      if (!wave) el.prepend(wave = h("span", { class: "wave" }));
+      const bars = waveBars(rec.peaks, 0, (n * 1000) / PEAKS_PER_SECOND, Math.max(1, (rec.ms / 1000) * this.pps / BAR_PX));
+      wave.replaceChildren(...(bars ? [waveSvg(bars)] : []));
+      return;
+    }
     const notes = el.querySelector(".notes");
     if (notes.dataset.n === String(rec.notes.length) && notes.dataset.w === String(Math.round(rec.ms / 200))) return;
     notes.dataset.n = String(rec.notes.length);
