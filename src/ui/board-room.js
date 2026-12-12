@@ -14,7 +14,7 @@
 // a drag inside it moves it with its cards, its chip drags just the loop, ✕ takes it
 // off, and it closes itself the shortest way when the end does not reach the start.
 
-import { h, icon, iconButton, segmented, openSheet, toast, closeOnOutside, swallowPress, flashHint, mount } from "./dom.js";
+import { h, icon, iconButton, segmented, openSheet, toast, closeOnOutside, swallowPress, flashHint, mount, menuTop } from "./dom.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { openNoteEditor } from "./note-editor.js";
@@ -63,6 +63,9 @@ const SVG = "http://www.w3.org/2000/svg";
 const MIN_ZOOM = 0.04;
 const MAX_ZOOM = 5;
 const SLOTS_SHOWN = 5;
+// As in the song room: holding a card this long lifts it (a quicker swipe moves the board).
+const HOLD_MS = 380;
+const SLOP_PX = 6;
 const LINE_STYLES = { rainbow: "무지개", pastel: "파스텔", mine: "내 색", own: "고른 색" };
 const isHex = (c) => /^#[0-9a-f]{6}$/i.test(c || "");
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -1239,10 +1242,11 @@ export function mountBoardRoom(body, app, session, frame) {
       menu = h("div", { class: "clip-menu card-menu", id: "card-menu", role: "toolbar", "aria-label": "카드 메뉴" });
       body.append(menu);
       build = true;
-      // A tap anywhere else only puts the menu away (the card itself and the tool bars still work).
+      // A tap on the empty board only puts the menu away; one on another card chooses that card at
+      // once (the card itself and the tool bars still work).
       menu.stopGuard = closeOnOutside(
         (t) => menu?.contains(t) || !!content.querySelector(`.card[data-id="${selected}"]`)?.contains(t),
-        () => { selected = null; draw(); }, menu);
+        () => { selected = null; draw(); }, menu, (t) => !!t.closest?.(".card[data-id]"));
     }
     if (menu.forItem !== item.id) {
       menu.forItem = item.id;
@@ -1310,16 +1314,22 @@ export function mountBoardRoom(body, app, session, frame) {
     }
     const area = body.getBoundingClientRect();
     const box = el.getBoundingClientRect();
-    // Never over the tools on the right: the menu wraps onto another line instead.
-    const room = rail.getBoundingClientRect().left - area.left - 6;
-    menu.style.maxWidth = Math.max(160, room - 6) + "px";
+    // Never over the tools standing at the right: the menu wraps onto another line instead. Only a column
+    // at the right counts: on a phone the tools are a row along the bottom (or away), and taking that row's
+    // left end for a wall put the menu at the far left whatever it belonged to (the owner, 12 December:
+    // "녹음이나 뭐시기를 터치하면 맨 왼쪽에 뜨니?"). That row is only something to keep clear of, above or below.
+    const tools = rail.getBoundingClientRect();
+    const atRight = tools.width > 0 && tools.left > area.left + area.width / 2;
+    const room = (atRight ? tools.left - area.left : area.width) - 6;
+    // A compact block by its card (two rows of buttons), not a bar across the whole screen.
+    menu.style.maxWidth = Math.max(160, Math.min(room - 6, 19 * parseFloat(getComputedStyle(document.documentElement).fontSize))) + "px";
     const w = menu.offsetWidth;
     const hgt = menu.offsetHeight;
     const left = Math.max(6, Math.min(room - w, box.left - area.left + box.width / 2 - w / 2));
-    let top = box.top - area.top - hgt - 8;
-    if (top < 4) top = box.bottom - area.top + 8;
+    const others = [...content.querySelectorAll(".card[data-id]")].filter((c) => c.dataset.id !== item.id).map((c) => c.getBoundingClientRect());
+    if (!atRight && tools.width > 0) others.push(tools);
     menu.style.left = left + "px";
-    menu.style.top = Math.max(4, Math.min(top, area.height - hgt - 4)) + "px";
+    menu.style.top = menuTop({ above: box.top - area.top - hgt - 8, below: box.bottom - area.top + 8, left, w, h: hgt, area, others }) + "px";
   }
 
   // ---- looking around ----------------------------------------------------------------
@@ -1439,7 +1449,19 @@ export function mountBoardRoom(body, app, session, frame) {
       if (!item) return;
       el.setPointerCapture?.(e.pointerId);
       const linking = mode === "link";
-      const start = { x: e.clientX, y: e.clientY, ix: item.x, iy: item.y, moved: false };
+      const start = { x: e.clientX, y: e.clientY, ix: item.x, iy: item.y, moved: false, px: panX, py: panY, panning: false, lifted: false, timer: 0 };
+      // 전체 and 노래, as in the song room: a quick swipe that starts on a card moves the board (the owner,
+      // 12 December: "한 번의 스와이프로 이동되는 거 없애고. 왜냐면 화면 옮기는 데 불편하고"); held, a card
+      // is lifted and moves; the chosen one follows at once. 이동 is for moving: there a card moves at once.
+      const holdToMove = (mode === "all" || mode === "song") && selected !== id;
+      if (holdToMove && !readOnly()) {
+        start.timer = setTimeout(() => {
+          if (start.panning || gesture !== cancel) return;
+          start.lifted = true;
+          el.classList.add("lifted");
+          buzz();
+        }, HOLD_MS);
+      }
       const mine = (ev) => ev.pointerId === e.pointerId;
       const at = (ev) => ({ x: start.ix + (ev.clientX - start.x) / (zoom * sx), y: start.iy + (ev.clientY - start.y) / zoom });
       // 잇기: a line drawn from this card over others chains them in the order it passes them.
@@ -1447,6 +1469,18 @@ export function mountBoardRoom(body, app, session, frame) {
       let line = null;
       const move = (ev) => {
         if (!mine(ev)) return;
+        if (holdToMove && !start.lifted) {
+          if (!start.panning && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > SLOP_PX) {
+            start.panning = true;
+            clearTimeout(start.timer);
+          }
+          if (start.panning) {
+            panX = start.px + ev.clientX - start.x;
+            panY = start.py + ev.clientY - start.y;
+            place();
+          }
+          return;
+        }
         if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 4 * zoom) start.moved = true;
         if (linking && start.moved && !readOnly()) {
           if (!line) {
@@ -1476,6 +1510,8 @@ export function mountBoardRoom(body, app, session, frame) {
         el.removeEventListener("pointermove", move);
         el.removeEventListener("pointerup", up);
         el.removeEventListener("pointercancel", cancel);
+        clearTimeout(start.timer);
+        el.classList.remove("lifted");
         gesture = null;
         line?.remove();
         markChain([]);
@@ -1483,6 +1519,12 @@ export function mountBoardRoom(body, app, session, frame) {
       const up = (ev) => {
         if (!mine(ev)) return;
         stop();
+        // A swipe over the board is no tap; a card held and let go where it was is chosen.
+        if (start.panning) return;
+        if (start.lifted && !start.moved) {
+          selected = id;
+          return void draw();
+        }
         // The card's ▶: a tap plays just this card, in every mode.
         if (!start.moved && e.target.closest?.(".card-play")) return void playCard(id);
         // 잇기 counts a tap, not a touch, so a pinch that starts on a card joins nothing.
@@ -2984,6 +3026,7 @@ export function mountBoardRoom(body, app, session, frame) {
     }
     stalls.ms = app.stallMs || STALL_MS;
     const now = Date.now();
+    if (gone.has(blob) && item.by === session.memberId && !(roomFiles?.namedProgress(blob) > 0)) return arrivalLine({ p: 0, none: true, mine: true }, !!settings().piano);
     return arrivalLine(arrival({ blob, by: item.by, at: item.at }, { progress: roomFiles?.namedProgress(blob) || 0, stalls, me: session.memberId, now,
       wake: (at) => {
         // What is shown may change by itself (a file stops coming): drawn again then, once.
@@ -3045,6 +3088,9 @@ export function mountBoardRoom(body, app, session, frame) {
    * this room nor on this device is looked for in my other song rooms and boards, once a page.
    */
   const searched = new Set();
+  // Originals of cards I put here that none of my rooms (and no part of the room's files) has: nobody is
+  // sending them, so they are said to be missing at once, not "받는 중 0%" for a minute and more.
+  const gone = new Set();
   let searching = false;
   let findTimer = 0;
   async function findOriginals() {
@@ -3066,6 +3112,10 @@ export function mountBoardRoom(body, app, session, frame) {
         if (!left.length || !alive) break;
         const got = await carryFrom(room.id, left);
         left = left.filter((k) => !got.includes(k));
+      }
+      if (alive && left.length) {
+        for (const key of left) gone.add(key);
+        draw();
       }
     } finally {
       searching = false;

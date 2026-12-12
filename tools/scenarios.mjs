@@ -3992,6 +3992,7 @@ scenario("whiteboard zoom: zoomed far in, cards stay beneath the bars; far out (
   const card = await cardBox(page, 0);
   const d0 = await page.eval(`document.querySelector(".board-lines path").getAttribute("d")`);
   await page.press(card.cx, card.cy + 20);
+  await pause(520); // held, a card lifts (a quicker swipe moves the board; the owner, 12 December)
   for (let i = 1; i <= 6; i++) await page.moveTo(card.cx, card.cy + 20 + i * 15);
   const d1 = await page.eval(`document.querySelector(".board-lines path").getAttribute("d")`);
   assert.notEqual(d1, d0, "the line moved with the card before it was let go");
@@ -4766,7 +4767,7 @@ scenario("whiteboard: each song card has its own ▶ - one tap plays just that c
   void first;
 });
 
-scenario("menus: with a card's menu open, a tap on another card only puts the menu away (nothing there is chosen or played); the next tap chooses it; the room's bars still work", async ({ open }) => {
+scenario("menus: with a card's menu open, a tap on the empty board only puts the menu away, a tap on another card chooses that card at once (no second tap); the room's bars still work", async ({ open }) => {
   const page = await open({ width: 600, height: 800 });
   await createBoard(page);
   for (const memo of ["하나", "둘"]) {
@@ -4779,13 +4780,16 @@ scenario("menus: with a card's menu open, a tap on another card only puts the me
   assert.ok(!(await page.eval(`document.querySelector(".card.chosen")`)), "writing leaves nothing chosen");
   await click(page, `.card[data-id="${ids[1]}"]`);
   await page.waitFor(`${q("#card-menu")} && document.querySelector('.card[data-id="${ids[1]}"]').classList.contains("chosen")`);
-  // A tap on the other card: the menu goes, and the other card is not chosen.
-  await click(page, `.card[data-id="${ids[0]}"]`);
+  // A tap on the empty board: only the menu goes, nothing is chosen (the owner, 15 November).
+  const empty = await page.eval(`(() => { const b = document.getElementById("board").getBoundingClientRect(); return [b.left + b.width * 0.5, b.top + b.height * 0.8]; })()`);
+  await page.tap(empty[0], empty[1]);
   await page.waitFor(`!${q("#card-menu")}`);
   assert.ok(!(await page.eval(`document.querySelector(".card.chosen")`)), "nothing chosen by the tap that closed the menu");
-  // The next tap chooses it.
+  await click(page, `.card[data-id="${ids[1]}"]`);
+  await page.waitFor(`${q("#card-menu")} && document.querySelector('.card[data-id="${ids[1]}"]').classList.contains("chosen")`);
+  // A tap on the other card chooses it at once (the owner, 12 December: "한 번 더 터치해야 한다고"), with its menu.
   await click(page, `.card[data-id="${ids[0]}"]`);
-  await page.waitFor(`${q("#card-menu")} && document.querySelector('.card[data-id="${ids[0]}"]').classList.contains("chosen")`);
+  await page.waitFor(`${q("#card-menu")} && document.querySelector('.card[data-id="${ids[0]}"]').classList.contains("chosen") && !document.querySelector('.card[data-id="${ids[1]}"]').classList.contains("chosen")`, 1500);
   // The room's own bars still work while a menu is open.
   await click(page, "#mode-move");
   await page.waitFor(`${q("#mode-move")}.getAttribute("aria-pressed") === "true"`);
@@ -12393,4 +12397,108 @@ scenario("녹음·재생은 내 색: the take being recorded and the record butt
   await page.shot(out("play-my-colour.png"));
   assert.ok(later > first, `the line moves along the waveform: ${first} → ${later}`);
   assert.ok(!red(look.ring) && !red(look.play) && !red(look.line), "no red while playing: " + JSON.stringify(look));
+});
+
+// The owner, 12 December: "사진 터치하고 뭐 다른 거 터치하는데, 그 바로 다른 거 터치가 안 되고 한 번 더 터치해야
+// 되거든. 그거 없애 주고", "전체 모드에선 사진이나 녹음 직사각형이나 그런 게 한 번의 스와이프로 이동되는 거
+// 없애고. 왜냐면 화면 옮기는 데 불편하고". As in the song room: a quick swipe moves the view, a held card moves,
+// a chosen card follows at once; with a menu open another card or clip is chosen by one tap.
+scenario("화이트보드 손맛: with a card's menu open one tap on another chooses it; in 전체 a quick swipe on a card moves the board, a held card moves, a chosen card follows at once; the song room's clips likewise", async ({ open, fixtures }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createBoard(page, { room: "손맛 보드" });
+  for (const memo of ["하나", "둘"]) {
+    await click(page, "#add-note");
+    await writeMemo(page, memo);
+  }
+  const cards = () => page.eval(`[...document.querySelectorAll(".card[data-id]")].map((c) => { const r = c.getBoundingClientRect(); const it = window.__app.session.doc("board").item(c.dataset.id); return { id: c.dataset.id, x: r.left + r.width / 2, y: r.top + r.height / 2, bx: it.x, by: it.y, chosen: c.classList.contains("chosen") }; })`);
+  const card = async (id) => (await cards()).find((c) => c.id === id);
+  const swipe = async (x, y, dx, dy, hold = 0) => {
+    await page.front();
+    await page.touch("start", [[x, y]]);
+    if (hold) await pause(hold);
+    for (let i = 1; i <= 6; i++) {
+      await page.touch("move", [[x + (dx * i) / 6, y + (dy * i) / 6]]);
+      await pause(16);
+    }
+    await page.touch("end");
+    await frames(page);
+  };
+  let [a, b] = await cards();
+  await page.tap(a.x, a.y);
+  await page.waitFor(`${q(`.card[data-id="${a.id}"]`)}.classList.contains("chosen") && ${q("#card-menu")}`);
+  // Another card while the menu is open: one tap, and it is the chosen one.
+  await page.tap(b.x, b.y);
+  await page.waitFor(`${q(`.card[data-id="${b.id}"]`)}.classList.contains("chosen")`, 1500);
+  assert.ok(!(await card(a.id)).chosen, "only the one tapped is chosen");
+  // 전체: a quick swipe that starts on a card (not the chosen one) moves the board, not the card.
+  a = await card(a.id);
+  await swipe(a.x, a.y, 70, 50);
+  const a1 = await card(a.id);
+  assert.deepEqual([a1.bx, a1.by], [a.bx, a.by], "the card stays where it was on the board");
+  assert.ok(Math.abs(a1.x - a.x - 70) < 8 && Math.abs(a1.y - a.y - 50) < 8, `the board moved under the finger: ${JSON.stringify([a.x, a.y, a1.x, a1.y])}`);
+  // Held, it lifts and moves.
+  await swipe(a1.x, a1.y, 80, 0, 550);
+  const a2 = await card(a.id);
+  assert.ok(a2.bx - a1.bx > 50 && Math.abs(a2.by - a1.by) < 8, `a held card moves: ${JSON.stringify([a1.bx, a2.bx])}`);
+  // Chosen, it follows the finger at once.
+  if (!a2.chosen) {
+    await page.tap(a2.x, a2.y);
+    await page.waitFor(`${q(`.card[data-id="${a.id}"]`)}.classList.contains("chosen")`);
+  }
+  await swipe(a2.x, a2.y, 0, 90);
+  const a3 = await card(a.id);
+  assert.ok(a3.by - a2.by > 60, `a chosen card follows at once: ${JSON.stringify([a2.by, a3.by])}`);
+  // The song room: with one clip's menu open (the take just put in is chosen), one tap on another clip
+  // chooses it, and back. (On a tablet, where the menu is one line; on a phone it can cover the row next to
+  // the clip - see the plan's 1d note.)
+  const wide = await open({ width: 820, height: 1180 });
+  await createSongRoom(wide, { room: "손맛 노래" });
+  await importSound(wide, fixtures.doremi);
+  await importSound(wide, fixtures.doremi, 2);
+  const ids = await wide.eval(`[...document.querySelectorAll(".clip[data-id]")].map((c) => c.dataset.id)`);
+  const reach = (id) => wide.eval(`(() => { const el = document.querySelector('.clip[data-id="${id}"]'); const r = el.getBoundingClientRect();
+    for (let fy = 0.5; fy < 1; fy += 0.1) for (let fx = 0.2; fx < 0.9; fx += 0.1) { const x = r.left + r.width * fx, y = r.top + r.height * fy; if (el.contains(document.elementFromPoint(x, y))) return [x, y]; }
+    return null; })()`);
+  await wide.waitFor(q("#clip-menu"));
+  const chosenNow = await wide.eval(`document.querySelector(".clip.selected")?.dataset.id`);
+  const other = ids.find((i) => i !== chosenNow);
+  for (const id of [other, chosenNow]) {
+    const spot = await reach(id);
+    assert.ok(spot, "the clip can be reached: " + JSON.stringify(await wide.eval(`[...document.querySelectorAll(".clip[data-id], #clip-menu, #timeline")].map((e) => { const r = e.getBoundingClientRect(); return [e.id || e.dataset.id, e.className.baseVal ?? e.className, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })`)));
+    await wide.tap(spot[0], spot[1]);
+    await wide.waitFor(`${q(`.clip[data-id="${id}"]`)}.classList.contains("selected") && ${q("#clip-menu")}`, 1500);
+  }
+});
+
+// The owner, 12 December, from the phone: "녹음이나 뭐시기를 터치하면 맨 왼쪽에 뜨니?", "그게 어딜 가든 거기에 있으면
+// 안 되잖아", "아래에 … 나오는데 개 드러워" (a notice over the board's tools). On a phone the board's tools are a row
+// along the bottom; a card's menu stands by its card, and a notice stands above the tool rows, not over them.
+scenario("화이트보드 폰: a card's menu stands by its card (not at the far left), and a notice rises above the bottom tool rows", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  // The right-hand tools along the bottom (the owner docked them there: 막대 꾸미기).
+  await page.eval(`(() => { const s = window.__app.store.get("settings", {}); window.__app.store.set("settings", { ...s, boardRailAt: "bottom" }); return true; })()`);
+  await createBoard(page, { room: "폰 보드" });
+  await click(page, "#mode-song");
+  await page.eval(`(() => { const s = window.__app.session; const song = { dur: 4000, notes: [], peaks: "", blob: "nowhere-1", name: "없는 소리.wav" }; s.clock.atLeast(s.doc("board").maxN); s.commit("board", [{ t: "item", id: s.clock.next(), kind: "song", x: 120, y: 300, data: song, by: s.memberId, at: Date.now() }]); return true; })()`);
+  await page.waitFor(q(".card.song"), 8000);
+  await settled(page);
+  const card = await cardBox(page);
+  await page.tap(card.cx, card.cy);
+  await page.waitFor(q("#card-menu"));
+  // Put in by me and in none of my rooms: said at once to be missing, not "받는 중 0%" for a minute.
+  await page.waitFor(`${q("#card-menu #card-arrival")}?.textContent === "원본이 이 방에 없어요"`, 8000);
+  await frames(page);
+  const spot = await page.eval(`(() => { const m = document.getElementById("card-menu").getBoundingClientRect(); const c = document.querySelector(".card.song").getBoundingClientRect(); const room = document.getElementById("room-body").getBoundingClientRect();
+    return { left: m.left, right: m.right, top: m.top, bottom: m.bottom, cardLeft: c.left, cardRight: c.right, cardMid: (c.left + c.right) / 2, width: innerWidth, roomLeft: room.left }; })()`);
+  assert.ok(spot.left > 24 || spot.cardLeft < 40, `the menu is by its card, not pinned to the left end: ${JSON.stringify(spot)}`);
+  assert.ok(spot.right <= spot.width - 4 && spot.left >= 4, `and inside the screen: ${JSON.stringify(spot)}`);
+  assert.ok(Math.abs((spot.left + spot.right) / 2 - spot.cardMid) < 60 || spot.left < 12 || spot.right > spot.width - 12, `centred on its card unless the screen's edge stops it: ${JSON.stringify(spot)}`);
+  await page.shot(out("phone-card-menu.png"));
+  // ▶ on a card whose original is nowhere says so in a notice, above the tool rows.
+  await click(page, "#card-play");
+  await page.waitFor(q(".toast"), 9000);
+  await pause(400); // it rises into place first
+  const notice = await page.eval(`(() => { const t = document.querySelector(".toast").getBoundingClientRect(); return { bottom: t.bottom, top: t.top, bars: ["#board-tools", "#board-rail"].map((id) => { const e = document.querySelector(id); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(); return r.width ? { id, top: r.top, left: r.left, right: r.right } : null; }).filter(Boolean) }; })()`);
+  for (const b of notice.bars) assert.ok(notice.bottom <= b.top + 1, `the notice stands above ${b.id}: ${JSON.stringify(notice)}`);
+  await page.shot(out("phone-notice.png"));
 });

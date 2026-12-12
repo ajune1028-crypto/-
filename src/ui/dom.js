@@ -195,25 +195,49 @@ export function swallowPress(e) {
 const FRAME = ".room > .bar, .room-top, .toolbar, .board-rail, .ink-tools, .sel-tools, .scrim, .panel, .drawer, .home-top, .home-foot";
 
 /**
- * While a menu is open, a press on the content outside it (another card, another clip, the
- * empty board) only puts the menu away: that press, its lift and its click never reach what
- * lies underneath, so nothing there is chosen or pressed. inside(target): what still counts
- * as the menu's own (the menu, what it belongs to); the frame always does. A second finger
- * (a pinch) passes. Returns stop().
+ * While a menu is open, a press on the content outside it (the empty board, the empty rows) only
+ * puts the menu away: that press, its lift and its click never reach what lies underneath, so
+ * nothing there is chosen or pressed. inside(target): what still counts as the menu's own (the
+ * menu, what it belongs to); the frame always does. through(target): what the press goes on to
+ * after the menu is put away - another card or clip is chosen by that one tap (the owner, 12
+ * December: "바로 다른 거 터치가 안 되고 한 번 더 터치해야 되거든. 그거 없애 주고"). A second
+ * finger (a pinch) passes. Returns stop().
  */
-export function closeOnOutside(inside, close, menu = null) {
+export function closeOnOutside(inside, close, menu = null, through = null) {
   const down = (e) => {
     // A menu whose screen has gone (another room, home) keeps no hold on the page.
     if (menu && !menu.isConnected) return void stop();
     if (e.pointerType === "touch" && !e.isPrimary) return;
     if (inside(e.target) || e.target.closest?.(FRAME)) return;
     stop();
-    swallowPress(e);
+    if (!through?.(e.target)) swallowPress(e);
     close();
   };
   window.addEventListener("pointerdown", down, true);
   const stop = () => window.removeEventListener("pointerdown", down, true);
   return stop;
+}
+
+/**
+ * Where a menu w×h at `left` goes by what it belongs to: above it, or below it where that covers less of
+ * the things around (본질 5, 가리지 않는다; the owner, 12 December: another clip or card is chosen by one
+ * tap, so it must not lie under the menu). above and below are tops in the area's coordinates; area and
+ * others are client rects. A spot that does not fit is not taken over one that does.
+ */
+export function menuTop({ above, below, left, w, h, area, others }) {
+  const fit = (t) => Math.max(4, Math.min(t, area.height - h - 4));
+  if (above < 4) return fit(below);
+  if (below + h > area.height - 4) return fit(above);
+  const covers = (t) => {
+    let sum = 0;
+    for (const r of others) {
+      const x = Math.min(r.right - area.left, left + w) - Math.max(r.left - area.left, left);
+      const y = Math.min(r.bottom - area.top, t + h) - Math.max(r.top - area.top, t);
+      if (x > 0 && y > 0) sum += x * y;
+    }
+    return sum;
+  };
+  return covers(below) < covers(above) ? below : above;
 }
 
 export function mount(root, ...nodes) {
@@ -541,5 +565,24 @@ export function toast(root, text, ms = 2600, action = null) {
     ? h("div", { class: "toast with-act", role: "status" }, h("span", { text }), h("button", { class: "toast-act", type: "button", text: action.label, onpointerdown: (e) => e.preventDefault(), onclick: () => { el.remove(); action.run(); } }))
     : h("div", { class: "toast", role: "status", text });
   root.append(el);
+  // Above the bars and tool rows lying along the bottom, never over them (the owner, 12 December: a notice
+  // came up over the whiteboard's tools, "아래에 … 나오는데 개 드러워").
+  const lift = clearOfBottom(root);
+  if (lift > 0) el.style.bottom = `${Math.ceil(lift) + 10}px`;
   toastTimer = setTimeout(() => el.remove(), action ? Math.max(ms, 6000) : ms);
+}
+
+/** How far up from the room's bottom the bars and tool rows along it reach (0 when there are none). */
+function clearOfBottom(root) {
+  const area = root.getBoundingClientRect();
+  if (area.height < 40) return 0;
+  let top = area.bottom;
+  for (const bar of root.querySelectorAll(".toolbar, .board-rail, .sel-tools, .anim-dock, .song-tools, .ink-tools-row")) {
+    if (bar.hidden || bar.closest("[hidden]")) continue;
+    const r = bar.getBoundingClientRect();
+    // Only what lies along the lower part and is wide: a column of tools down a side is not in its way.
+    if (r.width < area.width * 0.3 || r.height < 8 || r.top < area.top + area.height * 0.5 || r.top >= area.bottom) continue;
+    top = Math.min(top, r.top);
+  }
+  return area.bottom - top;
 }

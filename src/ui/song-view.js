@@ -88,8 +88,8 @@ export function waveSvg(bars, cls = "") {
   return svg;
 }
 
-/** What a recording whose original is in no room says, with the piano off. */
-export const NO_ORIGINAL = "원본이 이 방에 없어요 · 같은 파일을 '소리 넣기'로 넣으면 들려요";
+/** What ▶ says of a recording whose original is in no room, with the piano off (the line on the card is shorter). */
+export const NO_ORIGINAL = "원본이 이 방에 없어요 · 같은 파일을 '소리 넣기'로 다시 넣어 주세요";
 
 /** A bar every this many px. */
 export const BAR_PX = 4.5;
@@ -102,7 +102,7 @@ export const BAR_PX = 4.5;
 export function arrivalLine(a, piano = true) {
   if (!a) return "";
   // Without the piano nothing stands in for it: what would make it heard is said instead.
-  if (a.none) return piano ? "피아노로 들려요 · 원본이 이 방에 없어요" : NO_ORIGINAL;
+  if (a.none) return piano ? "피아노로 들려요 · 원본이 이 방에 없어요" : "원본이 이 방에 없어요";
   const pct = Math.round(a.p * 100);
   if (a.stalled) return `원본이 ${pct}%에서 멈췄어요` + (a.mine ? " · 같은 파일을 다시 넣으면 이어져요" : "");
   return `원본 받는 중 ${pct}%`;

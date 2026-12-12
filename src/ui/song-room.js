@@ -10,7 +10,7 @@
 // and seen; the speed button plays 0.5x to 3x; the tone button switches the
 // piano between 밝게 and 어둡게. Those three are this device's own choice.
 
-import { h, icon, iconButton, segmented, toggle, openSheet, toast, closeOnOutside, mount } from "./dom.js";
+import { h, icon, iconButton, segmented, toggle, openSheet, toast, closeOnOutside, mount, menuTop } from "./dom.js";
 import { pianoChoice } from "./piano-choice.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { Timeline, timeText } from "./song-view.js";
@@ -1477,13 +1477,13 @@ export function mountSongRoom(body, app, session, frame) {
       menu = h("div", { class: "clip-menu" + (docked ? " side" : ""), id: "clip-menu", role: "toolbar", "aria-label": "클립 메뉴" });
       (docked ? side : body).append(menu);
       watchTiles(menu);
-      // A tap anywhere else only puts the menu away; the chosen clip, the time bar (to place
-      // the playhead for 분할) and the tool bars still work. At the side it covers nothing, so a
-      // tap elsewhere does what it does (another clip is chosen at once).
+      // A tap on the empty rows only puts the menu away; one on another clip chooses it at once (as
+      // at the side); the chosen clip, the time bar (to place the playhead for 분할) and the tool
+      // bars still work.
       if (!docked) {
         menu.stopGuard = closeOnOutside(
           (t) => menu?.contains(t) || !!document.querySelector(`.clip[data-id="${selected}"]`)?.contains(t) || !!t.closest?.("#ruler"),
-          () => select(null), menu);
+          () => select(null), menu, (t) => !!t.closest?.(".clip[data-id]"));
       }
     }
     // Only what can be done now is there: no greyed words (본질 5, "가리지 않는다"). At the side (옆 패널)
@@ -1533,10 +1533,9 @@ export function mountSongRoom(body, app, session, frame) {
     const hgt = menu.offsetHeight;
     let left = box.left - area.left + box.width / 2 - w / 2;
     left = Math.max(6, Math.min(area.width - w - 6, left));
-    let top = box.top - area.top - hgt - 6;
-    if (top < 4) top = box.bottom - area.top + 6;
+    const others = [...document.querySelectorAll(".clip[data-id]")].filter((c) => c.dataset.id !== clip.id).map((c) => c.getBoundingClientRect());
     menu.style.left = left + "px";
-    menu.style.top = Math.max(4, Math.min(top, area.height - hgt - 4)) + "px";
+    menu.style.top = menuTop({ above: box.top - area.top - hgt - 6, below: box.bottom - area.top + 6, left, w, h: hgt, area, others }) + "px";
   }
 
   /** The clip's tiles in the order kept, without the ones put away; while editing, what can be changed. */

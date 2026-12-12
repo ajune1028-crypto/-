@@ -722,10 +722,17 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
   bottom: 5.4rem;
   z-index: 20;
   flex: none;
-  max-width: 19rem;
-  padding: 0.55rem 0.95rem;
-  border-radius: 999px;
-  font-size: 0.8rem;
+  max-width: min(17rem, calc(100vw - 2rem));
+  padding: 0.45rem 0.8rem;
+  border-radius: 1rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  text-align: center;
+  /* Glass like the rest, not an inverse pill (the owner, 12 December: "개 드러워"). */
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
   transform: translateX(-50%);
   animation: rise 0.22s var(--ease);
   /* A notice never stands in the way of a tap. */
@@ -1419,10 +1426,18 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .menu-swatch { display: inline-block; width: 0.8rem; height: 0.8rem; margin-right: 0.25rem; border-radius: 50%; vertical-align: -0.05rem; box-shadow: 0 0 0 1px var(--line); }
 .lasso-chip .lasso-more { min-width: 2.2rem; padding: 0 0.4rem; font-size: 1.1rem; }
 .card.chosen { box-shadow: var(--gloss-edge), 0 0 0 2px var(--ink), 0 6px 18px rgb(30 50 100 / 0.2); }
+/* Held long enough to move (a quick swipe moves the board instead): it rises off the board. */
+.card.lifted { z-index: 6; cursor: grabbing; box-shadow: var(--gloss-edge), 0 0 0 2px color-mix(in oklab, var(--c, var(--accent)) 70%, white), 0 16px 34px rgb(20 40 90 / 0.32); transition: none; }
 .card.link-from { box-shadow: 0 0 0 3px var(--accent), 0 6px 18px rgb(30 50 100 / 0.2); }
-/* Playing: the card's own colour, a little lighter (the owner, 12 December: "약간 내색인데… 재생될때, 약간
-   차이를"). --play is that lighter colour; versions B (a neighbouring hue) and C (deeper) were shown too. */
-.card { --play: color-mix(in oklab, var(--c, var(--accent)) 62%, white); }
+/* Playing: the card's own colour, its neighbour on the colour wheel (the owner, 12 December: "약간 내색인데…
+   재생될때, 약간 차이를", then "B색이거" on the sample shown: lighter / neighbouring hue / deeper - the neighbouring
+   hue). It is the hue turned 28 degrees in HSL, fully saturated and not darker than half light: the sample's ring
+   is that (a blue card gives (0,0,255)); the same turn in OKLCH gave a dull indigo and the owner saw it differ
+   ("원본이랑 다른데"). A view that cannot turn a hue keeps the lighter one. */
+.card, .clip { --play: color-mix(in oklab, var(--c, var(--accent)) 62%, white); }
+@supports (color: hsl(from red calc(h + 28) s l)) {
+  .card, .clip { --play: hsl(from var(--c, var(--accent)) calc(h + 28) calc(s + 11) max(l, 50)); }
+}
 .card.playing { box-shadow: var(--gloss-edge), 0 0 0 3px var(--play), 0 0 26px color-mix(in srgb, var(--play) 55%, transparent); }
 .card-text { white-space: pre-wrap; font-size: 0.85rem; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 .card-head { display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 800; }
@@ -1468,7 +1483,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .board-status { position: absolute; left: 50%; top: 0.9rem; z-index: 4; transform: translateX(-50%); padding: 0.35rem 0.9rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--paper); font-size: 0.75rem; white-space: nowrap; }
 .card.muted { opacity: 0.55; }
 /* What sounds: a glow, and on the board a line running through the notes. */
-.clip.playing { box-shadow: 0 0 0 2px var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 45%, transparent); }
+.clip.playing { box-shadow: 0 0 0 2px var(--play), 0 0 18px color-mix(in srgb, var(--play) 45%, transparent); }
 .card-line { position: absolute; top: -0.25rem; bottom: -0.25rem; z-index: 1; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--paper) 70%, transparent), 0 0 10px var(--play, var(--accent)); pointer-events: none; }
 /* The card's recording: round bars, all of it light and the part already heard full (--played while it plays). */
 .card-wave-box { position: relative; height: 3.4rem; margin-top: 0.35rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--c) 8%, transparent); }
