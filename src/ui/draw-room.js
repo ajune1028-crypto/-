@@ -156,6 +156,7 @@ export function mountDrawRoom(body, app, session, frame) {
       entry.el.remove();
       hosts.delete(id);
     }
+    const order = [];
     for (const layer of list) {
       const { el, ink } = layerHost(layer);
       el.style.opacity = String(layer.opacity);
@@ -171,11 +172,17 @@ export function mountDrawRoom(body, app, session, frame) {
         if (was !== undefined) requestAnimationFrame(() => entry.ink.render());
       }
       el.classList.toggle("active", layer.id === active);
-      page.append(el); // in order, bottom first
+      order.push(el);
       const tool = layer.id === active && layer.visible && !readOnly() ? pen.tool : null;
       if (ink.tool !== tool) ink.setTool(tool);
       ink.setStyle({ color: pen.color, width: pen.width, brush: pen.brush, size: pen.size || null });
     }
+    // In order, bottom first. Only when the order is not so already: moving a layer's element takes the
+    // pen off its canvas (the browser ends a pointer's hold on an element that moves), so a line being
+    // drawn ended wherever the size or colour was changed or a stroke landed (the owner, 12 December:
+    // "그리다가 크기를 바꾸면 거기서 브러쉬를 멈추고 아무것도 안 되고").
+    const now = [...page.children].filter((c) => c.classList?.contains("draw-layer"));
+    if (now.length !== order.length || now.some((el, i) => el !== order[i])) for (const el of order) page.append(el);
     drawInkTools(inkTools, { pen, setTool, store: app.store, lasso: true, fixedInk: true, units: () => hosts.get(active)?.ink.unitsPerPx() || 1,
       restyle: () => { for (const { ink } of hosts.values()) ink.setStyle({ color: pen.color, width: pen.width, brush: pen.brush, size: pen.size || null }); },
       pieces: "creative-draw", drop: (x, y) => dropTarget(x, y) });

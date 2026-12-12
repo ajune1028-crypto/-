@@ -10523,7 +10523,19 @@ scenario("몸짓: 설정 → 몸짓 lists what fingers do, by place; a drawing r
 // The owner (27 November): "브러쉬 긋고 있는 것도 실시간으로 그 부분에서 올리거나 크기를 낮춘 대로 반영이 되게끔".
 // A pen draws while a finger moves the size bar: what was drawn keeps its size, the line goes on from
 // that very point in the new size, and one undo takes the whole line back.
-scenario("그리던 중 크기를 바꾸면: a finger on the size bar while the pen draws changes the line from that point on (the part drawn before keeps its size), one undo takes it all", async ({ open }) => {
+// How thick the ink is at each x along a level line on a canvas: the rows (in screen px) whose ink is
+// at least half there, within ±reach of y. `canvas` is a selector run in the page.
+function thicknessAlong(page, canvas, xs, y, reach = 40) {
+  return page.eval(`(() => { const c = ${canvas}; const r = c.getBoundingClientRect(); const k = c.width / r.width; const g = c.getContext("2d");
+    return ${JSON.stringify(xs)}.map((x) => { const px = Math.round((x - r.left) * k); const top = Math.max(0, Math.round((${y} - ${reach} - r.top) * k)); const h = Math.round(${reach * 2} * k);
+      const d = g.getImageData(px, top, 1, h).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 127) n++; return n / k; }); })()`);
+}
+
+// The owner, 12 December: "브러쉬를 줄이면 크기가 엄청 끊기게 돼, 부드럽지가 않아… 이유를 좀 찾아봐",
+// "그리다가 크기를 바꾸면 거기서 브러쉬를 멈추고 아무것도 안 되고". A size changed mid-line made a new
+// stroke from that point (a round end, a start of its own; a dragged slider one every few px): steps and
+// bulges. Now it stays one line that eases to the new size where it was changed.
+scenario("그리던 중 크기를 바꾸면: a finger on the size bar while the pen draws makes the line wider from that point on, easing there: one line, never a gap, step or bulge, one undo takes it", async ({ open }) => {
   const a = await open({ width: 420, height: 860 });
   await click(a, "#add-creative");
   await click(a, '[data-kind="creative-draw"]');
@@ -10537,28 +10549,85 @@ scenario("그리던 중 크기를 바꾸면: a finger on the size bar while the 
   const rail = await a.eval(`(() => { const r = document.getElementById("size-rail").getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top, h: r.height }; })()`);
   const strokes = `window.__app.session.doc("k:L" + window.__app.session.doc("draw").layers()[0].id).strokes()`;
   const y = box.y + box.h * 0.35;
+  const x0 = box.x + box.w * 0.28;
+  const x1 = box.x + box.w * 0.72;
   await a.front();
-  await a.stylus("down", box.x + box.w * 0.3, y);
-  for (let i = 1; i <= 8; i++) {
-    await a.stylus("move", box.x + box.w * (0.3 + 0.02 * i), y);
+  await a.stylus("down", x0, y);
+  for (let i = 1; i <= 10; i++) {
+    await a.stylus("move", x0 + (x1 - x0) * (i / 24), y);
     await pause(16);
   }
   // A finger on the size bar, near its top (large), while the pen is still down.
   await a.touch("start", [[rail.x, rail.top + rail.h * 0.15]]);
   await a.touch("end");
-  await a.waitFor(`${strokes}.length === 1`, 2000);
-  for (let i = 1; i <= 8; i++) {
-    await a.stylus("move", box.x + box.w * (0.46 + 0.02 * i), y);
+  await pause(60);
+  assert.equal(await a.eval(`${strokes}.length`), 0, "the line is still being drawn: nothing cut off and kept");
+  for (let i = 11; i <= 24; i++) {
+    await a.stylus("move", x0 + (x1 - x0) * (i / 24), y);
     await pause(16);
   }
-  await a.stylus("up", box.x + box.w * 0.62, y);
-  await a.waitFor(`${strokes}.length === 2`, 2000);
-  const [first, second] = await a.eval(`${strokes}.map((s) => ({ z: s.z || 0, w: s.w, start: s.pts.slice(0, 2), end: s.pts.slice(-3, -1) }))`);
-  assert.ok(second.z > first.z, "the part after the change is larger: " + JSON.stringify([first, second]));
-  assert.ok(Math.hypot(second.start[0] - first.end[0], second.start[1] - first.end[1]) < 2, "it goes on from that very point: " + JSON.stringify([first.end, second.start]));
+  await a.stylus("up", x1, y);
+  await a.waitFor(`${strokes}.length === 1`, 2000);
+  const s = await a.eval(`(() => { const s = ${strokes}[0]; return { z: s.z || 0, w: s.w, zs: s.zs || null, n: s.pts.length / 3 }; })()`);
+  assert.ok(s.zs?.length === 2 && s.zs[1] > s.z, "one line that knows where it grew: " + JSON.stringify(s));
+  // On the page: thin, then easing, then wide; ink in every column; never wider then narrower.
+  await pause(200);
+  const layer = `document.querySelector('.draw-layer[data-layer="' + window.__app.session.doc("draw").layers()[0].id + '"] canvas')`;
+  const xs = [];
+  for (let x = x0 + 8; x <= x1 - 8; x += 3) xs.push(Math.round(x));
+  const t = await thicknessAlong(a, layer, xs, y);
+  assert.ok(t.every((v) => v > 0.5), "no gap along the line: " + JSON.stringify(t.map((v) => +v.toFixed(1))));
+  const head = t.slice(0, 5);
+  const tail = t.slice(-5);
+  assert.ok(Math.max(...tail) > Math.min(...head) * 1.8, "wider after: " + JSON.stringify([head, tail]));
+  for (let i = 1; i < t.length; i++) assert.ok(t[i] >= t[i - 1] - 1.2, `never narrower again on the way (no step down or bulge) at ${xs[i]}: ` + JSON.stringify(t.map((v) => +v.toFixed(1))));
+  const most = Math.max(...t);
+  assert.ok(most <= Math.max(...tail) + 1.2, "no bulge wider than where it ends up: " + JSON.stringify(t.map((v) => +v.toFixed(1))));
   // One undo takes the whole line back.
   await click(a, "#draw-undo");
   await a.waitFor(`${strokes}.length === 0`, 2000);
+});
+
+// The same on the whiteboard (the owner: "화이트보드 모드에서 그 버그 많이 발생하는 것 같아요"): the line
+// goes on being drawn after the size changes (it never stops), and is one line that eases.
+scenario("화이트보드 그리던 중 크기를 바꾸면: the pen's line keeps showing as it goes after the size bar is touched, and ends as one line easing to the new size", async ({ open }) => {
+  const a = await open({ width: 820, height: 1180 });
+  await createBoard(a);
+  await click(a, "#board-pen");
+  const lines = `window.__app.session.doc("k:board").strokes()`;
+  const rail = await a.eval(`(() => { const r = document.querySelector("#board-ink-tools .size-rail").getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top, h: r.height }; })()`);
+  const inked = (x, y) => a.eval(`(() => { const c = document.querySelector("#board canvas.ink"); const r = c.getBoundingClientRect(); const k = c.width / r.width; const d = c.getContext("2d").getImageData(Math.round((${x} - r.left) * k) - 3, Math.round((${y} - r.top) * k) - 3, 6, 6).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true; return false; })()`);
+  const y = 600;
+  const x0 = 300;
+  const x1 = 540;
+  await a.front();
+  await a.stylus("down", x0, y);
+  for (let i = 1; i <= 10; i++) {
+    await a.stylus("move", x0 + (x1 - x0) * (i / 24), y);
+    await pause(16);
+  }
+  await a.touch("start", [[rail.x, rail.top + rail.h * 0.15]]);
+  await a.touch("end");
+  for (let i = 11; i <= 22; i++) {
+    await a.stylus("move", x0 + (x1 - x0) * (i / 24), y);
+    await pause(16);
+  }
+  await pause(40);
+  // Before the pen lifts: the line is there where the pen went after the change.
+  const xNow = x0 + (x1 - x0) * (20 / 24);
+  assert.ok(await inked(xNow, y), "the line keeps being drawn after the size changed");
+  assert.equal(await a.eval(`${lines}.length`), 0, "nothing cut off while drawing");
+  await a.stylus("move", x1, y);
+  await a.stylus("up", x1, y);
+  await a.waitFor(`${lines}.length === 1`, 2000);
+  const s = await a.eval(`(() => { const s = ${lines}[0]; return { z: s.z || 0, zs: s.zs || null }; })()`);
+  assert.ok(s.zs?.length === 2 && s.zs[1] > s.z, "one line that knows where it grew: " + JSON.stringify(s));
+  await pause(300);
+  const xs = [];
+  for (let x = x0 + 8; x <= x1 - 8; x += 3) xs.push(x);
+  const t = await thicknessAlong(a, `document.querySelector("#board canvas.ink")`, xs, y);
+  assert.ok(t.every((v) => v > 0.5), "no gap along the line: " + JSON.stringify(t.map((v) => +v.toFixed(1))));
+  for (let i = 1; i < t.length; i++) assert.ok(t[i] >= t[i - 1] - 1.2, `never narrower again on the way at ${xs[i]}: ` + JSON.stringify(t.map((v) => +v.toFixed(1))));
 });
 
 
@@ -12106,4 +12175,53 @@ scenario("펜슬로 끊김 없이: a pen line in the middle of the board reads n
   assert.ok(last.n >= 10, "the pen's line, whole: " + JSON.stringify(last));
   await pause(300);
   assert.equal(await page.eval(lines), before + 2, "the palm drew nothing");
+});
+
+// The owner, 12 December: "펜을 어디 갔다가 잠시 왔다가… 펜 사용했다가 안 사용했다가 이러면 펜을 인식을 안 해",
+// "우리 앱에서만 펜슬 인식이 안 된다". A hand resting on the glass touches it in two places: that was
+// "two fingers, a zoom", and while it lasted the pen's line never began (on the whiteboard until the
+// next fresh touch). The pen always draws; a resting hand is no gesture under it.
+scenario("펜슬이 늘 잡힌다: with a hand resting on the glass in two places the pen still draws, on the whiteboard, in 그림 방 and in 애니메이션 방, and the page does not move under it", async ({ open }) => {
+  const rooms = [
+    { kind: "creative-board", page: "#board", count: `window.__app.session.doc("k:board").strokes().length` },
+    { kind: "creative-draw", page: "#draw-page", count: `window.__app.session.doc("k:L" + window.__app.session.doc("draw").layers()[0].id).strokes().length` },
+    { kind: "creative-anim", page: "#anim-page", count: `window.__app.session.doc("anim").frames().reduce((n, f) => n + window.__app.session.doc("k:F" + f.id).strokes().length, 0)` },
+  ];
+  for (const room of rooms) {
+    const a = await open({ width: 820, height: 1180 });
+    await click(a, "#add-creative");
+    await click(a, `[data-kind="${room.kind}"]`);
+    await fill(a, "#room-name", "손바닥");
+    await fill(a, "#my-name", "가람");
+    await click(a, "#create-room");
+    await a.waitFor(`location.hash.startsWith("#r-") && ${q("#invite-done")}`);
+    await click(a, "#invite-done");
+    await a.waitFor(q(room.page));
+    if (room.kind === "creative-board") await click(a, "#board-pen");
+    await pause(300);
+    const box = await a.eval(`(() => { const r = document.querySelector(${JSON.stringify(room.page)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+    const view = `(() => { const e = document.querySelector(".board-content") || document.querySelector(".page-stage > *") || document.querySelector(${JSON.stringify(room.page)}); return e ? getComputedStyle(e).transform + "|" + e.style.transform : ""; })()`;
+    const was = await a.eval(view);
+    // The hand rests low on the page, in two places, and stays.
+    const hx = box.x + box.w * 0.62;
+    const hy = box.y + box.h * 0.78;
+    await a.touch("start", [[hx, hy], [hx + 40, hy + 50]]);
+    await pause(200);
+    // The pen draws a line higher up, twice.
+    for (const at of [0.3, 0.4]) {
+      const y = box.y + box.h * at;
+      await a.front();
+      await a.stylus("down", box.x + box.w * 0.3, y);
+      for (let i = 1; i <= 12; i++) {
+        await a.stylus("move", box.x + box.w * (0.3 + i * 0.02), y);
+        await pause(16);
+      }
+      await a.stylus("up", box.x + box.w * 0.54, y);
+      await pause(120);
+    }
+    await a.touch("end");
+    await a.waitFor(`${room.count} === 2`, 2500).catch(() => {});
+    assert.equal(await a.eval(room.count), 2, `${room.kind}: both pen lines drawn while the hand rested`);
+    assert.equal(await a.eval(view), was, `${room.kind}: the page did not move under the hand`);
+  }
 });

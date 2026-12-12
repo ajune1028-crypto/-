@@ -413,3 +413,47 @@ test("a line smoothed as it was drawn is kept as such (m: 1) and stays so moved,
   doc.apply(bad);
   assert.ok(!doc.get("99@z"), "m other than 1 is set aside");
 });
+
+test("a line whose size changed keeps where it did (zs) through thinning, and its box reaches its widest part", () => {
+  const clock = new Clock("a");
+  const ink = new InkDoc();
+  const pts = [];
+  for (let i = 0; i <= 50; i++) pts.push(i * 4, 0, 50);
+  // A size changed at point 25 (to 12 px) and again at 40 (to 3 px); the line began at 4 px.
+  const { ops } = strokeOps(clock, ink, { pts, color: "black", width: 2, size: 4, zs: [25, 120, 40, 30], by: "a" });
+  const op = ops[0];
+  assert.deepEqual(op.zs.filter((_, i) => i % 2), [120, 30], "the sizes it changed to");
+  const at = (n) => op.pts.findIndex((v, i) => i % 3 === 0 && v === n * 4) / 3;
+  assert.deepEqual(op.zs.filter((_, i) => i % 2 === 0), [at(25), at(40)], "at the very points, after thinning");
+  ink.apply(op);
+  const s = ink.strokes()[0];
+  assert.deepEqual(s.pts.zs, op.zs, "the drawing reads the stops from the points it paints");
+  const box = strokeBox(s);
+  const plain = strokeBox({ ...s, zs: undefined });
+  assert.ok(box[3] - box[1] > plain[3] - plain[1], "the box reaches the 12 px part: " + JSON.stringify([box, plain]));
+  // Thinning more (a very long line) still keeps them, in order.
+  const thin = thinPoints(Object.defineProperty(pts.slice(), "zs", { value: [25, 120, 40, 30] }), 30);
+  assert.equal(thin.zs.length, 4);
+  assert.ok(thin.zs[0] < thin.zs[2] && thin.zs[2] < thin.length / 3, JSON.stringify(thin.zs));
+});
+
+test("moving, recolouring, carrying and landing a line keep where its size changed", () => {
+  const clock = new Clock("a");
+  const ink = new InkDoc();
+  const pts = [];
+  for (let i = 0; i <= 20; i++) pts.push(i * 6, 0, 50);
+  const { ops } = strokeOps(clock, ink, { pts, color: "black", width: 2, size: 4, zs: [10, 120], by: "a" });
+  ink.apply(ops[0]);
+  const id = ops[0].id;
+  for (const op of moveStrokesOps(clock, ink, [id], 10, 10, "a").ops) ink.apply(op);
+  let s = ink.strokes().find((x) => x.pts[0] === 10);
+  assert.deepEqual(s?.zs, ops[0].zs, "moved: " + JSON.stringify(s));
+  for (const op of recolorStrokesOps(clock, ink, [s.id], "red", "a").ops) ink.apply(op);
+  s = ink.strokes().find((x) => x.c === "red");
+  assert.deepEqual(s?.zs, ops[0].zs, "recoloured");
+  const carried = carryStrokes(ink, [s.id], 1);
+  assert.deepEqual(carried[0].zs, ops[0].zs, "carried");
+  const there = new InkDoc();
+  for (const op of landStrokesOps(clock, there, carried, 1, 60, 60, "b").ops) there.apply(op);
+  assert.deepEqual(there.strokes()[0]?.zs, ops[0].zs, "carried to another room");
+});

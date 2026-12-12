@@ -21,12 +21,18 @@
 // 11 December: "애플 펜슬로… 자꾸 끊겨", "펜으로 그리면 더 그럼"). Pen moves keep it fresh; it lapses
 // by itself should the pen's lift never come.
 let penAt = 0;
+let penSeen = -Infinity;
 const PEN_LAPSE_MS = 2500;
 export function notePen(down) {
   penAt = down ? performance.now() : 0;
+  penSeen = performance.now();
 }
 export function penDrawing() {
   return penAt > 0 && performance.now() - penAt < PEN_LAPSE_MS;
+}
+/** The pen was on or near the glass within the last `ms`: a hand on it now is likelier resting than gesturing. */
+export function penRecently(ms = 1500) {
+  return performance.now() - penSeen < ms;
 }
 
 export function watchFingerTaps(el, { two = null, three = null, four = null, slop = 14, within = 360, together = 160 } = {}) {
@@ -109,6 +115,14 @@ export function watchFingers(el, onPinch = () => {}) {
   const down = new Set();
   let pinching = false;
   const press = (e) => {
+    // The pen always draws: the touches down as it comes are a hand resting on the glass, no zoom (the
+    // owner, 12 December: "펜을 잠시 왔다가… 펜을 인식을 안 해": a palm in two places was "two fingers",
+    // and the pen's line never began until the next fresh touch).
+    if (e.pointerType === "pen") {
+      down.clear();
+      pinching = false;
+      return;
+    }
     if (e.pointerType !== "touch") {
       if (!down.size) pinching = false;
       return;

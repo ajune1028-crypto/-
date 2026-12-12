@@ -446,3 +446,51 @@ test("a smoothed line being drawn: the marks settled from its settled points sta
     assert.ok(seen > frames.length * frames.at(-1).shown.length * 0.3, brush + ": most of the line settles as it goes on: " + seen);
   }
 });
+
+// The owner, 12 December: "브러쉬를 줄이면 크기가 엄청 끊기게 돼, 부드럽지가 않아… 이유를 좀 찾아봐".
+// A size changed while a line is drawn was a new stroke from that point (round end, a start of its
+// own): steps and bulges. Now one line holds where its size changed, and its width eases there.
+test("a size changed along a line eases the width from the old to the new over a short way", () => {
+  const pts = [];
+  for (let i = 0; i <= 40; i++) pts.push(i * 10, 0, 50);
+  const plain = strokePoints(pts, { streamline: 0 });
+  assert.ok(plain.every((p) => (p.k ?? 1) === 1), "no stops: every point keeps the line's size");
+  const eased = strokePoints(pts, { streamline: 0, stops: [[20, 2]], ramp: 60 });
+  const ks = eased.map((p) => p.k ?? 1);
+  const before = eased.filter((p) => p.run < 185).map((p) => p.k ?? 1);
+  const after = eased.filter((p) => p.run > 270).map((p) => p.k ?? 1);
+  assert.ok(before.every((k) => k === 1), "before the change: the size it began with " + JSON.stringify(before));
+  assert.ok(after.every((k) => Math.abs(k - 2) < 1e-9), "after the way: the new size " + JSON.stringify(after));
+  for (let i = 1; i < ks.length; i++) assert.ok(ks[i] >= ks[i - 1] - 1e-9 && ks[i] - ks[i - 1] <= 0.4, "it grows step by step, never jumps: " + JSON.stringify(ks));
+});
+
+test("the outline of a line made smaller along the way narrows smoothly: no bulge where it changed", () => {
+  const pts = [];
+  for (let i = 0; i <= 60; i++) pts.push(i * 8, 0, 50);
+  const points = strokePoints(pts, { streamline: 0, stops: [[30, 0.4]], ramp: 80 });
+  const ring = outline(points, { size: 40, thinning: 0 });
+  // Half the width at each x along the top edge of the ring.
+  const half = new Map();
+  for (let i = 0; i < ring.length; i += 2) {
+    const x = Math.round(ring[i] / 8) * 8;
+    if (x <= 8 || x >= 472) continue;
+    half.set(x, Math.max(half.get(x) || 0, Math.abs(ring[i + 1])));
+  }
+  const xs = [...half.keys()].sort((a, b) => a - b);
+  const w = xs.map((x) => half.get(x));
+  assert.ok(Math.abs(w[0] - 20) < 1.5, "it begins at its size: " + w[0]);
+  assert.ok(Math.abs(w.at(-1) - 8) < 1.5, "it ends at the smaller size: " + w.at(-1));
+  for (let i = 1; i < w.length; i++) assert.ok(w[i] <= w[i - 1] + 0.5, "never wider again on the way down (no bulge): " + JSON.stringify(xs.map((x, j) => [x, +w[j].toFixed(1)])));
+});
+
+test("marks along a line whose size changed take that size, and their spacing with it", () => {
+  const pts = [];
+  for (let i = 0; i <= 60; i++) pts.push(i * 10, 0, 50);
+  const points = strokePoints(pts, { streamline: 0, stops: [[30, 2]], ramp: 40 });
+  const marks = dabs(points, { step: 10 });
+  const early = marks.filter((m) => m.x < 280);
+  const late = marks.filter((m) => m.x > 360);
+  assert.ok(early.every((m) => (m.k ?? 1) === 1) && late.every((m) => Math.abs(m.k - 2) < 1e-9), "each mark knows its size");
+  const gap = (list) => (list.at(-1).x - list[0].x) / (list.length - 1);
+  assert.ok(Math.abs(gap(early) - 10) < 0.5 && Math.abs(gap(late) - 20) < 1, "twice the size, twice the spacing: " + [gap(early), gap(late)]);
+});

@@ -58,6 +58,12 @@ export function pageStage(body, { id, width, height, onPinch = () => {}, avoid =
   const touches = new Map();
   stage.addEventListener("pointerdown", (e) => {
     // (While the pen draws, a touch is the hand resting beside it: no pinch.)
+    // The pen always draws: fingers down as it comes are a hand resting, no pinch (their lifts are let be).
+    if (e.pointerType === "pen") {
+      touches.clear();
+      pinch = null;
+      return;
+    }
     if (e.pointerType !== "touch" || penDrawing()) return;
     touches.set(e.pointerId, [e.clientX, e.clientY]);
     if (touches.size === 2) {

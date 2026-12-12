@@ -14,9 +14,9 @@
 import { h, icon, iconButton, closeOnOutside, mount, flashHint } from "./dom.js";
 import { getSettings, setSetting } from "../identity.js";
 import { placePieces, railParts, railBand, RAIL_TOP, RAIL_FOOT } from "./ink-pieces.js";
-import { INK_COLORS, thinPoints, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
+import { INK_COLORS, thinPoints, withStops, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
 import { smudgeMask, smudgeDabs, premultiply, unpremultiply } from "../core/smudge.js";
-import { notePen } from "./fingers.js";
+import { notePen, penRecently } from "./fingers.js";
 import { closeLoop, insideLoop as loopHas } from "../core/board.js";
 import { cardStamp, cardState, QUAD } from "./ink-gpu.js";
 import { brushLook, strokePoints, outline, dabs, settledMarks, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
@@ -271,6 +271,24 @@ function stillBegins(strokes, ids) {
 }
 
 /** Where a dab brush's marks go along its points, and the seed its marks' unevenness comes from. */
+/**
+ * A line's size stops (its points' zs: [point, size × 10, …]; core/ink.js withStops) as strokePoints
+ * takes them: shares of the size it began with (px), and the way each eases over, in stroke units (a
+ * little more than the wider of the two sizes: a dragged slider tapers the line, never steps it).
+ */
+function sizeStops(pts, px, size) {
+  const zs = pts?.zs;
+  if (!zs?.length || !(px > 0)) return null;
+  const stops = [];
+  let most = 1;
+  for (let i = 0; i + 1 < zs.length; i += 2) {
+    const k = zs[i + 1] / 10 / px;
+    stops.push([zs[i], k]);
+    most = Math.max(most, k);
+  }
+  return { stops, ramp: size * most * 1.6 };
+}
+
 function markPlan(look, points, size, real, pts) {
   const marks = dabs(points, { step: size * look.spacing });
   const seed = (pts[0] * 31 + pts[1]) | 0;
@@ -286,7 +304,7 @@ export function dabPlan(pts, color, px, brush, alpha = 1) {
   const look = alpha < 1 ? { ...base, alpha: base.alpha * alpha } : base;
   const size = (px || 4) * (100 / 16) * look.scale;
   const real = hasPressure(pts);
-  const points = strokePoints(pts, { streamline: look.streamline });
+  const points = strokePoints(pts, { streamline: look.streamline, ...sizeStops(pts, px || 4, size) });
   return { look, size, ink: inkColor(color), real, ...markPlan(look, points, size, real, pts) };
 }
 
@@ -309,7 +327,7 @@ function markQuads(plan, from, to, base) {
       // 연필: Klecks' chalk tip, each turned by where it lies (so the grain never repeats), harder
       // pressure a bigger and stronger mark.
       const p = real ? m.p : 0.62;
-      rx = ry = (size / 2) * (0.5 + 0.5 * p);
+      rx = ry = (size / 2) * (m.k ?? 1) * (0.5 + 0.5 * p);
       const turn = chalkTurn(m.x, m.y);
       cos = Math.cos(turn);
       sin = Math.sin(turn);
@@ -325,7 +343,7 @@ function markQuads(plan, from, to, base) {
     } else {
       // 에어브러시: one soft round of mist.
       const p = real ? m.p : 0.6;
-      rx = ry = (size / 2) * (0.75 + 0.35 * p);
+      rx = ry = (size / 2) * (m.k ?? 1) * (0.75 + 0.35 * p);
       k = look.alpha * (0.45 + 0.55 * p);
     }
     out[o] = base.a * m.x + base.c * m.y + base.e;
@@ -365,7 +383,7 @@ export function paintDabs(g, plan, from = 0, to = plan.shown.length) {
   for (let i = from; i < to; i++) {
     const m = shown[i];
     const p = real ? m.p : 0.62;
-    const r = (size / 2) * (0.55 + 0.45 * p);
+    const r = (size / 2) * (m.k ?? 1) * (0.55 + 0.45 * p);
     g.globalAlpha = look.alpha * (0.3 + 0.5 * p);
     g.beginPath();
     g.arc(m.x + wobble(m.i, seed) * r * 0.18, m.y + wobble(m.i + 7919, seed) * r * 0.18, r, 0, Math.PI * 2);
@@ -381,8 +399,10 @@ export function paintStroke(g, pts, color, px, brush, shaped = false, alpha = 1,
   const erase = brush === "erase";
   const ink = erase ? "#000" : inkColor(color);
   const real = hasPressure(pts);
-  // A shape made exact keeps its corners; a fill is its region's rings.
-  const points = strokePoints(pts, { streamline: shaped ? 0 : look.streamline, exact: shaped || look.kind === "fill" });
+  // A shape made exact keeps its corners; a fill is its region's rings. Where its size was changed
+  // while it was drawn, the width eases there (sizeStops).
+  const exact = shaped || look.kind === "fill";
+  const points = strokePoints(pts, { streamline: shaped ? 0 : look.streamline, exact, ...(exact ? null : sizeStops(pts, px || 4, size)) });
   g.save();
   g.globalCompositeOperation = erase ? "destination-out" : inside ? "source-atop" : "source-over";
   if (look.kind === "smudge") {
@@ -671,10 +691,26 @@ export class InkLayer {
    */
   splitLive() {
     const live = this.live;
-    if (!live?.style || !live.pts || live.brush === "erase" || live.brush === "smudge" || live.shape || live.shapeNow) return;
+    if (!live?.style || !live.pts || live.brush === "smudge" || live.shape || live.shapeNow) return;
     const was = live.style;
     const now = this.styleNow();
     if (now.color === was.color && now.size === was.size && now.width === was.width && now.opacity === was.opacity) return;
+    // Only its size: the same line goes on, and where it is now it eases to the new size (the owner,
+    // 12 December: "브러쉬를 줄이면 크기가 엄청 끊기게 돼… 이유를 좀 찾아봐". Each change was a new stroke
+    // from here: a round end, a start of its own, and a dragged slider made one every few px).
+    if (now.color === was.color && now.opacity === was.opacity) {
+      const z = Math.round(this.pxOf(now) * 10);
+      const at = live.pts.length / 3 - 1;
+      const zs = live.pts.zs ? live.pts.zs.slice() : [];
+      const before = zs.length ? zs[zs.length - 1] : Math.round(this.pxOf(was) * 10);
+      if (at >= 1 && z !== before) {
+        if (zs.length && zs[zs.length - 2] === at) zs[zs.length - 1] = z;
+        else zs.push(at, z);
+        withStops(live.pts, zs);
+      } else if (at < 1) live.style = { ...was, size: now.size, width: now.width };
+      return void this.renderSoon();
+    }
+    if (live.brush === "erase") return;
     // A part shorter than a few px just takes the new look (no stroke of a dot).
     const unit = this.unitsPerPx() || 1;
     let length = 0;
@@ -683,7 +719,7 @@ export class InkLayer {
       clearTimeout(live.timer);
       // The parts of one line are one step back (cont: the room keeps them as one undo).
       live.split ||= "line" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      const opId = this.onStroke({ pts: live.pts.slice(), color: was.color, width: was.width, size: was.size || undefined, brush: live.brush, opacity: was.opacity < 1 ? was.opacity : undefined, inside: !!this.inside(), cont: live.split });
+      const opId = this.onStroke({ pts: withStops(live.pts.slice(), live.pts.zs), color: was.color, width: was.width, size: was.size || undefined, brush: live.brush, opacity: was.opacity < 1 ? was.opacity : undefined, inside: !!this.inside(), cont: live.split });
       this.share?.end("ink", typeof opId === "string" ? opId : null);
       live.pts = live.pts.slice(-3);
       live.style = now;
@@ -822,13 +858,17 @@ export class InkLayer {
         if (this.tool && !this.blocked()) notePen(true);
         // A line a finger began just before is a palm come down ahead of the pen: it goes, the pen draws.
         if (this.live && this.live.kind === "touch") this.cancelTouch();
+        // A pen line whose lift never came (the pen left the glass unseen) is ended where it was: it never
+        // keeps the next one from beginning.
+        else if (this.live && this.live.pointer !== e.pointerId) end({ type: "pointerup", pointerType: "pen", pointerId: this.live.pointer });
       } else if (e.pointerType === "touch" && this.tool && performance.now() - (this.penAt || -Infinity) < PALM_MS) {
         // A touch right after the pen is the hand resting: it draws nothing and presses nothing under it.
         e.preventDefault();
         e.stopPropagation();
         return;
       }
-      if (!this.tool || this.live || this.blocked()) return;
+      // Fingers zooming stop a finger's line; never the pen's (a resting hand is no zoom).
+      if (!this.tool || this.live || (e.pointerType !== "pen" && this.blocked())) return;
       e.preventDefault();
       c.setPointerCapture?.(e.pointerId);
       this.xrayStart(e.clientX, e.clientY);
@@ -2985,8 +3025,11 @@ export function watchPick(el, layerAt, { hold = 450, slop = 10, together = 300 }
   };
   const press = (e) => {
     if (e.pointerType === "pen") {
+      // The pen comes: what the fingers held was a hand resting, never a pick.
       pens.add(e.pointerId);
       quiet();
+      finish(false);
+      fingers.clear();
       return;
     }
     if (e.pointerType !== "touch") return;
@@ -2994,7 +3037,8 @@ export function watchPick(el, layerAt, { hold = 450, slop = 10, together = 300 }
     fingers.set(e.pointerId, { from: [e.clientX, e.clientY], at: [e.clientX, e.clientY] });
     quiet();
     if (fingers.size > 2) return void finish(false);
-    if (fingers.size === 2 && !pick && !pens.size && e.timeStamp - first <= together) {
+    // Two fingers just after the pen was on the glass are the hand that holds it, resting: no pick.
+    if (fingers.size === 2 && !pick && !pens.size && !penRecently() && e.timeStamp - first <= together) {
       for (const f of fingers.values()) f.from = f.at.slice();
       timer = setTimeout(begin, hold);
     }

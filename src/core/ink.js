@@ -41,6 +41,18 @@ export const BRUSHES = ["pen", "pencil", "marker", "highlighter", "erase"];
 /** Newer brushes, each with the older brush a device from before draws it as. */
 export const STYLES = { fountain: "pen", brushpen: "pen", airbrush: "highlighter", sketch: "pencil", crayon: "pencil", fill: "marker", smudge: "highlighter" };
 const MAX_POINTS = 3000;
+const MAX_STOPS = 400; // size changes one line keeps (a slider dragged while drawing makes many)
+
+/** A line's size stops as they may come from anyone: [point, size × 10, …], points rising within the line. */
+function stopsOk(zs, n) {
+  if (!Array.isArray(zs) || !zs.length || zs.length % 2 || zs.length > MAX_STOPS * 2) return false;
+  let last = 0;
+  for (let i = 0; i < zs.length; i += 2) {
+    if (!isInt(zs[i], 1, n - 1) || zs[i] <= last || !isInt(zs[i + 1], SIZE_MIN * 10, SIZE_MAX * 10)) return false;
+    last = zs[i];
+  }
+  return true;
+}
 const MAX_UNKNOWN = 300;
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const COLOR_OK = (c) => INK_COLORS.includes(c) || (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c));
@@ -71,7 +83,8 @@ export class InkDoc {
         (op.z === undefined || isInt(op.z, SIZE_MIN * 10, SIZE_MAX * 10)) &&
         (op.o === undefined || isInt(op.o, 5, 99)) &&
         // 알파 잠금: drawn inside what its layer already had (a 그림 방 layer's lock).
-        (op.a === undefined || op.a === 1);
+        (op.a === undefined || op.a === 1) &&
+        (op.zs === undefined || stopsOk(op.zs, op.pts.length / 3));
       if (!ok) return this.setAside(op);
       const stroke = { id: op.id, pts: op.pts, c: op.c, w: op.w, b: op.b || "pen", by: op.by, at: op.at, rm: 0 };
       if (op.z) stroke.z = op.z;
@@ -80,6 +93,7 @@ export class InkDoc {
       if (op.q) stroke.q = 1;
       if (op.m) stroke.m = 1;
       if (op.a) stroke.a = 1;
+      if (op.zs) withStops(op.pts, (stroke.zs = op.zs));
       this.byId.set(op.id, stroke);
       this.done(op);
       for (const waiting of this.waiting.get(op.id) || []) this.apply(waiting);
@@ -162,14 +176,60 @@ function distToSegment(px, py, ax, ay, bx, by) {
 export const THIN_UNITS = 4;
 
 export function thinPoints(pts, min = THIN_UNITS) {
-  if (pts.length <= 6) return pts.slice();
+  const zs = pts.zs;
+  if (pts.length <= 6) return withStops(pts.slice(), zs);
   const out = pts.slice(0, 3);
+  // Where each kept point was (only when the line has size stops to carry over).
+  const kept = zs?.length ? [0] : null;
   for (let i = 3; i < pts.length - 3; i += 3) {
     const k = out.length - 3;
-    if (Math.hypot(pts[i] - out[k], pts[i + 1] - out[k + 1]) >= min) out.push(pts[i], pts[i + 1], pts[i + 2]);
+    if (Math.hypot(pts[i] - out[k], pts[i + 1] - out[k + 1]) >= min) {
+      out.push(pts[i], pts[i + 1], pts[i + 2]);
+      kept?.push(i / 3);
+    }
   }
   out.push(...pts.slice(-3));
+  kept?.push(pts.length / 3 - 1);
+  return kept ? withStops(out, stopsOnKept(zs, kept)) : out;
+}
+
+/**
+ * Where a line's size changed while it was drawn: `zs` = [point, size × 10, point, size × 10, …], the
+ * points in order (the owner, 12 December: "브러쉬를 줄이면 크기가 엄청 끊기게 돼… 이유를 좀 찾아봐": a
+ * size changed mid-line was a new stroke from that point, with a round end and a start of its own, so
+ * the line stepped and bulged). The line stays one stroke; its width eases at each stop (core/brush.js).
+ * Kept on the points array itself (not listed in it: JSON leaves it out) so every painter reads it.
+ */
+export function withStops(pts, zs) {
+  if (zs?.length) Object.defineProperty(pts, "zs", { value: zs, configurable: true, writable: true, enumerable: false });
+  return pts;
+}
+
+/** The stops moved to the points kept (kept[j] = where kept point j was): each to the first kept at or after it. */
+function stopsOnKept(zs, kept) {
+  const out = [];
+  let k = 0;
+  for (let s = 0; s + 1 < zs.length; s += 2) {
+    while (k < kept.length - 1 && kept[k] < zs[s]) k++;
+    // Two stops come to one point: the later size.
+    if (out.length && out[out.length - 2] === k) out[out.length - 1] = zs[s + 1];
+    else out.push(k, zs[s + 1]);
+  }
   return out;
+}
+
+/** Size stops as a stroke keeps them: points within the line and rising, sizes within the slider's. */
+function cleanStops(zs, n) {
+  if (!Array.isArray(zs)) return null;
+  const out = [];
+  for (let i = 0; i + 1 < zs.length && out.length < MAX_STOPS * 2; i += 2) {
+    const at = Math.round(zs[i]);
+    const z = Math.round(Math.max(SIZE_MIN * 10, Math.min(SIZE_MAX * 10, zs[i + 1])));
+    if (!Number.isFinite(at) || !Number.isFinite(z) || at < 1 || at >= n) continue;
+    if (out.length && at <= out[out.length - 2]) continue;
+    out.push(at, z);
+  }
+  return out.length ? out : null;
 }
 
 /** The points thinned as little as fits a stroke (MAX_POINTS): a very long line more, never cut short. */
@@ -200,13 +260,17 @@ export function nearestWidth(px) {
 
 /** How a stroke was drawn, as strokeOps takes it again: a move, a copy, a new colour keep all of it. */
 export function drawnAs(s) {
-  return { color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a, modelled: !!s.m };
+  return { color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a, modelled: !!s.m, zs: s.zs || null };
 }
 
-export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.now(), brush = "pen", style, shape = false, opacity, inside = false, modelled = false }) {
+export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.now(), brush = "pen", style, shape = false, opacity, inside = false, modelled = false, zs = null }) {
   clock.atLeast(ink.maxN);
   // A shape's points are already few and exact (thinning would cut its corners).
-  const op = { t: "stroke", id: clock.next(), pts: shape ? pts.slice(0, MAX_POINTS * 3) : thinToFit(pts), c: color, w: width, by, at };
+  const stops = shape ? null : cleanStops(zs ?? pts.zs, pts.length / 3);
+  const kept = shape ? pts.slice(0, MAX_POINTS * 3) : thinToFit(withStops(pts.slice(), stops));
+  const op = { t: "stroke", id: clock.next(), pts: kept, c: color, w: width, by, at };
+  // Where its size changed while it was drawn (devices from before it draw the whole line at its first size).
+  if (kept.zs?.length) op.zs = kept.zs.slice();
   if (Number.isFinite(size)) {
     op.z = Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX, size)) * 10);
     op.w = nearestWidth(op.z / 10);
@@ -257,7 +321,9 @@ export function strokeBox(stroke) {
   if (x0 > x1) return [0, 0, 0, 0];
   // The brush's whole width (its marks reach half of it from the line; airbrush mist and crayon a little
   // more), and a little for the soft edge.
-  const reach = widthOf(stroke) * (100 / 16) * brushLook(brushOf(stroke)).scale * 1.2 + 16;
+  let px = widthOf(stroke);
+  for (let i = 1; i < (stroke.zs?.length || 0); i += 2) px = Math.max(px, stroke.zs[i] / 10);
+  const reach = px * (100 / 16) * brushLook(brushOf(stroke)).scale * 1.2 + 16;
   return [x0 - reach, y0 - reach, x1 + reach, y1 + reach];
 }
 
@@ -506,6 +572,7 @@ export function carryStrokes(ink, ids, unitsPerPx) {
     c: s.c,
     w: s.w,
     ...(s.z ? { z: s.z } : {}),
+    ...(s.zs ? { zs: s.zs.slice() } : {}),
     b: s.b || "pen",
     ...(s.s ? { s: s.s } : {}),
     ...(s.q ? { q: 1 } : {}),
@@ -541,7 +608,7 @@ export function landStrokesOps(clock, ink, carried, unitsPerPx, cx, cy, by, colo
   for (const s of carried) {
     if (!Array.isArray(s.pts) || s.pts.length < 3) continue;
     const pts = s.pts.map((v, i) => (i % 3 === 0 ? Math.round(ox + v * k) : i % 3 === 1 ? Math.round(oy + v * k) : v));
-    const made = strokeOps(clock, ink, { pts, color: color(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: s.o ? s.o / 100 : undefined, modelled: s.m === 1 });
+    const made = strokeOps(clock, ink, { pts, color: color(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: s.o ? s.o / 100 : undefined, modelled: s.m === 1, zs: s.zs || null });
     ops.push(...made.ops);
     atoms.push(...made.atoms);
   }
