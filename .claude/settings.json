@@ -1,4 +1,5 @@
 {
+  "autoCompactWindow": 700000,
   "hooks": {
     "UserPromptSubmit": [
       {

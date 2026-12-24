@@ -350,7 +350,9 @@ class ClaudeChannel {
 
   /** Appends to this screen's chunk documents, one write in flight at a time. */
   async write(docId, writer, ops) {
-    const fresh = ops.filter((op) => !writer.ids.has(op.id));
+    // One already written (a batch cut short and handed in again) is not written twice. My place's ops carry
+    // no id of their own: every one of them is new (they were once all taken for the first one, and lost).
+    const fresh = ops.filter((op) => op.id === undefined || !writer.ids.has(op.id));
     let i = 0;
     while (i < fresh.length) {
       let take = 0;
@@ -370,7 +372,7 @@ class ClaudeChannel {
       await bounded(() => this.logs.doc(id).set({ d: docId, r: this.replica, c: writer.chunk, ops: next }), this.transport.callTimeoutMs);
       this.transport.readOnly = false;
       this.transport.full = false;
-      for (let j = i; j < i + take; j++) writer.ids.add(fresh[j].id);
+      for (let j = i; j < i + take; j++) if (fresh[j].id !== undefined) writer.ids.add(fresh[j].id);
       writer.written = next;
       writer.size = size;
       i += take;
