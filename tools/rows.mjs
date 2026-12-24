@@ -9,7 +9,9 @@
 //   node tools/rows.mjs --open       every row that is not done, bugs first
 //   node tools/rows.mjs 잇기 원본     rows that hold any of the words (groups first)
 //   node tools/rows.mjs --open 잇기   the same, only the ones not done
-import { readFileSync } from "node:fs";
+//   node tools/rows.mjs --tidy       after changing states: rewrite the counts of the order at the
+//                                    top, and name any open row that no group (or two groups) hold
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
@@ -120,6 +122,38 @@ export function reminder(rows, path = TABLE, end = null) {
   ].join("\n");
 }
 
+// The order at the top (section 0) is what gets worked through, so every row that is not done has to
+// stand in it exactly once. Rewrites each group's count from the rows' states now.
+export function tidyGroups(text) {
+  const from = text.search(/^## 0\./m);
+  if (from < 0) return { text, missing: [], twice: [], done: [] };
+  const next = text.indexOf("\n## ", from + 1);
+  const to = next < 0 ? text.length : next;
+  const state = new Map(parseRows(text).map((r) => [r.id, r.status === "✅" ? null : r.status]));
+  const seen = new Map();
+  const lines = text.slice(from, to).split("\n");
+  let title = -1;
+  lines.forEach((line, i) => {
+    if (/^\d+\. \*\*/.test(line)) title = i;
+    if (!line.trim().startsWith("줄:") || title < 0) return;
+    const ids = line.split("줄:")[1].split("·").map((x) => x.trim()).filter(Boolean);
+    const open = ids.filter((id) => state.get(id));
+    for (const id of ids) seen.set(id, (seen.get(id) ?? 0) + 1);
+    const tally = MARKS.map((m) => [m, open.filter((id) => state.get(id) === m).length]).filter(([, n]) => n);
+    const order = ["🐞", "⬜", "🟠", "🟡"];
+    tally.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+    const count = ` · ${open.length}줄${tally.map(([m, n]) => ` ${m}${n}`).join("")}`;
+    lines[title] = lines[title].replace(/ · \d+줄( [⬜🐞🟠🟡]\d+)*/u, "").replace(/\s*$/, "") + count + "  ";
+    title = -1;
+  });
+  return {
+    text: text.slice(0, from) + lines.join("\n") + text.slice(to),
+    missing: [...state].filter(([id, st]) => st && !seen.has(id)).map(([id]) => id),
+    twice: [...seen].filter(([, n]) => n > 1).map(([id]) => id),
+    done: [...seen.keys()].filter((id) => !state.get(id)),
+  };
+}
+
 export const lineOf = (r) => {
   const tag = r.section.split(/[.\s]/)[0];
   const state = r.same ? "=" : r.status ?? "-";
@@ -136,6 +170,12 @@ function main(argv) {
     return;
   }
   if (!rows) { console.log(reminder(null)); return; }
+  if (argv.includes("--tidy")) {
+    const t = tidyGroups(text);
+    if (t.text !== text) writeFileSync(fileURLToPath(new URL(`../${TABLE}`, import.meta.url)), t.text);
+    console.log(`안 된 줄 ${OPEN.concat("🟡").reduce((n, m) => n + counts(rows)[m], 0)} · 묶음에 없음: ${t.missing.join(" ") || "-"} · 두 번: ${t.twice.join(" ") || "-"} · 됐는데 묶음에 남음: ${t.done.join(" ") || "-"}`);
+    return;
+  }
   let list = words.length ? pick(rows, words) : rows;
   if (argv.includes("--open")) list = OPEN.flatMap((m) => list.filter((r) => r.status === m));
   for (const r of list) console.log(lineOf(r));

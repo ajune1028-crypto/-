@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseRows, counts, pick, reminder, endOf, lineOf } from "../tools/rows.mjs";
+import { parseRows, counts, pick, reminder, endOf, lineOf, tidyGroups } from "../tools/rows.mjs";
 
 const SAMPLE = `# 하신 말 전부
 - 옛 목록(\`owner-all.txt\`, 231개, M001~M232, 옛 목록 끝 M232)
@@ -74,4 +74,25 @@ test("a listed row shows its state, '=' for one that repeats another and '-' for
 test("a missing table is said plainly, with how to bring it back", () => {
   const text = reminder(null, "docs/x.md");
   assert.match(text, /없/);
+});
+
+test("the order at the top holds every open row once, and its counts are written by the tool", () => {
+  const table = [
+    "## 0. 할 일 차례", "",
+    "1. **홈 (#1)** · 9줄 🐞9  ", "   줄: M001 · M002", "   지금: 하는 중", "",
+    "2. **소리 (#2)**  ", "   줄: M003 · M001", "",
+    "3. **다 된 것 (#3)** · 1줄 ⬜1  ", "   줄: M004", "",
+    "## 3. 11월 14일부터", "",
+    "| # | 날짜 | 하신 말 | 상태 | 근거 |", "|---|---|---|---|---|",
+    "| M001 | 1 | 가 | 🐞 | |", "| M002 | 1 | 나 | ⬜ | |", "| M003 | 1 | 다 | 🟡 | |",
+    "| M004 | 1 | 라 | ✅ | |", "| M005 | 1 | 마 | 🟠 | |", "",
+  ].join("\n");
+  const { text, missing, twice, done } = tidyGroups(table);
+  assert.deepEqual(missing, ["M005"], "an open row no group holds");
+  assert.deepEqual(twice, ["M001"], "a row two groups hold");
+  assert.deepEqual(done, ["M004"], "a done row still in a group");
+  assert.match(text, /1\. \*\*홈 \(#1\)\*\* · 2줄 🐞1 ⬜1 {2}\n/);
+  assert.match(text, /2\. \*\*소리 \(#2\)\*\* · 2줄 🐞1 🟡1 {2}\n/);
+  assert.match(text, /3\. \*\*다 된 것 \(#3\)\*\* · 0줄 {2}\n/);
+  assert.equal(tidyGroups(text).text, text, "a second run changes nothing");
 });
