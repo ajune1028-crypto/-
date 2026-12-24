@@ -11,17 +11,19 @@ import { exampleTake } from "../audio/example.js";
 import { putSoundInto, reachableRooms } from "./room-actions.js";
 import { getSettings, setSetting } from "../identity.js";
 import { kindInfo } from "./kinds.js";
-import { RoomSession } from "../sync/session.js";
+import { openRoom } from "../sync/open-room.js";
+import { cardFromClip, soundFromCard } from "../core/board.js";
+import { soundFromRoom } from "./originals.js";
 import { timeText } from "./song-view.js";
 import { KEEP_RATE, soundPickers, pickerHelp, micRefused, micReason, elsewhere, isApple, importHelp } from "./sound-in.js";
 import { refSounds, addRefSound, removeRefSound, refNote, setRefNote, noteFromMemos, addToNote, toggleTodo, flipTodoAt, lineAt } from "../reference.js";
 import { basketItems, takeFromBasket, removeFromBasket, describeItem, onBasketChange } from "../clipboard.js";
-import { MAX_TAKE_MS, unpackNote } from "../core/song.js";
+import { MAX_TAKE_MS, noteInSeconds } from "../core/song.js";
 import { audioContext } from "../audio/engine.js";
 import { analyzeSamples } from "../audio/analyze.js";
 import { decodeAudioFile } from "../audio/decode.js";
 import { MicRecorder, micSupport, micProblem } from "../audio/recorder.js";
-import { encodeWav } from "../audio/wav.js";
+import { encodeWav, decodeWav } from "../audio/wav.js";
 import { resample, louder } from "../audio/dsp.js";
 import { toBase64 } from "../audio/peaks.js";
 import { newBlobId } from "../sync/blobs.js";
@@ -246,12 +248,29 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
      * place (ui/my-sounds.js). The app's own 예시 녹음 is simply made again.
      */
     async function soundOf(s) {
-      const kept = await takeBytes(app, s.blob);
-      if (kept?.data) return kept;
+      const kept = (await takeBytes(app, s.blob)) || (isExample(s) ? null : await fromItsRoom(s));
+      if (kept?.data) return partOf(kept, s);
       if (!isExample(s) || !s.blob) return null;
       const wav = encodeWav(exampleTake(KEEP_RATE), KEEP_RATE);
       await app.blobs.put(s.blob, wav, "audio/wav");
       return { data: wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength), type: "audio/wav" };
+    }
+    /** Out of the room it was made in, where everyone's originals are; from now on it is kept here and in my place too. */
+    async function fromItsRoom(s) {
+      const got = await soundFromRoom(app, s.from?.room, s.blob);
+      if (!got) return null;
+      const wav = encodeWav(got.samples, got.rate);
+      await app.blobs.put(s.blob, wav, "audio/wav");
+      app.mySounds?.keep(s.blob);
+      return { data: wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength), type: "audio/wav" };
+    }
+    /** A sound that is a part of its recording: just that part of the file. */
+    function partOf(kept, s) {
+      const wav = s.offset && decodeWav(kept.data);
+      if (!wav) return kept;
+      const from = Math.round((s.offset / 1000) * wav.rate);
+      const cut = encodeWav(wav.channels[0].subarray(from, from + Math.round(s.dur * wav.rate)), wav.rate);
+      return { data: cut.buffer.slice(cut.byteOffset, cut.byteOffset + cut.byteLength), type: "audio/wav" };
     }
     /** Not found anywhere: still on its way from my place, or truly gone (kept before there was one). */
     function missing(s) {
@@ -440,24 +459,24 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       let other = null;
       const found = [];
       try {
-        other = new RoomSession({ transport: await app.transportFor(room.id), roomId: room.id, store: app.store });
-        if ((await other.open()) !== "ok") throw new Error("not opened");
+        other = await openRoom(app, room.id);
+        // Its sounds as they are there (a part of a recording stays that part), each knowing the room its
+        // original can be had from.
+        const from = { room: room.id, name: room.name, kind: room.kind };
         if (room.kind === "creative-song") {
           const song = await other.load("song");
           song.layout().forEach((clip, i) => {
             const src = song.source(clip.src);
             if (!src) return;
-            const notes = song.notesOf(src.id).filter((n) => n.t + n.d > clip.offset && n.t < clip.offset + clip.length)
-              .map((n) => ({ t: Math.max(0, n.t - clip.offset) / 1000, d: n.d / 1000, p: n.p, v: n.v, ...(n.h ? { h: true } : {}) }));
-            found.push({ sound: { name: src.name || "녹음 " + (i + 1), dur: clip.length / 1000, notes, peaks: src.peaks, blob: clip.offset === 0 && clip.length >= src.dur - 5 ? src.blob : undefined } });
+            const source = { duration: src.dur / 1000, notes: song.notesOf(src.id).map(noteInSeconds), peaks: src.peaks, blob: src.blob, name: src.name || "녹음 " + (i + 1), scale: song.scaleOf(src.id) };
+            found.push({ sound: { ...soundFromCard(cardFromClip({ source, offset: clip.offset, length: clip.length })), from } });
           });
         } else if (room.kind === "creative-board") {
           const board = await other.load("board");
           for (const item of board.items()) {
             if (item.kind === "note" && (item.text || "").trim()) found.push({ text: item.text });
             else if (item.kind === "song") {
-              const d = item.data;
-              found.push({ sound: { name: d.name || "노래", dur: d.dur / 1000, notes: d.notes.map(unpackNote), peaks: d.peaks, blob: d.blob } });
+              found.push({ sound: { ...soundFromCard({ ...item.data, name: item.data.name || "노래" }), from } });
             }
           }
         } else {

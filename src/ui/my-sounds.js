@@ -18,6 +18,7 @@ import { decodeWav, encodeWav } from "../audio/wav.js";
 import { toMono, resample } from "../audio/dsp.js";
 import { toBase64, fromBase64 } from "../core/b64.js";
 import { shareRateFor } from "./share-take.js";
+import { soundFromRoom } from "./originals.js";
 
 const DOC = "sounds";
 const PART_PAUSE_MS = 120; // between parts: the store takes them one by one
@@ -28,6 +29,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** What 비서 shows of a take, as it travels (no device-only parts). */
 export function cardOf(s) {
   const card = { name: s.name || "녹음", dur: s.dur || 0, notes: Array.isArray(s.notes) ? s.notes : [], peaks: s.peaks || "", at: s.at || Date.now() };
+  if (s.offset) card.offset = s.offset;
   if (s.scale) card.scale = s.scale;
   if (s.from) card.from = s.from;
   return card;
@@ -48,6 +50,7 @@ export function startMySounds({ app, me }) {
   let loading = null;
   const decoded = new Map(); // key → Promise<{ samples, rate } | null>
   const queue = [];
+  const looked = new Set(); // keys asked of the room they were made in
   let sending = null;
 
   const channel = () => me?.channel?.() || null;
@@ -120,8 +123,18 @@ export function startMySounds({ app, me }) {
       await append([cardOp(key, sealed, { at: card.at, dev: deviceId() })]);
     }
     if (d.progress(key) === 1) return true;
-    const data = await packed(key);
-    if (data === null) return false; // not on this device: another of my devices may send it
+    let data = await packed(key);
+    // Not on this device (a page that kept nothing made it, or one that lost what it kept): the room it was
+    // made in has its original. Asked of that room once a page.
+    if (data === null && entry.from?.room && !looked.has(key)) {
+      looked.add(key);
+      const got = await soundFromRoom(app, entry.from.room, key);
+      if (got) {
+        await app.blobs.put(key, encodeWav(got.samples, got.rate), "audio/wav");
+        data = await packed(key);
+      }
+    }
+    if (data === null) return false; // nowhere here: another of my devices may send it
     const parts = cutParts(data);
     if (parts.length > MAX_SOUND_PARTS) return false;
     const begun = d.sounds.get(key);
@@ -195,7 +208,7 @@ export function startMySounds({ app, me }) {
         if (here.has(c.k) || forgotten.has(c.k)) continue;
         const card = await openFor(secret, c.sealed);
         if (!card || typeof card !== "object") continue;
-        addRefSound(store, { name: card.name, dur: card.dur, notes: card.notes || [], peaks: card.peaks, blob: c.k, from: card.from || null, scale: card.scale || null }, Number.isSafeInteger(card.at) ? card.at : c.at);
+        addRefSound(store, { name: card.name, dur: card.dur, notes: card.notes || [], peaks: card.peaks, blob: c.k, offset: card.offset || 0, from: card.from || null, scale: card.scale || null }, Number.isSafeInteger(card.at) ? card.at : c.at);
         changed = true;
       }
       if (changed) {

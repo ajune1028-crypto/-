@@ -30,14 +30,16 @@ export function refSounds(store) {
   return store.get(SOUNDS, []);
 }
 
-export function addRefSound(store, { name, dur, notes, peaks, blob, from = null, scale = null, example = false }, now = Date.now()) {
+export function addRefSound(store, { name, dur, notes, peaks, blob, offset = 0, from = null, scale = null, example = false }, now = Date.now()) {
   // The same recording again (kept when it was made, then put in from a room): one line, at the top.
-  const had = blob ? refSounds(store).find((s) => s.blob === blob) : null;
+  // (A part of a recording, cut somewhere, is a sound of its own.)
+  const had = blob ? refSounds(store).find((s) => s.blob === blob && (s.offset || 0) === offset && (!offset || Math.abs(s.dur - dur) < 0.005)) : null;
   if (had) {
     store.set(SOUNDS, [had, ...refSounds(store).filter((s) => s.id !== had.id)]);
     return had;
   }
   const sound = { id: "s" + now.toString(36) + Math.random().toString(36).slice(2, 6), name: name ? String(name).slice(0, 60) : "녹음", dur, notes, peaks: peaks || "", blob, at: now };
+  if (offset > 0) sound.offset = Math.round(offset);
   if (scale && Number.isInteger(scale.tonic)) sound.scale = { tonic: scale.tonic, minor: !!scale.minor };
   // The app's own 예시 녹음: made again on each device, never sent to my place.
   if (example) sound.example = true;

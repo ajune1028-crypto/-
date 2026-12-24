@@ -201,6 +201,20 @@ export function clipFromCard(d) {
 }
 
 /**
+ * A sound as 비서 keeps one ({ name, dur and notes in seconds, peaks, blob, scale, and `offset` in ms when it
+ * is a part of a recording }) as a song card's data, and as a song room takes one: { source, offset, length }.
+ */
+export function cardFromSound(sound) {
+  return songCardData({ duration: sound.dur, notes: sound.notes || [], peaks: sound.peaks, name: sound.name || undefined, blob: sound.blob || undefined, scale: sound.scale || undefined, offset: sound.offset || 0 });
+}
+export const clipFromSound = (sound) => clipFromCard(cardFromSound(sound));
+
+/** The way back: a song card's sound as 비서 keeps one. */
+export function soundFromCard(d) {
+  return { name: d.name || "녹음", dur: d.dur / 1000, notes: cardNotes(d), peaks: d.peaks || "", blob: d.blob || undefined, scale: cardScale(d) || undefined, ...(d.offset ? { offset: d.offset } : {}) };
+}
+
+/**
  * Where in a whole sound a part of it lies: ms from its start, or null when it is no part of it. Both are
  * { dur, peaks, notes: [[t, d, p], …] }. The waveform finds it (to 40 ms); the whole's own start or end,
  * or a note that is whole in both, says it to the ms. A sliver is looked for at the ends only: it could

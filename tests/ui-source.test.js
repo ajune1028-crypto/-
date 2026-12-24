@@ -62,3 +62,10 @@ test("no screen hands replaceChildren a value that can be false or null (the bro
   }
   assert.deepEqual(found, [], "use mount(), which leaves out empty values");
 });
+
+test("no line is drawn as dots of a part of a pixel (each is worked out one by one, hundreds of thousands a card)", () => {
+  const css = readFileSync(join(ui, "theme.css"), "utf8");
+  const tiny = [...css.matchAll(/stroke-dasharray:\s*([^;}]+)/g)].filter(([, v]) => v.trim() !== "none" && !/animation|var\(/.test(v))
+    .filter(([, v]) => { const parts = v.trim().split(/[\s,]+/).map(parseFloat); return parts.reduce((a, b) => a + b, 0) < 1; });
+  assert.deepEqual(tiny.map((m) => m[0]), []);
+});

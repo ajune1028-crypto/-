@@ -45,6 +45,15 @@ mkdirSync(dirname(fixtures.doremi), { recursive: true });
   // The same singing recorded far from the phone: 34 dB softer.
   fixtures.quiet = join(root, "out", "fixtures", "doremi-quiet.wav");
   writeFileSync(fixtures.quiet, encodeWav(sing(melody, { rate: 44100 }).samples.map((v) => v * 0.02), 44100));
+  // A longer take, as a phone's recorder keeps one: the same tune again and again for forty seconds.
+  {
+    const rate = 24000;
+    const tune = sing(melody, { rate }).samples;
+    const long = new Float32Array(40 * rate);
+    for (let i = 0; i < long.length; i++) long[i] = tune[i % tune.length];
+    fixtures.long = join(root, "out", "fixtures", "memo-40s.wav");
+    writeFileSync(fixtures.long, encodeWav(long, rate));
+  }
   // A voice (wavering a little, as voices do) over piano chords: 미 솔 라 솔 over 도 and 파 chords.
   {
     const rate = 32000;

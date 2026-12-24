@@ -2746,10 +2746,13 @@ scenario("song: whoever puts a recording in sees how much of its original the ro
   // The room's store answers only when let (a slow network).
   await a.eval(`(() => { const s = window.__app.session, real = s.channel.append.bind(s.channel); window.__real = real; window.__held = []; s.channel.append = (doc, ops) => new Promise((ok, no) => window.__held.push(() => real(doc, ops).then(ok, no))); return true; })()`);
   await importSound(a, fixtures.doremi);
-  await a.waitFor(`${q(".clip[data-id] .clip-note")}?.textContent === "원본 올리는 중 0%"`, 10000);
+  // In the rectangle itself (its shape stays clear, no notice over the room): how much, then that it is kept.
+  await a.waitFor(`${q(".clip[data-id] .rec-sending")}?.textContent === "올리는 중 0%"`, 10000);
+  assert.ok(!(await a.eval(q(".clip[data-id] .clip-note"))), "nothing written over its waveform");
   await a.eval(`(() => { window.__app.session.channel.append = window.__real; for (const go of window.__held.splice(0)) go(); return true; })()`);
-  await a.waitFor(toastSays("원본이 방에 다 올라갔어요"), 15000);
-  await a.waitFor(`!${q(".clip[data-id] .clip-note")}`);
+  await a.waitFor(`${q(".clip[data-id] .rec-sending")}?.textContent === "저장됨"`, 15000);
+  assert.ok(!(await a.eval(`!!document.querySelector(".toast")`)), "no notice over the room");
+  await a.waitFor(`!${q(".clip[data-id] .rec-sending")}`, 6000);
 });
 
 // ---- look: black, glass, your own colour, text size ------------------------------------------------
@@ -5500,7 +5503,7 @@ scenario("whiteboard: a song card has its own 빠르기 too: it keeps its size a
   const after = await page.eval(`${board}.items()[0].w`);
   assert.equal(after, before, `the card is as wide at 1.5× as it was: ${before} → ${after}`);
   assert.ok(Math.abs((await cardBox(page, 0)).w - card.w) < 1, "and as wide on screen");
-  assert.equal(await text(page, ".card.song .card-len"), (dur / 1.5 / 1000).toFixed(1) + "초", "its length as it sounds");
+  assert.equal(await text(page, ".card.song .card-len"), (Math.floor(dur / 1.5 / 100 + 0.001) / 10).toFixed(1) + "초", "its length as it sounds");
   // A line in the middle, then 분할: both halves at 1.5×.
   await page.waitFor(q("#card-menu"));
   const notesBox = await page.eval(`(() => { const r = document.querySelector(".card.song .card-notes").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
@@ -12501,4 +12504,289 @@ scenario("화이트보드 폰: a card's menu stands by its card (not at the far 
   const notice = await page.eval(`(() => { const t = document.querySelector(".toast").getBoundingClientRect(); return { bottom: t.bottom, top: t.top, bars: ["#board-tools", "#board-rail"].map((id) => { const e = document.querySelector(id); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(); return r.width ? { id, top: r.top, left: r.left, right: r.right } : null; }).filter(Boolean) }; })()`);
   for (const b of notice.bars) assert.ok(notice.bottom <= b.top + 1, `the notice stands above ${b.id}: ${JSON.stringify(notice)}`);
   await page.shot(out("phone-notice.png"));
+});
+
+// ---- a recording's rectangle (12월 24일) -------------------------------------------------------------
+// The owner, 12 December: "재생이 그.. 직사각형에서 재생이 안되고 해서 또 그 직사각형에서 재생하면 그 직사각형이
+// 재생되는 그 유아이 떠야하는데 따로 안에 떠야한다고"; "분할하고서 소리가 안나오고"; "원본이 내 거기에 없다고 뜨고".
+
+/** Counts what really sounds: every sound started, how loud, from where in its recording, and when. */
+const LISTEN = `(() => { const s = AudioBufferSourceNode.prototype.start; window.__heard = []; AudioBufferSourceNode.prototype.start = function (when, off, dur) { const b = this.buffer; let top = 0; if (b) { const x = b.getChannelData(0); const a = Math.floor((off || 0) * b.sampleRate); const z = Math.min(x.length, dur ? a + Math.floor(dur * b.sampleRate) : x.length); for (let i = a; i < z; i += 7) top = Math.max(top, Math.abs(x[i])); } window.__heard.push({ off: +(off || 0).toFixed(3), dur: +(dur || 0).toFixed(3), len: b ? +b.duration.toFixed(3) : 0, top: +top.toFixed(3), t: performance.now() }); return s.apply(this, arguments); }; })();`;
+/** Presses something and waits for a sound: { ms: how long it took, off, dur, top }, or null when none came. */
+async function pressAndHear(page, sel, wait = 4000) {
+  await page.eval(`(window.__heard.length = 0, true)`);
+  const t0 = await page.eval(`performance.now()`);
+  await click(page, sel);
+  const got = await page.waitFor(`window.__heard.some((x) => x.len > 0.05)`, wait).then(() => page.eval(`window.__heard.find((x) => x.len > 0.05)`), () => null);
+  return got && { ...got, ms: Math.round(got.t - t0) };
+}
+/** The same without whether its length is on show: that has no room for a moment while its original goes up. */
+const atRest = ({ timeIn, ...look }) => look;
+/** What a rectangle shows of its sound now. */
+const insideLook = (page, sel) => page.eval(`(() => {
+  const el = document.querySelector(${JSON.stringify(sel)});
+  const box = el.getBoundingClientRect();
+  const within = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 4 && r.bottom <= box.bottom + 4; };
+  const play = el.querySelector(".rec-play"), len = el.querySelector(".rec-len"), line = el.querySelector(".card-line");
+  return { playing: el.classList.contains("playing"), button: play?.dataset.icon || null, buttonIn: within(play), time: len?.textContent || null, timeIn: within(len),
+    line: line ? parseFloat(line.style.left) : null, lineIn: within(line), heard: [...el.querySelectorAll(".wave-heard path")].map((p) => p.getAttribute("d") || "").join("").length };
+})()`);
+
+scenario("녹음 직사각형, 노래 방: ▶ inside a clip plays just it, and what plays shows inside it - ■, the time gone by, the part heard filled in, a line running; ■ puts it all back", async ({ open, out, fixtures }) => {
+  const page = await open({ width: 384, height: 700, init: LISTEN });
+  await createSongRoom(page, { room: "직사각형 방" });
+  await importSound(page, fixtures.doremi);
+  await tapEmptyRow(page);
+  const clip = ".clip[data-id]";
+  const rest = await insideLook(page, clip);
+  assert.deepEqual([rest.playing, rest.button, rest.buttonIn, rest.line, rest.heard], [false, "play", true, null, 0], "at rest: " + JSON.stringify(rest));
+  const total = parseFloat(rest.time);
+  assert.ok(total > 1, "its length is known: " + JSON.stringify(rest)); // (shown where there is room for it beside the name)
+  const head = await page.eval(`parseFloat(document.querySelector(".playline").style.left)`);
+  const got = await pressAndHear(page, clip + " .rec-play");
+  assert.ok(got && got.top > 0.02, "it sounds: " + JSON.stringify(got));
+  assert.ok(got.ms < 900, "at once: " + got.ms + " ms");
+  await page.waitFor(q(clip + ".playing .card-line"), 2000);
+  const one = await insideLook(page, clip);
+  await pause(600);
+  const two = await insideLook(page, clip);
+  await page.shot(out("rect-song-playing.png"));
+  assert.deepEqual([two.playing, two.button, two.buttonIn, two.lineIn, two.timeIn], [true, "stop", true, true, true], "inside it: " + JSON.stringify(two));
+  assert.ok(two.line > one.line + 5, `the line runs: ${one.line} → ${two.line}`);
+  assert.ok(two.heard > one.heard && one.heard >= 0, `what was heard fills in: ${one.heard} → ${two.heard}`);
+  assert.ok(parseFloat(two.time) > parseFloat(one.time) && parseFloat(two.time) < total, `the time runs: ${one.time} → ${two.time} of ${total}`);
+  assert.equal(await page.eval(`parseFloat(document.querySelector(".playline").style.left)`), head, "the song's own line stays where it was");
+  await click(page, clip + " .rec-play");
+  await page.waitFor(`!${q(clip + ".playing")}`, 2000);
+  assert.deepEqual(atRest(await insideLook(page, clip)), atRest(rest), "back as it was");
+  // Left to its end it stops by itself, the same.
+  await click(page, clip + " .rec-play");
+  await page.waitFor(q(clip + ".playing"), 2000);
+  await page.waitFor(`!${q(clip + ".playing")}`, 8000);
+  assert.deepEqual(atRest(await insideLook(page, clip)), atRest(rest), "back as it was at its end");
+});
+
+scenario("녹음 직사각형, 노래 방: the view goes along while the song plays (and while one long clip is heard alone), so what sounds is on the screen; a hand that scrolls away is left alone", async ({ open, fixtures }) => {
+  const page = await open({ width: 384, height: 700 });
+  await createSongRoom(page, { room: "긴 노래 방" });
+  await importSound(page, fixtures.long);
+  await tapEmptyRow(page);
+  const view = () => page.eval(`(() => { const t = document.getElementById("timeline"); return { x: t.scrollLeft, line: document.querySelector(".playline").getBoundingClientRect().left - t.getBoundingClientRect().left, w: t.clientWidth }; })()`);
+  await page.eval(`document.getElementById("timeline").scrollLeft = 0`);
+  await click(page, "#play");
+  await page.waitFor(`document.getElementById("timeline").scrollLeft > 40`, 9000);
+  const v = await view();
+  assert.ok(v.line > 0 && v.line < v.w, "the line is on the screen: " + JSON.stringify(v));
+  // The hand scrolls far ahead: the view stays there.
+  await page.eval(`document.getElementById("timeline").dispatchEvent(new WheelEvent("wheel", { deltaX: 900, deltaY: 0, bubbles: true, cancelable: true }))`);
+  await page.eval(`document.getElementById("timeline").scrollLeft += 900`);
+  const away = (await view()).x;
+  await pause(500);
+  assert.ok(Math.abs((await view()).x - away) < 4, "left where the hand put it");
+  await click(page, "#play");
+  await page.eval(`document.getElementById("timeline").scrollLeft = 0`);
+  await tapEmptyRow(page);
+  // Heard alone from its own ▶: the same.
+  await click(page, ".clip[data-id] .rec-play");
+  await page.waitFor(`document.getElementById("timeline").scrollLeft > 40`, 9000);
+  const inside = await insideLook(page, ".clip[data-id]");
+  const shown = await page.eval(`(() => { const t = document.getElementById("timeline").getBoundingClientRect(); const on = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.left >= t.left - 1 && r.right <= t.right + 1; }; return { line: on(".clip .card-line"), play: on(".clip .rec-play"), time: on(".clip .rec-len") }; })()`);
+  assert.deepEqual(shown, { line: true, play: true, time: true }, "■, the time and the line are on the screen though the clip is far longer than it: " + JSON.stringify(inside));
+});
+
+scenario("녹음 직사각형, 노래 방: a clip whose original is nowhere says why at once and pretends to play nothing; the others sound without waiting for it, also where this device keeps nothing", async ({ open, fixtures }) => {
+  const page = await open({ dev: "a", width: 384, height: 700, init: LISTEN, query: "blobs=none" });
+  await createSongRoom(page, { room: "하나 없는 방" });
+  const lost = await lostSound(page, { name: "잃은 소리.wav", ms: 4000 });
+  await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
+  await importSound(page, fixtures.doremi, 2);
+  await tapEmptyRow(page);
+  const mine = await page.eval(`window.__app.session.doc("song").layout().find((c) => c.id !== ${JSON.stringify(lost.clip)}).id`);
+  const got = await pressAndHear(page, `.clip[data-id="${mine}"] .rec-play`);
+  assert.ok(got && got.top > 0.02 && got.ms < 1200, "the one that is here sounds at once: " + JSON.stringify(got));
+  await click(page, `.clip[data-id="${mine}"] .rec-play`);
+  await page.waitFor(`!${q(".clip.playing")}`, 2000);
+  const all = await pressAndHear(page, "#play");
+  assert.ok(all && all.top > 0.02 && all.ms < 1200, "the whole song sounds at once: " + JSON.stringify(all));
+  await click(page, "#play");
+  await page.eval(`(document.querySelectorAll(".toast").forEach((t) => t.remove()), true)`);
+  const none = await pressAndHear(page, `.clip[data-id="${lost.clip}"] .rec-play`, 1500);
+  assert.equal(none, null, "nothing sounds");
+  const said = await page.eval(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ")`);
+  assert.ok(said.includes("원본이 이 방에 없어요"), "and it says why: " + JSON.stringify([said, await insideLook(page, `.clip[data-id="${lost.clip}"]`)]));
+  assert.ok(!(await page.eval(`!!${q(".clip.playing")}`)), "nothing pretends to play");
+});
+
+scenario("녹음 직사각형: forty seconds at 1.5× sounds a moment after ▶, the second time too, in the song room and on the whiteboard", async ({ open, fixtures }) => {
+  const page = await open({ width: 384, height: 700, init: LISTEN });
+  await createSongRoom(page, { room: "긴 녹음 방" });
+  await importSound(page, fixtures.long);
+  await page.eval(`(() => { const s = window.__app.session, song = s.doc("song"); s.clock.atLeast(song.maxN); s.commit("song", [{ t: "cset", id: s.clock.next(), c: song.layout()[0].id, f: { speed: 1.5 } }]); return true; })()`);
+  await tapEmptyRow(page);
+  for (const time of ["first", "again"]) {
+    const got = await pressAndHear(page, ".clip[data-id] .rec-play", 9000);
+    assert.ok(got && got.top > 0.02 && got.ms < 900, `the song room, ${time}: ${JSON.stringify(got)}`);
+    await click(page, ".clip[data-id] .rec-play");
+    await page.waitFor(`!${q(".clip.playing")}`, 2000);
+  }
+  await click(page, "#back");
+  await createBoard(page, { room: "긴 보드" });
+  await click(page, "#mode-song");
+  await click(page, "#my-songs");
+  await page.waitFor(`document.querySelector("#song-drawer .song-pick")`, 8000);
+  await click(page, "#song-drawer .song-pick");
+  await page.waitFor(q(".card.song"), 8000);
+  await page.eval(`(() => { const s = window.__app.session, b = s.doc("board"); s.clock.atLeast(b.maxN); s.commit("board", [{ t: "iset", id: s.clock.next(), i: b.items()[0].id, f: { speed: 1.5 } }]); return true; })()`);
+  await pause(200);
+  for (const time of ["first", "again"]) {
+    const got = await pressAndHear(page, ".card.song .rec-play", 9000);
+    assert.ok(got && got.top > 0.02 && got.ms < 900, `the whiteboard, ${time}: ${JSON.stringify(got)}`);
+    await click(page, ".card.song .rec-play");
+    await page.waitFor(`!${q(".card.playing")}`, 2000);
+  }
+});
+
+scenario("녹음 직사각형, 화이트보드: what plays shows inside the card (■, the time, the part heard, a line) while the bar's 전체 재생 stays ▶; cut in two, each half sounds from its own place in the recording", async ({ open, out, fixtures }) => {
+  const page = await open({ width: 390, height: 844, init: LISTEN });
+  await songThenBoard(page, fixtures);
+  await click(page, "#mode-song");
+  await click(page, "#my-songs");
+  await page.waitFor(`document.querySelector("#song-drawer .song-pick")`, 8000);
+  await click(page, "#song-drawer .song-pick");
+  await page.waitFor(q(".card.song"), 8000);
+  const board = `window.__app.session.doc("board")`;
+  const dur = await page.eval(`${board}.items()[0].data.dur`);
+  const rest = await insideLook(page, ".card.song");
+  const got = await pressAndHear(page, ".card.song .rec-play");
+  assert.ok(got && got.top > 0.02 && got.ms < 900, "it sounds at once: " + JSON.stringify(got));
+  await page.waitFor(q(".card.song.playing .card-line"), 2000);
+  await pause(500);
+  const now = await insideLook(page, ".card.song");
+  await page.shot(out("rect-board-playing.png"));
+  assert.deepEqual([now.playing, now.button, now.buttonIn, now.lineIn, now.timeIn], [true, "stop", true, true, true], "inside it: " + JSON.stringify(now));
+  assert.ok(parseFloat(now.time) > 0 && parseFloat(now.time) < parseFloat(rest.time) && now.heard > 0, `the time and the part heard: ${JSON.stringify(now)} of ${rest.time}`);
+  assert.equal(await page.eval(`document.getElementById("board-play").dataset.icon`), "play", "전체 재생 does not play");
+  await click(page, ".card.song .rec-play");
+  await page.waitFor(`!${q(".card.playing")}`, 2000);
+  assert.deepEqual(await insideLook(page, ".card.song"), rest, "back as it was");
+  // Cut in the middle: both halves sound, each its own part of the same recording.
+  // (The card just put here is the chosen one: a tap on it stands its line where the finger was.)
+  const mid = await page.eval(`(() => { const r = document.querySelector(".card.song .rec-track").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.tap(mid[0], mid[1]);
+  await page.waitFor(q(".card.song .card-cursor"));
+  await click(page, "#card-menu #card-cut");
+  await page.waitFor(`${board}.items().filter((i) => i.kind === "song").length === 2`);
+  const halves = await page.eval(`${board}.items().filter((i) => i.kind === "song").map((i) => ({ id: i.id, dur: i.data.dur, offset: i.data.offset || 0, blob: i.data.blob })).sort((a, b) => a.offset - b.offset)`);
+  assert.ok(halves[0].blob && halves[0].blob === halves[1].blob, "both are that recording: " + JSON.stringify(halves));
+  await page.key("Escape");
+  await pause(200);
+  for (const half of halves) {
+    const part = await pressAndHear(page, `.card[data-id="${half.id}"] .rec-play`);
+    assert.ok(part && part.top > 0.02, `it sounds: ${JSON.stringify([half, part])}`);
+    assert.ok(Math.abs(part.off - half.offset / 1000) < 0.12, `from its own place: ${JSON.stringify([half, part, dur])}`);
+    await click(page, `.card[data-id="${half.id}"] .rec-play`);
+    await page.waitFor(`!${q(".card.playing")}`, 2000);
+  }
+});
+
+// The owner, 12 December: "내가 내 노래 거기 목록에서 노래를 추가했는데 원본이 내 거기에 없다고 뜨고", "분할하고서
+// 소리가 안나오고"; 24 December: "파일이 없다는등 그런문제". Wherever a recording goes, whole or cut, it sounds there.
+scenario("녹음을 어디로 옮겨도 소리가 따라간다: a cut clip sent to a whiteboard sounds from its own place there, for a friend whose device keeps nothing too; pasted into another song room it sounds; 잇기 without an original says why instead of joining silence", async ({ open, fixtures }) => {
+  const a = await open({ dev: "a", width: 390, height: 844, init: LISTEN });
+  const boardId = await createBoard(a, { room: "받는 보드" });
+  await click(a, "#back");
+  await createSongRoom(a, { room: "자르는 방" });
+  await importSound(a, fixtures.doremi);
+  const song = `window.__app.session.doc("song")`;
+  await tapEmptyRow(a);
+  await tapTime(a, 1200);
+  await choose(a, ".clip[data-id]");
+  await click(a, "#clip-split");
+  await a.waitFor(`${song}.layout().length === 2`);
+  const [first, second] = await a.eval(`${song}.layout().map((c) => ({ id: c.id, offset: c.offset, length: c.length }))`);
+  assert.ok(second.offset > 900 && second.offset < 1500, "cut about the middle: " + JSON.stringify([first, second]));
+  await tapEmptyRow(a);
+  await choose(a, `.clip[data-id="${second.id}"]`);
+  await click(a, "#clip-send");
+  await click(a, `#send-boards [data-room="${boardId}"]`);
+  await a.waitFor(toastSays("화이트보드로 보냈어요"), 15000);
+  // …and copied into another song room of mine.
+  await tapEmptyRow(a);
+  await choose(a, `.clip[data-id="${second.id}"]`);
+  await click(a, "#clip-copy");
+  await click(a, "#back");
+  await createSongRoom(a, { room: "붙이는 방" });
+  await a.eval(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }))`);
+  await a.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
+  await tapEmptyRow(a);
+  const pasted = await pressAndHear(a, ".clip[data-id] .rec-play");
+  assert.ok(pasted && pasted.top > 0.02 && Math.abs(pasted.off - second.offset / 1000) < 0.05, "pasted, it sounds from its own place: " + JSON.stringify([second, pasted]));
+  const key = await a.eval(`[...${song}.sources.values()][0].blob`);
+  await a.waitFor(`window.__app.session.doc("files").namedProgress(${JSON.stringify(key)}) === 1`, 15000);
+  // A friend on the board, on a device that keeps nothing.
+  const b = await open({ dev: "b", width: 390, height: 844, init: LISTEN, query: "blobs=none", hash: "r-" + boardId });
+  await joinNew(b, { name: "나래" });
+  await b.waitFor(q(".card.song"), 8000);
+  await b.waitFor(`window.__app.session.doc("files").namedProgress(${JSON.stringify(key)}) === 1`, 15000);
+  const there = await pressAndHear(b, ".card.song .rec-play");
+  assert.ok(there && there.top > 0.02 && Math.abs(there.off - second.offset / 1000) < 0.05, "the friend hears that part of it: " + JSON.stringify([second, there]));
+  // 잇기 with one whose original is nowhere.
+  const c = await open({ dev: "c", width: 390, height: 844 });
+  await createSongRoom(c, { room: "잇는 방" });
+  await lostSound(c, { name: "잃은 소리.wav", ms: 1500 });
+  await c.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
+  await tapTime(c, 1600);
+  await importSound(c, fixtures.doremi, 2);
+  await tapEmptyRow(c);
+  const ids = await c.eval(`${song}.layout().sort((x, y) => x.start - y.start).map((x) => x.id)`);
+  await choose(c, `.clip[data-id="${ids[0]}"]`);
+  await click(c, "#clip-join");
+  await c.waitFor(toastSays("원본이 이 방에 없어요"), 6000);
+  assert.equal(await c.eval(`${song}.layout().length`), 2, "still two clips");
+});
+
+// The owner, 12 December: "내가 원본이 없는 노래일경우 화면이 엄청 끊긴다고 해야하나 그이유일 수도 있고"; 24 December:
+// "화이트보드 화면을 넓게 할 때 렉이 엄청 걸려. 갑자기 끊겨 계속". It was the reason: the waveform of a song whose
+// original is nowhere was drawn as a dotted line of a hundredth of a pixel, hundreds of thousands of dots a card,
+// again at every step of a push or a zoom.
+scenario("화이트보드, 원본이 없는 노래들: a board with songs whose originals are nowhere is pushed about and made wide as lightly as an empty one", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 700, mobile: true, scale: 3 });
+  await createBoard(page, { room: "넓게 보는 방" });
+  const put = (n) => page.eval(`(() => {
+    const s = window.__app.session, me = s.memberId, at = Date.now(), ops = [];
+    for (let i = 0; i < ${n}; i++) {
+      const dur = 6000 + i * 2100;
+      const bytes = Uint8Array.from({ length: Math.round(dur / 40) }, (_, k) => 40 + Math.round(200 * Math.abs(Math.sin(k / 3 + i) * Math.sin(k / 17))));
+      ops.push({ t: "item", id: s.clock.next(), kind: "song", x: -60 + (i % 2) * 330, y: 60 + i * 130, data: { dur, notes: [], peaks: btoa(String.fromCharCode(...bytes)), name: "잃은 노래 " + (i + 1) + ".m4a", blob: "lost-" + i }, by: me, at });
+    }
+    if (ops.length) s.commit("board", ops);
+    return ops.length;
+  })()`);
+  await page.eval(`(() => { const w = window.__frames = { on: false, gaps: [], last: 0 }; const tick = (t) => { if (w.on) { if (w.last) w.gaps.push(t - w.last); w.last = t; } requestAnimationFrame(tick); }; requestAnimationFrame(tick); return 1; })()`);
+  const watch = async (fn) => {
+    await page.eval(`(window.__frames.gaps = [], window.__frames.last = 0, window.__frames.on = true, 1)`);
+    await fn();
+    return page.eval(`(() => { const w = window.__frames; w.on = false; const g = w.gaps.slice().sort((a, b) => a - b); return { frames: g.length, half: Math.round(g[Math.floor(g.length / 2)] || 0), worst: Math.round(g[g.length - 1] || 0), over: Math.round(g.reduce((a, b) => a + Math.max(0, b - 34), 0)) }; })()`);
+  };
+  const move = async () => {
+    await page.touch("start", [[190, 420]]);
+    for (let i = 1; i <= 16; i++) { await page.touch("move", [[190 - i * 7, 420 - i * 3]]); await pause(16); }
+    await page.touch("end");
+    const at = (d) => [[192, 380 - d / 2], [192, 380 + d / 2]];
+    await page.touch("start", at(300));
+    for (let i = 1; i <= 16; i++) { await page.touch("move", at(300 - i * 11)); await pause(16); }
+    await page.touch("end");
+  };
+  await page.front();
+  const empty = await watch(move);
+  await put(5);
+  await page.waitFor(`document.querySelectorAll(".card.song").length === 5`);
+  await pause(700);
+  const songs = await watch(move);
+  await page.shot(out("board-lost-songs-wide.png"));
+  console.log("  an empty board:", JSON.stringify(empty), "five songs without originals:", JSON.stringify(songs));
+  assert.ok(await page.eval(`document.querySelectorAll(".card-wave-box.away").length`) === 5, "their waveforms are there, lighter");
+  // (Time held up past two frames' worth, all together: an old board lost seconds here.)
+  assert.ok(songs.half <= Math.max(34, empty.half * 2), "every other frame comes in time: " + JSON.stringify([empty, songs]));
+  assert.ok(songs.over < empty.over + 700, "and nothing holds the hand up: " + JSON.stringify([empty, songs]));
 });

@@ -18,7 +18,9 @@ import { h, icon, iconButton, segmented, openSheet, toast, closeOnOutside, swall
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { openNoteEditor } from "./note-editor.js";
-import { timeText, wavePath, waveBars, waveSvg, BAR_PX, arrivalLine, NO_ORIGINAL } from "./song-view.js";
+import { timeText, wavePath, arrivalLine, NO_ORIGINAL } from "./song-view.js";
+import { waveBars, waveView, BAR_PX, playButton as cardPlay, lengthLabel, showSending, showPlaying, showReading, endPlaying, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
+import { Originals } from "./originals.js";
 import { SPEEDS } from "./song-room.js";
 import { KEEP_RATE, soundPickers, waysIn, pickerHelp, micRefused } from "./sound-in.js";
 import { photoFile } from "./photo.js";
@@ -27,10 +29,10 @@ import { memberColor, personColor, INK, contrast, PALETTE } from "../core/paint.
 import { UndoStack } from "../core/undo.js";
 import { josa, particle } from "../core/josa.js";
 import { Clock } from "../core/crdt.js";
-import { SongDoc, MAX_TAKE_MS, CLIP_SPEEDS, packMs, noteInSeconds, unpackNote, lostAmong } from "../core/song.js";
+import { SongDoc, MAX_TAKE_MS, CLIP_SPEEDS, packMs, noteInSeconds, lostAmong } from "../core/song.js";
 import {
-  addItemOps, setItemOps, removeItemOps, linkOps, unlinkOps, invertBoardOps, playOrder, boardSong, cardsSong,
-  cardFromClip, songCardData, splitCardOps, saveSlotOps, useSlotOps, songWidth, keepOf, keptFields, slotOrder, orderOps, nameSlotOps,
+  addItemOps, setItemOps, removeItemOps, linkOps, unlinkOps, invertBoardOps, playOrder, cardsSong,
+  cardFromClip, clipFromCard, cardFromSound, soundFromCard, songCardData, splitCardOps, saveSlotOps, useSlotOps, songWidth, keepOf, keptFields, slotOrder, orderOps, nameSlotOps,
   lassoOps, moveLassoOps, removeLassoOps, lassoOrder, orderColor, MAX_PHOTO_CHARS, itemsInLoop, insideLoop,
   tintLassoOps, rowLayout, boxLoop, strokesInLoop, ORDER_COLORS, PASTEL_COLORS, photoFramed,
 } from "../core/board.js";
@@ -47,9 +49,9 @@ import { toMono, resample, louder } from "../audio/dsp.js";
 import { keepTake, takeWhere } from "./keep-take.js";
 import { soundTitle } from "./names.js";
 import { buzz as buzzOnce } from "./chime.js";
-import { shareTake, takeSound, holdSound, holdFile, holdFrom, takeFile } from "./share-take.js";
+import { shareTake, holdSound, holdFile, takeFile } from "./share-take.js";
 import { Stalls, STALL_MS, arrival } from "../core/files.js";
-import { reachableRooms, putCardsIntoSong, openRoom } from "./room-actions.js";
+import { reachableRooms, putCardsIntoSong } from "./room-actions.js";
 import { bufferFromSamples, decodeAudioFile } from "../audio/decode.js";
 import { analyzeSamples } from "../audio/analyze.js";
 import { MicRecorder, micSupport, micProblem } from "../audio/recorder.js";
@@ -101,6 +103,8 @@ export function mountBoardRoom(body, app, session, frame) {
   let player = null;
   let playing = null; // the card sounding now
   let solo = null; // a card played alone (▶ 듣기)
+  let starting = null; // pressed, and its first recording is being read: { id (the card), solo, loop }
+  let readied = null; // the chosen card whose recording was asked for
   let menu = null; // the chosen card's menu, by the card
   let frameReq = 0;
   let busy = null;
@@ -437,7 +441,6 @@ export function mountBoardRoom(body, app, session, frame) {
       el.style.setProperty("--c", item.tint != null ? memberColor(item.tint, currentTheme()) : colorOf(item.by));
       el.classList.toggle("chosen", item.id === selected);
       el.classList.toggle("link-from", item.id === linkFrom);
-      el.classList.toggle("playing", item.id === playing);
       el.classList.toggle("muted", !!item.muted);
       el.classList.toggle("cut-ready", cutting && item.kind === "song");
       if (item.kind === "photo") {
@@ -451,21 +454,17 @@ export function mountBoardRoom(body, app, session, frame) {
         el.style.setProperty("--tc", item.tint != null ? memberColor(item.tint, currentTheme()) : inkColor(item.color || "black"));
         el.dataset.size = String(item.size || 2);
       }
-      const key = item.kind + "|" + (item.text ?? "") + "|" + order.indexOf(item.id) + "|" + !!item.muted + "|" + (item.speed || 1) + "|" + (item.chords !== false) + "|" + (item.kind === "song" ? songMode() + (songMode() === "original" && item.data?.blob && !sounds.get(item.data.blob) ? ":away" : "") : "");
+      const key = item.kind + "|" + (item.text ?? "") + "|" + order.indexOf(item.id) + "|" + !!item.muted + "|" + (item.speed || 1) + "|" + (item.chords !== false) + "|" + (item.kind === "song" ? songMode() : "");
       if (el.dataset.key !== key || el.shownData !== item.data) {
         el.dataset.key = key;
         el.shownData = item.data;
-        el.replaceChildren(...cardInside(item, order.indexOf(item.id)));
+        el.replaceChildren(...cardInside(item, order.indexOf(item.id), el));
       }
       if (item.kind === "song") {
         nameNotes(el, item);
-        const pb = el.querySelector(".card-play");
-        const want = solo === item.id && player?.playing ? "stop" : "play";
-        if (pb && pb.dataset.icon !== want) {
-          pb.dataset.icon = want;
-          pb.setAttribute("aria-label", want === "stop" ? "멈춤" : "이 카드만 듣기");
-          pb.replaceChildren(icon(want));
-        }
+        // What changes while its recording goes up or comes is told in place, never by making the inside again.
+        showSending(el.querySelector(".card-head"), originals.sending(item.data.blob));
+        el.querySelector(".card-wave-box")?.classList.toggle("away", originals.missing(item.data.blob));
       }
     }
     for (const el of [...content.querySelectorAll(".card")]) if (!keep.has(el.dataset.id)) el.remove();
@@ -488,7 +487,19 @@ export function mountBoardRoom(body, app, session, frame) {
     toolbar.querySelector("#board-undo").disabled = !undo.canUndo;
     toolbar.querySelector("#board-redo").disabled = !undo.canRedo;
     toolbar.querySelector("#board-delete").disabled = !selected || readOnly();
-    playButton.replaceChildren(icon(player?.playing ? "pause" : "play"));
+    // (One card by itself has its own ■: 전체 재생 is not what plays then.)
+    const all = (player?.playing && !solo) || (starting && !starting.solo) ? "pause" : "play";
+    if (playButton.dataset.icon !== all) {
+      playButton.dataset.icon = all;
+      playButton.replaceChildren(icon(all));
+    }
+    tell();
+    // The chosen card is the one likely to be heard next: its recording is read now.
+    if (selected !== readied) {
+      readied = selected;
+      const it = !player?.playing && selected && board.item(selected);
+      if (it?.kind === "song") originals.ask(recorded(it));
+    }
     if (modes) for (const b of modes.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === mode));
   }
 
@@ -509,7 +520,8 @@ export function mountBoardRoom(body, app, session, frame) {
     return t.kind && t.kind !== "녹음" ? `${t.title} · ${t.kind}` : t.title;
   }
 
-  function cardInside(item, place) {
+  /** What a card shows. `el` is the card it goes into (its ▶ stays the one it had: a finger may be on it). */
+  function cardInside(item, place, el = null) {
     if (item.kind === "note") return [h("p", { class: "card-text", text: item.text || "빈 메모" })];
     // Once the picture is in, the card is taller: its menu and lines are placed again.
     if (item.kind === "photo") {
@@ -520,14 +532,15 @@ export function mountBoardRoom(body, app, session, frame) {
     const d = item.data;
     return [
       h("div", { class: "card-head" },
-        // One tap plays just this card (again stops it); the card's menu has the rest.
-        h("button", { type: "button", class: "card-play", "aria-label": "이 카드만 듣기", data: { icon: "play" }, onclick: (e) => { if (e.detail === 0) playCard(item.id); } }, icon("play")),
+        // One tap plays just this card (again stops it); the card's menu has the rest. (A finger presses it
+        // through the card's own gestures; this is the keyboard's way.)
+        el?.querySelector(".rec-play") || (() => { const b = cardPlay("card-play"); b.addEventListener("click", (e) => { if (e.detail === 0) playCard(item.id); }); return b; })(),
         place >= 0 && h("span", { class: "card-order", text: String(place + 1) }),
         item.muted && h("span", { class: "card-muted", "aria-label": "음소거" }, icon("muted")),
         h("span", { class: "card-name", text: cardTitle(d) }),
         // Its own speed beside its length (the length as it sounds at that speed).
         (item.speed || 1) !== 1 && h("b", { class: "speed-badge", text: item.speed + "×" }),
-        h("span", { class: "card-len", text: (d.dur / (item.speed || 1) / 1000).toFixed(1) + "초" })),
+        lengthLabel(d.dur / (item.speed || 1), "card-len")),
       // 원본 shows the recording itself, 같이 the notes over it, 피아노 the notes (as in the song room;
       // the owner, 22 November: "화이트보드에서는 원본 음을 볼 수가 없어"). Without the piano (12 December)
       // it is always the recording: round bars, the part already heard filled in as it plays.
@@ -540,18 +553,15 @@ export function mountBoardRoom(body, app, session, frame) {
   }
 
   /**
-   * The recording as round bars across the card (as a voice memo shows it), twice: all of it lightly,
-   * and over it the part already heard (`--played`, 0 to 1, set while it plays). Lighter still when
-   * this screen does not have its original (the menu says why).
+   * The recording as round bars across the card (as a voice memo shows it), the part already heard filled in
+   * while it plays. Lighter when its original is nowhere (the menu says why).
    */
   function waveBox(d) {
     if (!peakBytes.has(d)) peakBytes.set(d, fromBase64(d.peaks || ""));
-    const bars = waveBars(peakBytes.get(d), 0, d.dur, songWidth(d.dur) / BAR_PX);
-    const away = !!d.blob && !sounds.get(d.blob);
-    return h("div", { class: "card-wave-box" + (away ? " away" : "") }, ...(bars ? [waveSvg(bars, "wave-all"), waveSvg(bars, "wave-played")] : []));
+    return waveView(waveBars(peakBytes.get(d), 0, d.dur, songWidth(d.dur) / BAR_PX), "card-wave-box");
   }
   /** Where a song card's time runs: its waveform, or its notes. */
-  const trackOf = (el) => el?.querySelector(".card-wave-box, .card-notes") || null;
+  const trackOf = (el) => el?.querySelector(".rec-track") || null;
 
   /** The recording's own shape (its peaks), drawn across the card. */
   const peakBytes = new WeakMap();
@@ -577,7 +587,7 @@ export function mountBoardRoom(body, app, session, frame) {
     const hi = ps.length ? Math.max(...ps) : 60;
     const span = Math.max(10, hi - lo + 2);
     // The harmony (화음) is drawn lighter; a card that plays the tune alone does not show it.
-    return h("div", { class: cls }, d.notes.filter((n) => !(n[4] === 1 && chords === false)).map((n) => h("i", {
+    return h("div", { class: cls + " rec-track" }, d.notes.filter((n) => !(n[4] === 1 && chords === false)).map((n) => h("i", {
       class: n[4] === 1 ? "note harmony" : "note",
       data: { p: String(n[2]) },
       style: { left: (n[0] / d.dur) * 100 + "%", width: `max(3px, ${(n[1] / d.dur) * 100}%)`, top: `calc(${((hi + (span - (hi - lo)) / 2 - n[2]) / span) * 100}% - 0.4rem)`, height: "0.8rem" },
@@ -686,7 +696,7 @@ export function mountBoardRoom(body, app, session, frame) {
         x0: (l.pts[left] + dx) * sx, ly: l.pts[left + 1] + dy, x1: (l.pts[right] + dx) * sx, ry: l.pts[right + 1] + dy,
       };
       const count = lassoOrder(board, l.id).length;
-      const sounding = soloLasso === l.id && !!player?.playing;
+      const sounding = (soloLasso === l.id && !!player?.playing) || starting?.loop === l.id;
       const play = chip.querySelector(".lasso-play");
       const text = (sounding ? "■ 멈춤" : `▶ ${count}곡`) + (repeating.has(l.id) ? " ↻" : "");
       const k = kindOf(l.id);
@@ -1022,7 +1032,7 @@ export function mountBoardRoom(body, app, session, frame) {
     if (repeating.delete(id)) return void draw();
     repeating.add(id);
     draw();
-    if (!(soloLasso === id && player?.playing)) playLasso(id);
+    if (!(soloLasso === id && player?.playing) && starting?.loop !== id) playLasso(id);
   }
 
   /** The cards as they stand relative to each other, ready to be put down elsewhere. */
@@ -1135,8 +1145,7 @@ export function mountBoardRoom(body, app, session, frame) {
     if (!copyLasso(held, { quiet: true })) return;
     for (const i of held.cards) {
       if (i.kind !== "song") continue;
-      const d = i.data;
-      addRefSound(app.store, { name: d.name, dur: d.dur / 1000, notes: d.notes.map(unpackNote), peaks: d.peaks, blob: d.blob });
+      addRefSound(app.store, { ...soundFromCard(i.data), from: fromHere() });
     }
     toast(root, "비서의 바구니에 넣었어요. 다른 방에서 '여기에 놓기'로 꺼내요", 3200);
   }
@@ -1253,7 +1262,7 @@ export function mountBoardRoom(body, app, session, frame) {
       menu.view = "main";
     }
     const coming = item.kind === "song" ? originalLine(item) : "";
-    const key = [item.id, item.kind, !!item.muted, solo === item.id && !!player?.playing, readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, menu.view, songMode(), !!settings().piano, item.frame, item.round, coming].join("|");
+    const key = [item.id, item.kind, !!item.muted, playsAlone(item.id), readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, menu.view, songMode(), !!settings().piano, item.frame, item.round, coming].join("|");
     if (build && menu.dataset.key !== key) {
       menu.dataset.key = key;
       const can = !readOnly();
@@ -1274,7 +1283,7 @@ export function mountBoardRoom(body, app, session, frame) {
       menu.replaceChildren(...(item.kind !== "note" && menu.view === "tints" ? tints() : item.kind === "song" ? [
         // Where its original stands, for a screen that does not have it (the song room's clip says the same).
         coming && h("p", { class: "menu-info", id: "card-arrival", text: coming }),
-        one("card-play", solo === item.id && player?.playing ? "■ 멈춤" : "▶ 듣기", () => playCard(item.id)),
+        one("card-play", playsAlone(item.id) ? "■ 멈춤" : "▶ 듣기", () => playCard(item.id)),
         settings().piano && one("card-sound", { original: "원본", both: "둘 다" }[songMode()] || "피아노", () => toggleSoundMode()),
         can && one("card-cut", "분할", () => { if (cursor?.id === item.id) cutAtMs(item.id, cursor.ms); else { cutting = true; draw(); } }),
         settings().piano && one("card-notes", "음 편집", () => editCardNotes(item.id)),
@@ -2056,7 +2065,6 @@ export function mountBoardRoom(body, app, session, frame) {
       showPhoto(file, new Blob([full.bytes], { type: full.type }));
       app.blobs.put(file, full.bytes, full.type);
       holdFile(file, { data: toBase64(full.bytes), type: full.type });
-      asked.add(file);
     }
     const at = spotFor("photo", { w, h: tall });
     const data = { src: preview.data, w, h: tall, ...(file ? { file } : {}), ...(alpha ? { alpha: true } : {}) };
@@ -2342,8 +2350,7 @@ export function mountBoardRoom(body, app, session, frame) {
     const d = board.item(id)?.data;
     if (!d) return;
     copyItem(app.store, {
-      kind: "song-clip", room: session.roomId, src: id, offset: 0, length: d.dur, speed: board.item(id).speed || 1, tint: board.item(id).tint ?? null,
-      source: { duration: d.dur / 1000, notes: d.notes.map(unpackNote), peaks: d.peaks, blob: d.blob, name: d.name },
+      kind: "song-clip", room: session.roomId, src: id, ...clipFromCard(d), speed: board.item(id).speed || 1, tint: board.item(id).tint ?? null,
     }, fromHere());
     toast(root, "복사했어요. 노래 방이나 다른 화이트보드에 붙일 수 있어요", 2600);
   }
@@ -2714,18 +2721,9 @@ export function mountBoardRoom(body, app, session, frame) {
 
   /** Song cards played back to back (an order from the list), from the start; again stops. */
   async function playCards(cards) {
-    if (player?.playing) return void stopPlaying();
+    if (player?.playing || starting) return void stopPlaying();
     if (!cards.length) return void toast(root, "재생할 노래 카드가 없어요");
-    const ctx = await audioContext();
-    if (!ctx) return;
-    const song = cardsSong(cards);
-    if (!(await makePlayer(song, await recordingsOf(song, ctx)))) return;
-    player.play(0);
-    const ends = [];
-    let at = 0;
-    for (const card of cards) ends.push([card.id, (at += Math.round(card.data.dur / (card.speed || 1)))]);
-    follow(ends);
-    draw();
+    await playThese(cards);
   }
 
   /** 노래 방으로 보내기: these song cards, in this order, back to back on one row of a song room of mine. */
@@ -2766,7 +2764,7 @@ export function mountBoardRoom(body, app, session, frame) {
       const song = await other.load("song");
       return song.layout().map((clip, i) => {
         const src = song.source(clip.src);
-        const source = { duration: src.dur / 1000, notes: song.notesOf(src.id).map(noteInSeconds), peaks: src.peaks, blob: src.blob, name: src.name };
+        const source = { duration: src.dur / 1000, notes: song.notesOf(src.id).map(noteInSeconds), peaks: src.peaks, blob: src.blob, name: src.name, scale: song.scaleOf(src.id) };
         return { data: cardFromClip({ source, offset: clip.offset, length: clip.length }), label: src.name || "녹음 " + (i + 1), keep: { speed: clip.speed, tint: clip.tint } };
       });
     } finally {
@@ -2796,7 +2794,7 @@ export function mountBoardRoom(body, app, session, frame) {
       if (closeExtra === close) closeExtra = null;
     }
     closeExtra = close;
-    const pick = (data, label, keep = null, from = null) => h("button", { type: "button", class: "song-pick", onclick: () => { close(); placeCard(data, keptFields("song", keep, data)); if (from) carryFrom(from, [data.blob]); } },
+    const pick = (data, label, keep = null, from = null) => h("button", { type: "button", class: "song-pick", onclick: () => { close(); placeCard(data, keptFields("song", keep, data)); originals.bring(from, [data.blob]); } },
       h("span", { class: "pick-head" }, h("span", { class: "pick-name", text: label }), h("span", { class: "pick-len", text: (data.dur / 1000).toFixed(1) + "초" })),
       noteBars(data, "pick-notes"));
     const copied = clipboardItem(app.store, "song-clip");
@@ -2873,14 +2871,16 @@ export function mountBoardRoom(body, app, session, frame) {
 
   /** The song card on this board a file of this name and length is the lost original of (lostAmong), or null. */
   async function lostCardOf(name, ms) {
-    const cards = board.items().filter((it) => it.kind === "song" && it.data?.blob)
-      .map((it) => ({ id: it.id, blob: it.data.blob, name: it.data.name, dur: it.data.dur }));
+    const songs = board.items().filter((it) => it.kind === "song" && it.data?.blob);
+    // (Cut into parts, the recording is at least as long as where the furthest of them ends.)
+    const reach = new Map();
+    for (const { data: d } of songs) reach.set(d.blob, Math.max(reach.get(d.blob) || 0, (d.offset || 0) + d.dur));
+    const cards = songs.map((it) => ({ id: it.id, blob: it.data.blob, name: it.data.name, dur: reach.get(it.data.blob) }));
     // This device's own copies are looked up first: a card whose original is here is not lost.
     const here = new Set();
     const same = cards.filter((c) => c.name && c.name === String(name || "").slice(0, 60));
-    await Promise.all(same.map((c) => app.blobs.get(c.blob).then((kept) => { if (kept) here.add(c.blob); }, () => {})));
-    const kept = (key) => here.has(key) || !!sounds.get(key) || !!roomFiles?.named(key) || !!app.mySounds?.has(key);
-    return lostAmong(cards, { name, ms }, kept);
+    await Promise.all(same.map(async (c) => { if (await app.blobs.has(c.blob)) here.add(c.blob); }));
+    return lostAmong(cards, { name, ms }, (key) => here.has(key) || originals.kept(key));
   }
 
   /**
@@ -2891,10 +2891,10 @@ export function mountBoardRoom(body, app, session, frame) {
     const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
     // Up to the room from what is in hand (not read back from this device's store, which may keep nothing).
     holdSound(key, { samples, rate, file });
-    asked.add(key);
+    originals.put(key, bufferFromSamples(ctx, samples, rate));
     shareTake(app, session, key);
+    draw();
     await app.blobs.put(key, encodeWav(kept, KEEP_RATE), "audio/wav");
-    sounds.set(key, bufferFromSamples(ctx, samples, rate));
     app.mySounds?.keep(key);
   }
 
@@ -2950,7 +2950,8 @@ export function mountBoardRoom(body, app, session, frame) {
     const blob = newBlobId();
     holdSound(blob, { samples, rate, file });
     app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
-    asked.add(blob);
+    const ctx = await audioContext({ wake: false });
+    if (ctx) originals.put(blob, bufferFromSamples(ctx, samples, rate));
     shareTake(app, session, blob);
     placeCard(songCardData({ duration: result.duration, notes: result.notes, peaks: toBase64(result.peaks), name: name || undefined, blob, scale: result.scale }));
     keepTake(app, { name, result, blob, where: takeWhere(app, session.roomId) });
@@ -2959,74 +2960,102 @@ export function mountBoardRoom(body, app, session, frame) {
 
   // ---- playing ----------------------------------------------------------------------
 
-  async function makePlayer(song, audio) {
+  // The cards' recordings, each read once, what is about to be heard first (originals.js).
+  let roomFiles = null;
+  const originals = new Originals({ app, session, files: () => roomFiles, changed: () => drawSoon() });
+  /** A card's recording is what is heard of it (with the piano on, only when no notes were found in it). */
+  const recorded = (card) => (songMode() === "piano" && card.data.notes?.length ? null : card.data.blob || null);
+
+  // `turn` changes whenever something is pressed: what was still being read for the press before never starts late.
+  let turn = 0;
+  let spans = []; // the cards being played: [{ id, from, to }] in ms, in order
+
+  /** Song cards back to back, from `from` ms on. `solo`: one card by itself; `loop`: what a 올가미 holds. */
+  async function playThese(cards, { from = 0, solo: one = null, loop = null } = {}) {
+    stopPlaying();
+    const mine = ++turn;
     const ctx = await audioContext();
-    if (!ctx) return null;
-    player?.close();
-    const s = settings();
-    player = new SongPlayer(ctx, { song: () => song, audioFor: (id) => audio.get(id) || null, onEnd: () => {
-      // 반복: a loop that should go round again starts over (only a play that reached its end comes here).
-      const again = soloLasso && repeating.has(soloLasso) && board.lassos().some((l) => l.id === soloLasso) ? soloLasso : null;
-      playing = null;
-      solo = null;
-      soloLasso = null;
+    if (mine !== turn || !alive) return;
+    if (!ctx) return void toast(root, "이 브라우저는 소리를 낼 수 없어요");
+    let at = 0;
+    const list = cards.map((card) => ({ id: card.id, card, from: at, to: (at += Math.round(card.data.dur / (card.speed || 1))) }));
+    const rest = list.filter((x) => x.to > from && !x.card.muted);
+    // Nothing of it can be heard here: it says why, and pretends to play nothing.
+    const silent = (x) => !settings().piano && originals.missing(x.card.data.blob);
+    if (rest.length && rest.every(silent)) return void toast(root, whyNot(rest[0].card), 4200);
+    const keys = rest.map((x) => recorded(x.card));
+    const first = rest.filter((x) => x.from < from + FIRST_MS).map((x) => recorded(x.card));
+    originals.ahead(keys);
+    const wait = originals.soon(first, one ? ALONE_WAIT_MS : START_WAIT_MS);
+    const quick = await Promise.race([wait, new Promise((resolve) => setTimeout(resolve, 60, null))]);
+    let missing = quick;
+    if (!quick && mine === turn) {
+      starting = { id: rest[0]?.id ?? list[0].id, solo: one, loop };
       draw();
-      if (again && alive) playLasso(again);
+      missing = await wait;
+      if (mine === turn) starting = null;
+    }
+    if (mine !== turn || !alive) return;
+    if (one && missing.length && !settings().piano) {
+      draw();
+      return void toast(root, whyNot(cards[0]), 4200);
+    }
+    const song = cardsSong(cards);
+    const s = settings();
+    player?.close();
+    player = new SongPlayer(ctx, { song: () => song, audioFor: (id) => originals.ask(song.source(id)?.blob), onEnd: () => {
+      // 반복: a loop that should go round again starts over (only a play that reached its end comes here).
+      const again = loop && repeating.has(loop) && board.lassos().some((l) => l.id === loop);
+      stopPlaying();
+      if (again && alive) playLasso(loop);
     } });
     player.setMode(songMode());
     // Without the piano a recording that is not here is not played as piano either (▶ says why).
     player.pianoFallback = !!s.piano;
     player.setTone(s.pianoTone);
     player.setSpeed(s.songSpeed || 1);
-    return player;
+    solo = one;
+    soloLasso = loop;
+    spans = list;
+    player.play(from);
+    follow(player);
+    draw();
   }
 
+  /** Why a card is not heard: its recording is still on its way, or nowhere. */
+  function whyNot(card) {
+    if (card.data.blob && originals.kept(card.data.blob)) return "녹음을 읽지 못했어요. 잠시 뒤에 다시 눌러 주세요";
+    const p = roomFiles?.namedProgress(card.data.blob) || 0;
+    return p > 0 && p < 1 ? `원본 받는 중 ${Math.round(p * 100)}% · 다 오면 들려요` : NO_ORIGINAL;
+  }
+
+  /** It plays (or is about to play) by itself. */
+  const playsAlone = (id) => (solo === id && !!player?.playing) || starting?.solo === id;
+
+  /** One note to try, in 음 편집. */
+  let trying = null;
   async function preview(p, seconds) {
-    if (!player) await makePlayer(new SongDoc(), new Map());
-    player?.preview(p, seconds);
+    const ctx = await audioContext();
+    if (!ctx) return;
+    if (!trying) trying = new SongPlayer(ctx, { song: () => new SongDoc(), audioFor: () => null });
+    trying.setTone(settings().pianoTone);
+    trying.preview(p, seconds);
   }
 
-  /**
-   * The recordings for the song's sounds: this device's own, else the copy the room carries. Only
-   * what will sound is read (원본: every card; piano: a card with no notes, which plays as recorded),
-   * and ▶ never waits long for it: what is not ready in a moment plays as piano this time and is
-   * ready the next (the owner pressed ▶ and heard nothing while a file store kept it waiting).
-   */
-  const sounds = new Map(); // blob key → AudioBuffer, or null when there is none
-  const reading = new Map(); // blob key → promise of the above
-  function soundOf(key, ctx) {
-    if (sounds.has(key)) return Promise.resolve(sounds.get(key));
-    if (!reading.has(key)) {
-      reading.set(key, takeSound(app, roomFiles, key, ctx).then((sound) => {
-        const buf = sound ? bufferFromSamples(ctx, sound.samples, sound.rate) : null;
-        // A copy the room has not carried here yet may come later: only a found sound is kept.
-        if (buf) sounds.set(key, buf);
-        reading.delete(key);
-        return buf;
-      }, () => { reading.delete(key); return null; }));
-    }
-    return reading.get(key);
-  }
   /**
    * What a song card's menu says of its original in 원본 or 둘 다 when this device does not have it:
    * on its way, stopped, or never come (arrival, as in the song room). Nothing until this device has
    * looked for it here and in my place, and nothing once it is here or all of it is in the room.
    */
   const stalls = new Stalls();
-  const lookedUp = new Set(); // blob keys this device has looked for
   let wakeTimer = 0;
   function originalLine(item) {
     const blob = item.data?.blob;
-    if (!blob || songMode() === "piano" || sounds.get(blob)) return "";
-    if (!lookedUp.has(blob)) {
-      if (!reading.has(blob)) {
-        audioContext({ wake: false }).then((ctx) => ctx && soundOf(blob, ctx)).then(() => { lookedUp.add(blob); if (alive) draw(); }, () => {});
-      }
-      return "";
-    }
+    if (songMode() === "piano" || !originals.missing(blob)) return "";
+    if (!blob) return arrivalLine({ p: 0, none: true }, !!settings().piano);
     stalls.ms = app.stallMs || STALL_MS;
     const now = Date.now();
-    if (gone.has(blob) && item.by === session.memberId && !(roomFiles?.namedProgress(blob) > 0)) return arrivalLine({ p: 0, none: true, mine: true }, !!settings().piano);
+    if (originals.lost.has(blob) && item.by === session.memberId && !(roomFiles?.namedProgress(blob) > 0)) return arrivalLine({ p: 0, none: true, mine: true }, !!settings().piano);
     return arrivalLine(arrival({ blob, by: item.by, at: item.at }, { progress: roomFiles?.namedProgress(blob) || 0, stalls, me: session.memberId, now,
       wake: (at) => {
         // What is shown may change by itself (a file stops coming): drawn again then, once.
@@ -3035,192 +3064,77 @@ export function mountBoardRoom(body, app, session, frame) {
       } }), !!settings().piano);
   }
 
-  async function recordingsOf(song, ctx, waitMs = 350) {
-    const original = songMode() === "original" || songMode() === "both";
-    const wanted = [...song.sources.values()].filter((src) => src.blob && (original || !src.notes?.length));
-    const audio = new Map();
-    const done = Promise.all(wanted.map((src) => soundOf(src.blob, ctx).then((buf) => { if (buf) audio.set(src.id, buf); })));
-    // Without the piano nothing can stand in while an original is read: ▶ waits for it (a few
-    // seconds at most, saying so), and what is still not here is said, not played silently.
-    const alone = !settings().piano;
-    const saying = alone ? setTimeout(() => showStatus("원본을 읽는 중…"), 400) : 0;
-    await Promise.race([done, new Promise((resolve) => setTimeout(resolve, alone ? 6000 : waitMs))]);
-    clearTimeout(saying);
-    if (alone) {
-      showStatus(null);
-      const missing = wanted.find((src) => !audio.has(src.id));
-      if (missing) {
-        const p = roomFiles?.namedProgress(missing.blob) || 0;
-        toast(root, p > 0 && p < 1 ? `원본 받는 중 ${Math.round(p * 100)}% · 다 오면 들려요` : NO_ORIGINAL, 4200);
-      }
-    }
-    return new Map(audio);
-  }
-
-  /**
-   * A card brought from another room of mine brings its original (the owner, 12 December: "원본이
-   * 안들리고 피아노만 들리고. 다른 방으로 내노래 가져갔을때"): the bytes that room's files carry are held
-   * here and sent into this board's files, so it is heard at once here and by everyone, even when
-   * this device never kept the recording.
-   */
-  async function carryFrom(roomId, keys) {
-    keys = keys.filter((k) => k && !(roomFiles?.namedProgress(k) >= 1));
-    if (!keys.length || readOnly() || roomId === session.roomId) return [];
-    let other = null;
-    try {
-      other = await openRoom(app, roomId);
-      const files = await other.load("files");
-      const got = keys.filter((key) => holdFrom(files, key));
-      for (const key of got) {
-        asked.add(key);
-        shareTake(app, session, key);
-        audioContext({ wake: false }).then((ctx) => ctx && soundOf(key, ctx)).then(() => { if (alive) draw(); }, () => {});
-      }
-      return got;
-    } catch {
-      return [];
-    } finally {
-      other?.close();
-    }
-  }
-  /**
-   * Cards put here before originals came along (or by another way): an original that is neither in
-   * this room nor on this device is looked for in my other song rooms and boards, once a page.
-   */
-  const searched = new Set();
-  // Originals of cards I put here that none of my rooms (and no part of the room's files) has: nobody is
-  // sending them, so they are said to be missing at once, not "받는 중 0%" for a minute and more.
-  const gone = new Set();
-  let searching = false;
+  /** Originals that are nowhere here are looked for in my other rooms, a little after the board is quiet. */
   let findTimer = 0;
-  async function findOriginals() {
-    if (searching || readOnly() || !roomFiles || !alive) return;
-    searching = true;
-    try {
-      const lost = [];
-      for (const item of board.items()) {
-        const key = item.kind === "song" ? item.data?.blob : null;
-        if (!key || searched.has(key) || roomFiles.namedProgress(key) >= 1) continue;
-        searched.add(key);
-        const here = await app.blobs.get(key).catch(() => null);
-        if (!here && !app.mySounds?.has?.(key)) lost.push(key);
-      }
-      const rooms = app.store.get("rooms", []).filter((r) => r.id !== session.roomId && (r.kind === "creative-song" || r.kind === "creative-board"))
-        .sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 16);
-      let left = lost;
-      for (const room of rooms) {
-        if (!left.length || !alive) break;
-        const got = await carryFrom(room.id, left);
-        left = left.filter((k) => !got.includes(k));
-      }
-      if (alive && left.length) {
-        for (const key of left) gone.add(key);
-        draw();
-      }
-    } finally {
-      searching = false;
-    }
+  function findSoon(ms = 1500) {
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => originals.find(board.items().map((item) => (item.kind === "song" ? item.data?.blob : null))), ms);
   }
 
-  // A card's own sound travels with the board (share-take.js): whichever device has the original
-  // sends it once, so the others hear the voice itself.
-  let roomFiles = null;
-  const asked = new Set();
+  // A card's own sound (and a photo's full picture) travels with the board (share-take.js): whichever
+  // device has the original sends it once, so the others hear the voice itself.
   function shareMine() {
-    for (const item of board.items()) {
-      const blob = item.kind === "song" ? item.data?.blob : item.kind === "photo" ? item.data?.file : null;
-      if (!blob || asked.has(blob)) continue;
-      asked.add(blob);
-      app.blobs.get(blob).then((kept) => { if (kept && alive) shareTake(app, session, blob); }, () => {});
-    }
+    originals.share(board.items().map((item) => (item.kind === "song" ? item.data?.blob : item.kind === "photo" ? item.data?.file : null)));
   }
 
   function stopPlaying() {
+    turn++;
+    starting = null;
     player?.stop();
     playing = null;
     solo = null;
     soloLasso = null;
+    spans = [];
     cancelAnimationFrame(frameReq);
-    for (const line of content.querySelectorAll(".card-line")) line.remove();
     draw();
   }
 
-  /**
-   * Shows what sounds: the card glows and a line runs through its notes.
-   * ends: [[card id, end ms on the song]] in playing order.
-   */
-  function follow(ends) {
+  /** What sounds, told inside its card (playing.js); a card about to sound says its recording is being read. */
+  let told = null;
+  function tell() {
+    const id = starting?.id ?? playing;
+    const el = (x) => x && content.querySelector(`.card[data-id="${x}"]`);
+    if (told && told !== id) {
+      const was = el(told);
+      if (was) endPlaying(was);
+    }
+    told = id || null;
+    const card = el(id);
+    if (!card) return;
+    if (starting) return void showReading(card);
+    const span = spans.find((x) => x.id === id);
+    if (span) showPlaying(card, { at: player.position - span.from, of: span.to - span.from, stop: solo === id });
+  }
+
+  /** Goes along with what sounds, card after card. */
+  function follow(p) {
     const tick = () => {
-      if (!alive || !player?.playing) {
-        for (const line of content.querySelectorAll(".card-line")) line.remove();
-        for (const box of content.querySelectorAll(".card-wave-box")) box.style.removeProperty("--played");
-        return;
-      }
-      const pos = player.position;
-      let from = 0;
-      for (const [id, end] of ends) {
-        if (pos < end) {
-          if (id !== playing) {
-            for (const line of content.querySelectorAll(".card-line")) line.remove();
-            playing = id;
-            draw();
-          }
-          // The line runs across the card's notes or its waveform, and the part heard fills in.
-          const notes = trackOf(content.querySelector(`.card[data-id="${id}"]`));
-          if (notes) {
-            let line = notes.querySelector(".card-line");
-            if (!line) notes.append(line = h("i", { class: "card-line", "aria-hidden": "true" }));
-            const part = Math.min(1, Math.max(0, (pos - from) / (end - from)));
-            line.style.left = part * 100 + "%";
-            notes.style.setProperty("--played", part.toFixed(4));
-          }
-          break;
-        }
-        from = end;
-      }
+      if (!alive || player !== p || !p.playing) return;
+      playing = spans.find((x) => p.position < x.to)?.id ?? null;
+      tell();
       frameReq = requestAnimationFrame(tick);
     };
-    frameReq = requestAnimationFrame(tick);
+    cancelAnimationFrame(frameReq);
+    tick();
   }
 
   /** ▶ in the toolbar: every song card in order. */
   async function togglePlay() {
-    if (player?.playing) return stopPlaying();
+    if ((player?.playing && !solo) || (starting && !starting.solo)) return stopPlaying();
     // In 노래 with a loop in hand, 전체 재생 is that part.
     if (mode === "song" && focusLoop && !focusOff && board.lassos().some((l) => l.id === focusLoop)) return void playLasso(focusLoop);
     const order = playOrder(board);
     if (!order.length) return void toast(root, "재생할 노래 카드가 없어요");
-    const ctx = await audioContext();
-    if (!ctx) return;
-    const song = boardSong(board);
-    if (!(await makePlayer(song, await recordingsOf(song, ctx)))) return;
-    player.play(0);
-    const ends = [];
-    let at = 0;
-    for (const card of order) ends.push([card.id, (at += Math.round(card.data.dur / (card.speed || 1)))]);
-    follow(ends);
-    draw();
+    await playThese(order);
   }
 
-  /** ▶ 듣기 in a card's menu: just that card. Again stops it. */
+  /** ▶ of one card (on it, or in its menu): just that card. Again stops it. */
   async function playCard(id) {
-    if (player?.playing) {
-      const was = solo;
-      stopPlaying();
-      if (was === id) return;
-    }
+    if (playsAlone(id)) return void stopPlaying();
     const card = board.item(id);
     if (!card || card.kind !== "song") return;
-    const ctx = await audioContext();
-    if (!ctx) return;
-    const song = cardsSong([card]);
-    if (!(await makePlayer(song, await recordingsOf(song, ctx)))) return;
-    solo = id;
     // From the position line when it stands on this card, else from the start (its own speed counted).
-    const sp = card.speed || 1;
-    player.play(cursor?.id === id ? Math.min(cursor.ms, card.data.dur - 1) / sp : 0);
-    follow([[id, Math.round(card.data.dur / sp)]]);
-    draw();
+    await playThese([{ ...card, muted: false }], { solo: id, from: cursor?.id === id ? Math.min(cursor.ms, card.data.dur - 1) / (card.speed || 1) : 0 });
   }
 
   /**
@@ -3284,30 +3198,19 @@ export function mountBoardRoom(body, app, session, frame) {
 
   /** A loop's ▶: only the song cards inside, in their order (lines first, then from the left). Again stops. */
   async function playLasso(id) {
-    if (player?.playing) {
-      const was = soloLasso;
-      stopPlaying();
-      if (was === id) return;
-    }
+    if ((soloLasso === id && player?.playing) || starting?.loop === id) return void stopPlaying();
     const order = lassoOrder(board, id);
     if (!order.length) return void toast(root, "올가미 안에 노래 카드가 없어요");
-    const ctx = await audioContext();
-    if (!ctx) return;
-    const song = cardsSong(order);
-    if (!(await makePlayer(song, await recordingsOf(song, ctx)))) return;
-    soloLasso = id;
-    player.play(0);
-    const ends = [];
-    let at = 0;
-    for (const card of order) ends.push([card.id, (at += Math.round(card.data.dur / (card.speed || 1)))]);
-    follow(ends);
-    draw();
+    await playThese(order, { loop: id });
   }
 
   const offs = [
     session.on("change", ({ doc }) => {
       if (doc === "board" || doc === "room") draw();
-      if (doc === "board") { shareMine(); clearTimeout(findTimer); findTimer = setTimeout(() => findOriginals(), 1500); }
+      if (doc === "board") {
+        shareMine();
+        findSoon();
+      }
       if (doc === INK_DOC) inkSoon();
       // A full picture all come: it takes the small one's place.
       if (doc === "files" && roomFiles) wantPhotos(true);
@@ -3315,6 +3218,7 @@ export function mountBoardRoom(body, app, session, frame) {
       if (doc === "files" && menu && board.item(selected)?.kind === "song") placeMenu(true);
     }),
     onThemeChange(draw),
+    session.on("sent", () => { if (originals.going.size) drawSoon(); }),
   ];
   session.load("board").then(() => {
     draw();
@@ -3323,15 +3227,9 @@ export function mountBoardRoom(body, app, session, frame) {
     if (!alive) return;
     roomFiles = files;
     shareMine();
-    findOriginals();
+    findSoon(0);
     wantPhotos();
-    // In 원본 the cards' recordings are read ahead (no tap needed to read), so ▶ finds them ready.
-    if (songMode() === "original" || songMode() === "both") {
-      audioContext({ wake: false }).then((ctx) => {
-        if (!ctx || !alive) return;
-        for (const item of board.items()) if (item.kind === "song" && item.data?.blob) soundOf(item.data.blob, ctx);
-      }, () => {});
-    }
+    draw();
   });
   session.load(INK_DOC).then(() => inkSoon());
   buildModes();
@@ -3353,6 +3251,7 @@ export function mountBoardRoom(body, app, session, frame) {
       else if (item.kind === "song-clip") {
         const data = cardFromClip(item);
         placeCard(data, keptFields("song", item, data));
+        originals.bring(item.room, [data.blob]);
       } else if (item.kind === "song-clips") {
         // One under another, in the order they stood (a loop's 순서 정리 lays them in a row).
         const clips = (item.clips || []).slice().sort((a, b) => a.dx - b.dx || a.dy - b.dy);
@@ -3360,6 +3259,7 @@ export function mountBoardRoom(body, app, session, frame) {
           const data = cardFromClip(c);
           return { kind: "song", dx: 0, dy: i * 110, data, ...keptFields("song", c, data) };
         }));
+        originals.bring(item.room, clips.map((c) => c.source?.blob));
       } else if (item.kind === "text") {
         const at = spotFor("note");
         apply(addItemOps(session.clock, board, { kind: "note", x: at.x, y: at.y, data: { text: item.text }, by: session.memberId }));
@@ -3367,7 +3267,9 @@ export function mountBoardRoom(body, app, session, frame) {
     },
     /** 레퍼런스 → 이 방에 붙이기, a recording: a song card (its sound is already on this device). */
     insertSound(memo) {
-      placeCard(songCardData({ duration: memo.dur, notes: memo.notes, peaks: memo.peaks, name: memo.name, blob: memo.blob, scale: memo.scale }));
+      placeCard(cardFromSound(memo));
+      shareTake(app, session, memo.blob);
+      originals.bring(memo.from?.room, [memo.blob]);
     },
     /** 레퍼런스 → 이 방에 붙이기: a memo card. */
     insertText(text) {
@@ -3396,7 +3298,10 @@ export function mountBoardRoom(body, app, session, frame) {
       stopPickers();
       stopPhotoWatch();
       fingers.stop();
+      stopPlaying();
       player?.close();
+      trying?.close();
+      originals.close();
       for (const off of offs) off();
       toolbar.remove();
       frame.top.replaceChildren();

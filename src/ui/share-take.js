@@ -18,6 +18,9 @@ import { decodeAudioFile } from "../audio/decode.js";
 export const SHARE_RATE = 16000;
 const LONG_RATE = 8000; // a very long take (over fifteen minutes) travels at half the rate
 const PART_PAUSE_MS = 120; // between parts: the room's store takes them one by one
+// A device's store that has not even opened by now is not waited for when the sound is at hand elsewhere
+// (some app pages never answer, and whoever pressed ▶ first waited two and a half seconds for nothing).
+const OPEN_MS = 250;
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const queues = new WeakMap(); // session → { busy, waiting: [key], sent: Set, done: Promise }
@@ -66,6 +69,9 @@ export function holdFrom(files, key) {
   if (!held.has(key)) held.set(key, { data: f.data, type: f.type });
   return true;
 }
+
+/** What was put in on this page is still in hand (its samples, or the file as it goes up). */
+export const inHand = (key) => held.has(key);
 
 const isPicture = (type) => typeof type === "string" && type.startsWith("image/") && FILE_TYPES.includes(type);
 
@@ -194,15 +200,18 @@ export async function takeSound(app, files, key, ctx = null) {
   if (!key) return null;
   // What is in hand on this page first: a take just made, or a file just brought from another room
   // (heard at once, before all of it is in this room's files).
-  const inHand = held.get(key);
-  if (inHand?.samples && inHand.rate) return { samples: inHand.samples, rate: inHand.rate, own: true };
-  if (inHand && typeof inHand.data === "string" && String(inHand.type).startsWith("audio/")) {
-    const sound = await sharedSound(inHand, ctx).catch(() => null);
+  const hand = held.get(key);
+  if (hand?.samples && hand.rate) return { samples: hand.samples, rate: hand.rate, own: true };
+  const going = typeof hand?.data === "string" && String(hand.type).startsWith("audio/") ? hand : null;
+  // This device's own copy is the best there is; what goes up (and what the room has) may be the smaller one.
+  const near = !!going || files?.namedProgress(key) >= 1;
+  const kept = await app.blobs.get(key, near ? OPEN_MS : undefined).catch(() => null);
+  const wav = kept && decodeWav(kept.data);
+  if (wav) return { samples: wav.channels.length === 1 ? wav.channels[0] : toMono(wav.channels), rate: wav.rate, own: true };
+  if (going) {
+    const sound = await sharedSound(going, ctx).catch(() => null);
     if (sound) return { samples: sound.samples, rate: sound.rate, own: false };
   }
-  const kept = await app.blobs.get(key).catch(() => null);
-  const wav = kept && decodeWav(kept.data);
-  if (wav) return { samples: toMono(wav.channels), rate: wav.rate, own: true };
   const shared = files?.named(key);
   const sound = shared ? await sharedSound(shared, ctx).catch(() => null) : null;
   if (sound) return { samples: sound.samples, rate: sound.rate, own: false };

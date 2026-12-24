@@ -7,6 +7,9 @@
 // this store is only what this device keeps.
 
 const STORE = "files";
+// What the device keeps too is held in the page's memory only this far (32 MB): a page that held every
+// recording it ever read grew until the phone stood still.
+const MOST_BYTES = 32e6;
 
 export function newBlobId() {
   const bytes = new Uint8Array(12);
@@ -31,11 +34,13 @@ export class BlobStore {
    * views (sandboxed frames) never answer at all, neither yes nor no, and whatever waited on them
    * stopped with them (the whiteboard's ▶ never played).
    */
-  constructor(name = "hamkke-files", { waitMs = 2500, off = false } = {}) {
+  constructor(name = "hamkke-files", { waitMs = 2500, off = false, most = MOST_BYTES } = {}) {
     this.name = name;
     this.waitMs = waitMs;
     this.off = off;
-    this.memory = new Map();
+    this.most = most;
+    this.memory = new Map(); // id → record; the one used longest ago first
+    this.saved = new Set(); // of those, the ones the device has taken as well: they may leave the memory
     this.opening = null;
   }
 
@@ -67,14 +72,18 @@ export class BlobStore {
   /** Keeps bytes under an id. Never throws and never waits long: memory always works. */
   async put(id, bytes, type = "application/octet-stream") {
     const record = { type, data: bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
-    this.memory.set(id, record);
+    this.remember(id, record, false);
     const db = await this.db();
     if (!db) return false;
     return within(new Promise((resolve) => {
       try {
         const tx = db.transaction(STORE, "readwrite");
         tx.objectStore(STORE).put(record, id);
-        tx.oncomplete = () => resolve(true);
+        tx.oncomplete = () => {
+          if (this.memory.get(id) === record) this.saved.add(id);
+          this.letGo();
+          resolve(true);
+        };
         tx.onerror = () => resolve(false);
         tx.onabort = () => resolve(false);
       } catch {
@@ -83,16 +92,36 @@ export class BlobStore {
     }), this.waitMs, false);
   }
 
-  /** { type, data: ArrayBuffer } or null (also when the database does not answer in time). */
-  async get(id) {
-    if (this.memory.has(id)) return this.memory.get(id);
+  /** Whether a file is kept here, told without reading it (a long take is tens of megabytes). */
+  async has(id) {
+    if (this.memory.has(id)) return true;
     const db = await this.db();
+    if (!db) return false;
+    return within(new Promise((resolve) => {
+      try {
+        const req = db.transaction(STORE, "readonly").objectStore(STORE).count(id);
+        req.onsuccess = () => resolve(req.result > 0);
+        req.onerror = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    }), this.waitMs, false);
+  }
+
+  /**
+   * { type, data: ArrayBuffer } or null (also when the database does not answer in time). `openMs`: how
+   * long to wait for the database to open, for whoever has another place to take the file from.
+   */
+  async get(id, openMs = this.waitMs) {
+    const known = this.memory.get(id);
+    if (known) return this.remember(id, known, this.saved.has(id));
+    const db = openMs < this.waitMs ? await within(this.db(), openMs, null) : await this.db();
     if (!db) return null;
     return within(new Promise((resolve) => {
       try {
         const req = db.transaction(STORE, "readonly").objectStore(STORE).get(id);
         req.onsuccess = () => {
-          if (req.result) this.memory.set(id, req.result);
+          if (req.result) this.remember(id, req.result, true);
           resolve(req.result || null);
         };
         req.onerror = () => resolve(null);
@@ -100,5 +129,27 @@ export class BlobStore {
         resolve(null);
       }
     }), this.waitMs, null);
+  }
+
+  /** Held in memory as the one used last; `saved` when the device has it too. */
+  remember(id, record, saved) {
+    this.memory.delete(id);
+    this.memory.set(id, record);
+    if (saved) this.saved.add(id);
+    else this.saved.delete(id);
+    this.letGo();
+    return record;
+  }
+
+  /** What the device keeps leaves the memory again, the one used longest ago first, down to a little of it. */
+  letGo() {
+    const kept = [...this.memory].filter(([id]) => this.saved.has(id));
+    let bytes = kept.reduce((n, [, record]) => n + record.data.byteLength, 0);
+    for (const [id, record] of kept) {
+      if (bytes <= this.most) return;
+      this.memory.delete(id);
+      this.saved.delete(id);
+      bytes -= record.data.byteLength;
+    }
   }
 }

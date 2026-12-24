@@ -13,7 +13,7 @@
 import { h, icon, iconButton, segmented, toggle, openSheet, toast, closeOnOutside, mount, menuTop } from "./dom.js";
 import { pianoChoice } from "./piano-choice.js";
 import { currentTheme, onThemeChange } from "./theme.js";
-import { Timeline, timeText } from "./song-view.js";
+import { Timeline, timeText, arrivalLine, NO_ORIGINAL } from "./song-view.js";
 import { openNoteEditor } from "./note-editor.js";
 import { UndoStack } from "../core/undo.js";
 import { josa } from "../core/josa.js";
@@ -30,31 +30,33 @@ import { audioContext, SongPlayer } from "../audio/engine.js";
 import { Analyzer, analyzeSamples } from "../audio/analyze.js";
 import { MicRecorder, micSupport, micProblem } from "../audio/recorder.js";
 import { decodeAudioFile, bufferFromSamples } from "../audio/decode.js";
-import { encodeWav, decodeWav } from "../audio/wav.js";
-import { resample, toMono, louder } from "../audio/dsp.js";
+import { encodeWav } from "../audio/wav.js";
+import { resample, louder } from "../audio/dsp.js";
 import { toBase64, scalePeaks } from "../audio/peaks.js";
 import { newBlobId } from "../sync/blobs.js";
 import { keepTake, takeWhere } from "./keep-take.js";
 import { soundTitle } from "./names.js";
 import { buzz } from "./chime.js";
-import { shareTake, takeSound, sendingShare, holdSound } from "./share-take.js";
-import { reachableRooms, meIn } from "./room-actions.js";
+import { shareTake, takeSound, holdSound } from "./share-take.js";
+import { Originals } from "./originals.js";
+import { FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
+import { reachableRooms, meIn, sendOriginals } from "./room-actions.js";
 import { KEEP_RATE, RECORDING_TYPES, soundPickers, waysIn as soundWays, pickerHelp as noChooserHelp, micRefused, micReason, importLabel, importHelp, isApple } from "./sound-in.js";
 import { shareInHint } from "./share-in.js";
 import { RoomSession } from "../sync/session.js";
-import { addItemOps, cardFromClip, keptFields, setItemOps, cardNotes, cardScale } from "../core/board.js";
+import { addItemOps, cardFromClip, clipFromCard, clipFromSound, keptFields, setItemOps } from "../core/board.js";
 import { Stalls, STALL_MS, arrival } from "../core/files.js";
 
 const MIN_TAKE_MS = 250;
 const PRESENCE_EVERY_MS = 120;
 const LIVE_EVERY_MS = 150;
+const AHEAD_MS = 20000; // what is heard in the next twenty seconds is read ahead
 export const SPEEDS = [1, 1.5, 2, 3, 0.5];
 
 export function mountSongRoom(body, app, session, frame) {
   const song = session.doc("song");
   const root = app.root;
   const undo = new UndoStack(100, 0);
-  const audio = new Map(); // source id → AudioBuffer, or null when this device has no recording
   const settings = () => getSettings(app.store);
   // What the song is heard and seen as: the recording itself, unless the piano is on (settings).
   const songMode = () => songModeOf(settings());
@@ -94,6 +96,7 @@ export function mountSongRoom(body, app, session, frame) {
       if (ms != null && !rec && !player?.playing && (selected === id || !insideClip(id))) seek(ms);
       select(id);
     },
+    play: (id) => playClip(id),
     move: (id, start, row) => (group.has(id) && group.size > 1 ? moveGroup(id, start, row) : moveClip(id, start, row)),
     lasso: (ids) => {
       setLasso(false);
@@ -327,9 +330,9 @@ export function mountSongRoom(body, app, session, frame) {
     return {
       clips, source: (id) => song.source(id), notesOf: (id) => song.notesOf(id), color: clipColor, name: clipName, group, mode: songMode(), piano: !!settings().piano, showWave: settings().showWave,
       selected, selectedRow, peers: peerSelections(), rows: Math.max(song.rowCount(), rec ? rec.row + 1 : 1, ...[...peerRecs.values()].map((r) => r.row + 1)),
-      end: Math.max(song.end(), rec ? rec.start + rec.ms : 0), hasAudio: (id) => !!audio.get(id) || hasLocalBlob(id),
+      end: Math.max(song.end(), rec ? rec.start + rec.ms : 0), hasAudio: (id) => !originals.missing(keyOf(id)),
       arrival: (id) => arrivalOf(id),
-      sending: (id) => sendingOf(id),
+      sending: (id) => originals.sending(keyOf(id)),
       recording: rec && { row: rec.row, start: rec.start, ms: rec.ms, notes: rec.notes, color: colorOf(session.memberId), peaks: songMode() === "original" ? rec.analyzer.peaks?.values : null },
       others: [...peerRecs.values()].map((r) => ({ row: r.row, start: r.at, ms: performance.now() - r.since, name: r.name, color: r.color })),
       playhead, empty, tempo: song.tempo(), heads: rowHeads(),
@@ -458,29 +461,24 @@ export function mountSongRoom(body, app, session, frame) {
   // ---- the recordings on this device --------------------------------------------------
 
   // A take's own sound is whole on the device that made it; a smaller copy travels in the room's
-  // files (share-take.js), so my other devices and my friends hear the voice itself too.
+  // files (share-take.js), so my other devices and my friends hear the voice itself too. Each is read
+  // once, what is about to be heard first (originals.js).
   let roomFiles = null;
-  const localBlobs = new Map(); // blob id → true/false once looked up
-  function hasLocalBlob(srcId) {
-    const src = song.source(srcId);
-    if (!src?.blob) return false;
-    if (!localBlobs.has(src.blob)) {
-      localBlobs.set(src.blob, false);
-      app.blobs.get(src.blob).then((kept) => {
-        localBlobs.set(src.blob, !!kept);
-        if (kept) {
-          shareTake(app, session, src.blob);
-          draw();
-        }
-      });
-    }
-    // Kept only in my place (made on a view of mine that is gone): the room gets it from there.
-    if (!localBlobs.get(src.blob) && roomFiles && !roomFiles.named(src.blob) && app.mySounds?.has(src.blob)) shareTake(app, session, src.blob);
-    return localBlobs.get(src.blob) || !!roomFiles?.named(src.blob) || !!app.mySounds?.has(src.blob);
-  }
+  const originals = new Originals({ app, session, files: () => roomFiles, changed: () => drawSoon() });
+  const keyOf = (srcId) => song.source(srcId)?.blob || null;
+  /** What a player asks for a sound at every tick: its recording, or null now while it is read. */
+  const audioFor = (srcId) => originals.ask(keyOf(srcId));
 
-  /** The original of this sound is somewhere it can reach the room from: here, in the room, or in my place. */
-  const originalKept = (key) => !!localBlobs.get(key) || !!roomFiles?.named(key) || !!app.mySounds?.has(key);
+  let drawQueued = false;
+  /** Several recordings found at once are one draw. */
+  function drawSoon() {
+    if (drawQueued) return;
+    drawQueued = true;
+    requestAnimationFrame(() => {
+      drawQueued = false;
+      if (alive) draw();
+    });
+  }
 
   /**
    * How a sound's original stands for a screen that does not have it (asked only then): on its way
@@ -509,61 +507,41 @@ export function mountSongRoom(body, app, session, frame) {
     if (at !== null && alive) wakeTimer = setTimeout(() => { wakeTimer = 0; draw(); }, Math.max(30, at - Date.now() + 30));
   }
 
-  /**
-   * How much of this sound's original the room has taken from this device while it is being sent
-   * (0 to 1), or null. Once all of it is there, it says so once (the owner wants to know it reached
-   * everyone, not to keep the page open on faith).
-   */
-  const uploading = new Set(); // keys being sent from here
-  function sendingOf(srcId) {
-    const key = song.source(srcId)?.blob;
-    if (!key || !localBlobs.get(key)) return null;
-    const share = sendingShare(session, roomFiles, key);
-    if (share !== null) uploading.add(key);
-    else if (uploading.delete(key) && roomFiles?.named(key)) toast(root, "원본이 방에 다 올라갔어요 · 이제 모두 원본으로 들어요", 3200);
-    return share;
-  }
-
-  /** Every take this device made (or holds) goes to the room once; asked for each sound as it is seen. */
+  /** What this device (or my place) has and the room lacks goes to it, each once. */
   function shareMine() {
-    for (const src of song.sources.values()) if (src.blob) hasLocalBlob(src.id);
+    originals.share([...song.sources.values()].map((src) => src.blob));
   }
 
-  /** A sound's recording as samples at KEEP_RATE: this device's, else the room's or my place's copy; or null. */
+  /** Originals that are nowhere here are looked for in my other rooms, a little after the room is quiet. */
+  let findTimer = 0;
+  function findSoon() {
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => originals.find([...song.sources.values()].map((src) => src.blob)), 1500);
+  }
+
+  /** A sound's recording as samples at KEEP_RATE, from wherever it is kept; or null. */
   async function samplesOf(srcId) {
-    const src = song.source(srcId);
-    if (!src?.blob) return null;
-    const kept = await app.blobs.get(src.blob);
-    const wav = kept && decodeWav(kept.data);
-    if (!wav) {
-      const sound = await takeSound(app, roomFiles, src.blob);
-      return sound ? (sound.rate === KEEP_RATE ? sound.samples : resample(sound.samples, sound.rate, KEEP_RATE)) : null;
-    }
-    const mono = toMono(wav.channels);
-    return wav.rate === KEEP_RATE ? mono : resample(mono, wav.rate, KEEP_RATE);
+    const sound = await takeSound(app, roomFiles, keyOf(srcId), await audioContext({ wake: false }));
+    return sound && (sound.rate === KEEP_RATE ? sound.samples : resample(sound.samples, sound.rate, KEEP_RATE));
   }
 
-  /** Decodes every recording this device holds or the room carries, so 원본 can play them. */
-  /** In 원본 the recordings are read ahead (no tap needed to read), so ▶ finds them ready. */
-  function warmRecordings() {
-    audioContext({ wake: false }).then((ctx) => ctx && alive && loadRecordings(ctx)).then(() => alive && draw(), () => {});
+  /** The recordings heard in `span` ms of a song from `from` on, soonest first (none where only the piano is heard). */
+  function keysFrom(doc, from, span) {
+    if (!hearsOriginal()) return [];
+    return doc.layout().filter((c) => !c.muted && c.start < from + span && c.start + clipSpan(c) > from)
+      .sort((a, b) => a.start - b.start).map((c) => doc.source(c.src)?.blob).filter(Boolean);
   }
-  const reading = new Map(); // source id → its read in progress
-  async function loadRecordings(ctx) {
-    await Promise.all([...song.sources.values()].filter((src) => src.blob && !audio.get(src.id)).map((src) => {
-      if (!reading.has(src.id)) {
-        reading.set(src.id, takeSound(app, roomFiles, src.blob, ctx).then((sound) => {
-          // (Not there yet is not remembered: it may still be on its way from another device.)
-          if (sound) audio.set(src.id, bufferFromSamples(ctx, sound.samples, sound.rate));
-        }, () => {}).finally(() => reading.delete(src.id)));
-      }
-      return reading.get(src.id);
-    }));
+
+  /** Read ahead: the chosen clip's recording, then what is heard from the playhead on. */
+  function readAhead() {
+    if (!loaded || !hearsOriginal()) return;
+    const mine = selected && keyOf(song.clip(selected)?.src);
+    originals.ahead([mine, ...keysFrom(heard(), playhead, AHEAD_MS)]);
   }
 
   function makePlayer(ctx) {
     if (player) return player;
-    player = new SongPlayer(ctx, { song: () => heard(), audioFor: (id) => audio.get(id) || null, onEnd: () => { playhead = player.position; stopFrames(); draw(); } });
+    player = new SongPlayer(ctx, { song: () => heard(), audioFor, onEnd: () => { playhead = player.position; stopFrames(); draw(); } });
     player.setMode(songMode());
     player.pianoFallback = !!settings().piano;
     player.setTone(settings().pianoTone);
@@ -572,7 +550,7 @@ export function mountSongRoom(body, app, session, frame) {
     return player;
   }
 
-  /** Wakes the sound (from a tap) and has the player ready. */
+  /** Wakes the sound (from a tap) and has the player ready. (It waits for no recording: ● and a tried note need none.) */
   async function ready() {
     const ctx = await audioContext();
     if (!ctx) {
@@ -580,46 +558,110 @@ export function mountSongRoom(body, app, session, frame) {
       return null;
     }
     makePlayer(ctx);
-    // ▶ does not wait long for the recordings: one not read in a moment plays as piano this time.
-    if (hearsOriginal()) {
-      // Without the piano nothing stands in while an original is read: wait for it (saying so).
-      const alone = !settings().piano;
-      const saying = alone ? setTimeout(() => showStatus("원본을 읽는 중…"), 400) : 0;
-      await Promise.race([loadRecordings(ctx), new Promise((resolve) => setTimeout(resolve, alone ? 6000 : 350))]);
-      clearTimeout(saying);
-      if (alone) showStatus(null);
-    }
     return ctx;
   }
 
   // ---- playing ------------------------------------------------------------------
 
+  // One thing sounds at a time: the song, or some clips by themselves (`alone`). `turn` changes whenever
+  // something is pressed, so what was still being read for the press before never starts late.
+  let turn = 0;
+  let starting = null; // the clips being read for ▶ ({ ids, all }), told inside them
+  let alone = null; // { ids, player, doc, from, group }: clips heard by themselves
+
+  /** Before anything sounds: the recordings of its first moment, read while the clips say so. What is not here then. */
+  async function readFirst(doc, from, ids, all, ms) {
+    const mine = turn;
+    const keys = keysFrom(doc, from, FIRST_MS);
+    originals.ahead([...keys, ...keysFrom(doc, from, AHEAD_MS)]);
+    const wait = originals.soon(keys, ms);
+    const quick = await Promise.race([wait, new Promise((resolve) => setTimeout(resolve, 60, null))]);
+    if (quick || mine !== turn) return quick || [];
+    starting = { ids, all };
+    showSounding();
+    const missing = await wait;
+    if (mine === turn) starting = null;
+    return missing;
+  }
+
+  /** Why a recording is not heard: still on its way, or nowhere. */
+  function whyNot(srcId) {
+    const src = song.source(srcId);
+    return src?.blob && originals.kept(src.blob) ? "녹음을 읽지 못했어요. 잠시 뒤에 다시 눌러 주세요" : arrivalLine(arrivalOf(srcId) || { p: 0, none: true }, false) || NO_ORIGINAL;
+  }
+
+  /** Whether anything of a song from `from` on can be heard here (piano, clicks, or a recording that is somewhere). */
+  function audible(doc, from) {
+    if (settings().piano || metronome()) return true;
+    const rest = doc.layout().filter((c) => !c.muted && c.start + clipSpan(c) > from);
+    return !rest.length || rest.some((c) => !originals.missing(doc.source(c.src)?.blob));
+  }
+
+  function stopSong() {
+    turn++;
+    starting = null;
+    if (!player?.playing) return;
+    player.stop();
+    playhead = player.position;
+    stopFrames();
+  }
+
   async function togglePlay() {
     if (rec) return;
-    if (player?.playing) {
-      player.stop();
-      playhead = player.position;
-      stopFrames();
+    if (player?.playing || starting?.all) {
+      stopSong();
+      showSounding();
       return void draw();
     }
-    if (!(await ready())) return;
-    if (playhead >= heard().end() && heard().end() > 0) playhead = 0;
+    stopAlone();
+    const mine = ++turn;
+    if (!(await ready()) || mine !== turn) return;
+    const all = heard();
+    if (playhead >= all.end() && all.end() > 0) playhead = 0;
+    if (!audible(all, playhead)) {
+      const first = all.layout().find((c) => !c.muted && c.start + clipSpan(c) > playhead);
+      return void toast(root, whyNot(first.src), 4200);
+    }
+    const from = playhead;
+    await readFirst(all, from, all.layout().filter((c) => c.start < from + FIRST_MS && c.start + clipSpan(c) > from).map((c) => c.id), true, START_WAIT_MS);
+    if (mine !== turn || !alive) return;
     player.setMetronome(metronome());
     player.play(playhead);
+    timeline.goAlong();
     runFrames();
     draw();
+  }
+
+  /** What sounds, told inside the clips: the song's (its own line runs through them), or the ones heard alone. */
+  function showSounding() {
+    const reading = starting ? starting.ids : [];
+    const list = [];
+    if (alone?.player.playing) {
+      const pos = alone.player.position;
+      for (const c of alone.doc.layout()) {
+        const of = clipSpan(c);
+        // (Also after its end or before its turn: the ones gathered with it stay lit, as one thing.)
+        if (alone.group || (pos >= c.start && pos < c.start + of)) list.push({ id: c.id, at: Math.max(0, Math.min(of, pos - c.start)), of, stop: true, line: pos >= c.start && pos < c.start + of });
+      }
+    } else if (player?.playing && !rec) {
+      const pos = player.position;
+      for (const c of heard().layout()) if (!c.muted && c.start <= pos && pos < c.start + clipSpan(c)) list.push({ id: c.id, at: pos - c.start, of: clipSpan(c), stop: false, line: false });
+    }
+    timeline.showSounding(list, reading);
   }
 
   function seek(ms) {
     playhead = Math.max(0, Math.round(ms));
     if (player?.playing && !rec) player.seek(playhead);
     timeline.setPlayhead(playhead);
+    readAhead();
     drawButtons();
     placeMenu();
   }
 
   function runFrames() {
     cancelAnimationFrame(frameReq);
+    let aheadAt = 0;
     const tick = () => {
       if (!alive) return;
       if (rec) {
@@ -638,11 +680,13 @@ export function mountSongRoom(body, app, session, frame) {
         } else timeline.drawRecording(model().recording);
       } else if (player?.playing) {
         playhead = player.position;
-        // What sounds now glows.
-        const now = heard().layout().filter((c) => !c.muted && c.start <= playhead && playhead < c.start + c.length).map((c) => c.id);
-        if (now.join() !== sounding.join()) timeline.markPlaying(sounding = now);
+        showSounding();
+        if (performance.now() - aheadAt > 1000) {
+          aheadAt = performance.now();
+          readAhead();
+        }
       } else {
-        if (sounding.length) timeline.markPlaying(sounding = []);
+        showSounding();
         return void draw();
       }
       timeline.setPlayhead(playhead);
@@ -655,47 +699,94 @@ export function mountSongRoom(body, app, session, frame) {
 
   function stopFrames() {
     cancelAnimationFrame(frameReq);
-    if (sounding.length && !soloClip) timeline.markPlaying(sounding = []);
+    showSounding();
   }
 
-  // ▶ 듣기 in a clip's menu: just that clip, on a player of its own. Again stops it.
-  let sounding = [];
-  let soloClip = null;
-  let soloPlayer = null;
-  async function playClipAlone(id) {
-    if (soloPlayer?.playing) {
-      const was = soloClip;
-      stopSolo();
-      if (was === id) return;
+  /** A song of just these clips as they stand to each other, the first of them at 0. */
+  function songOf(clips) {
+    const from = Math.min(...clips.map((c) => c.start));
+    const part = new SongDoc();
+    let n = 0;
+    for (const c of clips) {
+      const src = song.source(c.src);
+      if (!src) continue;
+      if (!part.source(src.id)) part.apply({ t: "src", id: src.id, dur: src.dur, notes: song.notesOf(src.id).map(packMs), peaks: src.peaks || "", by: src.by, at: 0, ...(src.blob ? { blob: src.blob } : {}) });
+      part.apply({ t: "clip", id: c.id, src: src.id, row: c.lane ?? 0, start: c.start - from, offset: c.offset, length: c.length, by: c.by, at: 0 });
+      const f = {};
+      if ((c.speed || 1) !== 1) f.speed = c.speed;
+      if (c.muted && clips.length > 1) f.muted = true;
+      if (c.chords === false) f.chords = false;
+      if (Object.keys(f).length) part.apply({ t: "cset", id: `${++n}@alone`, c: c.id, f });
     }
-    if (player?.playing) await togglePlay();
-    const clip = song.clip(id);
-    const src = clip && song.source(clip.src);
-    const ctx = src && (await ready());
-    if (!ctx) return;
-    const one = new SongDoc();
-    one.apply({ t: "src", id: src.id, dur: src.dur, notes: song.notesOf(src.id).map(packMs), peaks: src.peaks || "", by: src.by, at: 0, ...(src.blob ? { blob: src.blob } : {}) });
-    one.apply({ t: "clip", id: clip.id, src: src.id, row: 0, start: 0, offset: clip.offset, length: clip.length, by: clip.by, at: 0 });
-    if ((clip.speed || 1) !== 1) one.apply({ t: "cset", id: "2@solo", c: clip.id, f: { speed: clip.speed } });
-    if (clip.chords === false) one.apply({ t: "cset", id: "3@solo", c: clip.id, f: { chords: false } });
-    soloPlayer?.close();
-    soloPlayer = new SongPlayer(ctx, { song: () => one, audioFor: (sid) => audio.get(sid) || null, onEnd: () => stopSolo() });
-    soloPlayer.setMode(songMode());
-    soloPlayer.pianoFallback = !!settings().piano;
-    soloPlayer.setTone(settings().pianoTone);
-    soloPlayer.setSpeed(settings().songSpeed || 1);
-    soloClip = id;
-    soloPlayer.play(0);
-    timeline.markPlaying(sounding = [id]);
-    placeMenu();
+    return { part, from };
   }
 
-  function stopSolo() {
-    soloPlayer?.stop();
-    soloClip = null;
-    timeline.markPlaying(sounding = []);
-    if (alive) placeMenu();
+  /**
+   * ▶ of one clip, or of the gathered ones (`group`): heard by themselves on a player of their own, told
+   * inside them. The song's own playhead stays where it is.
+   */
+  async function playAlone(clips, group = false) {
+    stopSong();
+    stopAlone();
+    const mine = ++turn;
+    const ctx = await ready();
+    if (!ctx || mine !== turn || !clips.length) return;
+    const { part, from } = songOf(clips);
+    const ids = clips.map((c) => c.id);
+    if (!audible(part, 0)) return void toast(root, whyNot(clips.find((c) => clips.length === 1 || !c.muted)?.src ?? clips[0].src), 4200);
+    starting = null;
+    const missing = await readFirst(part, 0, ids, false, ALONE_WAIT_MS);
+    if (mine !== turn || !alive) return;
+    if (clips.length === 1 && missing.length && !settings().piano) {
+      showSounding();
+      return void toast(root, whyNot(clips[0].src), 4200);
+    }
+    const one = new SongPlayer(ctx, { song: () => part, audioFor: (id) => originals.ask(part.source(id)?.blob), onEnd: () => {
+      if (group && groupRepeat && alive) return void one.play(0);
+      stopAlone();
+    } });
+    one.setMode(songMode());
+    one.pianoFallback = !!settings().piano;
+    one.setTone(settings().pianoTone);
+    one.setSpeed(settings().songSpeed || 1);
+    alone = { ids, player: one, doc: part, from, group };
+    one.play(0);
+    timeline.goAlong();
+    const tick = () => {
+      if (!alive || alone?.player !== one) return;
+      showSounding();
+      timeline.follow(from + one.position);
+      requestAnimationFrame(tick);
+    };
+    tick();
+    placeMenu();
+    placeGroupMenu();
   }
+
+  function stopAlone() {
+    if (starting && !starting.all) {
+      turn++;
+      starting = null;
+      showSounding();
+    }
+    if (!alone) return;
+    turn++;
+    alone.player.close();
+    alone = null;
+    showSounding();
+    if (!alive) return;
+    placeMenu();
+    placeGroupMenu();
+  }
+
+  /** ▶ or ■ of one clip (inside it, or in its menu). */
+  function playClip(id) {
+    if (rec) return;
+    if (playsAlone(id) || starting?.ids.includes(id)) return void stopAlone();
+    const clip = song.layout().find((c) => c.id === id);
+    if (clip) playAlone([clip]);
+  }
+  const playsAlone = (id) => !!alone && !alone.group && alone.ids[0] === id;
 
   /** 원본 or 같이: the recordings are heard, so they are read ahead. */
   function hearsOriginal() { return songMode() === "original" || songMode() === "both"; }
@@ -703,7 +794,8 @@ export function mountSongRoom(body, app, session, frame) {
   function setMode(mode) {
     setSetting(app.store, "songMode", mode);
     player?.setMode(mode);
-    if (hearsOriginal()) warmRecordings();
+    alone?.player.setMode(mode);
+    readAhead();
     app.events.emit("settings");
     draw();
   }
@@ -711,6 +803,7 @@ export function mountSongRoom(body, app, session, frame) {
   function setTone(tone) {
     setSetting(app.store, "pianoTone", tone);
     player?.setTone(tone);
+    alone?.player.setTone(tone);
     toast(root, tone === "dark" ? "피아노: 어둡게" : "피아노: 밝게", 1400);
     app.events.emit("settings");
     drawButtons();
@@ -720,12 +813,8 @@ export function mountSongRoom(body, app, session, frame) {
     const now = settings().songSpeed || 1;
     const speed = SPEEDS[(SPEEDS.indexOf(now) + 1) % SPEEDS.length];
     setSetting(app.store, "songSpeed", speed);
-    if (player && hearsOriginal() && speed !== 1) showStatus("빠르기를 맞추는 중…");
-    // Stretching a long recording takes a moment; let the words show first.
-    setTimeout(() => {
-      player?.setSpeed(speed);
-      showStatus(null);
-    }, 30);
+    player?.setSpeed(speed);
+    alone?.player.setSpeed(speed);
     toast(root, "재생 빠르기 " + speedLabel(speed), 1400);
     drawButtons();
   }
@@ -789,6 +878,7 @@ export function mountSongRoom(body, app, session, frame) {
     // Where the page may not use the microphone, say why and offer the phone's recorder.
     if (!mic.ok) return openAddSheet();
     if (!song.canAddClip()) return void toast(root, "클립은 방 하나에 200개까지예요");
+    stopAlone();
     const ctx = await ready();
     if (!ctx) return;
     const row = song.freeRow(playhead, 1, selectedRow);
@@ -835,6 +925,7 @@ export function mountSongRoom(body, app, session, frame) {
     // The other clips play along while you sing (and the metronome, when it is on).
     player.setMetronome(metronome());
     player.play(playhead, { keepGoing: true });
+    timeline.goAlong();
     session.setPresence(presence());
     runFrames();
     draw();
@@ -990,8 +1081,9 @@ export function mountSongRoom(body, app, session, frame) {
   async function lostOriginalOf(name, ms) {
     // This device's own copies are looked up first: a sound whose original is here is not lost.
     const same = [...song.sources.values()].filter((src) => src.blob && src.name && src.name === String(name || "").slice(0, 60));
-    await Promise.all(same.map((src) => app.blobs.get(src.blob).then((kept) => { if (kept) localBlobs.set(src.blob, true); }, () => {})));
-    return missingOriginal(song, { name, ms }, originalKept);
+    const here = new Set();
+    await Promise.all(same.map(async (src) => { if (await app.blobs.has(src.blob)) here.add(src.blob); }));
+    return missingOriginal(song, { name, ms }, (key) => here.has(key) || originals.kept(key));
   }
 
   /**
@@ -1003,9 +1095,8 @@ export function mountSongRoom(body, app, session, frame) {
     // Up to the room from what is in hand (not read back from this device's store, which may keep nothing).
     holdSound(src.blob, { samples, rate, file });
     shareTake(app, session, src.blob);
+    if (ctx) originals.put(src.blob, bufferFromSamples(ctx, samples, rate));
     await app.blobs.put(src.blob, encodeWav(kept, KEEP_RATE), "audio/wav");
-    localBlobs.set(src.blob, true);
-    if (ctx) for (const s of song.sources.values()) if (s.blob === src.blob) audio.set(s.id, bufferFromSamples(ctx, samples, rate));
     app.mySounds?.keep(src.blob);
   }
 
@@ -1020,11 +1111,10 @@ export function mountSongRoom(body, app, session, frame) {
     const blob = newBlobId();
     holdSound(blob, { samples, rate, file });
     app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
-    localBlobs.set(blob, true);
+    if (ctx) originals.put(blob, bufferFromSamples(ctx, samples, rate));
     shareTake(app, session, blob);
     const by = session.memberId;
     const src = sourceOp(session.clock, song, { duration: result.duration, notes: result.notes, peaks: toBase64(result.peaks), by, at: Date.now(), blob, name, scale: result.scale });
-    if (ctx) audio.set(src.id, bufferFromSamples(ctx, samples, rate));
     const length = Math.max(1, Math.round(result.duration * 1000));
     const place = song.freeRow(at, length, row) ?? row;
     const clip = addClipOps(session.clock, song, { src: src.id, row: place, start: at, length, by, at: Date.now() });
@@ -1098,8 +1188,8 @@ export function mountSongRoom(body, app, session, frame) {
     const muted = clips.every((c) => c.muted);
     groupMenu.replaceChildren(...[
       h("span", { class: "group-count", text: `클립 ${clips.length}개` }),
-      one("group-play", groupSolo ? "■ 멈춤" : "▶ 듣기", () => playGroup()),
-      one("group-repeat", groupRepeat ? "반복 끄기" : "반복", () => { groupRepeat = !groupRepeat; if (groupRepeat && !groupSolo) playGroup(); placeGroupMenu(); }),
+      one("group-play", alone?.group ? "■ 멈춤" : "▶ 듣기", () => playGroup()),
+      one("group-repeat", groupRepeat ? "반복 끄기" : "반복", () => { groupRepeat = !groupRepeat; if (groupRepeat && !alone?.group) playGroup(); placeGroupMenu(); }),
       one("group-mute", muted ? "소리 켜기" : "음소거", () => groupSet(() => ({ muted: !muted })), can),
       one("group-speed", `빠르기 ${clips[0].speed || 1}×`, () => {
         const next = CLIP_SPEEDS[(CLIP_SPEEDS.indexOf(clips[0].speed || 1) + 1) % CLIP_SPEEDS.length];
@@ -1108,7 +1198,7 @@ export function mountSongRoom(body, app, session, frame) {
       one("group-tint", "색", () => { groupView = "tints"; placeGroupMenu(); }, can),
       one("group-copy", "복사", () => copyGroup()),
       one("group-delete", "지우기", () => { const atoms = []; for (const c of clips) { const made = removeClipOps(session.clock, song, c.id); if (made?.ops?.length) { session.commit("song", made.ops); atoms.push(...made.atoms); } } record(atoms); group = new Set(); draw(); }, can),
-      one("group-close", "✕", () => { group = new Set(); stopGroup(); draw(); }),
+      one("group-close", "✕", () => { group = new Set(); if (alone?.group) stopAlone(); draw(); }),
     ].filter(Boolean));
     positionGroupMenu();
   }
@@ -1171,48 +1261,10 @@ export function mountSongRoom(body, app, session, frame) {
     draw();
   }
 
-  let groupSolo = null; // the player of the gathered clips alone
   /** ▶ of the group: only the gathered clips, as they stand to each other; with 반복, again and again. */
-  async function playGroup() {
-    if (groupSolo?.playing) return void stopGroup();
-    if (player?.playing) await togglePlay();
-    if (soloPlayer?.playing) stopSolo();
-    const ctx = await ready();
-    if (!ctx || !group.size) return;
-    const clips = song.layout().filter((c) => group.has(c.id));
-    const from = Math.min(...clips.map((c) => c.start));
-    const part = new SongDoc();
-    let n = 0;
-    for (const c of clips) {
-      const src = song.source(c.src);
-      if (!src) continue;
-      if (!part.source(src.id)) part.apply({ t: "src", id: src.id, dur: src.dur, notes: song.notesOf(src.id).map(packMs), peaks: src.peaks || "", by: src.by, at: 0, ...(src.blob ? { blob: src.blob } : {}) });
-      part.apply({ t: "clip", id: c.id, src: src.id, row: c.lane, start: c.start - from, offset: c.offset, length: c.length, by: c.by, at: 0 });
-      const f = {};
-      if ((c.speed || 1) !== 1) f.speed = c.speed;
-      if (c.muted) f.muted = true;
-      if (c.chords === false) f.chords = false;
-      if (Object.keys(f).length) part.apply({ t: "cset", id: `${++n}@group`, c: c.id, f });
-    }
-    groupSolo?.close();
-    groupSolo = new SongPlayer(ctx, { song: () => part, audioFor: (sid) => audio.get(sid) || null, onEnd: () => {
-      if (groupRepeat && group.size && alive) return void groupSolo.play(0);
-      stopGroup();
-    } });
-    groupSolo.setMode(songMode());
-    groupSolo.pianoFallback = !!settings().piano;
-    groupSolo.setTone(settings().pianoTone);
-    groupSolo.setSpeed(settings().songSpeed || 1);
-    groupSolo.play(0);
-    timeline.markPlaying(sounding = clips.map((c) => c.id));
-    placeGroupMenu();
-  }
-
-  function stopGroup() {
-    groupSolo?.stop();
-    groupSolo = null;
-    timeline.markPlaying(sounding = []);
-    if (alive) placeGroupMenu();
+  function playGroup() {
+    if (alone?.group || (starting && !starting.all)) return void stopAlone();
+    playAlone(song.layout().filter((c) => group.has(c.id)), true);
   }
 
   /** 복사 of the group: put down again at the playhead (here or in another song room), as they stood. */
@@ -1286,8 +1338,9 @@ export function mountSongRoom(body, app, session, frame) {
     for (const card of cards) {
       if (!song.canAddClip()) break;
       const d = card.data;
-      const src = sourceOp(session.clock, song, { duration: d.dur / 1000, notes: cardNotes(d), scale: cardScale(d) || undefined, peaks: d.peaks || "", by: session.memberId, at: Date.now(), blob: d.blob || undefined, name: d.name || undefined });
-      const clip = addClipOps(session.clock, song, { src: src.id, row, start: at, length: d.dur, by: session.memberId, at: Date.now() });
+      const { source, offset, length } = clipFromCard(d);
+      const src = sourceOp(session.clock, song, { ...source, by: session.memberId, at: Date.now() });
+      const clip = addClipOps(session.clock, song, { src: src.id, row, start: at, offset, length, by: session.memberId, at: Date.now() });
       session.commit("song", [src, ...clip.ops]);
       atoms.push(...clip.atoms);
       const looks = { ...((card.speed || 1) !== 1 && CLIP_SPEEDS.includes(card.speed) ? { speed: card.speed } : {}), ...(Number.isInteger(card.tint) && card.tint >= 0 && card.tint <= 7 ? { tint: card.tint } : {}), ...(card.muted ? { muted: true } : {}) };
@@ -1301,6 +1354,8 @@ export function mountSongRoom(body, app, session, frame) {
       select(last);
       timeline.revealClip(last);
     }
+    shareMine();
+    originals.find(cards.map((card) => card.data.blob));
   }
 
   function pasteClip() {
@@ -1313,7 +1368,9 @@ export function mountSongRoom(body, app, session, frame) {
     const ops = [];
     let srcId = item.room === session.roomId && song.source(item.src) ? item.src : null;
     if (!srcId) {
-      // From another room: the sound comes along (its notes and waveform; the recording stays on this device).
+      // From another room: the sound comes along, and its original after it (from that room's files when
+      // this device never kept it).
+      originals.bring(item.room, [item.source.blob]);
       const src = sourceOp(session.clock, song, { ...item.source, by: session.memberId, at: Date.now() });
       ops.push(src);
       srcId = src.id;
@@ -1367,6 +1424,7 @@ export function mountSongRoom(body, app, session, frame) {
       placed.push(clip.id);
     }
     if (!ops.length) return void toast(root, "이 자리에는 줄이 더 없어요");
+    originals.bring(item.room, item.clips.map((c) => c.source?.blob));
     session.commit("song", ops);
     record(atoms);
     group = new Set(placed);
@@ -1401,28 +1459,32 @@ export function mountSongRoom(body, app, session, frame) {
     }
     const { a, b } = plan.combine;
     if (a.locked || b.locked) return void toast(root, "잠긴 클립은 이을 수 없어요");
+    // Joined without one of its originals it would be silent there for good: it says which, instead.
+    const without = settings().piano ? null : [a, b].find((c) => originals.missing(keyOf(c.src)));
+    if (without) return void toast(root, whyNot(without.src), 4200);
     busy = "join";
     showStatus("잇는 중…");
     try {
       const combined = combinedSource(song, a, b);
-      // The joined recording too, when this device has both.
+      // The joined recording too, when both can be read.
       let blob = null;
       let pcm = null;
       const [one, two] = await Promise.all([samplesOf(a.src), samplesOf(b.src)]);
+      if (!(one && two) && !settings().piano) return void toast(root, whyNot((one ? b : a).src), 4200);
       if (one && two) {
         const at = (ms) => Math.round((ms / 1000) * KEEP_RATE);
         pcm = new Float32Array(at(b.start + b.length - a.start));
         pcm.set(one.subarray(at(a.offset), at(a.offset + a.length)), 0);
         pcm.set(two.subarray(at(b.offset), at(b.offset + b.length)).subarray(0, pcm.length - at(b.start - a.start)), at(b.start - a.start));
         blob = newBlobId();
-        await app.blobs.put(blob, encodeWav(pcm, KEEP_RATE), "audio/wav");
-        localBlobs.set(blob, true);
+        holdSound(blob, { samples: pcm, rate: KEEP_RATE });
+        app.blobs.put(blob, encodeWav(pcm, KEEP_RATE), "audio/wav");
         shareTake(app, session, blob);
       }
       const src = sourceOp(session.clock, song, { ...combined, by: session.memberId, at: Date.now(), blob, name: "이은 소리" });
       const made = joinWithSourceOps(session.clock, song, a, b, src, session.memberId);
       const ctx = await audioContext({ wake: false });
-      if (pcm && ctx) audio.set(src.id, bufferFromSamples(ctx, pcm, KEEP_RATE));
+      if (pcm && ctx) originals.put(blob, bufferFromSamples(ctx, pcm, KEEP_RATE));
       apply(made);
       selected = made.id;
     } finally {
@@ -1510,7 +1572,7 @@ export function mountSongRoom(body, app, session, frame) {
     } else menu.replaceChildren(...[
       // What it is: its name, what it came from, who put it in.
       h("p", { class: "menu-info", id: "clip-info", text: [named.title, named.long, named.who && josa(named.who, "이", "가") + " 넣었어요"].filter(Boolean).join(" · ") }),
-      item("clip-play", soloClip === clip.id ? "■ 멈춤" : "▶ 듣기", () => playClipAlone(clip.id), !rec, soloClip === clip.id ? "stop" : "play"),
+      item("clip-play", playsAlone(clip.id) ? "■ 멈춤" : "▶ 듣기", () => playClip(clip.id), !rec, playsAlone(clip.id) ? "stop" : "play"),
       item("clip-split", "분할", () => splitClip(clip.id), !locked && insideClip(clip.id), "scissors"),
       item("clip-copy", "복사", () => copyClip(clip.id), true, "copy"),
       item("clip-paste", "붙여넣기", () => (newestOf(app.store, ["song-clip", "song-clips"])?.kind === "song-clips" ? pasteGroup() : pasteClip()), !!(clipboardItem(app.store, "song-clip") || clipboardItem(app.store, "song-clips")) && !readOnly(), "paste"),
@@ -1706,7 +1768,7 @@ export function mountSongRoom(body, app, session, frame) {
       const target = await other.load("board");
       const items = target.items();
       const right = items.reduce((a, b) => (!a || b.x + b.w > a.x + a.w ? b : a), null);
-      const source = { duration: src.dur / 1000, notes: song.notesOf(src.id).map(noteInSeconds), peaks: src.peaks, blob: src.blob, name: src.name };
+      const source = { duration: src.dur / 1000, notes: song.notesOf(src.id).map(noteInSeconds), peaks: src.peaks, blob: src.blob, name: src.name, scale: song.scaleOf(src.id) };
       const data = cardFromClip({ source, offset: clip.offset, length: clip.length });
       // In a whiteboard this device has not opened yet, I come in as myself (my name, colour and code).
       const by = roomEntry(app.store, room.id)?.memberId || meIn(app, other, room, session.me);
@@ -1714,7 +1776,9 @@ export function mountSongRoom(body, app, session, frame) {
       other.commit("board", made.ops);
       const keep = keptFields("song", { speed: clip.speed, tint: clip.tint }, data);
       if (Object.keys(keep).length) other.commit("board", setItemOps(other.clock, target, made.id, keep).ops);
-      for (let i = 0; i < 40 && other.pending; i++) await new Promise((r) => setTimeout(r, 100));
+      // Its original goes along, so it sounds there for everyone.
+      if (src.blob) await sendOriginals(app, other, [src.blob], roomFiles);
+      for (let i = 0; i < 100 && other.pending; i++) await new Promise((r) => setTimeout(r, 100));
       toast(root, `'${room.name}' 화이트보드로 보냈어요`);
     } catch (err) {
       console.warn(err);
@@ -1844,7 +1908,7 @@ export function mountSongRoom(body, app, session, frame) {
       });
       box.replaceChildren(h("p", { class: "section-title", text: "노래" }),
         h("div", { class: "form" },
-          pianoChoice(app, () => { for (const p of [player, soloPlayer]) if (p) { p.setMode(songMode()); p.pianoFallback = !!settings().piano; } paint(); draw(); }),
+          pianoChoice(app, () => { for (const p of [player, alone?.player]) if (p) { p.setMode(songMode()); p.pianoFallback = !!settings().piano; } readAhead(); paint(); draw(); }),
           s.piano && h("div", { class: "row" }, h("span", { class: "label", text: "피아노 음색" }),
             segmented([["bright", "밝게", "tone-bright"], ["dark", "어둡게", "tone-dark"]], s.pianoTone, (v) => setTone(v), "toneChoice")),
           s.piano && toggle("set-wave", "피아노로 볼 때 원본 파형도 흐리게 보기", s.showWave, (on) => { setSetting(app.store, "showWave", on); app.events.emit("settings"); draw(); }),
@@ -1880,7 +1944,10 @@ export function mountSongRoom(body, app, session, frame) {
       if (doc === "files") return void draw();
       if (doc !== "song" && doc !== "room") return;
       if (selected && (!song.clip(selected) || song.clip(selected).removed)) selected = null;
-      if (doc === "song") shareMine();
+      if (doc === "song") {
+        shareMine();
+        findSoon();
+      }
       draw();
     }),
     session.on("peers", () => {
@@ -1888,7 +1955,7 @@ export function mountSongRoom(body, app, session, frame) {
       presenceTimer = setTimeout(draw, PRESENCE_EVERY_MS);
     }),
     session.on("status", drawButtons),
-    session.on("sent", () => { drawButtons(); if (uploading.size) draw(); }),
+    session.on("sent", () => { drawButtons(); if (originals.going.size) drawSoon(); }),
     app.events.on("settings", draw),
     onThemeChange(draw),
   ];
@@ -1896,6 +1963,7 @@ export function mountSongRoom(body, app, session, frame) {
     if (document.visibilityState !== "hidden") return;
     if (rec) stopRecording();
     else if (player?.playing) togglePlay();
+    stopAlone();
   };
   document.addEventListener("visibilitychange", onVisibility);
   document.addEventListener("keydown", onKey);
@@ -1910,7 +1978,8 @@ export function mountSongRoom(body, app, session, frame) {
     if (!alive) return;
     roomFiles = files;
     shareMine();
-    if (hearsOriginal()) warmRecordings();
+    readAhead();
+    findSoon();
     draw();
   });
   draw();
@@ -1930,22 +1999,24 @@ export function mountSongRoom(body, app, session, frame) {
     /** 레퍼런스 → 이 방에 붙이기: a recording becomes a clip at the playhead (its sound is already on this device). */
     insertSound(memo) {
       if (readOnly() || !song.canAddClip()) return void toast(root, "여기에는 붙일 수 없어요");
-      const length = Math.max(1, Math.round(memo.dur * 1000));
+      const { source, offset, length } = clipFromSound(memo);
       const row = song.freeRow(playhead, length, selectedRow);
       if (row === null) return void toast(root, "이 자리에는 줄이 더 없어요");
       const by = session.memberId;
-      const src = sourceOp(session.clock, song, { duration: memo.dur, notes: memo.notes, peaks: memo.peaks, by, at: Date.now(), blob: memo.blob, name: memo.name, scale: memo.scale });
-      localBlobs.set(memo.blob, true);
+      const src = sourceOp(session.clock, song, { ...source, by, at: Date.now() });
       shareTake(app, session, memo.blob);
-      const clip = addClipOps(session.clock, song, { src: src.id, row, start: playhead, length, by, at: Date.now() });
+      originals.bring(memo.from?.room, [memo.blob]);
+      const clip = addClipOps(session.clock, song, { src: src.id, row, start: playhead, offset, length, by, at: Date.now() });
       session.commit("song", [src, ...clip.ops]);
       record(clip.atoms);
       selectedRow = row;
       select(clip.id);
+      timeline.revealClip(clip.id);
     },
     close() {
       alive = false;
       clearTimeout(wakeTimer);
+      clearTimeout(findTimer);
       wideSide.removeEventListener?.("change", onWide);
       menu?.stopGuard?.();
       stopFrames();
@@ -1953,8 +2024,9 @@ export function mountSongRoom(body, app, session, frame) {
       clearInterval(friendTimer);
       if (rec) rec.recorder.stop();
       rec = null;
+      stopAlone();
       player?.close();
-      soloPlayer?.close();
+      originals.close();
       editor?.close();
       closeAdd?.();
       stopPickerWatch();

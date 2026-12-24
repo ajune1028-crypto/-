@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Clock } from "../src/core/crdt.js";
 import { BoardDoc, addItemOps, setItemOps, removeItemOps, linkOps, unlinkOps, invertBoardOps, playOrder, ORDER_COLORS, songCardData, boardSong, splitCardOps, saveSlotOps, useSlotOps, cardsSong } from "../src/core/board.js";
 import { rng, shuffle } from "./helpers.js";
+import { toBase64 } from "../src/core/b64.js";
 
 const NOTES = [{ t: 0, d: 0.4, p: 60, v: 0.8 }, { t: 0.5, d: 0.4, p: 64, v: 0.8 }];
 
@@ -610,4 +611,18 @@ test("cards cut before parts kept their recording find it again from the card th
   const ops = [];
   for (const it of board.byId.values()) ops.push(it.id);
   assert.equal(ops.length, 9);
+});
+
+test("a sound kept in 비서 becomes a card, and a clip, and comes back the same; a part of a recording stays that part of it", async () => {
+  const { cardFromSound, clipFromSound, soundFromCard } = await import("../src/core/board.js");
+  const peaks = toBase64(Uint8Array.from({ length: 50 }, (_, i) => i * 5));
+  const sound = { name: "흥얼.m4a", dur: 2, notes: [{ t: 0.5, d: 0.4, p: 60, v: 0.8 }], peaks, blob: "b1", scale: { tonic: 2, minor: true }, offset: 1200 };
+  const card = cardFromSound(sound);
+  assert.deepEqual([card.dur, card.offset, card.blob, card.name, card.scale], [2000, 1200, "b1", "흥얼.m4a", [2, 1]]);
+  assert.deepEqual(soundFromCard(card), sound);
+  const clip = clipFromSound(sound);
+  assert.deepEqual([clip.offset, clip.length, clip.source.duration, clip.source.blob], [1200, 2000, 3.2, "b1"], "read from its own place in the recording");
+  assert.deepEqual(clip.source.notes.map((n) => n.t), [1.7]);
+  const whole = clipFromSound({ name: "", dur: 1, notes: [], peaks: "", blob: null });
+  assert.deepEqual([whole.offset, whole.length, whole.source.blob, whole.source.name], [0, 1000, undefined, undefined]);
 });

@@ -1,7 +1,8 @@
 // The song room's timeline: a time bar on top, rows below, clips as
-// rectangles of equal height whose width is their time. Inside a clip: the
-// waveform (원본), or bars whose height is the note's pitch (피아노), each
-// named 도 레 미 when there is room.
+// rectangles of equal height whose width is their time. A clip has a head
+// (its ▶, its name, its length) and under it the waveform (원본), or bars
+// whose height is the note's pitch (피아노), each named 도 레 미 when there is
+// room. While it plays, that is told inside it (playing.js).
 //
 // Touch: tap a clip to choose it; press and hold, then drag, to move it
 // (sideways = time, up and down = row); drag without holding to scroll. Tap
@@ -9,6 +10,7 @@
 
 import { h, icon } from "./dom.js";
 import { watchFingers, touchesOn } from "./fingers.js";
+import { waveBars, waveView, BAR_PX, playButton, lengthLabel, showSending, showPlaying, showReading, endPlaying } from "./playing.js";
 import { solfege } from "../audio/notes.js";
 import { fromBase64, PEAKS_PER_SECOND } from "../audio/peaks.js";
 import { beatMs } from "../core/beat.js";
@@ -51,48 +53,8 @@ export function wavePath(bytes, fromMs, toMs) {
   return { d: top + `L${n - 1} 0 ` + bottom + "Z", n };
 }
 
-/**
- * The waveform as round bars, as a voice memo shows it: `count` bars across fromMs..toMs, each as tall
- * as the loudest moment of its part (a quiet one is a dot). Drawn with a stroke that keeps its width
- * (vector-effect), so the bars stay round however the box is stretched. { d, n } or null.
- */
-export function waveBars(bytes, fromMs, toMs, count) {
-  const per = 1000 / PEAKS_PER_SECOND;
-  const i0 = Math.max(0, Math.floor(fromMs / per));
-  const i1 = Math.min(bytes.length, Math.ceil(toMs / per));
-  if (i1 <= i0 || !(count >= 1)) return null;
-  const n = Math.max(1, Math.min(Math.floor(count), i1 - i0));
-  let d = "";
-  for (let b = 0; b < n; b++) {
-    const a = i0 + Math.floor((b * (i1 - i0)) / n);
-    const z = Math.max(a + 1, i0 + Math.floor(((b + 1) * (i1 - i0)) / n));
-    let v = 0;
-    for (let i = a; i < z; i++) v = Math.max(v, bytes[i]);
-    const y = Math.max(0.06, (v / 255) * 0.9).toFixed(3);
-    d += `M${b + 0.5} ${-y}V${y}`;
-  }
-  return { d, n };
-}
-
-/** An SVG of those bars, in a box that sets its size (`cls` on the svg). */
-export function waveSvg(bars, cls = "") {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  if (cls) svg.setAttribute("class", cls);
-  svg.setAttribute("viewBox", `0 -1 ${bars.n} 2`);
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", bars.d);
-  path.setAttribute("vector-effect", "non-scaling-stroke");
-  svg.append(path);
-  return svg;
-}
-
 /** What ▶ says of a recording whose original is in no room, with the piano off (the line on the card is shorter). */
 export const NO_ORIGINAL = "원본이 이 방에 없어요 · 같은 파일을 '소리 넣기'로 다시 넣어 주세요";
-
-/** A bar every this many px. */
-export const BAR_PX = 4.5;
 
 /**
  * A clip's line about its original on a screen without it: how much has come; that it stopped on its way
@@ -110,7 +72,7 @@ export function arrivalLine(a, piano = true) {
 
 export class Timeline {
   /**
-   * handlers: seek(ms), tapEmpty(ms, row), select(clipId), move(clipId, startMs, row),
+   * handlers: seek(ms), tapEmpty(ms, row), select(clipId), play(clipId), move(clipId, startMs, row),
    * zoomed(pps)
    */
   constructor(handlers) {
@@ -119,6 +81,8 @@ export class Timeline {
     this.rowScale = 1; // two fingers up and down (or Alt+wheel) make rows taller for a closer look
     this.model = null;
     this.clipEls = new Map();
+    this.sounds = new Map(); // clip id → what of it sounds now ({ at, of, line, stop }), or { reading: true }
+    this.strayed = false; // a hand scrolled away while it played: the view does not go along
     this.drag = null;
     this.ruler = h("div", { class: "ruler", id: "ruler" });
     this.head = h("div", { class: "head", "aria-hidden": "true" });
@@ -187,6 +151,8 @@ export class Timeline {
     const seconds = Math.max(model.end / 1000 + 8, this.el.clientWidth / this.pps + 2, 12);
     const width = this.xOf(seconds * 1000);
     this.content.style.width = width + "px";
+    // A clip longer than the screen keeps its head (its ▶, name and time) in view: it is as wide as this at most.
+    this.el.style.setProperty("--view-w", Math.max(80, this.el.clientWidth - this.headW - 0.6 * remPx()) + "px");
     this.el.dataset.pps = String(this.pps);
     this.el.dataset.pad = String(this.pad);
     this.lanes.style.height = rows * this.rowH + "px";
@@ -354,14 +320,6 @@ export class Timeline {
     el.style.top = clip.lane * this.rowH + this.inset + "px";
     el.style.width = Math.max(4, (clipSpan(clip) / 1000) * this.pps) + "px";
     el.style.height = this.rowH - 2 * this.inset + "px";
-    // Its own speed, beside its corner (only when it is not 1×).
-    let badge = el.querySelector(":scope > .speed-badge");
-    const sp = clip.speed || 1;
-    if (sp !== 1 && !badge) el.append(badge = h("b", { class: "speed-badge", "aria-hidden": "true" }));
-    if (badge) {
-      badge.hidden = sp === 1;
-      badge.textContent = sp + "×";
-    }
     el.style.setProperty("--c", model.color(clip));
     const peer = model.peers.get(clip.id);
     el.style.setProperty("--peer", peer || "transparent");
@@ -374,32 +332,87 @@ export class Timeline {
     const hasAudio = model.hasAudio(clip.src);
     const named = model.name ? model.name(clip) : null;
     const up = hasAudio ? model.sending?.(clip.src) : null;
-    // Where this screen's copy of the original stands, said in a line (asked only when it is not here).
-    // What it is heard as meanwhile: the piano where it is on (in 원본 too, as its stand-in), else nothing.
+    // Where this screen's copy of the original stands, said in a line (asked only when it is not here): the take's
+    // own sound goes up to the room as it is put in and comes here from there (the owner, 5 December: "뭔 원본
+    // 넣기가 있고 길이가 다르데.. 그냥 그 방에 이게 파일이 올라가고"). What it is heard as meanwhile: the piano
+    // where it is on (in 원본 too, as its stand-in), else nothing.
     const coming = hasAudio ? "" : arrivalLine(model.arrival?.(clip.src), !!model.piano);
-    const key = [clip.offset, clip.length, model.mode, model.showWave, this.pps, this.rowScale, hasAudio, coming, up === null || up === undefined ? "" : Math.round(up * 100), clip.muted, clip.locked, clip.chords !== false, model.color(clip), named?.title, named?.kind, notes.length, notes.map((n) => n.t + ":" + n.d + ":" + n.p + (n.h ? "h" : "")).join(",")].join("|");
-    if (entry.key === key) return;
+    const key = [clip.offset, clip.length, clip.speed || 1, model.mode, model.showWave, this.pps, this.rowScale, hasAudio, clip.muted, clip.locked, clip.chords !== false, model.color(clip), named?.title, named?.kind, notes.length, notes.map((n) => n.t + ":" + n.d + ":" + n.p + (n.h ? "h" : "")).join(",")].join("|");
+    if (entry.key === key) return void this.tellWhere(el, clip, coming, up);
     entry.key = key;
-    el.replaceChildren(...this.clipInside(clip, source, model, hasAudio, notes, coming));
+    el.replaceChildren(...this.clipInside(clip, source, model, hasAudio, notes, el));
+    this.tellWhere(el, clip, coming, up);
+    this.tell(clip.id);
     el.classList.toggle("no-notes", model.mode !== "original" && !!source && !notes.some((n) => n.t < clip.offset + clip.length && n.t + n.d > clip.offset));
   }
 
-  clipInside(clip, source, model, hasAudio, notes, coming = "") {
+  /**
+   * Where its original stands while it goes up to the room or comes from it: words in its head, a thin line along
+   * its foot, a line of words where there is no sound yet. Told in place (they change many times a second, and a
+   * finger may be resting on the clip), never by making the inside again.
+   */
+  tellWhere(el, clip, coming, up) {
+    const head = el.querySelector(".clip-head");
+    const rems = this.remsOf(clip);
+    const sending = up !== null && up !== undefined;
+    if (head) {
+      head.classList.toggle("short", rems < 8 || (sending && rems < 12));
+      showSending(head, sending && rems >= 6.4 ? up : null);
+    }
+    let line = el.querySelector(".clip-up");
+    if (typeof up !== "number") line?.remove();
+    else {
+      if (!line) el.append(line = h("i", { class: "clip-up", "aria-hidden": "true" }));
+      line.style.width = Math.round(up * 100) + "%";
+    }
+    // (The piano's own "음을 찾지 못했어요" stays: it is not about where the recording is.)
+    let note = el.querySelector(".clip-note.coming");
+    if (!coming || el.querySelector(".notes")) note?.remove();
+    else {
+      if (!note) el.append(note = h("span", { class: "clip-note coming" }));
+      if (note.textContent !== coming) note.textContent = coming;
+    }
+  }
+
+  /** How wide a clip stands, in rem. */
+  remsOf(clip) {
+    return ((clipSpan(clip) / 1000) * this.pps) / remPx();
+  }
+
+  /**
+   * A clip's head: ▶, whether it is muted or locked, its name (a file's name and kind: "노래 · mp3"; a take here:
+   * "녹음 2"), its own speed when it is not 1×, and its length as it sounds. Only what there is room for.
+   */
+  clipHead(clip, named, el) {
+    const span = clipSpan(clip);
+    const rems = this.remsOf(clip);
+    const speed = clip.speed || 1;
+    return h("div", { class: "clip-head" + (rems < 8 ? " short" : "") },
+      rems >= 2.3 && playButton("", el),
+      clip.muted && iconSvg("muted"),
+      clip.locked && iconSvg("lock"),
+      named?.title && rems >= 5 && h("span", { class: "clip-name", text: named.kind && named.kind !== "녹음" ? `${named.title} · ${named.kind}` : named.title }),
+      speed !== 1 && rems >= 3.6 && h("b", { class: "speed-badge", text: speed + "×" }),
+      // On a short clip the time gone by stands in its name's place while it plays (.short).
+      rems >= 4.4 && lengthLabel(span));
+  }
+
+  clipInside(clip, source, model, hasAudio, notes, el = null) {
     if (!source) return [];
-    const parts = [];
+    const parts = [this.clipHead(clip, model.name ? model.name(clip) : null, el)];
     const piano = model.mode !== "original";
     const lo = clip.offset;
     const hi = clip.offset + clip.length;
     if (!piano || model.showWave) {
-      const bars = waveBars(peaksOf(source), lo, hi, ((hi - lo) * this.pps) / 1000 / BAR_PX);
+      const bars = waveBars(peaksOf(source), lo, hi, ((clipSpan(clip) / 1000) * this.pps) / BAR_PX);
       // Without its original here the shape is still drawn, lighter (what is said beside it tells why).
-      if (bars) parts.push(h("span", { class: "wave" + (piano ? " faint" : "") + (!piano && !hasAudio ? " away" : "") }, waveSvg(bars)));
+      if (bars) parts.push(waveView(bars, "wave" + (piano ? " faint" : "") + (!piano && !hasAudio ? " away" : "")));
     }
     if (piano) {
       const win = pitchWindow(notes);
       const pxPerMs = this.pps / 1000;
       const barH = this.barHeight(win.span);
-      const bars = h("span", { class: "notes" });
+      const bars = h("span", { class: "notes rec-track" });
       let any = false;
       for (const n of notes) {
         // The harmony (화음) is drawn lighter under the tune; left out when the clip plays the tune alone.
@@ -425,22 +438,7 @@ export class Timeline {
       }
       parts.push(bars);
       if (!any) parts.push(h("span", { class: "clip-note", text: "음을 찾지 못했어요" }));
-    } else if (!hasAudio) {
-      // The take's own sound goes up to the room as it is put in and comes here from there (the owner, 5
-      // December: "뭔 원본 넣기가 있고 길이가 다르데.. 그냥 그 방에 이게 파일이 올라가고").
-      if (coming) parts.push(h("span", { class: "clip-note", text: coming }));
-    } else {
-      // Sent from here: how much the room has taken, so nobody closes the page halfway on faith.
-      const up = model.sending?.(clip.src);
-      if (up !== null && up !== undefined) parts.push(h("span", { class: "clip-note", text: `원본 올리는 중 ${Math.round(up * 100)}%` }));
     }
-    const flags = h("span", { class: "flags" });
-    if (clip.muted) flags.append(iconSvg("muted"));
-    if (clip.locked) flags.append(iconSvg("lock"));
-    // Its name, small at the top (a file's name and kind: "노래 · mp3"; a take here: "녹음 2").
-    const named = model.name ? model.name(clip) : null;
-    if (named?.title) flags.append(h("span", { class: "clip-name", text: named.kind && named.kind !== "녹음" ? `${named.title} · ${named.kind}` : named.title }));
-    if (flags.childNodes.length) parts.push(flags);
     return parts;
   }
 
@@ -449,7 +447,8 @@ export class Timeline {
     if (!rec) return void el?.remove();
     let fresh = false;
     if (!el) {
-      el = h("div", { class: "clip rec", id: "rec-clip", "aria-label": "녹음 중" }, h("span", { class: "notes" }), h("span", { class: "rec-time" }));
+      el = h("div", { class: "clip rec", id: "rec-clip", "aria-label": "녹음 중" },
+        h("div", { class: "clip-head" }, h("i", { class: "rec-dot" }), h("span", { class: "rec-time" })), h("span", { class: "notes" }));
       this.lanes.append(el);
       fresh = true;
     }
@@ -470,10 +469,9 @@ export class Timeline {
       if (el.dataset.peaks === String(n)) return;
       el.dataset.peaks = String(n);
       el.querySelector(".notes")?.remove();
-      let wave = el.querySelector(".wave");
-      if (!wave) el.prepend(wave = h("span", { class: "wave" }));
       const bars = waveBars(rec.peaks, 0, (n * 1000) / PEAKS_PER_SECOND, Math.max(1, (rec.ms / 1000) * this.pps / BAR_PX));
-      wave.replaceChildren(...(bars ? [waveSvg(bars)] : []));
+      el.querySelector(".wave")?.remove();
+      if (bars) el.append(waveView(bars, "wave"));
       return;
     }
     const notes = el.querySelector(".notes");
@@ -503,7 +501,7 @@ export class Timeline {
    * side by side and may be taller than a semitone's step: tall enough for a name.
    */
   barHeight(span) {
-    const inner = this.rowH - 2 * this.inset - 0.5 * remPx();
+    const inner = this.rowH - 2 * this.inset - 2 * remPx(); // (under the clip's head)
     return Math.round(Math.max(0.62 * remPx(), Math.min(0.95 * remPx(), (inner / span) * 2.2)));
   }
 
@@ -513,12 +511,27 @@ export class Timeline {
     this.line.style.left = x;
   }
 
-  /** Keeps the playhead in view while playing: when it nears the right edge, the view turns a page. */
+  /**
+   * Keeps a moment in view while it sounds or is being recorded: past the middle, the view goes along with
+   * it. A hand that scrolled away is left alone until that moment is in view again.
+   */
   follow(ms) {
     const x = this.xOf(ms);
     const left = this.el.scrollLeft;
     const width = this.el.clientWidth;
-    if (x > left + width * 0.85 || x < left) this.el.scrollLeft = Math.max(0, x - width * 0.25);
+    const seen = x >= left + this.headW && x <= left + width;
+    if (this.strayed) {
+      if (seen) this.strayed = false;
+      return;
+    }
+    const over = x - (left + width * 0.62);
+    if (!seen) this.el.scrollLeft = Math.max(0, x - width * 0.25);
+    else if (over > 0) this.el.scrollLeft = left + Math.max(1, over * 0.25);
+  }
+
+  /** ▶ was pressed: the view goes along from here. */
+  goAlong() {
+    this.strayed = false;
   }
 
   /**
@@ -618,6 +631,8 @@ export class Timeline {
     }, { passive: true });
     this.el.addEventListener("touchmove", (e) => {
       const t = pinch ? touchesOn(this.el, e) : null;
+      // One finger on the rows (not holding a clip, nor on the time bar) scrolls them.
+      if (!t && !this.drag?.lifted && !this.ruler.contains(e.target)) this.strayed = true;
       if (!pinch || t.length !== 2) return;
       e.preventDefault();
       const now = spread(t);
@@ -629,9 +644,10 @@ export class Timeline {
     // A computer's wheel zooms time where the pointer is; Shift+wheel moves sideways,
     // Alt+wheel makes rows taller. Sideways swipes on a touchpad scroll as usual.
     this.el.addEventListener("wheel", (e) => {
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return void (this.strayed = true);
       e.preventDefault();
       if (e.shiftKey) {
+        this.strayed = true;
         this.el.scrollLeft += e.deltaY;
         return;
       }
@@ -650,6 +666,7 @@ export class Timeline {
     });
     window.addEventListener("pointermove", (e) => {
       if (!pan || e.pointerType !== "mouse") return;
+      if (Math.abs(e.clientX - pan.x) > SLOP_PX) this.strayed = true;
       this.el.scrollLeft = pan.sl - (e.clientX - pan.x);
       this.el.scrollTop = pan.st - (e.clientY - pan.y);
     });
@@ -718,6 +735,8 @@ export class Timeline {
         grabX: e.clientX - box.left, grabY: e.clientY - box.top, lanesTop: lanes.top,
         // A chosen clip follows the finger at once; any other is lifted by holding it.
         chosen: this.model?.selected === id,
+        // On its ▶: a tap plays it; held or moved, it is the clip itself.
+        play: !!e.target.closest?.(".rec-play"),
         timer: setTimeout(() => this.lift(el), LONG_PRESS_MS),
       };
     });
@@ -730,7 +749,7 @@ export class Timeline {
       if (d.lifted) {
         d.cx = e.clientX;
         d.cy = e.clientY;
-        this.follow(el);
+        this.drift(el);
         return;
       }
       if (!d.panning && Math.hypot(dx, dy) > SLOP_PX) {
@@ -739,6 +758,7 @@ export class Timeline {
       }
       // Not held long enough: the finger scrolls the timeline instead.
       if (d.panning) {
+        this.strayed = true;
         this.el.scrollLeft = d.sl - dx;
         this.el.scrollTop = d.st - dy;
       }
@@ -764,12 +784,16 @@ export class Timeline {
         // The view stays where the clip was put down.
         this.el.scrollTop = keep.top;
         this.el.scrollLeft = keep.left;
-      } else if (!d.panning) this.on.select(id, this.msAt(e.clientX));
+      } else if (!d.panning && d.play) this.on.play?.(id);
+      else if (!d.panning) this.on.select(id, this.msAt(e.clientX));
       if (this.model) this.render(this.model);
     };
     el.addEventListener("pointerup", (e) => end(e, false));
     el.addEventListener("pointercancel", (e) => end(e, true));
+    // Its ▶ from the keyboard (a finger or a mouse presses it through the clip's own gestures above).
+    el.addEventListener("click", (e) => { if (e.detail === 0 && e.target.closest?.(".rec-play")) this.on.play?.(id); });
     el.addEventListener("keydown", (e) => {
+      if (e.target.closest?.(".rec-play")) return void e.stopPropagation();
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         this.on.select(id);
@@ -777,9 +801,27 @@ export class Timeline {
     });
   }
 
-  /** The clips sounding now glow (ids). */
-  markPlaying(ids) {
-    for (const [id, entry] of this.clipEls) entry.el.classList.toggle("playing", ids.includes(id));
+  /**
+   * What sounds now, told inside each rectangle: [{ id, at, of, line, stop }] (see playing.js); `reading`: the
+   * clips whose recording is being read, about to sound. Everything else is as it is at rest.
+   */
+  showSounding(list, reading = []) {
+    const now = new Map(reading.map((id) => [id, { reading: true }]));
+    for (const x of list) now.set(x.id, x);
+    for (const id of this.sounds.keys()) {
+      const entry = !now.has(id) && this.clipEls.get(id);
+      if (entry) endPlaying(entry.el);
+    }
+    this.sounds = now;
+    for (const id of now.keys()) this.tell(id);
+  }
+
+  tell(id) {
+    const x = this.sounds.get(id);
+    const el = x && this.clipEls.get(id)?.el;
+    if (!el) return;
+    if (x.reading) showReading(el);
+    else showPlaying(el, x);
   }
 
   /** A second finger landed: the clip under the first one is let go, back where it was. */
@@ -798,7 +840,7 @@ export class Timeline {
   }
 
   /** A lifted clip under the finger; near an edge of the view, the view runs on (so it can go further down). */
-  follow(el) {
+  drift(el) {
     const d = this.drag;
     if (!d?.lifted) return;
     el.style.transform = `translate(${d.cx - d.x + this.el.scrollLeft - d.sl}px, ${d.cy - d.y + this.el.scrollTop - d.st}px)`;
@@ -820,7 +862,7 @@ export class Timeline {
         this.lanes.style.height = this.dragRows * this.rowH + "px";
       }
       this.el.scrollTop += vy;
-      if (this.el.scrollLeft !== sl || this.el.scrollTop !== st) this.follow(el);
+      if (this.el.scrollLeft !== sl || this.el.scrollTop !== st) this.drift(el);
     });
   }
 
