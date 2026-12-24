@@ -3,9 +3,14 @@ import assert from "node:assert/strict";
 import { Clock } from "../src/core/crdt.js";
 import { SongDoc, sourceOp, addClipOps, setClipOps } from "../src/core/song.js";
 import { SongPlayer } from "../src/audio/engine.js";
+import { Stretcher } from "../src/audio/stretch.js";
 import { FakeAudioContext } from "./mocks/audio-context.js";
+import { sing } from "./fixtures/voice.js";
 
 const NOTES = [{ t: 0, d: 0.4, p: 60, v: 0.8 }, { t: 0.5, d: 0.4, p: 64, v: 0.8 }, { t: 1, d: 0.5, p: 67, v: 0.8 }];
+
+const players = [];
+test.afterEach(() => { for (const p of players.splice(0)) p.stop(); });
 
 function world({ audio = false } = {}) {
   const song = new SongDoc();
@@ -17,6 +22,7 @@ function world({ audio = false } = {}) {
   const recording = ctx.createBuffer(1, 48000 * 2, 48000);
   let ended = 0;
   const player = new SongPlayer(ctx, { song: () => song, audioFor: () => (audio ? recording : null), onEnd: () => ended++ });
+  players.push(player);
   /** Moves time on and lets the player book, without real timers. */
   const run = (seconds) => {
     clearInterval(player.timer);
@@ -161,18 +167,132 @@ test("at 2× the notes come twice as fast and the playhead runs twice as fast", 
   assert.ok(w.player.position >= 2400, "1.5 s of listening covered 3 s of song: " + w.player.position);
 });
 
-test("at 3× a recording is stretched, not sped up like a chipmunk", () => {
+/** What the booked sounds make together, sample by sample at 48 kHz from the start (gains left out). */
+function heard(w, seconds) {
+  const rate = 48000;
+  const out = new Float32Array(Math.round(seconds * rate));
+  for (const node of w.ctx.started) {
+    const b = node.buffer;
+    if (!b || b.sampleRate !== rate) continue;
+    const x = b.getChannelData(0);
+    const at = Math.round((node.started.when - w.player.startedAt) * rate);
+    const from = Math.round(node.started.offset * rate);
+    const n = Math.min(x.length - from, Math.round((node.started.duration ?? Infinity) * rate));
+    for (let i = 0; i < n; i++) if (at + i >= 0 && at + i < out.length) out[at + i] += x[from + i];
+  }
+  return out;
+}
+/** A world whose recording is a sung melody (two seconds). */
+function sungWorld() {
   const w = world({ audio: true });
-  w.commit(addClipOps(w.clock, w.song, { src: w.src, row: 0, start: 0, offset: 300, length: 900, by: "m", at: 1 }).ops);
+  const { samples } = sing([60, 64, 67, 72].map((midi) => ({ midi, dur: 0.4 })), { rate: 48000 });
+  w.recording.getChannelData(0).set(samples.subarray(0, 96000));
   w.player.setMode("original");
+  return w;
+}
+const apart = (a, b, from, to) => {
+  let most = 0;
+  for (let i = from; i < to; i++) most = Math.max(most, Math.abs(a[i] - b[i]));
+  return most;
+};
+
+test("at 3× a recording is stretched, not sped up like a chipmunk: its pieces join into exactly what the whole would be", () => {
+  const w = sungWorld();
+  w.commit(addClipOps(w.clock, w.song, { src: w.src, row: 0, start: 0, offset: 300, length: 1500, by: "m", at: 1 }).ops);
   w.player.setSpeed(3);
   w.player.play(0);
   w.run(1);
-  const [rec] = w.ctx.started.filter((s) => s.buffer && s.buffer !== w.recording && s.buffer.length < 96000 && s.buffer.length > 20000);
-  assert.ok(rec, "a stretched copy of the recording plays");
-  assert.ok(Math.abs(rec.buffer.length - 96000 / 3) <= 2);
-  assert.ok(Math.abs(rec.started.offset - 0.1) < 1e-9, "the offset is in stretched time");
-  assert.ok(Math.abs(rec.started.duration - (0.3 + 0.01)) < 1e-9);
+  const whole = new Stretcher(w.recording.getChannelData(0), 48000, 3, { from: 14400 }).read(24000);
+  assert.ok(w.ctx.started.every((s) => s.buffer !== w.recording), "never the recording itself, read faster");
+  assert.ok(apart(heard(w, 0.5), whole, 0, 23900) < 1e-3, "apart by " + apart(heard(w, 0.5), whole, 0, 23900));
+});
+
+test("▶ at another speed makes only the first moment before it sounds, and a little ahead from then on", () => {
+  const w = sungWorld();
+  // A long take: 40 seconds of it.
+  const long = w.ctx.createBuffer(1, 48000 * 40, 48000);
+  for (let i = 0; i < long.length; i++) long.getChannelData(0)[i] = w.recording.getChannelData(0)[i % 96000];
+  w.player.audioFor = () => long;
+  const src = sourceOp(w.clock, w.song, { duration: 40, notes: [], peaks: "", by: "m", at: 1 });
+  w.commit([src]);
+  const { ops, id } = addClipOps(w.clock, w.song, { src: src.id, row: 0, start: 0, length: 40000, by: "m", at: 1 });
+  w.commit(ops);
+  w.commit(setClipOps(w.clock, w.song, id, { speed: 1.5 }).ops);
+  w.player.play(0);
+  const made = () => w.ctx.started.reduce((n, s) => n + s.buffer.length, 0) / 48000;
+  assert.ok(made() > 0.2 && made() < 0.6, "made before the first sound: " + made().toFixed(2) + " s");
+  let most = 0;
+  for (let i = 0; i < 120; i++) {
+    const was = made();
+    w.run(0.04);
+    most = Math.max(most, made() - was);
+    // Enough ahead that a page in the background (its timers run once a second) never runs dry.
+    if (i > 10) assert.ok(made() - (w.ctx.currentTime - w.player.startedAt) > 1.2, "ahead");
+    assert.ok(made() - (w.ctx.currentTime - w.player.startedAt) < 4, "no more than a little ahead");
+  }
+  assert.ok(most < 1.1, "never much at once: " + most.toFixed(2));
+  assert.ok(heard(w, 4).some((v) => Math.abs(v) > 0.05));
+  w.player.stop();
+  assert.ok(w.ctx.started.every((s) => s.stoppedAt !== null), "■ silences what was made ahead too");
+});
+
+test("a recording that arrives while the song plays is heard from the place being played", () => {
+  const w = sungWorld();
+  w.commit(addClipOps(w.clock, w.song, { src: w.src, row: 0, start: 0, length: 1500, by: "m", at: 1 }).ops);
+  let here = null;
+  w.player.audioFor = () => here;
+  w.player.pianoFallback = false;
+  w.player.play(0);
+  w.run(0.6);
+  assert.equal(w.ctx.started.length, 0);
+  assert.equal(w.player.waiting.size, 1, "it says which clip is waited for");
+  here = w.recording;
+  w.run(0.4);
+  assert.equal(w.ctx.started.length, 1);
+  assert.equal(w.player.waiting.size, 0);
+  const { when, offset, duration } = w.ctx.started[0].started;
+  const at = when - w.player.startedAt;
+  assert.ok(at > 0.55 && at < 0.7, "from now on: " + at);
+  assert.ok(Math.abs(offset - at) < 1e-6, "at the place being played: " + offset);
+  assert.ok(Math.abs(at + duration - 1.51) < 0.01, "until the clip's end");
+});
+
+test("booked late (a busy screen, a page in the background), a recording still sounds in its place, not later", () => {
+  const w = sungWorld();
+  w.commit(addClipOps(w.clock, w.song, { src: w.src, row: 0, start: 1000, length: 1500, by: "m", at: 1 }).ops);
+  w.player.play(0);
+  w.run(0.4);
+  clearInterval(w.player.timer);
+  w.ctx.currentTime += 1; // nothing ran for a second
+  w.player.book(false);
+  const [{ started }] = w.ctx.started;
+  const at = started.when - w.player.startedAt;
+  assert.ok(at >= w.ctx.currentTime - w.player.startedAt, "not in the past");
+  assert.ok(Math.abs(started.offset - (at - 1)) < 1e-6, `at ${at}: offset ${started.offset}`);
+});
+
+test("the two halves of a cut recording play on into each other: the cut is not heard", () => {
+  const w = sungWorld();
+  w.commit(addClipOps(w.clock, w.song, { src: w.src, row: 0, start: 0, offset: 0, length: 700, by: "m", at: 1 }).ops);
+  w.commit(addClipOps(w.clock, w.song, { src: w.src, row: 0, start: 700, offset: 700, length: 800, by: "m", at: 1 }).ops);
+  w.player.play(0);
+  w.run(2);
+  const [l, r] = w.ctx.started.filter((s) => s.buffer === w.recording);
+  const level = (node, t) => {
+    // The gain at a time, from the ramps booked for it.
+    const ev = [...node.outputs][0].gain.events;
+    let last = ev[0];
+    for (const e of ev) {
+      if (e[2] > t) return e[0] === "ramp" ? last[1] + ((e[1] - last[1]) * (t - last[2])) / (e[2] - last[2]) : last[1];
+      last = e;
+    }
+    return last[1];
+  };
+  for (let ms = 690; ms <= 715; ms += 0.5) {
+    const t = w.player.startedAt + ms / 1000;
+    const sum = (t < l.started.when + l.started.duration ? level(l, t) : 0) + (t >= r.started.when ? level(r, t) : 0);
+    assert.ok(Math.abs(sum - 1) < 0.02, `at ${ms} ms the two together are ${sum.toFixed(2)} of it`);
+  }
 });
 
 test("in piano mode a recording with no notes found plays as it was recorded (it would be silent as piano)", () => {

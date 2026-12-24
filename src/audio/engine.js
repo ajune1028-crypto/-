@@ -6,11 +6,19 @@
 // only allow sound after a tap, so it is made (or woken) from a tap.
 
 import { PianoVoice, reverbImpulse, reverbMix } from "./piano.js";
-import { timeStretch } from "./stretch.js";
+import { Stretcher } from "./stretch.js";
 
 const LOOKAHEAD = 0.25; // seconds booked ahead
 const TICK_MS = 40;
 const TAIL_MS = 400; // after the last clip ends, before stopping
+const FADE = 0.006; // a recording's clip comes in over this, and goes out over this after its end
+// A recording at another speed is made as it plays: its first moment at once, then a piece at a time,
+// far enough ahead that a page in the background (whose timers run once a second) never runs dry.
+const FIRST_PIECE = 0.4;
+const PIECE = 1;
+const AHEAD = 2.5;
+const CLOSE = 0.35; // when less than this is made, the next piece is not left for the next tick
+const JOIN = 0.005; // what two pieces share, one fading into the other
 
 let shared = null;
 
@@ -117,19 +125,30 @@ export class SongPlayer {
     this.mode = "piano";
     this.tone = "bright";
     this.speed = 1;
-    this.stretched = new Map();
     this.playing = false;
     this.nodes = new Set();
     this.timer = null;
     this.keepGoing = false;
     this.fallback = new Set();
+    this.waiting = new Map(); // clip → its part of the song, while its recording is not here yet
+    this.reading = []; // recordings at another speed, made as they play
     this.metronome = null; // 박자: { bpm, beats, unit } to click on the beats, or null
     this.clicked = 0;
-    // Piano → bus → (dry, and the room's echo) → out. Recorded sound goes to dry only.
+    // Recorded sound → dry → out. The piano has its own way there, made with its first note.
     this.out = ctx.createGain();
     this.out.gain.value = 0.9;
-    this.bus = ctx.createGain();
     this.dry = ctx.createGain();
+    this.dry.connect(this.out);
+    this.out.connect(ctx.destination);
+    this.bus = null;
+    this.setTone(this.tone);
+  }
+
+  /** The piano's way out: bus → its body and air → (dry, and the room's echo) → out. */
+  pianoBus() {
+    if (this.bus) return this.bus;
+    const ctx = this.ctx;
+    this.bus = ctx.createGain();
     this.wet = ctx.createGain();
     this.reverb = ctx.createConvolver();
     // The piano's body: a little warmth low down, and air on top for 밝게 (rounded off for 어둡게).
@@ -149,23 +168,28 @@ export class SongPlayer {
       this.bus.connect(this.dry);
       this.bus.connect(this.reverb);
     }
-    this.dry.connect(this.out);
     this.reverb.connect(this.wet);
     this.wet.connect(this.out);
-    this.out.connect(ctx.destination);
-    this.setTone(this.tone);
+    this.voiceTone();
+    return this.bus;
   }
 
-  setTone(tone) {
-    this.tone = tone;
-    const [l, r] = reverbImpulse(this.ctx.sampleRate, tone);
+  /** The piano's room and air for the tone chosen. */
+  voiceTone() {
+    if (!this.bus) return;
+    const [l, r] = reverbImpulse(this.ctx.sampleRate, this.tone);
     const ir = this.ctx.createBuffer(2, l.length, this.ctx.sampleRate);
     ir.getChannelData(0).set(l);
     ir.getChannelData(1).set(r);
     this.reverb.buffer = ir;
-    this.wet.gain.value = reverbMix(tone);
+    this.wet.gain.value = reverbMix(this.tone);
+    if (this.air) this.air.gain.value = this.tone === "dark" ? -4 : 1.5;
+  }
+
+  setTone(tone) {
+    this.tone = tone;
     this.dry.gain.value = 1 - reverbMix(tone) * 0.5;
-    if (this.air) this.air.gain.value = tone === "dark" ? -4 : 1.5;
+    this.voiceTone();
     if (this.playing) this.restart();
   }
 
@@ -181,21 +205,6 @@ export class SongPlayer {
       this.speed = speed;
       this.play(at, { keepGoing: this.keepGoing });
     } else this.speed = speed;
-  }
-
-  /** A recording at the current speed, made once per sound and speed. */
-  /** The sound read `this.speed × clipSpeed` times as fast, pitch kept (kept for the next time). */
-  atSpeed(src, buf, clipSpeed = 1) {
-    const total = this.speed * clipSpeed;
-    if (total === 1) return buf;
-    const key = src + ":" + total;
-    if (!this.stretched.has(key)) {
-      const samples = timeStretch(buf.getChannelData(0), buf.sampleRate, total);
-      const out = this.ctx.createBuffer(1, Math.max(1, samples.length), buf.sampleRate);
-      out.getChannelData(0).set(samples);
-      this.stretched.set(key, out);
-    }
-    return this.stretched.get(key);
   }
 
   /** Where the playhead is, in ms of the song. */
@@ -215,6 +224,7 @@ export class SongPlayer {
     this.startedAt = this.ctx.currentTime + 0.03;
     this.booked = this.from;
     this.fallback = new Set();
+    this.waiting = new Map();
     this.playing = true;
     // Notes already sounding at the playhead are picked up from where it is.
     this.book(true);
@@ -236,40 +246,44 @@ export class SongPlayer {
     if (!this.playing) return;
     const song = this.song();
     const until = this.from + (this.ctx.currentTime - this.startedAt + LOOKAHEAD) * 1000 * this.speed;
-    if (until <= this.booked) return;
-    const from = this.booked;
-    const opts = { ongoing: first };
-    if (this.mode === "both") {
-      // 같이: the recording and its piano at once, so one hears whether they agree (the owner, 21
-      // November: "그거랑 내가 준 원본이랑 맞는지"). A clip without its recording here plays as piano alone.
-      for (const ev of song.noteEvents(from, until, opts)) this.playNote(ev);
-      for (const seg of song.audioSegments(from, until, opts)) {
-        const buf = this.audioFor(seg.src);
-        if (buf) this.playAudio(this.atSpeed(seg.src, buf, seg.speed || 1), seg);
-      }
-    } else if (this.mode === "original") {
-      for (const seg of song.audioSegments(from, until, opts)) {
-        const buf = this.audioFor(seg.src);
-        if (buf) this.playAudio(this.atSpeed(seg.src, buf, seg.speed || 1), seg);
-        // A clip whose recording is not on this device plays as piano (unless the piano is off).
-        else if (this.pianoFallback !== false) this.fallback.add(seg.clip);
-      }
-      if (this.fallback.size) for (const ev of song.noteEvents(from, until, opts)) if (this.fallback.has(ev.clip)) this.playNote(ev);
-    } else {
-      for (const ev of song.noteEvents(from, until, opts)) this.playNote(ev);
-      // A recording in which no notes were found would be silent as piano: it plays as recorded.
-      for (const seg of song.audioSegments(from, until, opts)) {
-        if (!this.bare(song, seg.clip)) continue;
-        const buf = this.audioFor(seg.src);
-        if (buf) this.playAudio(this.atSpeed(seg.src, buf, seg.speed || 1), seg);
-      }
+    if (until > this.booked) {
+      this.bookSpan(song, this.booked, until, { ongoing: first });
+      this.booked = until;
     }
-    if (this.metronome) for (const c of clicksIn(from, until, this.metronome)) this.click(c);
-    this.booked = until;
+    for (const seg of [...this.waiting.values()]) this.hear(seg);
+    this.readOn();
     if (!this.keepGoing && this.position > song.end() + TAIL_MS) {
       this.stop();
       this.onEnd();
     }
+  }
+
+  /** What begins between two times of the song: piano notes, recordings, metronome clicks. */
+  bookSpan(song, from, until, opts) {
+    // 같이 ("both"): the recording and its piano at once, so one hears whether they agree (the owner, 21
+    // November: "그거랑 내가 준 원본이랑 맞는지"). A clip without its recording here plays as piano alone.
+    const piano = this.mode !== "original";
+    for (const seg of song.audioSegments(from, until, opts)) {
+      // 피아노: only a recording in which no notes were found (it would be silent as piano) plays as recorded.
+      if (this.mode === "piano" && !this.bare(song, seg.clip)) continue;
+      // 원본: a clip whose recording is not on this device plays as piano, where the piano is on.
+      if (!piano && this.pianoFallback !== false && !this.audioFor(seg.src)) this.fallback.add(seg.clip);
+      else this.hear(seg);
+    }
+    if (piano || this.fallback.size) for (const ev of song.noteEvents(from, until, opts)) if (piano || this.fallback.has(ev.clip)) this.playNote(ev);
+    if (this.metronome) for (const c of clicksIn(from, until, this.metronome)) this.click(c);
+  }
+
+  /**
+   * A clip's recording from its place on. One that is not here yet is waited for while its clip lasts
+   * (`waiting`): once it comes it is heard from the place being played.
+   */
+  hear(seg) {
+    if (this.when(seg.at + seg.d) < this.ctx.currentTime) return void this.waiting.delete(seg.clip);
+    const buf = this.audioFor(seg.src);
+    if (!buf) return void this.waiting.set(seg.clip, seg);
+    this.waiting.delete(seg.clip);
+    this.playAudio(buf, seg);
   }
 
   /** Whether a clip's stretch of its recording holds no notes at all. */
@@ -307,26 +321,85 @@ export class SongPlayer {
   }
 
   playNote(ev) {
-    this.track(this.voice.play(this.bus, ev.p, this.when(ev.at), ev.d / 1000 / this.speed, ev.v, this.tone));
+    this.track(this.voice.play(this.pianoBus(), ev.p, this.when(ev.at), ev.d / 1000 / this.speed, ev.v, this.tone));
   }
 
   playAudio(buf, seg) {
     const ctx = this.ctx;
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
+    // seg.d is song time; seg.offset is the recording's own, read this much faster than it was made.
+    const pace = this.speed * (seg.speed || 1);
+    const due = this.when(seg.at);
+    const end = this.when(seg.at + seg.d);
+    // Booked late (a busy screen, a page in the background, a recording that has only just come): from
+    // where it would be by now, never later than its place.
+    const at = Math.max(due, ctx.currentTime + 0.005);
+    const offset = seg.offset / 1000 + (at - due) * pace;
+    const left = buf.duration - offset; // the recording itself may end before its clip does
+    if (end - at < 0.02 || left <= 0) return;
+    // It comes in and goes out over a few ms, so a cut does not click; it goes out after the clip's end,
+    // so the two halves of a cut recording cross over into each other and the cut is not heard.
+    const out = Math.max(at + FADE, Math.min(end, at + left / pace - FADE));
     const gain = ctx.createGain();
-    const at = this.when(seg.at);
-    const end = at + seg.d / 1000 / this.speed;
-    // Short fades so a cut clip does not click.
     gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(1, at + 0.006);
-    gain.gain.setValueAtTime(1, Math.max(at + 0.006, end - 0.008));
-    gain.gain.linearRampToValueAtTime(0, end);
-    src.connect(gain);
+    gain.gain.linearRampToValueAtTime(1, at + FADE);
+    gain.gain.setValueAtTime(1, out);
+    gain.gain.linearRampToValueAtTime(0, out + FADE);
     gain.connect(this.dry);
-    // seg.d is song time; seg.offset is the sound's own time, read (speed × the clip's speed) times as fast.
-    src.start(at, seg.offset / 1000 / (this.speed * (seg.speed || 1)), seg.d / 1000 / this.speed + 0.01);
-    src.onended = () => gain.disconnect();
+    const seconds = end - at + 0.01;
+    if (pace === 1) {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(gain);
+      src.start(at, offset, seconds);
+      src.onended = () => gain.disconnect();
+      this.track(src);
+      return;
+    }
+    const rate = buf.sampleRate;
+    this.reading.push({
+      reader: new Stretcher(buf.getChannelData(0), rate, pace, { from: Math.round(offset * rate) }),
+      rate, gain, at, made: 0, total: Math.ceil(seconds * rate), shared: null,
+    });
+  }
+
+  /** Recordings at another speed are made as they play, each a piece further ahead. */
+  readOn() {
+    const now = this.ctx.currentTime;
+    for (const r of this.reading) {
+      let ahead = r.at + r.made / r.rate - now;
+      while (r.made < r.total && ahead < AHEAD) {
+        this.playPiece(r, r.made ? PIECE : FIRST_PIECE);
+        ahead = r.at + r.made / r.rate - now;
+        if (ahead > CLOSE) break; // the next one can wait for the next tick
+      }
+    }
+    this.reading = this.reading.filter((r) => r.made < r.total);
+  }
+
+  /** The next piece of a recording at another speed. Two pieces share a few ms, one fading into the other. */
+  playPiece(r, seconds) {
+    const { rate, made } = r;
+    const join = Math.round(JOIN * rate);
+    let n = Math.min(Math.round(seconds * rate), r.total - made);
+    if (r.total - made - n < 2 * join) n = r.total - made;
+    const last = made + n >= r.total;
+    const buf = this.ctx.createBuffer(1, last ? n : n + join, rate);
+    const x = buf.getChannelData(0);
+    const have = r.shared ? r.shared.length : 0;
+    if (have) x.set(r.shared);
+    x.set(r.reader.read(x.length - have), have);
+    r.shared = last ? null : x.slice(n);
+    for (let i = 0; i < have; i++) x[i] *= (i + 0.5) / have;
+    if (!last) for (let i = 0; i < join; i++) x[n + i] *= 1 - (i + 0.5) / join;
+    r.made += n;
+    const at = r.at + made / rate;
+    const late = Math.max(0, this.ctx.currentTime - at);
+    if (late >= buf.duration) return; // its time has passed: only the reading goes on
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(r.gain);
+    src.start(at + late, late);
+    if (last) src.onended = () => r.gain.disconnect();
     this.track(src);
   }
 
@@ -344,6 +417,8 @@ export class SongPlayer {
     this.playing = false;
     clearInterval(this.timer);
     this.timer = null;
+    this.reading = [];
+    this.waiting = new Map();
     for (const node of this.nodes) {
       try {
         node.stop();
@@ -362,7 +437,7 @@ export class SongPlayer {
 
   /** Sounds one note now, for trying a note out. */
   preview(midi, seconds = 0.6, velocity = 0.8) {
-    this.track(this.voice.play(this.bus, midi, this.ctx.currentTime + 0.01, seconds, velocity, this.tone));
+    this.track(this.voice.play(this.pianoBus(), midi, this.ctx.currentTime + 0.01, seconds, velocity, this.tone));
   }
 
   close() {

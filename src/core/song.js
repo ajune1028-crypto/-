@@ -82,7 +82,7 @@ const NOTE_FIELD_OK = {
   h: (v) => typeof v === "boolean", // part of the harmony (true) or of the tune
 };
 const NOTE_KEY = /^\d{1,5}$/;
-const PEAK_MS = 40; // one waveform value per 40 ms (25 a second)
+export const PEAK_MS = 40; // one waveform value per 40 ms (25 a second)
 
 /** A stored note: four whole numbers, and a fifth 1 for a note of the harmony. */
 export function isNoteTuple(n, maxMs = MAX_SOURCE_MS) {

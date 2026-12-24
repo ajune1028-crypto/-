@@ -518,3 +518,96 @@ test("photo cards: the full picture's key and see-through mark ride on the card;
   commit(setItemOps(clock, board, pic.id, { frame: true }));
   assert.equal(keepOf(board.item(pic.id)).frame, true);
 });
+
+// The owner (12 December): "분할을 하면… 소리가 안 나와": a part of a recording is still that recording. Every
+// part keeps the recording's key and how far into it it begins (`offset`), however it was cut or carried.
+const { toBase64: b64, fromBase64: unb64 } = await import("../src/core/b64.js");
+/** Peaks no two places of which look alike (25 a second). */
+const shapeOf = (ms) => b64(Uint8Array.from({ length: Math.ceil(ms / 40) }, (_, i) => (i * 37 + (i * i) % 101) % 251));
+const longTake = (extra = {}) => songCardData({
+  duration: 8, peaks: shapeOf(8000), name: "노래 · m4a", blob: "take-1",
+  notes: [{ t: 0, d: 1, p: 60, v: 0.8 }, { t: 2, d: 1, p: 62, v: 0.8 }, { t: 4.5, d: 1, p: 64, v: 0.8 }, { t: 6, d: 1.5, p: 65, v: 0.8 }], ...extra,
+});
+
+test("the halves of a cut card are still the recording, each from its own place in it; so are the halves of a half", () => {
+  const { board, clock, commit } = setup();
+  const whole = commit(addItemOps(clock, board, { kind: "song", x: 0, y: 0, data: longTake(), by: "m1" }));
+  const made = commit(splitCardOps(clock, board, whole.id, 3300, "m1"));
+  const [l, r] = made.ids.map((id) => board.item(id).data);
+  assert.deepEqual([l.blob, l.offset || 0, l.dur], ["take-1", 0, 3300]);
+  assert.deepEqual([r.blob, r.offset, r.dur], ["take-1", 3300, 4700]);
+  const again = commit(splitCardOps(clock, board, made.ids[1], 2200, "m1"));
+  const [rl, rr] = again.ids.map((id) => board.item(id).data);
+  assert.deepEqual([rl.blob, rl.offset, rl.dur], ["take-1", 3300, 2200]);
+  assert.deepEqual([rr.blob, rr.offset, rr.dur], ["take-1", 5500, 2500]);
+  // Played, each part sounds from its own place in the recording, one after another as they stand.
+  const s = cardsSong([l, rl, rr].map((data) => ({ data, by: "m1" })));
+  assert.deepEqual(s.audioSegments(0, 8000).map((g) => [s.source(g.src).blob, g.at, g.offset, g.d]), [["take-1", 0, 0, 3300], ["take-1", 3300, 3300, 2200], ["take-1", 5500, 5500, 2500]]);
+  // …and its notes (for the piano, where it is on) are where they were in the take.
+  assert.deepEqual(s.noteEvents(0, 8000).map((n) => [Math.round(n.at), n.p]), [[0, 60], [2000, 62], [4500, 64], [6000, 65]]);
+});
+
+test("a cut clip taken to a whiteboard brings its recording, from its own place in it; back in a song room it is that part of the recording again", async () => {
+  const { cardFromClip, clipFromCard } = await import("../src/core/board.js");
+  const source = { duration: 8, notes: [{ t: 2, d: 1, p: 62, v: 0.8 }, { t: 6, d: 1.5, p: 65, v: 0.8, s: 64 }], peaks: shapeOf(8000), blob: "take-1", name: "노래 · m4a", scale: { tonic: 0, minor: false } };
+  const whole = cardFromClip({ source, offset: 0, length: 8000 });
+  assert.deepEqual([whole.blob, whole.offset], ["take-1", undefined], "a whole one is as it was");
+  const part = cardFromClip({ source, offset: 1500, length: 5200 });
+  assert.deepEqual([part.blob, part.offset, part.dur], ["take-1", 1500, 5200]);
+  assert.deepEqual(part.notes.map((n) => [n[0], n[1], n[2]]), [[500, 1000, 62], [4500, 700, 65]]);
+  const { board, clock } = setup();
+  const back = addItemOps(clock, board, { kind: "song", x: 0, y: 0, data: part, by: "m1" });
+  assert.equal(board.apply(back.ops[0]), "applied");
+  // The way back into a song room: a sound as long as from its start to this part's end, the clip on that part.
+  const clip = clipFromCard(board.item(back.id).data);
+  assert.deepEqual([clip.offset, clip.length, clip.source.blob, clip.source.name, clip.source.duration], [1500, 5200, "take-1", "노래 · m4a", 6.7]);
+  assert.deepEqual(clip.source.notes.map((n) => [n.t, n.d, n.p, n.s ?? null]), [[2, 1, 62, null], [6, 0.7, 65, 64]]);
+  assert.deepEqual(clip.source.scale, { tonic: 0, minor: false });
+  const [was, now] = [unb64(source.peaks), unb64(clip.source.peaks)];
+  assert.deepEqual([...now.subarray(Math.floor(1500 / 40))], [...was.subarray(Math.floor(1500 / 40), Math.ceil(6700 / 40))], "its waveform stands where it stood");
+  // And to a whiteboard again from there: the same card.
+  assert.deepEqual(cardFromClip(clip), part);
+});
+
+test("a wrong place in the recording is refused; a card without one is as before", () => {
+  const { board, clock } = setup();
+  for (const offset of [-1, 1.5, "3", 600001]) {
+    assert.equal(board.apply({ t: "item", id: clock.next(), kind: "song", x: 0, y: 0, data: { ...longTake(), offset }, by: "m1", at: 1 }), "unknown", String(offset));
+  }
+  assert.equal(board.items().length, 0);
+});
+
+test("cards cut before parts kept their recording find it again from the card they were cut from (also a half of a half, also after its notes were edited)", () => {
+  // As the app cut a card until 24 December: neither half kept the recording.
+  const oldCut = (clock, board, id, at) => {
+    const item = board.item(id);
+    const made = splitCardOps(clock, board, id, at, "m1");
+    for (const op of made.ops) if (op.t === "item") { const { blob, offset, ...rest } = op.data; op.data = rest; }
+    board.applyAll(made.ops);
+    return made.ids;
+  };
+  const { board, clock, commit } = setup();
+  // Another recording of the same name, cut too: no part goes to the wrong one.
+  const other = commit(addItemOps(clock, board, { kind: "song", x: 0, y: 300, data: { ...longTake(), blob: "take-2", peaks: b64(Uint8Array.from({ length: 200 }, (_, i) => (i * 91 + 7) % 240)) }, by: "m1" }));
+  const whole = commit(addItemOps(clock, board, { kind: "song", x: 0, y: 0, data: longTake(), by: "m1" }));
+  const [l, r] = oldCut(clock, board, whole.id, 3300);
+  const [rl, rr] = oldCut(clock, board, r, 2200);
+  const [ol, or] = oldCut(clock, board, other.id, 5000);
+  const heard = (id) => [board.item(id).data.blob, board.item(id).data.offset || 0];
+  assert.deepEqual(heard(l), ["take-1", 0]);
+  assert.deepEqual(heard(rl), ["take-1", 3300]);
+  assert.deepEqual(heard(rr), ["take-1", 5500]);
+  assert.deepEqual([heard(ol), heard(or)], [["take-2", 0], ["take-2", 5000]]);
+  assert.deepEqual(board.items().find((i) => i.id === rr).data.blob, "take-1", "the list of cards says so too");
+  // Its notes edited since the cut: still that part of that recording.
+  const { blob, offset, ...bare } = board.item(rl).data;
+  commit(setItemOps(clock, board, rl, { data: { ...bare, notes: [[0, 500, 71, 80]] } }));
+  assert.deepEqual([...heard(rl), board.item(rl).data.notes], ["take-1", 3300, [[0, 500, 71, 80]]]);
+  // A card that never had a recording, and was never cut from one, stays without.
+  const bare2 = commit(addItemOps(clock, board, { kind: "song", x: 0, y: 600, data: songCardData({ duration: 2, notes: NOTES, peaks: shapeOf(2000), name: "딴 노래" }), by: "m1" }));
+  assert.equal(board.item(bare2.id).data.blob, undefined);
+  // The same ops in any order give the same answer on every device.
+  const ops = [];
+  for (const it of board.byId.values()) ops.push(it.id);
+  assert.equal(ops.length, 9);
+});

@@ -19,7 +19,7 @@
 //   larm  { id, la, n }                         removes counter for a loop
 
 import { cmpId, validId, Clock } from "./crdt.js";
-import { SongDoc, CLIP_SPEEDS, isNoteTuple, packNote, unpackNote, EDGE_SLIVER_MS } from "./song.js";
+import { SongDoc, CLIP_SPEEDS, PEAK_MS, isNoteTuple, packNote, unpackNote, EDGE_SLIVER_MS } from "./song.js";
 import { fromBase64, toBase64 } from "./b64.js";
 import { INK_COLORS } from "./ink.js";
 
@@ -94,15 +94,18 @@ function validData(kind, d) {
     Array.isArray(d.notes) && d.notes.length <= 3000 &&
     d.notes.every((n) => isNoteTuple(n, MAX_MS)) &&
     (d.name === undefined || isText(d.name, 60)) && (d.blob === undefined || isText(d.blob, 80)) &&
+    // Where in the recording (`blob`) this sound begins, in ms: a part of a take is still that take.
+    (d.offset === undefined || isInt(d.offset, 0, MAX_MS)) &&
     validPairs(d.sung, d.notes.length) && validPairs(d.meant, d.notes.length) && validScale(d.scale);
 }
 
 /**
  * A song card's data from a sound (notes in seconds, as the analysis and the clipboard keep them).
  * A note's `s` (what was sung plainly, where the key meant differs) is kept as `sung` pairs, and the
- * key as `scale`, so the card can switch between 조에 맞춰 and 부른 그대로.
+ * key as `scale`, so the card can switch between 조에 맞춰 and 부른 그대로. `offset` (ms): where in the
+ * recording it begins, when it is a part of one.
  */
-export function songCardData({ duration, notes, peaks, name, blob, scale }) {
+export function songCardData({ duration, notes, peaks, name, blob, scale, offset = 0 }) {
   const ms = (s) => Math.max(0, Math.round(s * 1000));
   const kept = notes.slice(0, 3000);
   const data = {
@@ -115,6 +118,7 @@ export function songCardData({ duration, notes, peaks, name, blob, scale }) {
   if (scale && isInt(scale.tonic, 0, 11)) data.scale = [scale.tonic, scale.minor ? 1 : 0];
   if (name) data.name = String(name).slice(0, 60);
   if (blob) data.blob = blob;
+  if (blob && offset > 0) data.offset = Math.round(offset);
   return data;
 }
 
@@ -158,8 +162,8 @@ export const cardScale = (d) => (Array.isArray(d.scale) ? { tonic: d.scale[0], m
 
 /**
  * A song card's data for the part of a sound a clip plays: the clipboard's
- * { source (notes in seconds), offset, length (ms) }. The recording travels
- * only when the card is the whole of it; a part plays as piano.
+ * { source (notes in seconds), offset, length (ms) }. The recording comes with it, whole or not: a
+ * part says where in the recording it begins (the owner, 12 December: "분할을 하면… 소리가 안 나와").
  */
 export function cardFromClip({ source, offset, length }) {
   const lo = offset / 1000;
@@ -169,9 +173,70 @@ export function cardFromClip({ source, offset, length }) {
     .filter((n) => n.e - n.s >= 0.02)
     .map((n) => ({ t: n.s - lo, d: n.e - n.s, p: n.p, v: n.v, ...(n.h ? { h: true } : {}), ...(n.sung !== undefined ? { s: n.sung } : {}) }));
   const bytes = fromBase64(source.peaks || "");
-  const peaks = toBase64(bytes.subarray(Math.floor(offset / 40), Math.ceil((offset + length) / 40)));
-  const whole = offset === 0 && Math.abs(length - source.duration * 1000) < 50;
-  return songCardData({ duration: length / 1000, notes, peaks, name: source.name, blob: whole ? source.blob : undefined, scale: source.scale });
+  const peaks = toBase64(bytes.subarray(Math.floor(offset / PEAK_MS), Math.ceil((offset + length) / PEAK_MS)));
+  return songCardData({ duration: length / 1000, notes, peaks, name: source.name, blob: source.blob, scale: source.scale, offset });
+}
+
+/**
+ * The way back: a song card's sound as a song room keeps one, { source, offset, length } (what
+ * `cardFromClip` takes). A part of a recording becomes a sound as long as from the recording's start to
+ * the part's end, with the clip on the part, so it is read from its own place there as here. What lies
+ * before the part is not known: its waveform is still.
+ */
+export function clipFromCard(d) {
+  const offset = d.offset || 0;
+  let peaks = d.peaks || "";
+  if (offset) {
+    const bytes = fromBase64(peaks);
+    const before = Math.floor(offset / PEAK_MS);
+    const all = new Uint8Array(before + bytes.length);
+    all.set(bytes, before);
+    peaks = toBase64(all);
+  }
+  const source = {
+    duration: (offset + d.dur) / 1000, peaks, name: d.name || undefined, blob: d.blob || undefined, scale: cardScale(d) || undefined,
+    notes: cardNotes(d).map((n) => ({ ...n, t: (Math.round(n.t * 1000) + offset) / 1000 })),
+  };
+  return { source, offset, length: d.dur };
+}
+
+/**
+ * Where in a whole sound a part of it lies: ms from its start, or null when it is no part of it. Both are
+ * { dur, peaks, notes: [[t, d, p], …] }. The waveform finds it (to 40 ms); the whole's own start or end,
+ * or a note that is whole in both, says it to the ms. A sliver is looked for at the ends only: it could
+ * be anywhere.
+ */
+export function placeIn(whole, part) {
+  const hay = fromBase64(whole.peaks || "");
+  const needle = fromBase64(part.peaks || "");
+  const last = whole.dur - part.dur;
+  if (last < 0 || !needle.length || needle.length > hay.length) return null;
+  const fits = (i) => {
+    for (let k = 0; k < needle.length; k++) if (hay[i + k] !== needle[k]) return false;
+    return true;
+  };
+  if (fits(0)) return 0;
+  if (fits(Math.floor(last / PEAK_MS))) return last;
+  if (needle.length < 8) return null;
+  for (let i = 1; i + needle.length <= hay.length; i++) {
+    if (!fits(i)) continue;
+    const near = i * PEAK_MS;
+    for (const [t, , p] of part.notes || []) {
+      if (!t) continue; // it may begin before the part does
+      const same = (whole.notes || []).find((n) => n[2] === p && n[0] - t >= near && n[0] - t < near + PEAK_MS);
+      if (same) return same[0] - t;
+    }
+    return near;
+  }
+  return null;
+}
+
+// Song data with its recording found again (one object for each, so a card is not drawn again for nothing).
+const foundData = new WeakMap();
+function withRecording(d, { blob, offset }) {
+  let out = foundData.get(d);
+  if (!out || out.blob !== blob || (out.offset || 0) !== offset) foundData.set(d, (out = { ...d, blob, ...(offset ? { offset } : {}) }));
+  return out;
 }
 
 export class BoardDoc {
@@ -186,6 +251,8 @@ export class BoardDoc {
     this.unknown = [];
     this.maxN = 0;
     this.cache = null;
+    this.songs = 0; // song cards ever put here
+    this.found = new Map(); // a card without its recording → { blob, offset } found again, or how many songs were looked through
   }
 
   apply(op) {
@@ -209,6 +276,7 @@ export class BoardDoc {
         const fields = new Map([["x", { v: op.x, at: op.id }], ["y", { v: op.y, at: op.id }], ["w", { v: op.kind === "song" ? songWidth(op.data.dur) : 200, at: op.id }], ["muted", { v: false, at: op.id }]]);
         if (op.kind === "note") fields.set("text", { v: op.data.text, at: op.id });
         this.byId.set(op.id, { id: op.id, kind: op.kind, data: op.data, by: op.by, at: op.at, fields, rm: 0 });
+        if (op.kind === "song") this.songs++;
         return this.done(op);
       }
       case "iset": {
@@ -311,7 +379,36 @@ export class BoardDoc {
     if (!it) return null;
     const out = { id: it.id, kind: it.kind, data: it.kind === "song" ? playsSung(it.data) : it.data, by: it.by, at: it.at, rm: it.rm, removed: it.rm % 2 === 1 };
     for (const [k, { v }] of it.fields) out[k] = v;
+    if (it.kind === "song" && !out.data.blob) {
+      const rec = this.recordingOf(it);
+      if (rec) out.data = withRecording(out.data, rec);
+    }
     return out;
+  }
+
+  /**
+   * The recording of a card cut before parts kept theirs (until 24 December 2026): the card it was cut
+   * from is still in the document (taken off the board), so where its waveform lies in that card's says
+   * which recording it is and from where ({ blob, offset }, or null). Only read, never written: every
+   * device finds the same.
+   */
+  recordingOf(it) {
+    if (it.data.blob) return { blob: it.data.blob, offset: it.data.offset || 0 };
+    const known = this.found.get(it.id);
+    if (typeof known === "object") return known;
+    if (known === this.songs) return null; // looked for among all of these already
+    const before = [...this.byId.values()].filter((p) => p.kind === "song" && p.data.dur > it.data.dur && (p.data.name || "") === (it.data.name || "") && cmpId(p.id, it.id) < 0)
+      .sort((p, q) => cmpId(p.id, q.id));
+    for (const p of before) {
+      const at = placeIn(playsSung(p.data), it.data);
+      const rec = at === null ? null : this.recordingOf(p);
+      if (!rec) continue;
+      const out = { blob: rec.blob, offset: rec.offset + at };
+      this.found.set(it.id, out);
+      return out;
+    }
+    this.found.set(it.id, this.songs);
+    return null;
   }
 
   /** Saved orders, by slot number: [{ n, pairs: [[from, to], …] }]. */
@@ -441,10 +538,13 @@ export function cardsSong(cards) {
   let at = 0;
   for (const card of cards) {
     const d = card.data;
-    const src = { t: "src", id: clock.next(), dur: d.dur, notes: d.notes, peaks: d.peaks, by: card.by, at: 0 };
+    // A part of a recording is read from its own place in it (its notes moved there with it).
+    const off = d.offset || 0;
+    const notes = off ? d.notes.map(([t, ...rest]) => [t + off, ...rest]) : d.notes;
+    const src = { t: "src", id: clock.next(), dur: off + d.dur, notes, peaks: d.peaks, by: card.by, at: 0 };
     if (d.blob) src.blob = d.blob;
     song.apply(src);
-    const clip = { t: "clip", id: clock.next(), src: src.id, row: 0, start: at, offset: 0, length: d.dur, by: card.by, at: 0 };
+    const clip = { t: "clip", id: clock.next(), src: src.id, row: 0, start: at, offset: off, length: d.dur, by: card.by, at: 0 };
     song.apply(clip);
     if (card.muted) song.apply({ t: "cset", id: clock.next(), c: clip.id, f: { muted: true } });
     const sp = card.speed || 1;
@@ -586,22 +686,24 @@ export function invertBoardOps(board, clock, atoms, dir) {
 
 const MIN_PART_MS = 100;
 
-/** The part of a song card's data between from and to (ms), notes measured from from. */
+/** The part of a song card's data between from and to (ms), notes measured from `from`: still the same recording, from there on. */
 function partOf(d, from, to) {
   const notes = d.notes
     .map(([t, len, p, v, h]) => [Math.max(t, from), Math.min(t + len, to), p, v, h, t, t + len])
     .filter(([s, e, , , , t0, t1]) => e - s >= 20 && !((s > t0 || e < t1) && e - s < EDGE_SLIVER_MS))
     .map(([s, e, p, v, h]) => (h ? [s - from, e - s, p, v, 1] : [s - from, e - s, p, v]));
   const bytes = fromBase64(d.peaks || "");
-  const out = { dur: to - from, peaks: toBase64(bytes.subarray(Math.floor(from / 40), Math.ceil(to / 40))), notes };
+  const out = { dur: to - from, peaks: toBase64(bytes.subarray(Math.floor(from / PEAK_MS), Math.ceil(to / PEAK_MS))), notes };
   if (d.name) out.name = d.name;
+  if (d.blob) out.blob = d.blob;
+  if (d.blob && (d.offset || 0) + from > 0) out.offset = (d.offset || 0) + from;
   return out;
 }
 
 /**
  * Cuts a song card at `at` ms into two cards side by side. Lines into and out of
  * it move to the halves, and the halves are joined, so the order plays on as
- * before. The recording stays with neither half (a part plays as piano).
+ * before. Both halves are still the recording, each from its own place in it.
  */
 export function splitCardOps(clock, board, itemId, at, by) {
   const item = board.item(itemId);
