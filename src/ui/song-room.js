@@ -10,7 +10,7 @@
 // and seen; the speed button plays 0.5x to 3x; the tone button switches the
 // piano between 밝게 and 어둡게. Those three are this device's own choice.
 
-import { h, icon, iconButton, segmented, toggle, openSheet, toast, closeOnOutside, mount, menuTop } from "./dom.js";
+import { h, icon, iconButton, setIcon, segmented, toggle, openSheet, toast, closeOnOutside, mount, menuTop } from "./dom.js";
 import { pianoChoice } from "./piano-choice.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { Timeline, timeText, arrivalLine, NO_ORIGINAL } from "./song-view.js";
@@ -413,12 +413,12 @@ export function mountSongRoom(body, app, session, frame) {
 
   function drawButtons() {
     const playing = !!player?.playing && !rec;
-    playButton.replaceChildren(icon(playing ? "pause" : "play"));
+    setIcon(playButton, playing ? "pause" : "play");
     playButton.setAttribute("aria-label", playing ? "멈춤" : "재생");
     playButton.setAttribute("aria-pressed", String(playing));
     // While counting in, the same button calls the take off.
     const counting = busy === "count";
-    recordButton.replaceChildren(icon(rec || counting ? "stop" : "record"));
+    setIcon(recordButton, rec || counting ? "stop" : "record");
     recordButton.setAttribute("aria-label", rec ? "녹음 끝내기" : counting ? "녹음 그만두기" : "녹음");
     recordButton.classList.toggle("on", !!rec || counting);
     // ● in my colour (the owner, 12 December: "녹음할때 색깔이 굳이 빨강이 되는거 촌스러우니까").
@@ -436,7 +436,7 @@ export function mountSongRoom(body, app, session, frame) {
     speedButton.textContent = speedLabel(settings().songSpeed || 1);
     speedButton.setAttribute("aria-label", "재생 빠르기 " + speedLabel(settings().songSpeed || 1));
     const dark = settings().pianoTone === "dark";
-    toneButton.replaceChildren(icon(dark ? "moon" : "sun"));
+    setIcon(toneButton, dark ? "moon" : "sun");
     toneButton.setAttribute("aria-label", "피아노 음색: " + (dark ? "어둡게" : "밝게"));
     toneButton.dataset.tone = dark ? "dark" : "bright";
     for (const b of modeSwitch.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === songMode()));

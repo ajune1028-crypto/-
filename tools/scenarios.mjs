@@ -12790,3 +12790,32 @@ scenario("화이트보드, 원본이 없는 노래들: a board with songs whose 
   assert.ok(songs.half <= Math.max(34, empty.half * 2), "every other frame comes in time: " + JSON.stringify([empty, songs]));
   assert.ok(songs.over < empty.over + 700, "and nothing holds the hand up: " + JSON.stringify([empty, songs]));
 });
+
+// Found on 24 December while checking a friend's screen: the room put a new icon into ▶ at every drawing, so a
+// press during which it drew (a recording coming in, a friend's change) was lost with the icon it began on.
+scenario("누름은 사라지지 않는다: a button pressed while the room draws again still does what it says, in the song room and on the whiteboard", async ({ open, fixtures }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createSongRoom(page, { room: "누르는 방" });
+  await importSound(page, fixtures.doremi);
+  await tapEmptyRow(page);
+  const middle = (sel) => page.eval(`(() => { const r = ${q(sel)}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  // Pressed, the room draws again (a friend moves a clip), let go.
+  const pressThrough = async (sel, op) => {
+    const [x, y] = await middle(sel);
+    await page.press(x, y);
+    await page.eval(op);
+    await frames(page);
+    await frames(page);
+    await page.release(x, y);
+  };
+  const nudge = `(() => { const s = window.__app.session, song = s.doc("song"), c = song.layout()[0]; s.commit("song", [{ t: "cset", id: s.clock.next(), c: c.id, f: { start: c.start + 120 } }]); return 1; })()`;
+  await pressThrough("#play", nudge);
+  await page.waitFor(`!!window.__app.player?.playing`, 4000);
+  await pressThrough("#play", nudge);
+  await page.waitFor(`!window.__app.player.playing`, 4000);
+  await click(page, "#back");
+  await createBoard(page, { room: "누르는 보드" });
+  const card = `(() => { const s = window.__app.session; const d = s.doc("board"); s.clock.atLeast(d.maxN); s.commit("board", [{ t: "item", id: s.clock.next(), kind: "note", x: 40 + d.items().length * 30, y: 60, data: { text: "친구가 쓴 글" }, by: s.memberId, at: Date.now() }]); return 1; })()`;
+  await pressThrough("#board-pen", card);
+  await page.waitFor(`${q("#board-pen")}.getAttribute("aria-pressed") === "true"`, 3000);
+});

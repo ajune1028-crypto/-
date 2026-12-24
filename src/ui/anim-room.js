@@ -8,7 +8,7 @@
 // own drawing, with the same brushes, gestures and live lines as 그림 방.
 
 import { rollTo } from "./motion.js";
-import { h, icon, iconButton, toast, flashHint, closeOnOutside, mount } from "./dom.js";
+import { h, icon, iconButton, setIcon, toast, flashHint, closeOnOutside, mount } from "./dom.js";
 import { InkLayer, drawInkTools, paintStroke, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, watchPick } from "./ink.js";
 import { copyItem } from "../clipboard.js";
 import { LiveInk } from "./live-ink.js";
@@ -151,7 +151,7 @@ export function mountAnimRoom(body, app, session) {
     rollTo(speedChip, `${fps}장/초`);
     speedChip.setAttribute("aria-label", `재생: 1초에 ${fps}장, 끝나면 ${LOOP_NAMES[loop]}`);
     onionButton.setAttribute("aria-pressed", String(onionOn()));
-    playButton.replaceChildren(icon(playing ? "pause" : "play"));
+    setIcon(playButton, playing ? "pause" : "play");
     playButton.setAttribute("aria-label", playing ? "멈춤" : "재생");
     playButton.dataset.cap = playing ? "멈춤" : "재생";
     playButton.setAttribute("aria-pressed", String(!!playing));

@@ -145,7 +145,17 @@ export function flashHint(text, { at = null, long = false } = {}) {
 
 /** cap: a short word shown under the icon (bottom toolbars say what each button does). */
 export function iconButton(id, name, label, onclick, cap = null) {
-  return h("button", { class: "icon-btn", id, type: "button", "aria-label": label, data: cap ? { cap } : undefined, onclick }, icon(name));
+  return h("button", { class: "icon-btn", id, type: "button", "aria-label": label, data: { icon: name, ...(cap ? { cap } : {}) }, onclick }, icon(name));
+}
+
+/**
+ * A button's icon, put in only when it is another one: a room draws itself again many times a second, and a
+ * press belongs to what it began on (theme.css: the press rests on the button, never on the icon in it).
+ */
+export function setIcon(button, name) {
+  if (button.dataset.icon === name) return;
+  button.dataset.icon = name;
+  button.replaceChildren(icon(name));
 }
 
 /**

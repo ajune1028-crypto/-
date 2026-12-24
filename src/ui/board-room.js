@@ -14,7 +14,7 @@
 // a drag inside it moves it with its cards, its chip drags just the loop, ✕ takes it
 // off, and it closes itself the shortest way when the end does not reach the start.
 
-import { h, icon, iconButton, segmented, openSheet, toast, closeOnOutside, swallowPress, flashHint, mount, menuTop } from "./dom.js";
+import { h, icon, iconButton, setIcon, segmented, openSheet, toast, closeOnOutside, swallowPress, flashHint, mount, menuTop } from "./dom.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { openNoteEditor } from "./note-editor.js";
@@ -489,10 +489,7 @@ export function mountBoardRoom(body, app, session, frame) {
     toolbar.querySelector("#board-delete").disabled = !selected || readOnly();
     // (One card by itself has its own ■: 전체 재생 is not what plays then.)
     const all = (player?.playing && !solo) || (starting && !starting.solo) ? "pause" : "play";
-    if (playButton.dataset.icon !== all) {
-      playButton.dataset.icon = all;
-      playButton.replaceChildren(icon(all));
-    }
+    setIcon(playButton, all);
     tell();
     // The chosen card is the one likely to be heard next: its recording is read now.
     if (selected !== readied) {

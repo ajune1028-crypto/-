@@ -201,6 +201,9 @@ body {
 
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+/* A press rests on the button itself, never on the icon in it: an icon put in anew while a finger or the mouse is
+   down (a room draws itself again many times a second) would take the press away with it. */
+button svg, label svg { pointer-events: none; }
 h1, h2, p { margin: 0; }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
