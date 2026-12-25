@@ -1568,10 +1568,10 @@ export function showHome(app) {
           getSettings(app.store).reference && iconButton("home-reference", "book", "비서 (나만 보기)", () => openRef())),
         h("div", { class: "home-foot" },
           slow && h("span", { class: "hint", id: "connecting", text: "아직 연결 중" }),
-          // 녹음 right from home: the takes are kept (모아 두기) in 레퍼런스's 녹음, to send to a room when wanted.
-          h("button", { class: "pill rec-pill", id: "home-record", type: "button", "aria-label": "녹음 (모아 두고 방으로 보내기)", onclick: () => openRef({ tab: "sounds" }) },
+          // 녹음 and 노트 right from home, side by side: both are kept in 비서, to put into a room when wanted.
+          h("div", { class: "home-quick" }, h("button", { class: "pill rec-pill", id: "home-record", type: "button", "aria-label": "녹음 (모아 두고 방으로 보내기)", onclick: () => openRef({ tab: "sounds" }) },
             h("span", { class: "dot-rec", "aria-hidden": "true" }), "녹음", refSounds(app.store).length > 0 && h("span", { class: "rec-count", text: String(refSounds(app.store).length) })),
-          h("button", { class: "pill", id: "by-code", type: "button", text: "코드로 들어가기", onclick: openCode }))));
+            h("button", { class: "pill note-pill", id: "home-note", type: "button", "aria-label": "노트 바로 쓰기 (비서에 모여요)", onclick: () => openRef({ tab: "notes", write: true }) }, icon("pen"), "노트")))));
     for (const list of root.querySelectorAll(".half-scroll")) {
       const side = list.closest(".half").dataset.side;
       list.scrollTop = listAt[side];
@@ -1909,33 +1909,32 @@ export function showHome(app) {
     }, { note: madeIn(side) });
   }
 
-  function openCode() {
-    sheet("코드로 들어가기", (panel, close) => {
-      const code = inputRow("code", "방 코드", { maxLength: 20, autocapitalize: "off", placeholder: "영문과 숫자 12자리" });
-      const error = h("p", { class: "error", id: "form-error", role: "alert" });
-      const button = h("button", { class: "btn", id: "open-code", type: "button", text: "들어가기", onclick: submit });
-      panel.append(formBox(submit, code.row,
-        h("p", { class: "help", text: "방 안의 설정에서 코드를 볼 수 있어요." }), error, button));
+  /** 코드로 들어가기, a page of 설정 (the owner, 10 and 25 December: "코드로 들어가기를 설정 같은 그곳에 넣어 주고"). */
+  function codeForm() {
+    const code = inputRow("code", "방 코드", { maxLength: 20, autocapitalize: "off", placeholder: "영문과 숫자 12자리" });
+    const error = h("p", { class: "error", id: "form-error", role: "alert" });
+    const button = h("button", { class: "btn", id: "open-code", type: "button", text: "들어가기", onclick: submit });
 
-      async function submit() {
-        if (button.disabled) return;
-        const id = code.input.value.toLowerCase().replace(/[^a-z2-7]/g, "");
-        button.disabled = true;
-        let found = false;
-        try {
-          const channel = id.length === 12 ? await (await app.ready).openRoom(id) : null;
-          found = !!channel;
-          channel?.close();
-        } catch (err) {
-          console.warn(err);
-          app.trace("code lookup failed: " + (err?.code || err?.message || err));
-        }
-        button.disabled = false;
-        if (!found) return void (error.textContent = "그 코드의 방을 찾을 수 없어요.");
-        close();
-        app.go("r-" + id);
+    async function submit() {
+      if (button.disabled) return;
+      const id = code.input.value.toLowerCase().replace(/[^a-z2-7]/g, "");
+      button.disabled = true;
+      let found = false;
+      try {
+        const channel = id.length === 12 ? await (await app.ready).openRoom(id) : null;
+        found = !!channel;
+        channel?.close();
+      } catch (err) {
+        console.warn(err);
+        app.trace("code lookup failed: " + (err?.code || err?.message || err));
       }
-    }, { note: "친구에게 받은 코드로 바로 가요" });
+      button.disabled = false;
+      if (!found) return void (error.textContent = "그 코드의 방을 찾을 수 없어요.");
+      closeSheet?.();
+      app.go("r-" + id);
+    }
+
+    return formBox(submit, h("p", { class: "help", text: "친구에게 받은 코드로 그 방에 바로 가요. 코드는 방 안의 설정에서 볼 수 있어요." }), code.row, error, button);
   }
 
   function openSettings() {
@@ -1966,7 +1965,7 @@ export function showHome(app) {
         pages.set(id, el);
         return el;
       };
-      const link = (id, label, hint) => h("button", { class: "settings-link", type: "button", data: { settingsPart: id }, onclick: () => go(id) },
+      const link = (id, label, hint, attrs = {}) => h("button", { class: "settings-link", type: "button", ...attrs, data: { settingsPart: id }, onclick: () => go(id) },
         h("span", { class: "settings-link-text" }, h("span", { class: "settings-link-label", text: label }), hint && h("span", { class: "settings-link-hint", text: hint })),
         h("span", { class: "settings-link-go", "aria-hidden": "true", text: "›" }));
       pages.set("main", main);
@@ -1985,12 +1984,14 @@ export function showHome(app) {
         myCodeSection(app, root, (title, build) => sheet(title, build), { onChange: codeChanged }),
         displaySettings(app, { withColors: false, part: "look", aboveSize: roomView }),
         h("div", { class: "settings-links" },
+          link("code", "코드로 들어가기", "친구에게 받은 코드로", { id: "by-code" }),
           link("feel", "색 세기 · 효과음 · 진동"),
           link("find", "찾기 · 햇살 · 비서"),
           link("games", "미니게임"),
           link("gestures", "몸짓", "손가락으로 할 수 있는 것"),
           link("diag", "연결 진단", "문제가 있을 때")));
       panel.append(main,
+        page("code", "코드로 들어가기", codeForm()),
         page("feel", "색 세기 · 효과음 · 진동", displaySettings(app, { withColors: false, part: "feel" })),
         page("find", "찾기 · 햇살 · 비서",
           h("div", { class: "section" }, h("p", { class: "section-title", text: "찾기" }),
@@ -2089,7 +2090,7 @@ export function showHome(app) {
     root.removeEventListener("pointerdown", notePress, { capture: true });
     root.querySelectorAll(".sky").forEach((n) => n.remove());
     for (const v of ["--sky-daily", "--sky-creative", "--pillar"]) root.style.removeProperty(v);
-    root.classList.remove("sky-open", "sky-tall", "sky-saying");
+    root.classList.remove("sky-open", "sky-saying");
     delete root.dataset.skySide;
     delete root.dataset.skyOver;
     delete root.dataset.saying;

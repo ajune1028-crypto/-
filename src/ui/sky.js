@@ -164,7 +164,6 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
       if (sides.includes(s) && tall > rest + 0.5) root.style.setProperty("--sky-" + s, begins + tall - wrapTop + "px");
       else root.style.removeProperty("--sky-" + s);
     }
-    root.classList.toggle("sky-tall", !side && begins + tall > root.clientHeight * 0.52);
     el.style.setProperty("--sky-tall", tall + "px");
   };
   const measure = () => Math.max(rest, inside.offsetHeight);
@@ -198,8 +197,9 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     line: () => begins + tall,
     enter() {
       const box = root.getBoundingClientRect();
-      // Whatever was there (or is just leaving) goes at once; this one starts from where its line is.
-      const others = [...document.querySelectorAll(".sky")].filter((n) => n !== el);
+      // Whatever was there (or is just leaving) goes at once and this one starts from where its line is: the window
+      // changes. (The other half's own goes back up by itself.)
+      const others = [...document.querySelectorAll(".sky")].filter((n) => n !== el && !(side && n.dataset.side && n.dataset.side !== side));
       const lowest = Math.max(0, ...others.map((n) => (n.querySelector(".sky-move") || n).getBoundingClientRect().bottom - box.top));
       open.get(root)?.drop();
       others.forEach((n) => n.remove());
@@ -289,7 +289,7 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
         if (open.get(root) !== me) return;
         open.delete(root);
         for (const s of HALVES) root.style.removeProperty("--sky-" + s);
-        root.classList.remove("sky-open", "sky-tall");
+        root.classList.remove("sky-open");
         delete root.dataset.skySide;
         delete root.dataset.skyOver;
       });
@@ -313,7 +313,9 @@ export const skyIsOpen = (root) => open.has(root);
  * A window of home at its top (the others, ui/dom.js openSheet, come up from below, in the rooms). side: it opens in that
  * half alone. note: small words under its name; with them it stands in the names' own place, else in the row under them.
  * It is closed at 설정's spot, one of a half at that half's + (each becomes the ✕). A press on the rooms closes it too, and
- * so does its line pushed up. Returns a function that closes it.
+ * so does its line pushed up. Home's other buttons stay and work as ever: what they open comes in this one's stead (the
+ * owner, 25 December: "그 아래에 무슨 플러스라던지 그것까지 사라지는 문제 없애 주고", "플러스 누르면 창이 바뀌는 거로"). Returns a
+ * function that closes it.
  */
 export function openSkySheet(root, title, build, { from = null, side = null, note = "" } = {}) {
   const shut = h("button", { class: "icon-btn sheet-close", type: "button", "aria-label": "닫기", onclick: () => close() }, icon(side ? "plus" : "close"));
@@ -391,12 +393,17 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
     const ways = [["pointermove", go], ["pointerup", end], ["pointercancel", end]];
     for (const [type, fn] of ways) grip.addEventListener(type, fn);
   });
-  // A press on the rooms only closes it: nothing under the finger is pressed.
-  scrim.addEventListener("pointerdown", (event) => {
-    if (event.target !== scrim) return;
-    swallowPress(event);
+  // A press anywhere else on home only closes it: nothing under the finger is pressed. On one of home's own buttons it is
+  // that button's.
+  const elsewhere = (e) => {
+    if (closing || (e.pointerType === "touch" && !e.isPrimary)) return;
+    const on = e.target.closest?.(".home-wrap");
+    if (!on || !root.contains(on) || e.target.closest(".add, .home-foot button, .home-top button")) return;
+    swallowPress(e);
     close();
-  });
+  };
+  window.addEventListener("pointerdown", elsewhere, true);
+  closers.push(() => window.removeEventListener("pointerdown", elsewhere, true));
   document.addEventListener("keydown", onKey);
   build(body, close, (fn) => closers.push(fn));
   root.append(scrim);

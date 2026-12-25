@@ -5,7 +5,7 @@
 // blunt it looked like a piece laid on top. It is drawn inside the room's own cell, so it goes wherever the room goes.
 
 const NS = "http://www.w3.org/2000/svg";
-const ARM = 19; // px a corner's fuller part runs on along each side
+const ARM = 17; // px a corner's fuller part runs on along each side
 let made = 0;
 
 /**
@@ -112,7 +112,7 @@ export function createEdge() {
         let p = parts.get(pull);
         if (!p) {
           const id = "edge-fade-" + ++made;
-          const fade = make("radialGradient", { id, gradientUnits: "userSpaceOnUse" }, make("stop", { offset: 0.55 }), make("stop", { offset: 0.8, "stop-opacity": 0.62 }), make("stop", { offset: 1, "stop-opacity": 0 }));
+          const fade = make("radialGradient", { id, gradientUnits: "userSpaceOnUse" }, make("stop", { offset: 0.74 }), make("stop", { offset: 1, "stop-opacity": 0 }));
           const path = make("path", { class: "edge-part", "data-at": pull, stroke: `url(#${id})` });
           parts.set(pull, (p = { el: make("g", {}, fade, path), path, fade }));
           el.append(p.el);

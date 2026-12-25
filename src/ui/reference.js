@@ -37,10 +37,11 @@ import { solfege } from "../audio/notes.js";
  * (a song room as a clip, a whiteboard as a card). Either may be missing. takes(item) / put(item):
  * whether the room takes a thing from the 바구니, and puts it down in its own form.
  */
-export function openReference(app, { insert = null, insertSound = null, roomId = null, tab = null, incoming = null, takes = null, put = null } = {}) {
-  // Its button opens it and, pressed again, closes it. Asked for a tab (home's 녹음), it opens there.
+export function openReference(app, { insert = null, insertSound = null, roomId = null, tab = null, incoming = null, takes = null, put = null, write = false } = {}) {
+  // Its button opens it and, pressed again, closes it. Asked for a tab (home's 녹음, 노트), it opens there; asked for the
+  // one it is on, it closes as well.
   const open = document.getElementById("reference");
-  if (open && !tab) return void open.close?.();
+  if (open && !incoming?.length && (!tab || open.dataset.tab === tab)) return void open.close?.();
   const mic = micSupport();
   // It floats over the room (top left at first, wherever it was moved since), so the room
   // stays in reach: look at one, work in the other.
@@ -410,6 +411,8 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
     const parts = { notes: notesPart, basket: basketPart, sounds: soundsPart, rooms: roomsPart };
     const show = (which) => {
       for (const [k, el] of Object.entries(parts)) el.hidden = k !== which;
+      const float = document.getElementById("reference") || panel.closest("#reference");
+      if (float) float.dataset.tab = which;
       setSetting(app.store, "refTab", which);
       if (which === "rooms" && !roomsPart.childElementCount) drawRooms();
       if (which === "basket") drawBasket();
@@ -424,6 +427,12 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
     show(first);
     drawNotes();
     drawSounds();
+    // 노트 pressed on home: one goes straight on writing, at the end of what is there.
+    if (write) requestAnimationFrame(() => {
+      sheet.focus({ preventScroll: true });
+      sheet.setSelectionRange(sheet.value.length, sheet.value.length);
+      sheet.scrollTop = sheet.scrollHeight;
+    });
 
     // 공유로 받기: sounds sent here from the phone's recorder app ('공유' → this app) go in one after
     // another, as a picked file does (ui/share-in.js); then '보내기' takes them into a room.

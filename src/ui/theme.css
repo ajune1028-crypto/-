@@ -1726,7 +1726,10 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .rail-cap { font-size: 0.5rem; }
 .board-status, .song-status { padding: 0.3rem 0.8rem; font-size: 0.72rem; }
 /* 녹음 on home: the takes are kept in 레퍼런스's 녹음, to send to a room when wanted. */
-.rec-pill { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 800; }
+.home-quick { display: flex; gap: 0.4rem; }
+.rec-pill, .note-pill { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 800; }
+.rec-pill .dot-rec { width: 0.62rem; height: 0.62rem; background: var(--accent-ink); box-shadow: none; }
+.note-pill svg { width: 0.95rem; height: 0.95rem; margin-left: -0.1rem; color: var(--accent-ink); }
 .rec-count { min-width: 1.2rem; padding: 0 0.35rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 12%, transparent); font-size: 0.72rem; text-align: center; }
 
 /* 올가미: its neon when it closes, and 노래 working on its part only. */
@@ -2054,7 +2057,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* Wherever a size is drawn from it looks the same: the thing's own edge, fuller there, its ends melting back into it (the
    owner, 25 December, of the corner ringed in red: "내가 이런 식으로 해 달라고 했다… 다른 것들도 그렇고"): rooms here, the
    windows' corner and sides, the song room's panel, the line at the top of home. */
-:root { --line-full: color-mix(in oklab, var(--clear) 50%, var(--accent-ink)); --melt: transparent, #000 34%, #000 66%, transparent; }
+:root { --line-full: color-mix(in oklab, var(--clear) 50%, var(--accent-ink)); --melt: transparent, #000 0.5rem, #000 calc(100% - 0.5rem), transparent; }
 .tile-edge path { fill: none; stroke-linecap: butt; }
 .edge-line { stroke: var(--clear); stroke-width: 1.5; opacity: 0.8; }
 .tile-edge.other .edge-line { opacity: 0.38; }
@@ -2425,9 +2428,9 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    room's edge is on home; a wider place to take hold of. --panel-r is the window's corner. */
 .home-panel { --panel-r: 1.6rem; }
 .home-panel.floating { --panel-r: 1.4rem; }
-.panel-sizer { --arm: 1.2rem; --reach: calc(var(--panel-r) + var(--arm)); --in: calc(0.29 * var(--panel-r)); --out: calc(100% - var(--in)); position: absolute; z-index: 4; width: 2.8rem; height: 2.8rem; touch-action: none; }
+.panel-sizer { --arm: 0.85rem; --reach: calc(var(--panel-r) + var(--arm)); --in: calc(0.29 * var(--panel-r)); --out: calc(100% - var(--in)); position: absolute; z-index: 4; width: 2.8rem; height: 2.8rem; touch-action: none; }
 .panel-sizer::before { content: ""; position: absolute; box-sizing: border-box; width: var(--reach); height: var(--reach); border: 0 solid var(--line-full); opacity: 0.78; transition: opacity 0.2s var(--ease);
-  -webkit-mask-image: radial-gradient(circle calc(0.85 * var(--reach)) at var(--mx) var(--my), #000 50%, transparent); mask-image: radial-gradient(circle calc(0.85 * var(--reach)) at var(--mx) var(--my), #000 50%, transparent); }
+  -webkit-mask-image: radial-gradient(circle calc(0.85 * var(--reach)) at var(--mx) var(--my), #000 72%, transparent); mask-image: radial-gradient(circle calc(0.85 * var(--reach)) at var(--mx) var(--my), #000 72%, transparent); }
 .home-panel.floating .panel-sizer, .home-panel[data-edge="left"] .panel-sizer, .home-panel[data-edge="top"] .panel-sizer { right: 0; bottom: 0; cursor: nwse-resize; }
 .home-panel.floating .panel-sizer::before, .home-panel[data-edge="left"] .panel-sizer::before, .home-panel[data-edge="top"] .panel-sizer::before { --mx: var(--out); --my: var(--out); right: 0; bottom: 0; border-right-width: 0.28rem; border-bottom-width: 0.28rem; border-bottom-right-radius: var(--panel-r); }
 .home-panel[data-edge="left"] .panel-sizer { bottom: env(safe-area-inset-bottom); }
@@ -2453,10 +2456,13 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .panel-side { position: absolute; z-index: 4; top: 2.4rem; bottom: 2rem; width: 0.8rem; touch-action: none; cursor: ew-resize; }
 .panel-side.left { left: 0; }
 .panel-side.right { right: 0; }
-.panel-side::before { content: ""; position: absolute; top: 50%; translate: 0 -50%; width: 0.24rem; height: 5rem; background: var(--line-full); opacity: 0.4; transition: opacity 0.2s var(--ease); -webkit-mask-image: linear-gradient(var(--melt)); mask-image: linear-gradient(var(--melt)); }
+/* (Nothing is drawn down its sides; one being drawn, a short part of the edge there takes my colour. The owner, 25 December:
+   "이렇게까지 길게 그라데이션 넣어서 드럽게 하지 말고".) */
+.panel-side::before { content: ""; position: absolute; top: 50%; translate: 0 -50%; width: 0.22rem; height: 2rem; border-radius: 999px; background: var(--line-full); opacity: 0; transition: opacity 0.2s var(--ease); }
 .panel-side.left::before { left: 0; }
 .panel-side.right::before { right: 0; }
-.panel-side:hover::before, .home-panel.sizing .panel-side::before { opacity: 1; }
+@media (hover: hover) { .panel-side:hover::before { opacity: 1; } }
+.panel-side:active::before { opacity: 1; }
 .home-panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0.9rem; padding: 0.9rem 1rem calc(1.4rem + env(safe-area-inset-bottom)); }
 .home-panel[data-edge="right"] .home-panel-body, .home-panel[data-edge="left"] .home-panel-body { padding-top: 0.4rem; }
 .home-panel[data-edge="top"] .home-panel-body { padding-top: calc(0.9rem + env(safe-area-inset-top)); padding-bottom: 0.3rem; }
@@ -2927,7 +2933,7 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
   .song-side.locked > :not(.side-head) { pointer-events: none; opacity: 0.4; filter: saturate(0.6); }
   .song-side.locked { background: color-mix(in srgb, var(--paper) 18%, transparent); -webkit-backdrop-filter: blur(5px) saturate(1.1); backdrop-filter: blur(5px) saturate(1.1); box-shadow: var(--glass-shine), inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 20%, transparent); }
   .side-edge { position: absolute; top: 0.4rem; bottom: 0.65rem; right: calc(var(--side-w) + 0.6rem); z-index: 7; display: grid; place-items: center; width: 1rem; translate: 50% 0; cursor: ew-resize; touch-action: none; }
-  .side-edge .grip-bar { width: 0.26rem; height: 5rem; border-radius: 0; background: var(--line-full); opacity: 0.6; transition: opacity 0.15s var(--ease); -webkit-mask-image: linear-gradient(var(--melt)); mask-image: linear-gradient(var(--melt)); }
+  .side-edge .grip-bar { width: 0.26rem; height: 2.8rem; border-radius: 0; background: var(--line-full); opacity: 0.6; transition: opacity 0.15s var(--ease); -webkit-mask-image: linear-gradient(var(--melt)); mask-image: linear-gradient(var(--melt)); }
   .side-edge:hover .grip-bar, .song-side.resizing ~ .side-edge .grip-bar { opacity: 1; }
   .room-body.song-body:has(.song-side.locked) .side-edge { pointer-events: none; opacity: 0.3; }
   .room-body.song-body.side-hidden .timeline { margin-right: 2.7rem; }
@@ -3146,13 +3152,13 @@ canvas.fill-preview { position: absolute; z-index: 0; pointer-events: none; }
 .sky-open.home-window .home-top { z-index: 62; }
 .sky-open.home-window:not([data-sky-side]) .home-top #home-settings { visibility: hidden; }
 .sky-open.home-window[data-sky-side="daily"] .half.daily .add, .sky-open.home-window[data-sky-side="creative"] .half.creative .add { visibility: hidden; }
-/* While it reaches far down, what is seen under it is for the rooms alone. */
-.sky-tall .add, .sky-tall .home-foot { opacity: 0; translate: 0 1rem; pointer-events: none; }
 
 /* A window of home (설정, 새 방, 코드로 들어가기, 나의 고유 코드). */
-.scrim.sky-sheet { display: block; background: none; animation: none; }
+/* (It lies over home without taking its presses: home's own buttons go on working under it.) */
+.scrim.sky-sheet { display: block; background: none; animation: none; pointer-events: none; }
+.sky-sheet > .sheet-close { pointer-events: auto; }
 .scrim.sky-sheet.closing { animation: none; }
-.scrim.sky-sheet .panel, html[data-orient="landscape"] .scrim.sky-sheet .panel, .scrim.sky-sheet.closing .panel { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-height: calc(70vh - var(--sky-from, 0px)); max-height: calc(max(70dvh, min(31.2rem, 80dvh)) - var(--sky-from, 0px)); padding: 0; overflow: hidden; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; animation: none; transition: none; }
+.scrim.sky-sheet .panel, html[data-orient="landscape"] .scrim.sky-sheet .panel, .scrim.sky-sheet.closing .panel { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-height: calc(70vh - var(--sky-from, 0px)); max-height: calc(min(max(70dvh, min(31.2rem, 80dvh)), max(100dvh - 7.4rem, 66dvh)) - var(--sky-from, 0px)); padding: 0; overflow: hidden; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; animation: none; transition: none; }
 .sky-sheet .panel::before { display: none; }
 .sky-window .sheet-head { flex: none; display: flex; align-items: center; height: var(--sky-rest, 3rem); margin: 0; padding: 0 calc(var(--beside, 0px) + 0.5rem) 0 1rem; }
 .sky-window .sheet-head h2 { margin: 0; overflow: hidden; font-size: 0.98rem; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; transition: opacity 0.16s var(--ease); }
@@ -3200,7 +3206,7 @@ canvas.fill-preview { position: absolute; z-index: 0; pointer-events: none; }
 .sky-window .settings-page-title { display: none; }
 /* Its line's own fuller part (as a room's edge has one): pushed up, it goes. */
 .sky-grip { position: absolute; z-index: 3; left: 50%; bottom: -0.9rem; width: min(7rem, 60%); height: 1.8rem; translate: -50% 0; touch-action: none; cursor: row-resize; animation: sky-light 0.3s 0.3s var(--ease) both; }
-.sky-grip::after { content: ""; position: absolute; left: 50%; top: 50%; width: 5rem; max-width: 100%; height: 0.28rem; translate: -50% -50%; background: var(--line-full); -webkit-mask-image: linear-gradient(90deg, var(--melt)); mask-image: linear-gradient(90deg, var(--melt)); }
+.sky-grip::after { content: ""; position: absolute; left: 50%; top: 50%; width: 3.2rem; max-width: 100%; height: 0.28rem; translate: -50% -50%; background: var(--line-full); -webkit-mask-image: linear-gradient(90deg, var(--melt)); mask-image: linear-gradient(90deg, var(--melt)); }
 .sky.leaving .sky-grip { display: none; }
 
 /* The bar about every room stands in the row too; the rooms under it stay in reach. */
