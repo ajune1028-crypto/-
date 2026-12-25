@@ -140,7 +140,7 @@ export function tidyGroups(text) {
   const lines = text.slice(from, to).split("\n");
   let title = -1;
   lines.forEach((line, i) => {
-    if (/^\d+\. \*\*/.test(line)) title = i;
+    if (/^\d+[a-z]?\. \*\*/.test(line)) title = i;
     if (!line.trim().startsWith("줄:") || title < 0) return;
     const ids = line.split("줄:")[1].split("·").map((x) => x.trim()).filter(Boolean);
     const open = ids.filter((id) => state.get(id));

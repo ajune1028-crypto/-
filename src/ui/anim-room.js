@@ -405,7 +405,7 @@ export function mountAnimRoom(body, app, session, frame) {
     if (strip.firstElementChild !== bgCell) strip.prepend(bgCell);
     let last = bgCell;
     const at = list.findIndex((f) => f.id === current);
-    rollTo(where, current === BG ? `배경 · ${list.length}장` : `${at + 1}/${list.length}`);
+    rollTo(where, current === BG ? "배경" : `${at + 1}/${list.length}`);
     prevButton.disabled = current === BG || at <= 0;
     nextButton.disabled = current !== BG && at >= list.length - 1;
     bgCell.classList.toggle("on", current === BG);

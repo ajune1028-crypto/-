@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Clock } from "../src/core/crdt.js";
 import { SongDoc, sourceOp, addClipOps, setClipOps } from "../src/core/song.js";
 import { BoardDoc, addItemOps, songCardData } from "../src/core/board.js";
-import { textPreview, songPreview, boardPreview, validPreview, waveDigits, nearBoard, nearCards, NEAR_GRID } from "../src/core/preview.js";
+import { textPreview, songPreview, boardPreview, validPreview, waveDigits, nearBoard, nearCards, NEAR_GRID, lastDone } from "../src/core/preview.js";
 import { toBase64 } from "../src/core/b64.js";
 
 test("a text room shows the last line written on the latest sheet that has words", () => {
@@ -245,12 +245,10 @@ test("a board's cards keep what they are: a recording its wave, words their firs
 
 
 // The owner, 25 December, of rooms as small as an icon: "저거 작은 거로 했을 때 화이트보드는 어떻게 나오는지 한번 봐줄래?" All of a
-// board on a page that small is only specks, so it is seen from near: the square of it with the most to see.
-test("a board on a small page is seen from near: a photo whole, a long recording with both its ends, words from where they begin", () => {
-  const has = ([x, y, side], [cx, cy, w, h]) => x <= cx + 0.01 && y <= cy + 0.01 && x + side >= cx + w - 0.01 && y + side >= cy + h - 0.01;
-  const trip = { t: "board", cards: [[0, 6, 46, 34, "p"], [54, 28, 34, 15, "s"], [54, 6, 46, 5, "n"], [0, 49, 46, 5, "n"]] };
-  const photo = nearBoard(trip);
-  assert.ok(photo[2] < 62 && has(photo, trip.cards[0]), "the photo, all of it: " + photo);
+// board on a page that small is only specks, so it is seen from near. Having lived with it: "그게 무슨 방인지 잘 모르니까…
+// 내가 하던 거를 중심으로 쪼끔 더 멀리", "근처에 사진이 있다? 그러면 사진까지 같이".
+const has = ([x, y, side], [cx, cy, w, h]) => x <= cx + 0.01 && y <= cy + 0.01 && x + side >= cx + w - 0.01 && y + side >= cy + h - 0.01;
+test("a board on a small page: one thing alone from near - a long recording with both its ends, words from where they begin", () => {
   const long = { t: "board", cards: [[0, 26, 100, 8, "s"]] };
   const near = nearBoard(long);
   assert.ok(near[2] <= 40, "near enough to see its wave: " + near);
@@ -269,6 +267,26 @@ test("a board on a small page is seen from near: a photo whole, a long recording
   assert.deepEqual(side.map((c) => c.i), [1, 2]);
 });
 
+test("a board on a small page: with more on it, from a little farther - round what was last done, and a photo close by whole", () => {
+  const trip = { t: "board", cards: [[0, 6, 46, 34, "p"], [54, 28, 34, 15, "s"], [54, 6, 46, 5, "n"], [0, 49, 46, 5, "n"]] };
+  const photo = nearBoard(trip);
+  assert.ok(photo[2] >= 50 && photo[2] < 80 && has(photo, trip.cards[0]), "the photo, all of it, and what is round it: " + photo);
+  assert.ok(nearCards(trip, photo).length > 1, "with words under it: " + JSON.stringify(nearCards(trip, photo)));
+  // Many small things over a wide board, the last one done at the right: it looks there, not at the crowd at the left.
+  const cards = [];
+  for (let i = 0; i < 12; i++) cards.push([2 + (i % 4) * 7, 8 + Math.floor(i / 4) * 9, 6, 5, "s"]);
+  cards.push([78, 40, 8, 4, "s"]);
+  const crowd = nearBoard({ t: "board", cards });
+  assert.ok(crowd[0] < 6, "where most is, while nothing says what was last done: " + crowd);
+  const mine = nearBoard({ t: "board", cards, at: [82, 42] });
+  assert.ok(has(mine, cards.at(-1)) && mine[0] > 25 && mine[2] <= 64, "round what was last done: " + mine);
+  // A photo just outside is taken in whole, the square no smaller for it; one far off is not run after.
+  const near = nearBoard({ t: "board", at: [65, 32], cards: [...cards, [60, 28, 10, 8, "s"], [30, 22, 14, 18, "p"]] });
+  assert.ok(has(near, [30, 22, 14, 18]) && has(near, [60, 28, 10, 8]) && near[2] <= 60, "the photo beside it too: " + near);
+  const far = nearBoard({ t: "board", at: [84, 40], cards: [...cards, [0, 2, 9, 9, "p"]] });
+  assert.ok(!has(far, [0, 2, 9, 9]) && has(far, cards.at(-1)), "a photo at the other end stays there: " + far);
+});
+
 test("what is drawn on a board draws the look to where most of it is", () => {
   const [cols, rows] = NEAR_GRID;
   const ink = new Array(cols * rows).fill(0);
@@ -276,7 +294,21 @@ test("what is drawn on a board draws the look to where most of it is", () => {
   for (let x = 66; x < 84; x += 2) for (let y = 12; y < 28; y += 2) put(x, y, 0.8);
   put(4, 50, 0.6); put(20, 4, 0.5);
   const near = nearBoard({ t: "board", map: [0, 0, 1, 0, 0], cards: [] }, ink);
-  assert.ok(near[2] <= 33 && near[0] <= 66 && near[0] + near[2] >= 84 && near[1] <= 12 && near[1] + near[2] >= 28, String(near));
+  assert.ok(near[0] <= 66 && near[0] + near[2] >= 84 && near[1] <= 12 && near[1] + near[2] >= 28 && near[2] <= 62, String(near));
   // Nothing on it at all: the middle, not an error.
   assert.equal(nearBoard({ t: "board", cards: [] }).length, 3);
+});
+
+test("what was last done on a board: the newest things on it that lie together, whoever made them", () => {
+  const item = (id, at, x, y) => ({ id, at, kind: "song", x, y, w: 40, data: { dur: 1000 } });
+  const items = [item("3.a", 1, 0, 0), item("9.b", 5e6, 900, 500), item("40.a", 5.2e6, 880, 560)];
+  const at = lastDone(items, []);
+  assert.ok(at[0] > 880 && at[0] < 960 && at[1] > 500 && at[1] < 640, "the two of one sitting, at the right: " + at);
+  // A line drawn after them (page units, BOARD_INK_UNIT a px) is newer; what was rubbed out is nothing to look at.
+  const drawn = lastDone(items, [{ id: "41.a", at: 9e6, pts: [100, 100, 0.5, 200, 220, 0.5] }, { id: "42.a", at: 9e6, b: "erase", pts: [900, 900, 0.5] }], 1);
+  assert.deepEqual(drawn, [150, 160]);
+  assert.equal(lastDone([], []), null);
+  const board = { items: () => items };
+  const p = boardPreview(board, null, { last: at });
+  assert.ok(p.at[0] > 80 && p.at[1] > 40 && validPreview(p), JSON.stringify(p.at));
 });

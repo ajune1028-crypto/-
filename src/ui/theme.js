@@ -21,7 +21,7 @@ export function applyTheme(choice) {
  */
 function repaintFloating() {
   if (typeof document === "undefined") return;
-  const layers = document.querySelectorAll(".float, .panel, .home-panel, .house-dock, .toolbar, .room > .bar");
+  const layers = document.querySelectorAll(".float, .panel, .home-panel, .house-dock, .toolbar, .plate-title, .room-top, .board-glass, .ink-tools");
   for (const el of layers) el.classList.add("repaint");
   requestAnimationFrame(() => requestAnimationFrame(() => { for (const el of layers) el.classList.remove("repaint"); }));
 }

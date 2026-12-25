@@ -1,6 +1,6 @@
 // The shared sheets of a daily text room: one sheet per day, newest at the bottom.
 
-import { h, icon, iconButton, setChildren, toast, openSheet, flashHint, nextFrame, closeOnOutside } from "./dom.js";
+import { h, icon, iconButton, setChildren, toast, toggle, openSheet, flashHint, nextFrame, closeOnOutside } from "./dom.js";
 import { roomHand, toolsIn } from "./room-hand.js";
 import { shrinkPhoto } from "./photo.js";
 import { watchPickers } from "./picker-watch.js";
@@ -1205,9 +1205,30 @@ export function mountTextRoom(body, app, session) {
     list.remove();
     roomEl?.classList.remove("writes");
   };
+  /** 방 설정 → 글: how the words are seen here (on this device; what is written stays as it is). */
+  function settingsSection() {
+    const s = getSettings(app.store);
+    const change = (key, value) => {
+      setSetting(app.store, key, value);
+      app.events.emit("settings");
+      selKey = null;
+      paintSel();
+    };
+    return h("div", { class: "section" },
+      h("div", { class: "form" },
+        toggle("set-who", "글자를 고르면 누가 · 언제 썼는지 보기", !!s.whoWrote, (on) => change("whoWrote", on)),
+        toggle("set-colors", "사람마다 다른 색으로 보기", s.colors, (on) => change("colors", on)),
+        toggle("set-mixing", "색 섞기", s.mixing, (on) => change("mixing", on)),
+        h("p", { class: "help", text: "내가 보는 것만 바뀌어요. 글은 그대로예요." })));
+  }
+
   return {
     close,
     insertText,
+    settings: settingsSection,
+    settingsName: "글",
+    settingsHint: "누가 · 언제 썼는지 · 사람마다 다른 색 · 색 섞기",
+    settingsIcon: "lines",
     /** 비서's 바구니: words, drawings, and a whiteboard's text cards (as lines) and drawings. */
     takes(item) {
       if (item.kind === "text" || (item.kind === "ink" && item.strokes?.length)) return true;

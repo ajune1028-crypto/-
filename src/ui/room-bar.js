@@ -1,14 +1,12 @@
 // The two bars that come out on home when a room is held and let go (the owner, 25 December: "꾹 누르고서 바로 놓으면 위에
 // 바 같은 게 올라오고, 거기에 이동 아니면 크기 바꾸기 그런 거 넣자", "이동 누르면 이동에 최적화된 거, 크기 누르면 크기에 최적화된
 // 거", "맨 위에, 정말 맨 위에… 그 방만 움직이고 그런 게 아니라 그냥 그런 모드를 할 수 있게끔", "둘 다 가능하게"):
-// one over the room, about that room only - its first line says which it is (its whole name, when it last changed, who
-// is in it); one at the very top of the screen, about every room. While sizes are changed each has the five shapes to
+// one over the room, about that room only - its first line says which it is (its whole name, when it last changed); one at the very top of the screen, for any room touched. While sizes are changed each has the five shapes to
 // choose at a tap. The one over the room also has 꾸미기 (ui/room-dress.js). The chosen way is in my colour. What each does
 // is home's (ui/home.js pickRoom).
 
 import { h, icon } from "./dom.js";
 import { bloomLabel } from "./motion.js";
-import { skyPlace } from "./sky.js";
 
 const SHAPE = {
   icon: ["sizeIcon", "구슬"],
@@ -42,15 +40,14 @@ function leave(el, ms) {
 }
 
 /**
- * The bar over one room. name, when, dots (the people's colours) for its first line; items: [{ id, name, icon, onPick,
+ * The bar over one room. name, when for its first line; items: [{ id, name, icon, onPick,
  * mode }] (`mode`: it stays chosen); shapes: [{ id }] and onShape(id) for the sizes. Returns { el, choose(mode),
  * shape(id), place(room, { floor, ceiling }), away(on), close() }.
  */
-export function openRoomBar({ name, when = "", dots = [], items, shapes = [], onShape = () => {}, dress = null }) {
+export function openRoomBar({ name, when = "", items, shapes = [], onShape = () => {}, dress = null }) {
   const facts = h("div", { class: "room-bar-facts" },
     h("b", { text: name }),
-    when && h("span", { class: "room-bar-when", text: when }),
-    dots.length > 1 && h("span", { class: "room-people", role: "img", "aria-label": `${dots.length}명이 있는 방` }, dots.slice(0, 5).map((c) => h("span", { class: "dot", style: { background: c } }))));
+    when && h("span", { class: "room-bar-when", text: when }));
   const sizes = shapeRow(shapes, onShape);
   if (dress) dress.hidden = true;
   const buttons = h("div", { class: "room-bar-items" },
@@ -94,38 +91,45 @@ export function openRoomBar({ name, when = "", dots = [], items, shapes = [], on
 }
 
 /**
- * The bar at the very top, about every room: 이동, 크기, 완료. It stands in the place of 일상 and 창작 (ui/sky.js) until it is
- * done, no taller than they are, so no room moves for it; called from the x of the room held. shapes, onShape(id): the five sizes for the room touched last (named beside them).
- * Returns { el, choose(mode), shape(id, name), bottom(), away(on), close() }.
+ * The plate at the very top while rooms are arranged. It says which room it is about, by its sign and its name, as large as
+ * a room's own title says it (the owner, 25 December, of a bar that said 모든 방 there and the room's name small beside the
+ * shapes: "지금 뭔 방 한 건지", "모든 방을 내가 선택하고 있는 건지 라는 생각도 들고"); then 이동 and 크기, for this room and any other touched
+ * after it, and 완료. With 크기 the five shapes stand under them. A card of glass, as in the picture they had pointed at,
+ * lying where 일상 and 창작 stand, so no room moves for it; it only comes and goes (a line running over the whole top
+ * looked like the screen flashing: "갑자기 띠리링 같이 약간 번쩍거린다든가"). shapes, onShape(id): the five sizes.
+ * Returns { el, choose(mode), about({ name, icon }), shape(id), bottom(), away(on), close() }.
  */
-export function openTopBar(root, { from = null, shapes = [], onShape = () => {}, onMode, onDone }) {
+export function openTopBar(root, { room, shapes = [], onShape = () => {}, onMode, onDone }) {
   const way = (id, name, ic) => h("button", { type: "button", id: "top-bar-" + id, class: "top-bar-way", "aria-pressed": "false", data: { mode: id }, onclick: () => onMode(id) }, icon(ic), h("span", { text: name }));
   const ways = h("div", { class: "top-bar-ways" }, way("move", "이동", "move"), way("size", "크기", "resize"));
   const sizes = shapeRow(shapes, onShape);
+  const sign = h("span", { class: "top-bar-sign", "aria-hidden": "true" });
   const who = h("b", { class: "top-bar-who" });
-  const second = h("div", { class: "top-bar-second", hidden: true }, who, sizes.el);
-  const el = h("div", { class: "top-bar", id: "top-bar", role: "toolbar", "aria-label": "모든 방" },
-    h("div", { class: "top-bar-first" }, h("b", { class: "top-bar-name", text: "모든 방" }), ways, h("button", { type: "button", class: "top-bar-done", id: "top-bar-done", text: "완료", onclick: onDone })),
-    second);
-  const place = skyPlace(root, el, { from, kind: "sky-bar", over: true });
-  root.append(place.el);
-  place.enter();
+  const el = h("div", { class: "top-bar", id: "top-bar", role: "toolbar", "aria-label": "방 옮기기와 크기" },
+    h("div", { class: "top-bar-room" }, sign, who), ways,
+    h("button", { type: "button", class: "top-bar-done", id: "top-bar-done", text: "완료", onclick: onDone }), sizes.el);
+  const about = (r) => {
+    if (who.textContent === r.name && sign.childElementCount) return;
+    who.textContent = r.name;
+    who.classList.toggle("long", [...r.name].length > 7);
+    sign.replaceChildren(icon(r.icon));
+    el.querySelector(".top-bar-room").animate?.([{ opacity: 0.2 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+  };
+  about(room);
+  root.append(el);
   return {
     el,
+    about,
     choose(mode) {
       light(ways, mode);
-      second.hidden = mode !== "size";
-      sizes.el.hidden = mode !== "size";
+      el.classList.toggle("sized", mode === "size");
     },
-    shape(id, name = "") {
-      sizes.mark(id);
-      who.textContent = name;
-    },
-    /** How far down the screen it needs (as it stands, not as it comes down): its row of buttons, or its line with the shapes under them. */
-    bottom: () => root.getBoundingClientRect().top + (second.hidden ? place.row().from : place.line()),
+    shape: sizes.mark,
+    /** How far down the screen it stands. */
+    bottom: () => el.offsetTop + el.offsetHeight + root.getBoundingClientRect().top,
     away(on) {
       el.classList.toggle("away", !!on);
     },
-    close: () => place.leave(),
+    close: () => leave(el, 170),
   };
 }

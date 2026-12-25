@@ -1040,7 +1040,6 @@ export function showHome(app) {
     const bar = openRoomBar({
       name: room.name,
       when: whenShort(workedAt(room)),
-      dots: (room.people || []).map((c) => memberColor(c, currentTheme())),
       shapes: onBoard ? choices(id) : [],
       onShape: shape,
       dress: dress?.el || null,
@@ -1061,8 +1060,8 @@ export function showHome(app) {
       ],
     });
     if (onBoard) root.classList.add("home-topbar");
-    const seat = cell.getBoundingClientRect();
-    const top = onBoard ? openTopBar(root, { from: seat.left + seat.width / 2, shapes: choices(id), onShape: shape, onMode: (m) => choose(m, true), onDone: () => done() }) : null;
+    const signed = (k) => { const r = allRooms().find((x) => x.id === k) || room; return { name: r.name, icon: kindInfo(r.kind)?.icon || "lines" }; };
+    const top = onBoard ? openTopBar(root, { room: signed(id), shapes: choices(id), onShape: shape, onMode: (m) => choose(m, true), onDone: () => done() }) : null;
     /** Both bars as things stand now: over the room, clear of the planet's houses; gone while the room is in a hand or out of its list's sight. */
     function look() {
       if (gone) return;
@@ -1071,8 +1070,9 @@ export function showHome(app) {
         const s = f.now();
         const is = choices(here).find((c) => Math.abs(c.w - s.w) < 0.06 && Math.abs(c.h - s.h) < 0.06)?.id || null;
         bar.shape(is);
-        top?.shape(is, all ? allRooms().find((r) => r.id === here)?.name : "");
+        top?.shape(is);
       }
+      top?.about(signed(here));
       const c = cell.getBoundingClientRect();
       const list = cell.closest(".half-scroll")?.getBoundingClientRect();
       bar.away(all || !!holding || !!f?.busy() || (!dock && !!list && (c.bottom < list.top + 6 || c.top > list.bottom - 6)));
@@ -2134,7 +2134,7 @@ export function showHome(app) {
       main.append(mine,
         // 나의 고유 코드 first (the owner: "설정에서 잘 보이게").
         myCodeSection(app, root, (title, build) => sheet(title, build), { onChange: codeChanged }),
-        displaySettings(app, { withColors: false, part: "look", aboveSize: [roomView, looks] }),
+        displaySettings(app, { part: "look", aboveSize: [roomView, looks] }),
         h("div", { class: "settings-links" },
           link("code", "코드로 들어가기", "친구에게 받은 코드로", { id: "by-code" }),
           link("feel", "색 세기 · 효과음 · 진동"),
@@ -2145,7 +2145,7 @@ export function showHome(app) {
       panel.append(main,
         page("face", "내 프로필", profilesPage({ app, onChange: paintMine })),
         page("code", "코드로 들어가기", codeForm()),
-        page("feel", "색 세기 · 효과음 · 진동", displaySettings(app, { withColors: false, part: "feel" })),
+        page("feel", "색 세기 · 효과음 · 진동", displaySettings(app, { part: "feel" })),
         page("find", "찾기 · 햇살 · 비서",
           h("div", { class: "section" }, h("p", { class: "section-title", text: "찾기" }),
             h("div", { class: "row" }, h("span", { class: "label", text: "최근 검색 보이기" }),

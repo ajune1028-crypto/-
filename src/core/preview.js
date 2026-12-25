@@ -8,6 +8,7 @@ import { emWidth } from "./page-fit.js";
 import { clipSpan, PEAK_MS } from "./song.js";
 import { songWidth } from "./board.js";
 import { widthOf, brushOf } from "./ink.js";
+import { cmpId } from "./crdt.js";
 
 const MAX_LINE = 60;
 const SHOWN_MS = 24000; // a long song shows how it begins
@@ -138,9 +139,10 @@ const WORDS_PX = { 1: 13, 2: 16, 3: 22 };
  * takes it in, and `map` ([x0, y0, scale, ox, oy]) says where it lies, for home to paint the drawing
  * under the cards (the owner, 27 November: what was drawn on a board never showed on home). With `toneOf`, `looks` says
  * of each card what it is: a recording [tone, its wave], words [tone, the first of them, their size, how large on the map], a photo 0 (its
- * small picture is kept beside: ui/preview-pic.js).
+ * small picture is kept beside: ui/preview-pic.js). `last`: where something was last done (lastDone), kept as `at` on the map: a
+ * small page looks there.
  */
-export function boardPreview(board, ink = null, { toneOf = null } = {}) {
+export function boardPreview(board, ink = null, { toneOf = null, last = null } = {}) {
   const items = board.items().slice(0, MAX_CARDS);
   if (!items.length && !ink) return null;
   const boxes = items.map((it) => {
@@ -162,6 +164,7 @@ export function boardPreview(board, ink = null, { toneOf = null } = {}) {
     return [Math.min(MAP_W - w, Math.round(ox + (b.x - x0) * scale)), Math.min(MAP_H - h, Math.round(oy + (b.y - y0) * scale)), w, h, b.k];
   });
   const out = { t: "board", cards };
+  if (last) out.at = [round1(Math.max(0, Math.min(MAP_W, ox + (last[0] - x0) * scale))), round1(Math.max(0, Math.min(MAP_H, oy + (last[1] - y0) * scale)))];
   if (ink) out.map = [x0, y0, scale, ox, oy].map((v) => Math.round(v * 1e4) / 1e4);
   if (toneOf) {
     out.looks = items.map((it, i) => {
@@ -176,10 +179,50 @@ export function boardPreview(board, ink = null, { toneOf = null } = {}) {
   return out;
 }
 
+const SITTING_MS = 10 * 60 * 1000; // made within this of the newest: one sitting
+const TOGETHER_PX = 420; // …and within this of it: one thing being done
+/**
+ * Where something was last done on a board, [x, y] in board px: the middle of the newest thing on it and of what was made
+ * with it, in one sitting and close by. strokes: what is drawn on it, `unit` of their units to a px. Null: nothing on it.
+ */
+export function lastDone(items, strokes = [], unit = 1) {
+  const made = items.map((it) => {
+    const [w, h] = cardSize(it);
+    return { id: it.id, at: it.at || 0, box: [it.x || 0, it.y || 0, (it.x || 0) + w, (it.y || 0) + h] };
+  });
+  for (const s of strokes) {
+    if (s.b === "erase" || !(s.pts?.length >= 3)) continue;
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < s.pts.length; i += 3) {
+      const x = s.pts[i] / unit, y = s.pts[i + 1] / unit;
+      box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y);
+      box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+    }
+    made.push({ id: s.id, at: s.at || 0, box });
+  }
+  if (!made.length) return null;
+  const mid = ([a, b, c, d]) => [(a + c) / 2, (b + d) / 2];
+  const newest = made.reduce((a, b) => (cmpId(b.id, a.id) > 0 ? b : a));
+  const [cx, cy] = mid(newest.box);
+  const box = [...newest.box];
+  for (const m of made) {
+    const [x, y] = mid(m.box);
+    if (Math.abs(newest.at - m.at) > SITTING_MS || Math.hypot(x - cx, y - cy) > TOGETHER_PX) continue;
+    box[0] = Math.min(box[0], m.box[0]); box[1] = Math.min(box[1], m.box[1]);
+    box[2] = Math.max(box[2], m.box[2]); box[3] = Math.max(box[3], m.box[3]);
+  }
+  return mid(box);
+}
+
 /** How finely what is drawn on a board is counted for nearBoard: columns and rows over its 100 × 60 map. */
 export const NEAR_GRID = [50, 30];
 const NEAR_SIDES = [22, 27, 33, 40, 49, 62];
 const NEAR_EDGE = 0.06; // of the square: the ground left round what is seen
+const FARTHER = 1.5; // a board with more on it is seen from this much farther than its best square
+const FAR_SIDES = [44, 52]; // …from this far, or farther while more is seen for it (never the whole of a wide board)
+const FAR_FEW = 64; // …but a board with hardly anything on it but drawing, from here
+const FAR_MOST = 78;
+const PHOTO_REACH = 0.22; // of the square: a photo this close outside it is taken in too
 
 /** A card as it is seen from near ([x, y, side] of the map): { i, x, y, w, h, worth }, or null when it is not worth its place there. */
 function cardNear([x, y, box, h, k], i, [nx, ny, side], look = null) {
@@ -213,7 +256,8 @@ export const nearCards = (p, near) => p.cards.map((c, i) => cardNear(c, i, near,
 /**
  * Where a small page looks at a board, [x, y, side] of its map. On a page as small as an icon the whole board is only
  * specks (the owner, 25 December: "작은 거로 했을 때 화이트보드는 어떻게 나오는지 한번 봐줄래?"), so it is seen from near: the square
- * with the most to see for its size. ink: how much is drawn in each field of NEAR_GRID over the map (0…1), row by row.
+ * with the most to see for its size, and from a little farther where there is more round it (`fartherOut`). ink: how much is
+ * drawn in each field of NEAR_GRID over the map (0…1), row by row.
  */
 export function nearBoard(p, ink = null) {
   const [cols, rows] = NEAR_GRID;
@@ -244,7 +288,53 @@ export function nearBoard(p, ink = null) {
     }
   }
   if (!most) return best;
-  return inMiddle(p, best, drawn).map(round1);
+  return fartherOut(p, inMiddle(p, best, drawn), drawn).map(round1);
+}
+
+/**
+ * The look a little farther out (the owner, the same day, not knowing which board it was: "내가 하던 거를 중심으로 쪼끔 더 멀리…
+ * 근처에 사진이 있다? 그러면 사진 있는 쪽까지 같이 더 크게 해 가지고"): round what was last done there (p.at; else round the best square),
+ * as far out as there is more to see for it, and any photo close by with all of it.
+ */
+function fartherOut(p, near, drawn) {
+  const photos = (p.cards || []).filter((c) => c[4] === "p");
+  const known = Array.isArray(p.at) && p.at.length === 2 && p.at.every(Number.isFinite);
+  const at = known ? p.at : [near[0] + near[2] / 2, near[1] + near[2] / 2];
+  const more = (a, b) => nearCards(p, a).length > nearCards(p, b).length || drawn(...a) > drawn(...b) * 1.1 + 1;
+  /** A square of (at least) this side with the middle of what was being done on it, and the photos close by whole, the nearest first. */
+  const square = (least) => {
+    let side = least;
+    const heart = side * 0.2;
+    let must = [at[0] - heart, at[1] - heart, at[0] + heart, at[1] + heart];
+    const apart = ([x, y, w, h]) => Math.hypot(Math.max(x - at[0] - side / 2, at[0] - side / 2 - x - w, 0), Math.max(y - at[1] - side / 2, at[1] - side / 2 - y - h, 0));
+    for (const [gap, [x, y, w, h]] of photos.map((c) => [apart(c), c]).sort((a, b) => a[0] - b[0])) {
+      if (gap > least * PHOTO_REACH) break;
+      const all = [Math.min(must[0], x), Math.min(must[1], y), Math.max(must[2], x + w), Math.max(must[3], y + h)];
+      const long = Math.max(all[2] - all[0], all[3] - all[1]) * (1 + 2 * NEAR_EDGE);
+      if (long > FAR_MOST) continue;
+      must = all;
+      side = Math.max(side, long);
+    }
+    // As near to the middle of it as it can stand with all of that on it, and with no more bare ground than need be.
+    const spot = (i, most) => {
+      const edge = side * NEAR_EDGE * 0.7; // (a little more than cardNear asks of what stands at the edge)
+      const [lo, hi] = [must[i + 2] + edge - side, must[i] - edge];
+      const held = side >= most + 2 * edge ? (most - side) / 2 : Math.max(-edge, Math.min(most + edge - side, at[i] - side / 2));
+      return lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, held));
+    };
+    return [spot(0, MAP_W), spot(1, MAP_H), side];
+  };
+  const nothing = [0, 0, 0];
+  let seen = near;
+  if (known) {
+    const here = square(NEAR_SIDES[1]);
+    if (more(here, nothing)) seen = here;
+  }
+  for (const side of (p.cards || []).length > 2 ? FAR_SIDES : [...FAR_SIDES, FAR_FEW]) {
+    const far = square(Math.max(side, near[2] * (known ? 0 : FARTHER)));
+    if (far[2] <= FAR_MOST && far[2] > seen[2] && more(far, seen)) seen = far;
+  }
+  return seen;
 }
 
 /** The same square moved so that what is seen in it stands in its middle (words by their beginning, long as they are). */
@@ -390,6 +480,7 @@ export function validPreview(p) {
   if (p.t === "board") {
     return Array.isArray(p.cards) && p.cards.length <= 32 && (p.map === undefined || nums(p.map, 5)) &&
       p.cards.every((c) => Array.isArray(c) && c.length === 5 && nums(c.slice(0, 4), 4) && ["s", "n", "p"].includes(c[4])) &&
+      (p.at === undefined || nums(p.at, 2)) &&
       (p.looks === undefined || (Array.isArray(p.looks) && p.looks.length === p.cards.length && p.looks.every((l, i) => (p.cards[i][4] === "p" ? l === 0
         : Array.isArray(l) && isTone(l[0]) && (p.cards[i][4] === "s" ? isWave(l[1]) : typeof l[1] === "string" && l[1].length <= 120)))));
   }

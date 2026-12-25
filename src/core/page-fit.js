@@ -1,22 +1,28 @@
-// How what is on a room's page (ui/room-window.js) fits a page of any shape: how many people sit on its corner, where a
-// drawing stands so that it fills the page as well as it can, and how large words on a board's map are.
+// How what is on a room's page (ui/room-window.js) fits a page of any shape: how many of its people are written under it,
+// where a drawing stands so that it fills the page as well as it can, and how large words on a board's map are.
 // Only sums, so they are the same everywhere and tested (tests/page-fit.test.js).
 
-/** People on a page's corner lap one behind the other by this much of a face (each still shows its letter)… */
-export const LAP = 0.24;
-/** …and take at most this much of the page's foot. */
-const FOOT = 0.78;
+/**
+ * Of n people in a room, how many faces and how many names are written on `room` rem of its card, and how many more there
+ * are than are said: { faces, named, more }. Three faces at most lap one behind the other; names once at least two of them
+ * (or the only one) have room beside the faces, four at most; none on a narrow door (`names` false).
+ */
+export function saidPeople(n, room, names = true) {
+  if (!(n > 0) || !(room > 0)) return { faces: 0, named: 0, more: 0 };
+  const faces = Math.min(n, room < 4.2 && !names ? 2 : 3);
+  const left = room - 1.02 - (faces - 1) * 0.82 - 0.36;
+  const fit = Math.min(n, 4, Math.floor((left - (n > 2 ? 1 : 0)) / 2.3));
+  const named = names && fit >= Math.min(n, 2) ? fit : 0;
+  return { faces, named, more: n - (named || faces) };
+}
 
 /**
- * How many of n people sit on the lower right corner of a page `width` rem wide, each `face` rem large and at most `most`
- * of them: { shown, more }. Where there is no place for everyone the last place says how many more there are; where there
- * is but one place, whoever was there last has it.
+ * How large a name `em` ems long is written where it has `room` rem: { size, lines }. As large as it can be on one line;
+ * where that would be too small to read at a glance, on two.
  */
-export function sitting(n, width, face, most = 4) {
-  if (!(n > 0) || !(width > 0)) return { shown: 0, more: 0 };
-  const places = Math.max(1, Math.min(most, Math.floor((width * FOOT - face) / (face * (1 - LAP)) + 0.01) + 1));
-  if (n <= places || places === 1) return { shown: Math.min(n, places), more: 0 };
-  return { shown: places - 1, more: n - places + 1 };
+export function nameSize(em, room, { most = 1.04, least = 0.78, two = 0.82 } = {}) {
+  const one = room / Math.max(0.1, em);
+  return one >= least ? { size: Math.min(most, one), lines: 1 } : { size: two, lines: 2 };
 }
 
 /**

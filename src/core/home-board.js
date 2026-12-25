@@ -281,12 +281,13 @@ export function sizeSpot(layout, id, w, h, cols) {
 
 /**
  * What a room of this size looks like: "icon" (about one cell: its logo as a marble, the name below), "tall"
- * (narrow, taller: its preview, the name above), "line" (about one row), else "card". Between two sizes it is the
- * smaller one's look till there is room for the next.
+ * (narrow, taller: its preview, the name above), "line" (about one row: an open diary, its page beside the words), else
+ * "card". Between two sizes it is the smaller one's look till there is room for the next: a card with less than this for its
+ * page showed only a strip of it.
  */
 export function tileLook({ w, h }) {
   if (w < 1.55) return h < 1.55 ? "icon" : "tall";
-  return h < 1.4 ? "line" : "card";
+  return h < 1.7 ? "line" : "card";
 }
 
 /** The sizes to choose at a tap on a board `cols` wide, from the smallest: each as wide as it goes there. */

@@ -1,23 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sitting, pictureSpot, emWidth, waveBars } from "../src/core/page-fit.js";
+import { saidPeople, nameSize, pictureSpot, emWidth, waveBars } from "../src/core/page-fit.js";
 
-test("whoever is in a room sits on the corner of its page: as many as it has places for, the last place telling how many more", () => {
-  // Two friends on a phone's card (its page about 9.4 rem wide): both; five: three of them and +2.
-  assert.deepEqual(sitting(2, 9.4, 1.28), { shown: 2, more: 0 });
-  assert.deepEqual(sitting(4, 9.4, 1.28), { shown: 4, more: 0 });
-  assert.deepEqual(sitting(5, 9.4, 1.28), { shown: 3, more: 2 });
-  assert.deepEqual(sitting(9, 20, 1.6, 6), { shown: 5, more: 4 });
-  assert.deepEqual(sitting(6, 20, 1.6, 6), { shown: 6, more: 0 });
-  // A narrow page: three places. One place: whoever was there last, and no number instead of a face.
-  assert.deepEqual(sitting(7, 4.4, 1.18), { shown: 2, more: 5 });
-  assert.deepEqual(sitting(3, 1.6, 1.18), { shown: 1, more: 0 });
-  assert.deepEqual(sitting(0, 9), { shown: 0, more: 0 });
-  // Wider, never fewer of them.
-  for (let n = 1; n < 9; n++) for (let w = 2, had = 0; w < 24; w += 0.25) {
-    const { shown, more } = sitting(n, w, 1.28, 6);
-    assert.ok(shown >= had && shown + more <= n && (more === 0 || shown + more === n), JSON.stringify([n, w, shown, more]));
-    had = shown;
+test("whoever is in a room is written on its card: faces, then names where they have room, then how many more", () => {
+  // On a phone's card (8.7 rem of it) two names are said and the others counted; a narrow door has their faces only, and so
+  // has a low card's leaf.
+  assert.deepEqual(saidPeople(1, 8.7), { faces: 1, named: 1, more: 0 });
+  assert.deepEqual(saidPeople(2, 8.7), { faces: 2, named: 2, more: 0 });
+  assert.deepEqual(saidPeople(5, 8.7), { faces: 3, named: 2, more: 3 });
+  assert.deepEqual(saidPeople(5, 20), { faces: 3, named: 4, more: 1 });
+  assert.deepEqual(saidPeople(4, 4.6, false), { faces: 3, named: 0, more: 1 });
+  assert.deepEqual(saidPeople(4, 3.6, false), { faces: 2, named: 0, more: 2 });
+  assert.deepEqual(saidPeople(3, 3.9), { faces: 3, named: 0, more: 0 });
+  assert.deepEqual(saidPeople(5, 3.9), { faces: 3, named: 0, more: 2 });
+  assert.deepEqual(saidPeople(0, 9), { faces: 0, named: 0, more: 0 });
+  // Wider, never fewer of them; nobody is lost.
+  for (const names of [true, false]) for (let n = 1; n < 9; n++) for (let w = 2, had = 0; w < 24; w += 0.25) {
+    const { faces, named, more } = saidPeople(n, w, names);
+    assert.ok(faces + named >= had && (named || faces) + more === n, JSON.stringify([names, n, w, faces, named, more]));
+    had = faces + named;
   }
 });
 
@@ -55,4 +56,14 @@ test("a wave is drawn with as many bars as it has room for, and a quiet one is s
   assert.deepEqual(waveBars("1213", 4).map((v) => Math.round(v * 9)), waveBars("3639", 4).map((v) => Math.round(v * 9)));
   assert.deepEqual(waveBars("", 5), []);
   assert.ok(waveBars("000", 3).every((v) => v === 0));
+});
+
+test("a name on a low card: as large as fits on one line, then two lines, never smaller than can be read at a glance", () => {
+  assert.deepEqual(nameSize(1, 4), { size: 1.04, lines: 1 });
+  assert.deepEqual(nameSize(4, 4), { size: 1, lines: 1 });
+  assert.deepEqual(nameSize(9.6, 4), { size: 0.82, lines: 2 });
+  for (let em = 0.5; em < 14; em += 0.25) for (let room = 2; room < 12; room += 0.5) {
+    const { size, lines } = nameSize(em, room);
+    assert.ok(size >= 0.78 && size <= 1.04 && (lines === 2 || em * size <= room + 1e-9), JSON.stringify([em, room, size, lines]));
+  }
 });

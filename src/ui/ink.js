@@ -569,7 +569,7 @@ class Making {
 // The glass that floats over a drawing in every room: bars, tools, the frames' strip.
 // 애니메이션 방's foot is one glass (#anim-dock) holding the frames and their buttons: it is the glass
 // that opens, not the clear strip and bar inside it.
-const XRAY_PARTS = ".plate, .toolbar:not(.anim-dock > *), .board-top, .board-modes, .board-rail, .ink-tools, .anim-dock, .anim-strip:not(.anim-dock > *)";
+const XRAY_PARTS = ".plate-title, .room-top, .toolbar:not(.anim-dock > *), .board-glass, .ink-tools, .anim-dock, .anim-strip:not(.anim-dock > *)";
 const XRAY_NEAR = 40; // px: how near the pen comes before the glass opens around it
 const XRAY_WIDE = 96; // px: how far round the pen the lines of the colour being painted open the glass
 const XRAY_REACH = 208; // px: how far round the pen lines are looked at for a shape they close

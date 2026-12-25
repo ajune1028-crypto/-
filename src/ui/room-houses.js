@@ -26,7 +26,7 @@ const px = (cs, k) => parseFloat(cs[k]) || 0;
 
 let ruler = null;
 /** How wide a name is on one line, whatever it is cut or wrapped to now. */
-function nameWidth(el, cs) {
+export function nameWidth(el, cs = getComputedStyle(el)) {
   ruler ||= document.createElement("canvas").getContext("2d");
   ruler.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
   const text = el.textContent;
@@ -74,9 +74,9 @@ export function seatRoomHouses(cell, { app = null, live = false } = {}) {
       : Math.floor((spareHeight(cell, row, title, name, ns, rem) + 0.15 * rem) / (size + gap));
     // (Under the name a line has all of the card's width, the star's side too: the star stands beside the name.)
     const whole = width + (look === "tall" || look === "line" ? 0 : px(ts, "paddingRight"));
-    // A low card has no line under the name: rather than the name broken in two for a house, it stands on the shoulder of
-    // the small page, as on a marble's.
-    shoulder = look === "line" && beside < SMALLEST * size;
+    // A low card has no line under the name, and the name all of its own: they stand at the fold beside its page, one place
+    // however many they are.
+    shoulder = look === "line";
     plan = shoulder ? { under: false, cols: 1, sizes: [n], scale: 1 }
       : seatHouses({ n, size, gap, beside, width: whole, rows: look === "tall" ? Math.max(1, rows) : rows, smallest: SMALLEST, before: box.plan });
     size *= plan.scale;

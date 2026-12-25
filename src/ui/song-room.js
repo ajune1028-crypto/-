@@ -431,7 +431,17 @@ export function mountSongRoom(body, app, session, frame) {
     finder.look();
   }
 
+  /** The others see on the title that I am listening (nothing starts on their side: only my face says it). */
+  let toldPlaying = false;
+  function tellPlaying() {
+    const now = !rec && !!(player?.playing || alone?.player.playing);
+    if (now === toldPlaying) return;
+    toldPlaying = now;
+    session.setPresencePart("play", now ? 1 : null);
+  }
+
   function drawButtons() {
+    tellPlaying();
     const playing = !!player?.playing && !rec;
     setIcon(playButton, playing ? "pause" : "play");
     playButton.setAttribute("aria-label", playing ? "멈춤" : "재생");
@@ -1157,8 +1167,8 @@ export function mountSongRoom(body, app, session, frame) {
     record(clip.atoms);
     if (alive) {
       selectedRow = place;
-      select(clip.id);
-      // A take or a file lands where it may be off the screen (a row below, later in time): shown.
+      // Not chosen by itself: the bar keeps ● and ▶, for the next take or to hear it. A take or a file lands
+      // where it may be off the screen (a row below, later in time): shown.
       timeline.revealClip(clip.id);
     }
     keepTake(app, { name, result, blob, where: takeWhere(app, session.roomId) });
@@ -1954,7 +1964,7 @@ export function mountSongRoom(body, app, session, frame) {
         setSetting(app.store, "syncMs", Number(sync.value));
         syncText.textContent = syncLabel(Number(sync.value));
       });
-      box.replaceChildren(h("p", { class: "section-title", text: "노래" }),
+      box.replaceChildren(
         h("div", { class: "form" },
           pianoChoice(app, () => { for (const p of [player, alone?.player]) if (p) { p.setMode(songMode()); p.pianoFallback = !!settings().piano; } readAhead(); paint(); draw(); }),
           s.piano && h("div", { class: "row" }, h("span", { class: "label", text: "피아노 음색" }),
@@ -2094,5 +2104,8 @@ export function mountSongRoom(body, app, session, frame) {
       body.classList.remove("song-body");
     },
     settings: settingsSection,
+    settingsName: "노래",
+    settingsHint: "피아노로도 듣기 · 싱크 보정 · 소리 넣기",
+    settingsIcon: "note",
   };
 }

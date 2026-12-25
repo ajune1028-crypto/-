@@ -12,7 +12,8 @@ import { sealedTransport, isLockedRoom, keyOpens } from "../sync/sealed.js";
 import { kindInfo, sideOf } from "./kinds.js";
 import { openReference } from "./reference.js";
 import { watchContrast } from "./contrast.js";
-import { textPreview, songPreview, boardPreview, drawPreview } from "../core/preview.js";
+import { textPreview, songPreview, boardPreview, drawPreview, lastDone } from "../core/preview.js";
+import { BOARD_INK_UNIT } from "../core/ink.js";
 import { writingFacts, songFacts, boardFacts, drawFacts, animFacts } from "../core/room-facts.js";
 import { inkDocOf, PAPERS } from "../core/draw.js";
 import { drawingPicture, filmPicture, boardInkPicture, boardInkBox, smallPhotos, keepPicture, pictureOf } from "./preview-pic.js";
@@ -29,12 +30,11 @@ import { hintOnce } from "./gestures.js";
 import { alikeColors, beginColor } from "../core/paint.js";
 import { memberOps } from "../core/room.js";
 
-/** Theme, and optionally the two colour switches. Shared by home and room settings. */
 /**
  * The look and feel rows. `aboveSize` is a row of the caller's own put right above 글자 크기 (home's 방 보기,
  * the owner, 10 December: "방 보기모드그거 바꾸는거를 글자크기 위에다가").
  */
-export function displaySettings(app, { withColors, part = "all", aboveSize = null }) {
+export function displaySettings(app, { part = "all", aboveSize = null } = {}) {
   const settings = getSettings(app.store);
   const change = (key, value) => {
     setSetting(app.store, key, value);
@@ -78,9 +78,7 @@ export function displaySettings(app, { withColors, part = "all", aboveSize = nul
       segmented(TEXT_SIZES.map(([v, name]) => [String(v), name, "text-" + String(v).replace(".", "-")]), String(settings.textScale || 1), (v) => change("textScale", Number(v)), "textSize")),
     part === "all" && toggle("set-reference", "비서 (나만 보는 메모·녹음, 내 방들 잇기)", settings.reference, (on) => change("reference", on)),
     feel && toggle("set-sounds", "효과음 (색이 섞일 때 띠리링)", settings.soundEffects !== false, (on) => change("soundEffects", on)),
-    feel && toggle("set-haptics", "진동 (들 때·놓을 때 짧게)", settings.haptics !== false, (on) => change("haptics", on)),
-    withColors && toggle("set-colors", "사람마다 다른 색으로 보기", settings.colors, (on) => change("colors", on)),
-    withColors && toggle("set-mixing", "색 섞기", settings.mixing, (on) => change("mixing", on)));
+    feel && toggle("set-haptics", "진동 (들 때·놓을 때 짧게)", settings.haptics !== false, (on) => change("haptics", on)));
 }
 
 /** How this view is connected, and what happened on the way. Shown on home and in a room. */
@@ -326,7 +324,7 @@ export function showRoom(app, roomId, invite = null) {
     // 문패: who and where, and the room's own small tools under it (ui/room-plate.js).
     const settings = roomSettings({
       app, roomId, copy, isLocal, session: () => session, screen: () => screen, here: () => plate.here(),
-      display: () => displaySettings(app, { withColors: true }), diag: () => diagnostics(app, session), wearProfile,
+      display: () => displaySettings(app), diag: () => diagnostics(app, session), wearProfile,
     });
     offs.push(() => settings.close());
     const plate = roomPlate({
@@ -506,7 +504,11 @@ export function showRoom(app, roomId, invite = null) {
       }
       if (kind === "creative-song") return session.isLoaded("song") ? songPreview(session.doc("song"), { toneOf }) : undefined;
       // A board's map takes in what is drawn on it too (its picture lies under the cards on home).
-      if (kind === "creative-board") return session.isLoaded("board") ? boardPreview(session.doc("board"), session.isLoaded("k:board") ? boardInkBox(session.doc("k:board").strokes()) : null, { toneOf }) : undefined;
+      if (kind === "creative-board") {
+        if (!session.isLoaded("board")) return undefined;
+        const strokes = session.isLoaded("k:board") ? session.doc("k:board").strokes() : [];
+        return boardPreview(session.doc("board"), boardInkBox(strokes), { toneOf, last: lastDone(session.doc("board").items(), strokes, BOARD_INK_UNIT) });
+      }
       // 그림 방: its layers as they show; 애니메이션 방: its first page over its background (the owner,
       // 21 November: "그림 모드나 애니 모드도 미리보기도 나오게").
       if (kind === "creative-draw") {

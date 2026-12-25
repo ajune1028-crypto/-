@@ -21,6 +21,7 @@ const MAX_CHARS = 90000; // one picture, at most (a smaller film is made when it
 const BUDGET = 900000; // all of them together
 const MAX_KEPT = 30;
 const INDEX = "pv-index";
+const NEAR_RULE = 2; // how core/preview.js nearBoard chooses (a new rule looks at the kept pictures again)
 const keyOf = (roomId) => "pv:" + roomId;
 
 function canvasOf(w, hgt) {
@@ -118,7 +119,7 @@ export function boardInkPicture(strokes, map, preview) {
   const g = c.getContext("2d");
   if (!g) return null;
   paintLayers(g, [{ strokes }], W, H, placing({ x0: x0 * BOARD_INK_UNIT, y0: y0 * BOARD_INK_UNIT, scale: scale / BOARD_INK_UNIT, ox, oy }, W), fixedInk);
-  return { img: encode(c), n: 1, ink: true, near: nearBoard(preview, inkFields(c)) };
+  return { img: encode(c), n: 1, ink: true, near: nearBoard(preview, inkFields(c)), nv: NEAR_RULE };
 }
 
 /** How much is drawn in each field of NEAR_GRID over a board's picture (0…1), row by row; null where it cannot be read. */
@@ -133,10 +134,10 @@ function inkFields(picture) {
   return Array.from({ length: cols * rows }, (_, i) => Math.min(1, (px[i * 4 + 3] / 255) * 2.5));
 }
 
-/** Where a small page looks at this board: kept with its picture. Pictures kept before that was known are looked at once. */
+/** Where a small page looks at this board: kept with its picture. Pictures kept before that was known, or by an older rule, are looked at once. */
 export async function findNear(store, roomId, preview) {
   const pic = pictureOf(store, roomId);
-  if (!pic?.ink || !pic.img || pic.near || preview?.t !== "board" || !preview.map) return false;
+  if (!pic?.ink || !pic.img || (pic.near && pic.nv === NEAR_RULE) || preview?.t !== "board" || !preview.map) return false;
   const im = new Image();
   im.src = pic.img;
   try {
@@ -147,7 +148,8 @@ export async function findNear(store, roomId, preview) {
   const near = nearBoard(preview, inkFields(im));
   const now = store.get(keyOf(roomId), null);
   if (now?.img !== pic.img) return false;
-  return store.trySet ? store.trySet(keyOf(roomId), { ...now, near }) : (store.set(keyOf(roomId), { ...now, near }), true);
+  const next = { ...now, near, nv: NEAR_RULE };
+  return store.trySet ? store.trySet(keyOf(roomId), next) : (store.set(keyOf(roomId), next), true);
 }
 
 /** A board's photos small, from the pictures standing on it (null where one has not come yet: home draws a plain card). */

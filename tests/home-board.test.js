@@ -128,6 +128,8 @@ test("its look comes from its size: one cell an icon with its name below, one co
   assert.equal(tileLook({ w: 1, h: 2 }), "tall");
   assert.equal(tileLook({ w: 1, h: 4 }), "tall");
   assert.equal(tileLook({ w: 3, h: 1 }), "line");
+  assert.equal(tileLook({ w: 2, h: 1.6 }), "line");
+  assert.equal(tileLook({ w: 2, h: 1.75 }), "card");
   assert.equal(tileLook({ w: 2, h: 2 }), "card");
 });
 

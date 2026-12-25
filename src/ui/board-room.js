@@ -165,7 +165,7 @@ export function mountBoardRoom(body, app, session, frame) {
   // The modes and the small tools of each are two pieces of glass (ui/board-pieces.js): at home the modes are the room's own line
   // under the title and the tools the bar at the foot; drawn off by their tab they stand where one likes. Which modes show, in
   // what order, how large, words or signs: 모드 꾸미기. All of it per device.
-  const MODE_LIST = [["all", "전체", "mode-all", "board"], ["move", "이동", "mode-move", "fit"], ["write", "글쓰기", "mode-write", "textSize"], ["link", "잇기", "mode-link", "lines"], ["song", "노래", "mode-song", "note"], ["lasso", "올가미", "mode-lasso", "lasso"]];
+  const MODE_LIST = [["all", "전체", "mode-all", "every"], ["move", "이동", "mode-move", "hand"], ["write", "글쓰기", "mode-write", "lines"], ["link", "잇기", "mode-link", "tie"], ["song", "노래", "mode-song", "note"], ["lasso", "올가미", "mode-lasso", "lasso"]];
   const barLook = () => {
     const s = settings();
     const order = Array.isArray(s.boardModesOrder) ? s.boardModesOrder.filter((k) => MODE_LIST.some(([m]) => m === k)) : [];
@@ -211,7 +211,7 @@ export function mountBoardRoom(body, app, session, frame) {
     id: "board-tools", cls: "board-tools", steps: [undoButton, redoButton], tools: [playButton, penButton],
     add: {
       items: (tool) => [
-        tool("add-note", "textSize", "글", () => addNote()),
+        tool("add-note", "lines", "글", () => addNote()),
         tool("add-photo", "photo", "사진", null, { forFile: "board-photo-file" }),
         tool("board-add-sound", "wave", "소리", () => openAddSound()),
         tool("my-songs", "library", "내 노래", () => openSongDrawer()),
@@ -462,6 +462,12 @@ export function mountBoardRoom(body, app, session, frame) {
     const all = (player?.playing && !solo) || (starting && !starting.solo) ? "pause" : "play";
     setIcon(playButton, all);
     tell();
+    // The others see on the title that I am listening (nothing starts on their side: only my face says it).
+    const listening = !!player?.playing;
+    if (listening !== toldPlaying) {
+      toldPlaying = listening;
+      session.setPresencePart("play", listening ? 1 : null);
+    }
     // The chosen card is the one likely to be heard next: its recording is read now.
     if (selected !== readied) {
       readied = selected;
@@ -1061,19 +1067,19 @@ export function mountBoardRoom(body, app, session, frame) {
         can && railButton("write-size", null, "글 크기", () => setWriteStyle({ size: (writeStyle().size % 3) + 1 }), { text: ["작게", "보통", "크게"][writeStyle().size - 1] }),
       ],
       link: [
-        railButton("order-list", "lines", "순서", () => openOrderList()),
+        railButton("order-list", "ordered", "순서", () => openOrderList()),
         railButton("order-slots", "slots", "순서 칸", () => openSlots()),
         lineColorsButton(LINE_STYLES[s.lineColors] ? s.lineColors : "rainbow"),
         can && railButton("unlink-all", "eraser", "줄 지우기", () => unlinkAll()),
       ],
       song: [
-        railButton("order-list", "lines", "순서", () => openOrderList()),
+        railButton("order-list", "ordered", "순서", () => openOrderList()),
         railButton("stretch-in", "stretch", "늘이기", () => stretchChosen(1.4)),
         railButton("stretch-out", "squeeze", "줄이기", () => stretchChosen(1 / 1.4)),
         railButton("board-speed", null, "빠르기", () => nextSpeed(), { text: (s.songSpeed || 1) + "×" }),
         !!s.piano && railButton("board-sound-mode", { original: "wave", both: "mixed" }[songMode()] || "note", { original: "원본", both: "둘 다" }[songMode()] || "피아노", () => toggleSoundMode()),
         // With a loop in hand: only its part (pressed), or the whole board.
-        !!focusLoop && railButton("song-focus", "fit", "올가미만", () => { focusOff = !focusOff; draw(); }, { pressed: !focusOff }),
+        !!focusLoop && railButton("song-focus", "lasso", "올가미만", () => { focusOff = !focusOff; draw(); }, { pressed: !focusOff }),
       ],
       lasso: loopTools(),
     }[mode];
@@ -2891,6 +2897,7 @@ export function mountBoardRoom(body, app, session, frame) {
 
   /** What sounds, told inside its card (playing.js); a card about to sound says its recording is being read. */
   let told = null;
+  let toldPlaying = false;
   function tell() {
     const id = starting?.id ?? playing;
     const el = (x) => x && content.querySelector(`.card[data-id="${x}"]`);
