@@ -31,7 +31,7 @@ import { starred, toggleStar, houses, putInHouse, housesOf, putAt, takeOutOfHous
 import { openHomePanel, lastPanelEdge, rememberPanelEdge } from "./home-panel.js";
 import { houseShape, housePlan } from "./house.js";
 import { roomHouses, seatRoomHouses, welcomeHouse } from "./room-houses.js";
-import { roomWindow, roomPage, roomLine, roomFaces, fitPages } from "./room-window.js";
+import { roomWindow, roomPage, roomLine, roomFaces, roomFoot, fitPages } from "./room-window.js";
 import { facesOf } from "../faces.js";
 import { faceOf } from "./face.js";
 import { storyView } from "./room-story.js";
@@ -267,8 +267,8 @@ export function showHome(app) {
     if (!thumb || !room) return;
     const cell = thumb.closest(".room-cell");
     thumb.replaceWith(pageOf(room));
-    seatRoomHouses(cell, { app });
     fitPages([cell]);
+    seatRoomHouses(cell, { app });
   }
   /** Boards whose picture was kept before small pages looked at them from near: where to look is found once, one at a time. */
   async function seeNear() {
@@ -363,10 +363,10 @@ export function showHome(app) {
       app.go("r-" + room.id);
     } },
       packed ? roomLine(room, { when, made: whenShort(room.made), madeShort: dateShort(room.made), inside, starred: isStarred }) : [
-        // The name at the very top (the owner: "방이름은 맨위에"), beside it the houses it is in, small (ui/room-houses.js);
-        // under it the room's page: its day, what it holds, and on its corner who is in it (ui/room-window.js).
-        h("span", { class: "room-title" }, h("span", { class: "room-name" }, room.name), roomHouses(inside)),
-        pageOf(room), roomFaces(room, facesOf(app.store))]);
+        // The name at the very top (the owner: "방이름은 맨위에"); under it the room's page: its day and what it holds; on the
+        // last line where it belongs at the left, whoever is in it at the right (ui/room-window.js, ui/room-houses.js).
+        h("span", { class: "room-title" }, h("span", { class: "room-name" }, room.name)),
+        pageOf(room), roomFoot(roomHouses(inside), roomFaces(room, facesOf(app.store)))]);
     // 별표 (the owner: "별표 표시한 방은 맨 위에"): starred rooms lead their half.
     const star = h("button", { class: "room-star", type: "button", data: { star: room.id }, "aria-pressed": String(isStarred), "aria-label": isStarred ? "별표 빼기" : "별표 (맨 위에 두기)",
       onclick: (e) => {
@@ -756,13 +756,13 @@ export function showHome(app) {
       cell.dataset.look = look;
     }
     // Its houses take the room it has now, or come together where there is none (only once it stands on home).
-    seatRoomHouses(cell, { app, live: true });
     fitPages([cell]);
+    seatRoomHouses(cell, { app, live: true });
   }
   /** Every room's small houses where there is room for them now (home was drawn, or its halves changed width). */
   const seatHousesOfAll = (live = false) => {
-    for (const box of root.querySelectorAll(".room-houses")) seatRoomHouses(box.closest(".room-cell"), { app, live });
     fitPages(root.querySelectorAll(".half .room-cell"));
+    for (const box of root.querySelectorAll(".room-foot > .room-houses")) seatRoomHouses(box.closest(".room-cell"), { app, live });
   };
 
   /**

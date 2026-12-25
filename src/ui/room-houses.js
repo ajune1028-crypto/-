@@ -1,7 +1,8 @@
-// The small houses beside a room's name: every house the room is in, in the order it was put into them (core/house-row.js
-// says where each stands). In a row while there is room, on a line under the name when there is room there, and when
-// there is none, sharing: two come together and - pop - are one house of two colours, the first put on the left; with
-// room again they spring apart (the owner, 25 December: "공간 없다? 그러면 이제 애니메이션 되면서 그 뿅, 퍽, 퐁, 픽직 하면서 반반").
+// The small houses on a room's card, at the left end of its last line (the owner chose it so from four ways, 26 December):
+// every house the room is in, in the order it was put into them (core/house-row.js says where each stands). In a row while
+// there is room beside whoever is in it, and when there is none, sharing: two come together and - pop - are one house of two
+// colours, the first put on the left; with room again they spring apart (the owner, 25 December: "공간 없다? 그러면 이제
+// 애니메이션 되면서 그 뿅, 퍽, 퐁, 픽직 하면서 반반").
 //
 // Every house keeps its own element all the while: sharing a place, each shows only its own part of the same shape, so
 // the parts always make one whole house, and what a finger does to the room's size is seen on them at once.
@@ -19,29 +20,21 @@ export function roomHouses(list) {
     list.map((house) => h("span", { class: "room-house", data: { house: house.id } }, houseShape(house))));
 }
 
-/** How small they may get before they share a place (of their own size). */
+/** A house, in rem, and how small it may get (of that) before they share a place. */
+export const HOUSE = 1.18;
 const SMALLEST = 0.76;
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const px = (cs, k) => parseFloat(cs[k]) || 0;
 
 let ruler = null;
-/** How wide a name is on one line, whatever it is cut or wrapped to now. */
-export function nameWidth(el, cs = getComputedStyle(el)) {
+/** How wide words are on one line, in px, in the letters `cs` says. */
+export function textWidth(text, cs) {
   ruler ||= document.createElement("canvas").getContext("2d");
   ruler.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-  const text = el.textContent;
   return ruler.measureText(text).width + [...text].length * px(cs, "letterSpacing");
 }
-
-/** How much height a card on a board can give to lines under the name (its look keeps a little of itself). */
-function spareHeight(cell, row, title, name, cs, rem) {
-  const rs = getComputedStyle(row);
-  const meta = row.querySelector(".room-meta");
-  const metaH = meta && getComputedStyle(meta).display !== "none" ? meta.offsetHeight + px(rs, "rowGap") : 0;
-  const line = px(cs, "lineHeight") || px(cs, "fontSize") * 1.3;
-  const lines = Math.max(1, Math.round(name.offsetHeight / line));
-  return cell.clientHeight - px(rs, "paddingTop") - px(rs, "paddingBottom") - lines * line - metaH - px(rs, "rowGap") - 2.3 * rem;
-}
+/** How wide a name is on one line, whatever it is cut or wrapped to now. */
+export const nameWidth = (el, cs = getComputedStyle(el)) => textWidth(el.textContent, cs);
 
 /**
  * Stands a room's small houses where there is room for them now. live: its size is being changed under a finger (or
@@ -49,56 +42,39 @@ function spareHeight(cell, row, title, name, cs, rem) {
  */
 export function seatRoomHouses(cell, { app = null, live = false } = {}) {
   const box = cell.querySelector(".room-houses");
-  const title = box?.closest(".room-title");
-  if (!title || !cell.isConnected) return;
+  const foot = box?.closest(".room-foot");
+  if (!foot || !cell.isConnected) return;
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const row = cell.querySelector(".room-row");
-  const name = title.querySelector(".room-name");
   const look = cell.dataset.look || "free";
   const chips = [...box.children].filter((c) => !c.hidden);
   const n = chips.length;
-  let size = 1.18 * rem;
+  let size = HOUSE * rem;
   let gap = 0.2 * rem;
   let plan;
-  let shoulder = false;
   if (look === "icon") {
     // On the smallest room there is one place, however many they are: the middle of its page, or its mark's shoulder. Never
     // larger than anywhere else (the owner, 25 December: "집 크기를 키우면 안 되고 그냥 일관성 있게").
     plan = { under: false, cols: 1, sizes: [n], scale: 1 };
   } else {
-    const ts = getComputedStyle(title);
-    const ns = getComputedStyle(name);
-    const width = title.clientWidth - px(ts, "paddingLeft") - px(ts, "paddingRight");
-    const beside = look === "tall" ? 0 : width - nameWidth(name, ns) - px(ts, "columnGap");
-    const rows = look === "free" ? 2 : look === "line" ? 0
-      : Math.floor((spareHeight(cell, row, title, name, ns, rem) + 0.15 * rem) / (size + gap));
-    // (Under the name a line has all of the card's width, the star's side too: the star stands beside the name.)
-    const whole = width + (look === "tall" || look === "line" ? 0 : px(ts, "paddingRight"));
-    // A low card has no line under the name, and the name all of its own: they stand at the fold beside its page, one place
-    // however many they are.
-    shoulder = look === "line";
-    plan = shoulder ? { under: false, cols: 1, sizes: [n], scale: 1 }
-      : seatHouses({ n, size, gap, beside, width: whole, rows: look === "tall" ? Math.max(1, rows) : rows, smallest: SMALLEST, before: box.plan });
+    const fs = getComputedStyle(foot);
+    const people = foot.querySelector(".room-people");
+    const beside = foot.clientWidth - px(fs, "paddingLeft") - px(fs, "paddingRight") - (people ? people.offsetWidth + px(fs, "columnGap") : 0);
+    plan = seatHouses({ n, size, gap, beside, width: 0, rows: 0, smallest: SMALLEST, before: box.plan });
     size *= plan.scale;
     gap *= plan.scale;
   }
-  const key = [look === "icon", look === "tall", shoulder, plan.under, plan.cols, plan.sizes.join("."), size.toFixed(1)].join();
+  const key = [look === "icon", plan.cols, plan.sizes.join("."), size.toFixed(1)].join();
   if (box.dataset.key === key) return;
   const from = live && box.plan && !still() ? chips.map((c) => ({ x: c.offsetLeft + box.offsetLeft, y: c.offsetTop + box.offsetTop, size: c.offsetWidth, part: c.part0, many: c.many })) : null;
   box.dataset.key = key;
   box.plan = plan;
-  title.dataset.seat = shoulder ? "shoulder" : plan.under || look === "tall" ? "under" : "beside";
   const step = size + gap;
   const lines = Math.ceil(plan.sizes.length / plan.cols);
   Object.assign(box.style, { width: plan.cols * step - gap + "px", height: lines * step - gap + "px" });
   box.style.setProperty("--hs", size + "px");
   let i = 0;
-  const last = plan.sizes.length % plan.cols;
   plan.sizes.forEach((many, place) => {
-    const line = Math.floor(place / plan.cols);
-    // (Under a name in the middle, a last line that is not full stands in the middle too.)
-    const inset = look === "tall" && last && line === lines - 1 ? ((plan.cols - last) * step) / 2 : 0;
-    const at = { left: (place % plan.cols) * step + inset + "px", top: line * step + "px" };
+    const at = { left: (place % plan.cols) * step + "px", top: Math.floor(place / plan.cols) * step + "px" };
     for (const part of shares(many)) {
       const chip = chips[i++];
       Object.assign(chip.style, at, { clipPath: cut(part, many) });
@@ -112,7 +88,7 @@ export function seatRoomHouses(cell, { app = null, live = false } = {}) {
 }
 
 /**
- * A house the room was just put into comes up beside its name: the others stand as they did, it pops up next to the last
+ * A house the room was just put into comes up beside the ones it had: the others stand as they did, it pops up next to the last
  * of them, and where there is no room for one more they come together at once.
  */
 export function welcomeHouse(cell, id, app) {
@@ -120,7 +96,7 @@ export function welcomeHouse(cell, id, app) {
   const chip = box?.querySelector(`[data-house="${CSS.escape(id)}"]`);
   if (!chip || still()) return;
   // (On 목록 they stand in the line's own place for them, and none ever shares.)
-  const alone = box.children.length === 1 || !box.closest(".room-title");
+  const alone = box.children.length === 1 || !box.closest(".room-foot");
   if (!alone) {
     chip.hidden = true;
     delete box.dataset.key;

@@ -1,24 +1,41 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { saidPeople, nameSize, pictureSpot, emWidth, waveBars } from "../src/core/page-fit.js";
+import { saidPeople, facesWide, daySize, nameSize, pictureSpot, emWidth, waveBars } from "../src/core/page-fit.js";
 
 test("whoever is in a room is written on its card: faces, then names where they have room, then how many more", () => {
-  // On a phone's card (8.7 rem of it) two names are said and the others counted; a narrow door has their faces only, and so
-  // has a low card's leaf.
-  assert.deepEqual(saidPeople(1, 8.7), { faces: 1, named: 1, more: 0 });
-  assert.deepEqual(saidPeople(2, 8.7), { faces: 2, named: 2, more: 0 });
-  assert.deepEqual(saidPeople(5, 8.7), { faces: 3, named: 2, more: 3 });
-  assert.deepEqual(saidPeople(5, 20), { faces: 3, named: 4, more: 1 });
-  assert.deepEqual(saidPeople(4, 4.6, false), { faces: 3, named: 0, more: 1 });
-  assert.deepEqual(saidPeople(4, 3.6, false), { faces: 2, named: 0, more: 2 });
-  assert.deepEqual(saidPeople(3, 3.9), { faces: 3, named: 0, more: 0 });
-  assert.deepEqual(saidPeople(5, 3.9), { faces: 3, named: 0, more: 2 });
+  const names = [1.3, 3.1, 4.9, 6.7]; // "가람", "가람 · 나래", …
+  // On a phone's card (8.7 rem of it) two names are said and the others counted; a low card's last line has faces only.
+  assert.deepEqual(saidPeople(1, 8.7, names), { faces: 1, named: 1, more: 0 });
+  assert.deepEqual(saidPeople(2, 8.7, names), { faces: 2, named: 2, more: 0 });
+  assert.deepEqual(saidPeople(5, 8.7, names), { faces: 3, named: 2, more: 3 });
+  assert.deepEqual(saidPeople(5, 20, names), { faces: 3, named: 4, more: 1 });
+  assert.deepEqual(saidPeople(3, 3.9, names), { faces: 3, named: 0, more: 0 });
+  assert.deepEqual(saidPeople(5, 3.9, names), { faces: 3, named: 0, more: 2 });
+  // With a house beside them: two faces and how many more, never a face under the house.
+  assert.deepEqual(saidPeople(5, 3, names), { faces: 2, named: 0, more: 3 });
+  assert.deepEqual(saidPeople(3, 2.7, names), { faces: 3, named: 0, more: 0 });
+  assert.deepEqual(saidPeople(4, 1.2), { faces: 1, named: 0, more: 3 });
+  // Long names: as many as are whole.
+  assert.deepEqual(saidPeople(2, 8.7, [4.2, 9.5]), { faces: 2, named: 0, more: 0 });
   assert.deepEqual(saidPeople(0, 9), { faces: 0, named: 0, more: 0 });
-  // Wider, never fewer of them; nobody is lost.
-  for (const names of [true, false]) for (let n = 1; n < 9; n++) for (let w = 2, had = 0; w < 24; w += 0.25) {
-    const { faces, named, more } = saidPeople(n, w, names);
-    assert.ok(faces + named >= had && (named || faces) + more === n, JSON.stringify([names, n, w, faces, named, more]));
+  // Wider, never fewer of them; nobody is lost; what is said fits.
+  for (const said of [names, []]) for (let n = 1; n < 9; n++) for (let w = 2.1, had = 0; w < 24; w += 0.25) {
+    const { faces, named, more } = saidPeople(n, w, said);
+    assert.ok(faces + named >= had && (named || faces) + more === n, JSON.stringify([n, w, faces, named, more]));
+    assert.ok(facesWide(faces) + (named ? 0.36 + said[named - 1] : 0) + (more && faces > 1 ? 1 : 0) <= w + 1e-9, JSON.stringify([n, w, faces, named, more]));
     had = faces + named;
+  }
+});
+
+test("a day on a line of its own is whole: its weekday beside it while there is room, never cut", () => {
+  // "12월 21일" (4.6 ems) and "월" (0.95) on a low card's 4.4 rem: both, filling the line.
+  const low = daySize(4.6, 0.95, 4.4);
+  assert.ok(low.tail && low.size > 0.7 && low.size < 0.78, JSON.stringify(low));
+  assert.deepEqual(daySize(1.9, 0, 4.4), { size: 0.78, tail: false });
+  assert.equal(daySize(4.6, 0.95, 3.3).tail, false);
+  for (let day = 1; day < 8; day += 0.3) for (const tail of [0, 0.95, 2.4]) for (let room = 2; room < 9; room += 0.2) {
+    const d = daySize(day, tail, room);
+    assert.ok(day * d.size + (d.tail ? tail * d.size + 0.26 : 0) <= room + 1e-9 && d.size <= 0.78, JSON.stringify([day, tail, room, d]));
   }
 });
 
@@ -61,9 +78,9 @@ test("a wave is drawn with as many bars as it has room for, and a quiet one is s
 test("a name on a low card: as large as fits on one line, then two lines, never smaller than can be read at a glance", () => {
   assert.deepEqual(nameSize(1, 4), { size: 1.04, lines: 1 });
   assert.deepEqual(nameSize(4, 4), { size: 1, lines: 1 });
-  assert.deepEqual(nameSize(9.6, 4), { size: 0.82, lines: 2 });
+  assert.deepEqual(nameSize(9.6, 4), { size: 0.8, lines: 2 });
   for (let em = 0.5; em < 14; em += 0.25) for (let room = 2; room < 12; room += 0.5) {
     const { size, lines } = nameSize(em, room);
-    assert.ok(size >= 0.78 && size <= 1.04 && (lines === 2 || em * size <= room + 1e-9), JSON.stringify([em, room, size, lines]));
+    assert.ok(size >= 0.74 && size <= 1.04 && (lines === 2 || em * size <= room + 1e-9), JSON.stringify([em, room, size, lines]));
   }
 });

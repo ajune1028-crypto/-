@@ -18,11 +18,11 @@ import { inkColor } from "./ink.js";
 import { validPreview, nearBoard, nearCards } from "../core/preview.js";
 import { saidName } from "../core/face.js";
 import { factsText } from "../core/room-facts.js";
-import { saidPeople, nameSize, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
+import { saidPeople, daySize, nameSize, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
 import { WORK_KINDS } from "../core/room.js";
 import { lookOf, beadOf, cutPath, pieceSize, SHAPE_PATHS, SHAPE_ROOM, PAGE_W, PAGE_H } from "../core/home-look.js";
 import { houseShape } from "./house.js";
-import { nameWidth } from "./room-houses.js";
+import { nameWidth, textWidth, HOUSE } from "./room-houses.js";
 import { faceOf } from "./face.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -290,37 +290,63 @@ export function fitPages(cells) {
       const wide = w.getBoundingClientRect().width;
       if (wide) todo.push(() => setBars(w, Math.max(3, Math.min(w.dataset.wave.length * 2, Math.round(wide / BAR)))));
     }
-    // The name first of all: on a low card as large as its leaf lets it be on one line, else on two; on the others small
+    // The name first of all: on a low card as large as there is room for on one line, else on two; on the others small
     // enough to be whole on its line (not cut short for want of a little).
     const name = cell.querySelector(".room-title > .room-name");
     const look = cell.dataset.look;
-    let line = cell.clientWidth / rem - 1.1; // how wide the card's words are, in rem
+    const ems = (el) => nameWidth(el) / parseFloat(getComputedStyle(el).fontSize);
     if (name && (!look || look === "card")) {
-      const title = name.parentElement;
-      const ts = getComputedStyle(title);
-      const beside = title.dataset.seat === "beside" ? (title.querySelector(".room-houses")?.offsetWidth || 0) + parseFloat(ts.columnGap || 0) : 0;
-      const room = title.clientWidth - parseFloat(ts.paddingLeft) - parseFloat(ts.paddingRight) - beside;
-      const fit = Math.max(0.74, room / rem / (nameWidth(name) / parseFloat(getComputedStyle(name).fontSize)) - 0.005);
+      const ts = getComputedStyle(name.parentElement);
+      const room = name.parentElement.clientWidth - parseFloat(ts.paddingLeft) - parseFloat(ts.paddingRight);
+      const fit = Math.max(0.74, room / rem / ems(name) - 0.005);
       todo.push(() => name.style.setProperty("--fit", fit.toFixed(3) + "rem"));
     }
-    if (name && look === "line") {
+    const low = look === "line" && !!name;
+    let line = 0; // on a low card: how long the lines beside its page are, in rem
+    if (low) {
       const row = cell.querySelector(".room-row");
       const rs = getComputedStyle(row);
-      line = (row.clientWidth - parseFloat(rs.paddingRight) - parseFloat(rs.columnGap || 0) - cell.querySelector(".page-in").offsetWidth) / rem;
-      const { size, lines } = nameSize(nameWidth(name) / parseFloat(getComputedStyle(name).fontSize) + 0.03, line);
+      line = (row.clientWidth - parseFloat(rs.paddingLeft) - parseFloat(rs.paddingRight) - parseFloat(rs.columnGap || 0) - cell.querySelector(".page-in").offsetWidth) / rem;
+      const { size, lines } = nameSize(ems(name) + 0.03, line);
       todo.push(() => { name.style.setProperty("--name", size.toFixed(3) + "rem"); cell.classList.toggle("two", lines > 1); });
     }
-    // Whoever is in it, under its page: as many faces and names as the line has room for.
+    // Whoever is in it, at the right end of its last line: as many faces and names as fit beside its houses, which keep a
+    // place of their own at the left.
     const people = cell.querySelector(".room-people");
-    if (people) todo.push(() => seat(people, line, look !== "tall"));
+    const foot = people?.closest(".room-foot");
+    if (foot && look !== "icon") {
+      const fs = getComputedStyle(foot);
+      const all = low ? line : (foot.clientWidth - parseFloat(fs.paddingLeft) - parseFloat(fs.paddingRight)) / rem;
+      const room = all - (foot.querySelector(".room-houses") ? HOUSE + parseFloat(fs.columnGap || 0) / rem : 0);
+      const label = people.querySelector(".room-names");
+      const cs = getComputedStyle(label);
+      const said = look === "tall" ? [] : people.names.slice(0, 4).map((_, i, names) => (textWidth(names.slice(0, i + 1).join(" · "), cs) / rem) * 1.02);
+      todo.push(() => seat(people, room, said));
+    }
     const head = cell.querySelector(".page-head");
     const day = head?.querySelector(".room-when");
-    if (!day?.offsetParent) continue;
+    if (!day || look === "icon") continue;
+    const word = day.querySelector("b");
+    if (low) {
+      // Its day has a line of its own between the name and the last one, and fills it.
+      const tail = day.querySelector("b + span:not(.room-clock)");
+      // (As it stands: its figures are all of one width, which a measure of the letters alone does not know.)
+      const wide = word.dataset.long && word.textContent !== word.dataset.long ? ems(word) * 2 : (word.offsetWidth + 0.5) / parseFloat(getComputedStyle(word).fontSize);
+      const { size, tail: both } = daySize(wide, tail ? ems(tail) : 0, line);
+      const short = wide * size + (both ? ems(tail) * size + 0.26 : 0) < line - 0.8;
+      todo.push(() => {
+        head.style.setProperty("--day", size.toFixed(3) + "rem");
+        tail?.classList.toggle("away", !both);
+        head.classList.toggle("ruled", short);
+        if (word.dataset.long && word.textContent !== word.dataset.long) word.textContent = word.dataset.long;
+      });
+      continue;
+    }
+    if (!day.offsetParent) continue;
     const cs = getComputedStyle(head);
     const inner = head.clientWidth - parseFloat(cs.paddingRight) - parseFloat(cs.paddingLeft);
     const mark = day.previousElementSibling;
     const before = mark.offsetParent && getComputedStyle(mark).position !== "absolute" ? mark.offsetWidth + parseFloat(getComputedStyle(day.parentElement).columnGap || 0) : 0;
-    const word = day.querySelector("b");
     // The day in full; where there is no room even for it, in figures.
     const said = word.dataset.long && word.textContent !== word.dataset.long ? Number(word.dataset.wide) : word.offsetWidth;
     const brief = !!word.dataset.long && before + said > inner + 0.5;
@@ -338,12 +364,19 @@ function madeBy(last) {
   return h("span", { class: "room-by" }, h("b", { style: { "--c": personColor({ color: last.c, hex: last.h }, currentTheme()) }, text: last.n }), WORK_KINDS.includes(last.k) ? " " + (last.k === "애니" ? "애니메이션" : last.k) : "");
 }
 
+/**
+ * A card's last line: the houses the room is in at its left end, whoever is in it at its right (the owner, 26 December, of
+ * one of four ways laid side by side: "이게 가장 좋은 것 같아"). Null for a room in no house with nobody else in it.
+ */
+export function roomFoot(houses, people) {
+  return houses || people ? h("span", { class: "room-foot" }, houses, people) : null;
+}
+
 const SEATS = 3;
 /**
- * Whoever is in the room with me, written under its page as under an instant photo (the owner, 25 December, of the discs on
- * the page's corner: "더 좋게 바꾸어 줘야 될 것 같아. 이것의 본질은 뭔지"): with whom, said once and quietly, and nothing of the picture
- * nor of the card's own lines covered for it. Their faces, whoever was there last first, then their names (core/face.js;
- * fitPages says how many have room). who: [{ n: name, c: colour, h: own colour, f: their photo's name in `photos` }]; a room
+ * Whoever is in the room with me, written on its card's last line (the owner, 25 December, of the discs on the page's
+ * corner: "더 좋게 바꾸어 줘야 될 것 같아. 이것의 본질은 뭔지"): with whom, said once and quietly, and nothing of the picture covered for
+ * it. Their faces, whoever was there last first, then their names (core/face.js; fitPages says how many have room). who: [{ n: name, c: colour, h: own colour, f: their photo's name in `photos` }]; a room
  * from before names were kept has only its people's colours. Nobody else in it: nothing.
  */
 export function roomFaces(room, photos = {}) {
@@ -356,12 +389,12 @@ export function roomFaces(room, photos = {}) {
     h("span", { class: "room-names" }), h("span", { class: "room-more" }));
   el.names = names.map(saidName);
   for (const f of el.querySelectorAll(".face")) for (const a of ["role", "aria-label", "title"]) f.removeAttribute(a);
-  seat(el, 8.7);
+  seat(el, 4);
   return el;
 }
-/** As many faces and names as `room` rem have place for, and how many more there are. */
-function seat(el, room, names = true) {
-  const { faces, named, more } = saidPeople(Number(el.dataset.n), room, names);
+/** As many faces and names as `room` rem have place for, and how many more there are. said: how wide the first names are together. */
+function seat(el, room, said = []) {
+  const { faces, named, more } = saidPeople(Number(el.dataset.n), room, said);
   [...el.querySelectorAll(".face")].forEach((f, i) => f.classList.toggle("away", i >= faces));
   const put = (q, text) => { const t = el.querySelector(q); if (t.textContent !== text) t.textContent = text; };
   // (Rooms from before names were kept have only colours: the count says the rest.)

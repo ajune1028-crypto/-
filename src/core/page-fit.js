@@ -2,25 +2,45 @@
 // where a drawing stands so that it fills the page as well as it can, and how large words on a board's map are.
 // Only sums, so they are the same everywhere and tested (tests/page-fit.test.js).
 
+/** How wide n faces are, each lapped behind the one before, in rem (ui/theme.css .room-people). */
+export const facesWide = (n) => (n > 0 ? 1.02 + (n - 1) * 0.82 : 0);
+const PLUS = 1; // rem: "+3" and the gap before it
+
 /**
  * Of n people in a room, how many faces and how many names are written on `room` rem of its card, and how many more there
- * are than are said: { faces, named, more }. Three faces at most lap one behind the other; names once at least two of them
- * (or the only one) have room beside the faces, four at most; none on a narrow door (`names` false).
+ * are than are said: { faces, named, more }. said: how wide the first name, the first two, … are together, in rem (none:
+ * no names there). Three faces at most lap one behind the other; names once two of them (or the only one) have room beside
+ * the faces; what does not fit is counted, never cut.
  */
-export function saidPeople(n, room, names = true) {
+export function saidPeople(n, room, said = []) {
   if (!(n > 0) || !(room > 0)) return { faces: 0, named: 0, more: 0 };
-  const faces = Math.min(n, room < 4.2 && !names ? 2 : 3);
-  const left = room - 1.02 - (faces - 1) * 0.82 - 0.36;
-  const fit = Math.min(n, 4, Math.floor((left - (n > 2 ? 1 : 0)) / 2.3));
-  const named = names && fit >= Math.min(n, 2) ? fit : 0;
-  return { faces, named, more: n - (named || faces) };
+  let named = 0;
+  const all = Math.min(n, 3);
+  for (let k = Math.min(n, said.length); k >= Math.min(n, 2) && k > 0 && !named; k--) {
+    if (facesWide(all) + 0.36 + said[k - 1] + (n > k ? PLUS : 0) <= room) named = k;
+  }
+  if (named) return { faces: all, named, more: n - named };
+  let faces = all;
+  while (faces > 1 && facesWide(faces) + (n > faces ? PLUS : 0) > room) faces--;
+  return { faces, named: 0, more: n - faces };
+}
+
+/**
+ * How large a day is written that has a line of its own, `room` rem long: { size, tail }. day, tail: how wide the day
+ * ("12월 21일") and its weekday are, in ems. The two fill the line, or as much of it as they do at their largest; the weekday
+ * is left out where they would be too small for it. Never cut (the owner, 26 December: "날짜가 좀 잘리는데?").
+ */
+export function daySize(day, tail, room, { most = 0.78, least = 0.6, gap = 0.26 } = {}) {
+  const both = tail > 0 ? (room - gap) / (day + tail) : 0;
+  if (both >= least) return { size: Math.min(most, both), tail: true };
+  return { size: Math.min(most, room / Math.max(0.1, day)), tail: false };
 }
 
 /**
  * How large a name `em` ems long is written where it has `room` rem: { size, lines }. As large as it can be on one line;
  * where that would be too small to read at a glance, on two.
  */
-export function nameSize(em, room, { most = 1.04, least = 0.78, two = 0.82 } = {}) {
+export function nameSize(em, room, { most = 1.04, least = 0.74, two = 0.8 } = {}) {
   const one = room / Math.max(0.1, em);
   return one >= least ? { size: Math.min(most, one), lines: 1 } : { size: two, lines: 2 };
 }

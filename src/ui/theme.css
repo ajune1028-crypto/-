@@ -367,13 +367,13 @@ h1, h2, p { margin: 0; }
    edges of a film, a plain sheet for drawing. The page is paper (a fine tooth, a breath of shade under its upper edge, a
    thread of light on the glass below it), the card is glass. ---- */
 :root {
-  --page: #fffefb; --page-ink: #1b2030; --page-soft: #596275; --page-line: rgb(30 40 70 / 0.085); --page-dip: rgb(30 40 70 / 0.1); --fold: rgb(30 40 70 / 0.24); --page-lip: rgb(255 255 255 / 0.8); --rim: #fff;
+  --page: #fffefb; --page-ink: #1b2030; --page-soft: #596275; --page-line: rgb(30 40 70 / 0.085); --page-dip: rgb(30 40 70 / 0.1); --page-lip: rgb(255 255 255 / 0.8); --rim: #fff;
   --page-rule: color-mix(in srgb, var(--tint) 17%, transparent); --page-dot: color-mix(in srgb, var(--tint) 26%, rgb(30 40 70 / 0.1));
   --page-tooth: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90' viewBox='0 0 180 180'><filter id='p' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'><feTurbulence type='fractalNoise' baseFrequency='0.42 0.62' numOctaves='3' seed='8' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.36 0 0 0 0 0.36 0 0 0 0 0.42 0 0 0 2.2 -1.02'/></filter><rect width='180' height='180' filter='url(%23p)' opacity='0.055'/></svg>");
 }
-:root[data-theme="dark"] { --page: #191a1f; --page-ink: #eeeff4; --page-soft: #a6a9b6; --page-line: rgb(255 255 255 / 0.09); --page-dip: rgb(0 0 0 / 0.5); --fold: rgb(0 0 0 / 0.6); --page-lip: rgb(255 255 255 / 0.05); --rim: color-mix(in srgb, var(--tint) 16%, #dfe2ea);
+:root[data-theme="dark"] { --page: #191a1f; --page-ink: #eeeff4; --page-soft: #a6a9b6; --page-line: rgb(255 255 255 / 0.09); --page-dip: rgb(0 0 0 / 0.5); --page-lip: rgb(255 255 255 / 0.05); --rim: color-mix(in srgb, var(--tint) 16%, #dfe2ea);
   --page-rule: color-mix(in srgb, var(--accent-ink) 17%, transparent); --page-dot: color-mix(in srgb, var(--accent-ink) 26%, transparent); --page-tooth: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90' viewBox='0 0 180 180'><filter id='p' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'><feTurbulence type='fractalNoise' baseFrequency='0.42 0.62' numOctaves='3' seed='8' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.9 0 0 0 0 0.9 0 0 0 0 0.95 0 0 0 2.2 -1.02'/></filter><rect width='180' height='180' filter='url(%23p)' opacity='0.035'/></svg>"); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --page: #191a1f; --page-ink: #eeeff4; --page-soft: #a6a9b6; --page-line: rgb(255 255 255 / 0.09); --page-dip: rgb(0 0 0 / 0.5); --fold: rgb(0 0 0 / 0.6); --page-lip: rgb(255 255 255 / 0.05); --rim: color-mix(in srgb, var(--tint) 16%, #dfe2ea);
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --page: #191a1f; --page-ink: #eeeff4; --page-soft: #a6a9b6; --page-line: rgb(255 255 255 / 0.09); --page-dip: rgb(0 0 0 / 0.5); --page-lip: rgb(255 255 255 / 0.05); --rim: color-mix(in srgb, var(--tint) 16%, #dfe2ea);
   --page-rule: color-mix(in srgb, var(--accent-ink) 17%, transparent); --page-dot: color-mix(in srgb, var(--accent-ink) 26%, transparent); --page-tooth: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90' viewBox='0 0 180 180'><filter id='p' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'><feTurbulence type='fractalNoise' baseFrequency='0.42 0.62' numOctaves='3' seed='8' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.9 0 0 0 0 0.9 0 0 0 0 0.95 0 0 0 2.2 -1.02'/></filter><rect width='180' height='180' filter='url(%23p)' opacity='0.035'/></svg>"); } }
 .room-cell { container: door / inline-size; }
 .room-row {
@@ -391,22 +391,13 @@ h1, h2, p { margin: 0; }
 }
 /* (--fit: as large as the whole of it can be on its line, ui/room-window.js fitPages.) */
 .room-name { font-size: min(var(--fit, 9rem), clamp(0.84rem, 0.62rem + 2.5cqw, 1.14rem)); font-weight: 720; line-height: 1.26; letter-spacing: -0.012em; word-break: keep-all; overflow-wrap: anywhere; }
-/* A room's name and, beside it or on a line under it, the houses it is in, small (ui/room-houses.js seats them). */
-.room-title { position: relative; display: flex; align-items: center; column-gap: 0.32rem; row-gap: 0.22rem; min-width: 0; padding: 0.12rem 0.3rem 0; }
+.room-title { position: relative; display: flex; align-items: center; min-width: 0; padding: 0.12rem 0.3rem 0; }
 .room-title > .room-name { flex: 0 1 auto; min-width: 0; }
-.room-title[data-seat="under"] { flex-wrap: wrap; }
-.room-title[data-seat="under"] > .room-name { max-width: 100%; }
-.room-title[data-seat="under"]::after { content: ""; flex-basis: 100%; order: 1; height: 0; margin-top: -0.22rem; }
-.room-title[data-seat="under"] > .room-houses { order: 2; }
+/* A card's last line: the houses the room is in at its left end (ui/room-houses.js seats them), whoever is in it at its right. */
+.room-foot { flex: none; display: flex; align-items: center; justify-content: space-between; column-gap: 0.34rem; min-width: 0; min-height: 1.18rem; padding: 0 0.12rem 0 0.06rem; pointer-events: none; }
 .room-houses { position: relative; flex: none; display: block; --hs: 1.18rem; }
 .room-house { position: absolute; width: var(--hs); height: var(--hs); transform-origin: 50% 62%; }
 .room-house .house-shape { width: 100%; height: 100%; filter: none; }
-/* They stand on the upper edge of the room's page, as houses on the ground. */
-.room-title:is([data-seat="beside"], [data-seat="under"]) > .room-houses { align-self: flex-end; margin-bottom: -0.415rem; }
-/* (On a low card at the fold, like a leaf's own tab: the name keeps all of its line.) */
-.home-board .tile-line .room-title { position: static; }
-.home-board .tile-line .room-title > .room-houses { position: absolute; z-index: 4; left: calc(var(--leaf) - 0.82rem); bottom: 0.44rem; margin: 0; }
-.room-title:has(~ .room-thumb.pieced) > .room-houses { margin-bottom: -0.1rem; }
 .room-house .house-mark { transition: opacity 0.16s var(--ease); }
 /* Sharing a place, a house is its colour alone. */
 .room-house.shared .house-mark { opacity: 0; }
@@ -552,9 +543,9 @@ h1, h2, p { margin: 0; }
 .face > b { font-size: calc(var(--face, 1.5rem) * 0.47); font-weight: 780; line-height: 1; letter-spacing: -0.04em; color: color-mix(in oklab, var(--c) 78%, var(--ink)); background: color-mix(in oklab, var(--c) 13%, var(--gap, var(--paper))); }
 .face > b.two { font-size: calc(var(--face, 1.5rem) * 0.36); }
 .face > i { border: max(1px, calc(var(--face, 1.5rem) * 0.045)) solid var(--gap, var(--paper)); box-sizing: border-box; background: center / cover padding-box var(--gap, var(--paper)); }
-/* Whoever is in a room with me, under its page as words are written under an instant photo: faces, whoever was there last
-   first, the others lapped behind, then names (ui/room-window.js fitPages says how many). */
-.room-people { --face: 1.02rem; --gap: var(--paper); flex: none; display: flex; align-items: center; min-width: 0; height: var(--face); margin: 0 0.1rem 0 0.22rem; pointer-events: none; }
+/* Whoever is in a room with me, at the right end of its card's last line: faces, whoever was there last first, the others
+   lapped behind, then names (ui/room-window.js fitPages says how many). */
+.room-people { --face: 1.02rem; --gap: var(--paper); flex: none; display: flex; align-items: center; min-width: 0; height: var(--face); margin-left: auto; }
 .room-people .face { box-shadow: 0 0 0 1.3px var(--gap); transition: margin-left 0.34s var(--ease), opacity 0.2s, scale 0.34s var(--spring); }
 .room-people .face:nth-child(1) { z-index: 3; }
 .room-people .face:nth-child(2) { z-index: 2; }
@@ -567,7 +558,6 @@ h1, h2, p { margin: 0; }
 .room-names { flex: 0 1 auto; min-width: 0; margin-left: 0.36rem; overflow: hidden; font-size: 0.68rem; font-weight: 640; line-height: 1.3; letter-spacing: -0.01em; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
 .room-names:empty, .room-more:empty { display: none; }
 .room-more { flex: none; margin-left: 0.24rem; font-size: 0.66rem; font-weight: 700; letter-spacing: -0.02em; color: var(--muted); }
-@container door (min-width: 13rem) { .room-people { --face: 1.18rem; } .room-names, .room-more { font-size: 0.76rem; } }
 @media (prefers-reduced-motion: reduce) { .room-people .face { transition: none; } }
 /* Which friend made something in it last, and what: the end of the day's line, where the card is wide enough for it. */
 .room-by { display: none; flex: none; font-size: 0.7rem; font-weight: 550; line-height: 1.24rem; color: var(--page-soft); white-space: nowrap; }
@@ -2462,33 +2452,36 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-card .room-thumb { flex: 1; min-height: 0; height: auto; }
 .home-board .tile-card .room-name { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 @container door (min-height: 12rem) { .home-board .tile-card .room-name { -webkit-line-clamp: 2; } }
-/* One row: a diary lying open. Its left leaf is the room's page, out to the card's own edge, the fold at its side; on the
-   right one, at the outer edge, its name, whoever is in it and the day. (The owner drew it so on a picture of it, 25
-   December: what is in it at the left and large, the words at the right end, "전보단 이게 나은 것 같아".) */
-.home-board .tile-line .room-row { --leaf: min(100cqh, 45cqw); display: grid; grid-template: "page name" auto "page who" minmax(0, 1fr) "page head" auto / var(--leaf) minmax(0, 1fr); column-gap: 0.45rem; row-gap: 0; padding: 0 0.78rem 0 0; }
+/* One row: the room's page at the left, and beside it, kept to the right, its name, the day as a line under it, and the last
+   line: the house it is in, whoever is in it. Each is of another kind and looks it - large letters, a line, a small shape,
+   faces - and all end on one edge. (The owner's own drawings over pictures of it, and their choice among four ways, 26
+   December: "이게 가장 좋은 것 같아".) */
+.home-board .tile-line .room-row { --in: 0.42rem; --high: calc(100cqh - 2 * var(--in) - 2px); display: grid; grid-template: "page name" auto "page head" minmax(0, 1fr) "page foot" auto / min(var(--high), 46cqw) minmax(0, 1fr); column-gap: 0.52rem; row-gap: 0; padding: var(--in) 0.66rem var(--in) var(--in); }
 .home-board .tile-line .room-thumb { display: contents; }
 .home-board .tile-line .room-thumb::after { display: none; }
-.home-board .tile-line .page-in { grid-area: page; width: 100%; height: 100%; border: 0; border-radius: 0; overflow: hidden; background: var(--lines, none), var(--page-tooth), var(--page); }
-.home-board .tile-line .page-in::after { content: ""; position: absolute; inset: 0; pointer-events: none; box-shadow: inset -1px 0 0 var(--page-line), inset -0.75rem 0 0.8rem -0.72rem var(--fold); }
+.home-board .tile-line .page-in { grid-area: page; width: 100%; height: 100%; border: 0; border-radius: 0.76rem; overflow: hidden; background: var(--lines, none), var(--page-tooth), var(--page); box-shadow: 0 1px 0 var(--page-lip); }
+.home-board .tile-line .page-in::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px var(--page-line), inset 0 1px 3px var(--page-dip); }
 /* (With nothing on its page, the mark stands in the middle of it.) */
-.home-board .tile-line .room-thumb.no-preview .room-logo { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; width: 1.6rem; height: 1.6rem; margin: auto calc((var(--leaf) - 1.6rem) / 2); }
-.home-board .tile-line .room-thumb.pieced .page-in { background: none; }
-.home-board .tile-line .room-thumb.pieced .page-in::after { display: none; }
-.home-board .tile-line .room-title { grid-area: name; justify-self: end; align-self: start; max-width: 100%; padding: 0.52rem 0 0; text-align: right; }
+.home-board .tile-line .room-thumb.no-preview .room-logo { position: absolute; left: var(--in); top: 0; bottom: 0; z-index: 2; width: 1.5rem; height: 1.5rem; margin: auto calc((min(var(--high), 46cqw) - 1.5rem) / 2); }
+.home-board .tile-line .room-thumb.pieced .page-in { background: none; box-shadow: none; }
+.home-board .tile-line .room-title { grid-area: name; justify-self: end; align-self: start; max-width: 100%; padding: 0.06rem 0 0; text-align: right; }
 .home-board .tile-line .room-star { display: none; }
 .home-board .tile-line.room-cell .room-title { padding-right: 0; }
-.home-board .tile-line .room-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--name, 1rem); font-weight: 780; letter-spacing: -0.03em; line-height: 1.15; text-wrap: balance; }
-.home-board .tile-line .room-people { --face: 1rem; grid-area: who; justify-self: end; align-self: center; max-width: 100%; margin: 0; }
-.home-board .tile-line .page-head { --page-ink: color-mix(in srgb, var(--ink) 80%, transparent); --page-soft: var(--muted); --page-new: var(--accent-ink); grid-area: head; justify-self: stretch; align-self: end; flex-direction: row-reverse; flex-wrap: nowrap; justify-content: flex-start; height: auto; padding: 0 0 0.52rem; }
-.home-board .tile-line .room-when { justify-content: flex-end; height: 0.98rem; line-height: 0.98rem; }
-.home-board .tile-line .room-when b { font-size: clamp(0.66rem, 8.1cqw, 0.78rem); font-weight: 720; }
-/* (A name of two lines has no room under it for people: they come after the name and the day, and back with a little height.) */
-.home-board .tile-line.two .room-people { display: none; }
-@container door (min-height: 5.5rem) { .home-board .tile-line.two .room-people { display: flex; } }
-@container door (min-width: 14rem) {
-  .home-board .tile-line .room-row { --leaf: min(168cqh, 46cqw); }
-  .home-board .tile-line .room-when b { font-size: 0.86rem; }
-}
+.home-board .tile-line .room-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--name, 1rem); font-weight: 780; letter-spacing: -0.03em; line-height: 1.14; text-wrap: balance; }
+/* The day fills its line; a short one ("방금") has the line drawn before it. */
+.home-board .tile-line .page-head { --page-ink: color-mix(in srgb, var(--ink) 76%, transparent); --page-soft: color-mix(in srgb, var(--ink) 62%, transparent); --page-new: var(--accent-ink); grid-area: head; align-self: center; flex-wrap: nowrap; height: auto; padding: 0; column-gap: 0.4rem; overflow: visible; }
+.home-board .tile-line .room-row:not(:has(.room-foot)) .page-head { align-self: end; padding-bottom: 0.12rem; }
+.home-board .tile-line .page-head.ruled::before { content: ""; flex: 1; border-top: 1px solid; border-image: linear-gradient(90deg, color-mix(in srgb, var(--ink) 8%, transparent), color-mix(in srgb, var(--ink) 34%, transparent)) 1; }
+.home-board .tile-line .page-head:not(.ruled) > .page-day, .home-board .tile-line .page-head:not(.ruled) .room-when { flex: 1; justify-content: space-between; }
+.home-board .tile-line .room-when { flex-wrap: nowrap; height: auto; column-gap: 0.26rem; overflow: visible; font-size: var(--day, 0.72rem); line-height: 1.1; }
+.home-board .tile-line .room-when b { font-size: inherit; font-weight: 740; letter-spacing: -0.01em; }
+.home-board .tile-line .room-when > .away, .home-board .tile-line :is(.room-clock, .room-by) { display: none; }
+.home-board .tile-line .room-foot { grid-area: foot; padding: 0; }
+/* (A name of two lines: all closer, so that nothing of it is left out.) */
+.home-board .tile-line.two .room-title { margin-top: -0.12rem; padding-top: 0; }
+.home-board .tile-line.two .room-name { line-height: 1.08; }
+.home-board .tile-line.two .room-foot { margin-bottom: -0.1rem; }
+@container door (min-width: 14rem) { .home-board .tile-line .room-row { grid-template-columns: min(1.7 * var(--high), 46cqw) minmax(0, 1fr); } }
 /* One cell: only the room's round mark is left of its card, grown to a glass marble lit from above, a small star of
    its own (the owner, 25 December: "굳이 저거를 네모로 할 이유"); the house it is in sits on its shoulder, its name
    under it in two lines at most ("그 아래에는 이름이 뜨고 위에는 집", no star: "보드모드에는 별표시가 필요가 없잖아"). No
@@ -2501,6 +2494,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* Not who is in it: that comes after the day, and there is no day here either (the owner, 25 December: "크기 작은 아이콘 방은
    굳이 누가 왔는지 안 넣어도 돼. 그거는 날짜보다 아래인 거라서"). */
 .home-board .tile-icon .room-people { display: none; }
+.home-board .tile-icon .room-foot { display: contents; }
 /* With 미리보기 on and something to show, it is its page, a small rounded square (the owner, 25 December: "미리보기가… 약간 곡선
    네모 식으로 보이고 끄면 사라지게"); its mark before it only as far as I want it there (core/home-look.js). */
 .home-board .tile-icon .room-thumb:not(.no-preview) { overflow: visible; border-radius: 27%; background: var(--page-tooth), var(--page); box-shadow: 0 2px 7px color-mix(in srgb, var(--tint) 20%, rgb(20 30 60 / 0.1)); }
@@ -2542,7 +2536,9 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-tall .page-head { height: 1.3rem; padding: 0.2rem 0.24rem 0 0.34rem; }
 .home-board .tile-tall .room-thumb.no-preview .page-head { padding: 0.2rem 0.14rem 0 0.18rem; }
 .home-board .tile-tall .page-day { column-gap: 0.2rem; }
-.home-board .tile-tall .room-people { justify-content: center; margin: 0; }
+.home-board .tile-tall .room-foot { padding: 0 0.1rem; }
+.home-board .tile-tall .room-foot:not(:has(.room-houses)) { justify-content: center; }
+.home-board .tile-tall .room-foot:not(:has(.room-houses)) .room-people { margin: 0; }
 .home-board .tile-tall .room-logo { width: 0.94rem; height: 0.94rem; }
 .home-board .tile-tall .room-logo svg { width: 0.58rem; height: 0.58rem; }
 .home-board .tile-tall .room-when { height: 0.94rem; line-height: 0.94rem; column-gap: 0.16rem; font-size: 0.58rem; }
