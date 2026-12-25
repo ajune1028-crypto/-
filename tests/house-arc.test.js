@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planet, slotAngle, snapTurn, spotAt, seen } from "../src/ui/house-arc-geometry.js";
+import { planet, slotAngle, snapTurn, spotAt, seen, shownAt } from "../src/ui/house-arc-geometry.js";
 
 // The owner (21 November, again): the houses stand on a small planet rising from the bottom of the
 // screen, a third of a big circle; house 1 in the middle first, the next ones to its right, + right
@@ -11,12 +11,20 @@ import { planet, slotAngle, snapTurn, spotAt, seen } from "../src/ui/house-arc-g
 const REM = 16;
 const opts = { house: 2.7 * REM, gap: 0.7 * REM, low: 2.6 * REM };
 
-test("planet: a third of a circle; on a phone its rim meets the bottom corners", () => {
+// (25 December, a photo of the third house lying on its side: "이것도 매우 이상한 거 알지? 디자인이 설계가".)
+test("planet: a third of a circle wider than the screen, a gentle hill: the ground under no house seen slopes more than 32 degrees", () => {
   const g = planet(390, 844, 4, opts);
-  assert.ok(Math.abs(g.cap - (2 * g.r) / 3) < 1e-6, "a third shows");
-  assert.ok(Math.abs(2 * Math.sqrt(g.r ** 2 - (g.r - g.cap) ** 2) - 390) < 1, "its rim meets the bottom corners");
+  assert.ok(g.cap / (2 * g.r) > 0.27 && g.cap / (2 * g.r) < 0.34, "about a third shows: " + g.cap / (2 * g.r));
+  assert.ok(g.r > 195 && g.cy - Math.sqrt(g.r ** 2 - 195 ** 2) < 844 - 40, "it comes in from the sides, above the bottom corners");
+  for (const n of [1, 4, 9, 30]) {
+    const p = planet(390, 844, n, opts);
+    for (let k = 0; k <= n; k++) {
+      const a = slotAngle(p, k, p.start);
+      if (shownAt(p, a) > 0) assert.ok((Math.abs(a) * 180) / Math.PI <= 32, `${n}: slot ${k} leans ${((a * 180) / Math.PI).toFixed(0)} degrees`);
+    }
+  }
   assert.equal(g.cx, 195);
-  assert.ok(Math.abs(g.cy - (844 + g.r / 3)) < 1e-6);
+  assert.ok(Math.abs(g.cy - (844 + g.r - g.cap)) < 1e-6);
 });
 
 test("planet: house 1 in the middle first, the next ones to its right, + right beside house 1 on its left", () => {
@@ -86,6 +94,19 @@ test("planet: its back is bare ground: at the start nothing is seen left of +, w
   }
 });
 
+test("planet: at rest a house shows whole or not at all (no ghost of one at the side), and it goes out of sight before it goes round", () => {
+  for (const n of [1, 2, 5, 9, 24]) {
+    for (const [w, hgt] of [[390, 844], [360, 640], [1180, 820]]) {
+      const g = planet(w, hgt, n, opts);
+      for (let mid = 0; mid <= n; mid++) {
+        const turn = (mid - 1) * g.step;
+        for (let k = 0; k <= n; k++) assert.ok([0, 1].includes(shownAt(g, slotAngle(g, k, turn))), `${w}×${hgt}, ${n}: slot ${k} with ${mid} in the middle`);
+      }
+      assert.ok(g.edge + 0.18 * g.step < g.period / 2, "gone before the back");
+    }
+  }
+});
+
 test("planet: never two houses on one spot, whatever the turn", () => {
   for (const n of [1, 2, 5, 12, 40]) {
     const g = planet(390, 844, n, opts);
@@ -147,8 +168,21 @@ test("planet: a house seen stands whole on the screen, leaning out with the grou
 test("planet: on a big screen still a third of a circle, not stretched to the sides, and more houses are seen", () => {
   const pad = planet(1180, 820, 6, opts);
   const phone = planet(390, 844, 6, opts);
-  assert.ok(Math.abs(pad.cap - (2 * pad.r) / 3) < 1e-6);
+  assert.ok(pad.cap / (2 * pad.r) > 0.27 && pad.cap / (2 * pad.r) < 0.34, "about a third: " + pad.cap / (2 * pad.r));
   assert.ok(2 * Math.sqrt(pad.r ** 2 - (pad.r - pad.cap) ** 2) < 1180 - 100, "not edge to edge");
   assert.ok(pad.cap <= 0.36 * 820 + 1e-6, "low enough to leave the rooms in view: " + pad.cap);
   assert.ok(seen(pad) > seen(phone), "a wider planet shows more houses: " + [seen(phone), seen(pad)]);
+});
+
+// The owner (25 December): "그 행성에 집 배치랑 이름이 이상하게 안 맞는": the lines of the ground, one a step apart, drifted off
+// the houses the further round they went.
+test("planet: once round is a whole number of steps, so a line at every step stands under every house's middle at any turn", () => {
+  for (const [w, hgt] of [[360, 640], [384, 735], [820, 1180], [1180, 820]]) {
+    for (const n of [0, 1, 3, 4, 5, 9, 14, 25]) {
+      const g = planet(w, hgt, n, opts);
+      const steps = g.period / g.step;
+      assert.ok(Math.abs(steps - Math.round(steps)) < 1e-6, `${w}x${hgt}, ${n}: ${steps} steps round`);
+      assert.ok(steps >= n + 1, "a place of its own for every house and +");
+    }
+  }
 });

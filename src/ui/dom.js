@@ -3,6 +3,13 @@
 import { bloomLabel } from "./motion.js";
 
 const ICONS = {
+  check: '<path d="M5 12.6l4.6 4.6L19 7.4"/>',
+  resize: '<path d="M14.2 4.6h5.2v5.2M19.4 4.6l-6 6M9.8 19.4H4.6v-5.2M4.6 19.4l6-6"/>',
+  sizeIcon: '<circle cx="12" cy="12" r="4.6"/>',
+  sizeLine: '<rect x="3.4" y="9" width="17.2" height="6" rx="2.4"/>',
+  sizeTall: '<rect x="8.4" y="4" width="7.2" height="16" rx="2.4"/>',
+  sizeCard: '<rect x="4" y="6.6" width="16" height="10.8" rx="2.8"/>',
+  sizeBig: '<rect x="3.4" y="3.4" width="17.2" height="17.2" rx="3.6"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   more: '<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
   layers: '<path d="M12 4.2l8.2 4.4L12 13 3.8 8.6z"/><path d="M3.8 12.4L12 16.8l8.2-4.4"/><path d="M3.8 16.2L12 20.6l8.2-4.4"/>',

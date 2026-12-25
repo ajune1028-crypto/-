@@ -10,13 +10,27 @@
 // 손가락으로도 스크롤 할 수 있게"; as a phone's home screen turns its pages under an icon one finger
 // holds). A house grows a little as the room comes near and takes it from close by, not only right
 // over it ("조금만 근처에 다가가도 크기가 키워져서… 포함 범위가 너무 작기도 하고").
+// It is drawn in lines ("한 세계가 나오듯 그 선들이 나오면서 원형이 나오는데… 촤라라락 펼쳐지듯이"; 25 December, when a filled
+// hill stood here: "막 행성 그거는 선이라고 우리의 브랜딩과"): a small universe in fine lines of my colour. Line under line
+// goes down into it from the rim, and from under every house a line runs in toward its middle; coming up they
+// spread from the top to both sides like a fan, and the houses grow up on them. They turn with the planet, so its
+// turning is seen. No words stand on it but the houses' names ("집 가까이 놓으면 들어가요 그거 없애줘, 텍스트 뭐라고 한 거
+// 없애주고"): which house takes the room is seen on the house. The sky over it is quiet, so nothing of the rooms behind
+// shows between the houses; the new house is a house, empty and white.
 // Where things stand is ui/house-arc-geometry.js.
 
-import { h, icon, swallowPress } from "./dom.js";
-import { planet, slotAngle, snapTurn, spotAt, seen } from "./house-arc-geometry.js";
+import { h, swallowPress } from "./dom.js";
+import { planet, slotAngle, snapTurn, spotAt, seen, shownAt } from "./house-arc-geometry.js";
 
 const NS = "http://www.w3.org/2000/svg";
-const RISE = "cubic-bezier(0.22, 1.12, 0.36, 1)";
+
+/** The place for a new house: a house like the others, empty and white, a + where its mark would be. */
+function newHouse(shapeOf) {
+  const shape = shapeOf({ color: null, icon: "plus" });
+  shape.classList.add("house-new");
+  shape.style.setProperty("--house", "#5b6270"); // (its shade: no colour of its own yet)
+  return shape;
+}
 
 // Only one planet is ever out: a new one puts away the one before (the owner, 8 December, two photos:
 // a planet stayed for good over home and then over a room, "행성이 지속돼… 방 들어가도 안 사라지고").
@@ -28,9 +42,11 @@ export function closeHouseArc() {
 
 /**
  * houses: [{ id, name }], shapeOf(house) → its house element. Returns { el, choose(onPick), follow(x, y),
- * pick(x, y), onSpin, close() }: choose() keeps it open for a tap (onPick(id), id "new" for +); follow()
- * is the held room's finger (near an end, the planet turns; onSpin() then runs so the house under it is
- * read again); pick() is the house that takes the room there (null for none); close() sinks it away.
+ * pick(x, y), among(x, y), eaves(x), onSpin, close() }: choose() keeps it open for a tap (onPick(id), id "new" for
+ * +); follow() is the held room's finger (near an end, the planet turns; onSpin() then runs so the house under it is
+ * read again); pick() is the house that takes the room there (null for none); among() says whether a finger is where
+ * the houses stand, eaves() how far down the screen is clear of them; wait(on): the room is out of the hand (true) or
+ * in it again; close() sinks it away.
  */
 export function openHouseArc({ houses, shapeOf }) {
   current?.close();
@@ -38,82 +54,94 @@ export function openHouseArc({ houses, shapeOf }) {
   const hgt = innerHeight;
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const houseW = 2.7 * rem;
-  const g = planet(w, hgt, houses.length, { house: houseW, gap: 0.7 * rem, low: 2.6 * rem });
+  // (A few houses stand further apart, so their names have room; from five on they move together, to show seven.)
+  const g = planet(w, hgt, houses.length, { house: houseW, gap: (houses.length < 5 ? 1.15 : 0.7) * rem, low: 2.6 * rem });
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let turn = g.start;
+  let taker = null; // the house the held room would go into now
   const el = (name, attrs) => {
     const node = document.createElementNS(NS, name);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
     return node;
   };
   const svg = el("svg", { class: "arc-world", viewBox: `0 0 ${w} ${hgt}`, "aria-hidden": "true" });
-  const defs = el("defs", {});
-  const grad = el("radialGradient", { id: "arc-glow", cx: "50%", cy: "0%", r: "75%" });
-  grad.append(el("stop", { offset: "0%", class: "arc-glow-top" }), el("stop", { offset: "100%", class: "arc-glow-edge" }));
-  defs.append(grad);
-  svg.append(defs, el("circle", { class: "arc-face", cx: g.cx, cy: g.cy, r: g.r, fill: "url(#arc-glow)" }));
-  // The air around it: a soft light just outside the rim.
-  svg.append(el("circle", { class: "arc-air", cx: g.cx, cy: g.cy, r: g.r + 5 }));
-  // Its ground: a few small marks that turn with it, so a turn is seen even between houses.
-  const ground = el("g", { class: "arc-ground" });
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2 + (i % 3) * 0.07;
-    const rr = g.r * (0.9 - (i % 4) * 0.055);
-    ground.append(el("circle", { cx: g.cx + rr * Math.sin(a), cy: g.cy - rr * Math.cos(a), r: 1 + (i % 3) * 0.45 }));
-  }
-  svg.append(ground);
-  // The rings: each drawn from the top out to both sides at once, so they open like a fan.
+  const arcAt = (rad) => {
+    // A line round the planet at this radius, from the top to where it leaves the screen, one half to each side.
+    const a = Math.acos(Math.max(-1, Math.min(1, (g.cy - hgt - 4) / rad)));
+    return [1, -1].map((side) => `M ${g.cx} ${g.cy - rad} A ${rad} ${rad} 0 0 ${side > 0 ? 1 : 0} ${g.cx + side * rad * Math.sin(a)} ${g.cy - rad * Math.cos(a)}`);
+  };
+  // Line under line: the rim, then, under the band the names stand in, on down into it, wider apart and fainter.
+  const NAMES = 2.3 * rem;
   const rings = [];
-  for (const [i, k] of [1, 0.86, 0.72].entries()) {
-    const rad = g.r * k;
-    const c = (g.cy - hgt) / rad;
-    if (c >= 1) continue;
-    const a = Math.acos(Math.max(-1, c));
-    for (const side of [1, -1]) {
-      const path = el("path", { class: "arc-ring" + (i === 0 ? " rim" : ""), d: `M ${g.cx} ${g.cy - rad} A ${rad} ${rad} 0 0 ${side > 0 ? 1 : 0} ${g.cx + side * rad * Math.sin(a)} ${hgt}`, pathLength: "1" });
+  for (let i = 0, depth = 0; depth < g.cap - 3; i++, depth = NAMES + (i - 1) * (1.18 + 0.16 * (i - 1)) * rem) {
+    for (const d of arcAt(g.r - depth)) {
+      const path = el("path", { class: "arc-ring" + (i === 0 ? " rim" : ""), d, pathLength: "1", style: `--o:${i === 0 ? 1 : Math.max(0.05, 0.44 * 0.8 ** (i - 1)).toFixed(3)}` });
       svg.append(path);
       rings.push({ path, i });
     }
   }
-  // Frosted glass under the rings (an SVG cannot blur what is behind it).
+  // From under every house, and only there, a line runs on into the planet, fading as it goes: the house stands on it, its
+  // name on it (the owner, 25 December: "세로선은 우리 집이 있으면 그 위치에만 있게 해줘").
+  const fade = "arc-fade";
+  const grad = el("radialGradient", { id: fade, gradientUnits: "userSpaceOnUse", cx: g.cx, cy: g.cy, r: g.r });
+  for (const [at, o] of [[Math.max(0, 1 - (0.9 * g.cap) / g.r), 0], [1 - NAMES / g.r, 0.5], [1, 0.5]]) grad.append(el("stop", { offset: at.toFixed(4), "stop-color": "var(--clear)", "stop-opacity": o }));
+  svg.append(grad);
+  const ribs = houses.map((house, k) => {
+    const rib = el("path", { class: "arc-rib", d: `M ${g.cx} ${g.cy - g.r} V ${g.cy - g.r + 0.94 * g.cap}`, stroke: `url(#${fade})` });
+    svg.append(rib);
+    return { rib, slot: k + 1 };
+  });
+  // The ground itself, and the sky over it: what lies behind goes quiet there.
+  const sky = h("div", { class: "arc-sky", "aria-hidden": "true", style: { height: g.cap + 6 * rem + "px", "--cap": g.cap + "px" } });
   const glass = h("div", { class: "arc-glass", "aria-hidden": "true", style: { left: g.cx - g.r + "px", top: g.cy - g.r + "px", width: 2 * g.r + "px", height: 2 * g.r + "px" } });
-  const box = h("div", { class: "house-arc", id: "house-dock", role: "group", "aria-label": "넣을 집" }, glass, svg);
+  const box = h("div", { class: "house-arc", id: "house-dock", role: "group", "aria-label": "넣을 집" }, sky, glass, svg);
   box.style.setProperty("--hw", 2.7 * rem + "px");
   box.style.setProperty("--s", String(g.scale));
+  box.style.setProperty("--step", (g.step * g.r).toFixed(1) + "px");
   // Slot 0 is +, right beside house 1; slot k is house k.
   const slots = [null, ...houses].map((house, slot) => {
     const tile = h("button", { class: "dock-house" + (house ? "" : " dock-new"), type: "button", data: { house: house ? house.id : "new" },
       "aria-label": house ? `'${house.name}'에 넣기` : "새 집을 지어 넣기" },
-    h("span", { class: "dock-body" }, house ? shapeOf(house) : h("span", { class: "house-shape house-plan" }, icon("plus"))),
+    h("span", { class: "dock-body" }, house ? shapeOf(house) : newHouse(shapeOf)),
     h("span", { class: "dock-name", text: house ? house.name : "새 집" }));
     box.append(tile);
     return { tile, slot };
   });
   const more = slots.length > seen(g);
-  const hint = h("p", { class: "dock-hint arc-hint", text: houses.length ? (more ? "집 가까이 놓기 · 다른 손가락으로 돌리기" : "집 가까이 놓으면 들어가요") : "새 집 가까이 놓으면 지어 넣어요" });
-  box.append(hint);
-
   /** Every house where the turn puts it, standing up from the ground; past the visible rim it fades. */
   function place() {
     for (const { tile, slot } of slots) {
       const a = slotAngle(g, slot, turn);
       const p = spotAt(g, a);
-      const fade = Math.max(0, Math.min(1, (g.reach + g.step * 0.45 - Math.abs(a)) / (g.step * 0.45)));
-      tile.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) rotate(${a.toFixed(4)}rad)`;
+      const fade = shownAt(g, a);
+      // It stands square on the line, its foot on it; its name upright right under it.
+      tile.style.transform = `translate(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px) rotate(${a.toFixed(4)}rad)`;
       tile.style.opacity = fade.toFixed(3);
+      tile.style.setProperty("--a", a.toFixed(4) + "rad");
       tile.classList.toggle("far", fade < 0.5);
     }
-    ground.setAttribute("transform", `rotate(${((-turn * 180) / Math.PI).toFixed(3)} ${g.cx} ${g.cy})`);
+    for (const { rib, slot } of ribs) {
+      const a = slotAngle(g, slot, turn);
+      rib.setAttribute("transform", `rotate(${((a * 180) / Math.PI).toFixed(3)} ${g.cx} ${g.cy})`);
+      rib.style.opacity = shownAt(g, a).toFixed(3); // (with its house, and without it no line)
+    }
   }
   place();
   document.body.append(box);
 
   if (!reduced && box.animate) {
-    for (const part of [glass, svg]) part.animate([{ transform: `translateY(${g.cap * 0.75}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 540, easing: RISE });
+    sky.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: "ease-out" });
+    glass.animate([{ transform: `translateY(${g.cap * 0.5}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "ease-out" });
+    // The lines open like a fan, from the innermost out to the rim, each from the top to both sides.
+    const last = rings.at(-1).i;
     for (const { path, i } of rings) {
-      path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 760, delay: 140 + i * 95, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)", fill: "backwards" });
+      path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 620, delay: (last - i) * 70, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)", fill: "backwards" });
     }
-    ground.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, delay: 420, fill: "backwards" });
+    // And the houses' own lines run down into it.
+    ribs.forEach(({ rib, slot }) => {
+      const length = 0.94 * g.cap;
+      rib.animate([{ strokeDasharray: `0 ${length}` }, { strokeDasharray: `${length} 0` }], { duration: 520, delay: 180 + 60 * Math.min(6, Math.abs(slotAngle(g, slot, turn)) / g.step), easing: "cubic-bezier(0.2, 0.7, 0.2, 1)", fill: "backwards" });
+    });
     // Built up out of the ground, from the middle out, as if the world were laid out under them.
     const order = slots.map((t, i) => [Math.abs(slotAngle(g, t.slot, turn)), i]).sort((a, b) => a[0] - b[0]);
     order.forEach(([, i], n) => {
@@ -122,7 +150,6 @@ export function openHouseArc({ houses, shapeOf }) {
       tile.querySelector(".dock-body").animate([{ transform: "scaleY(0.05)", opacity: 0 }, { transform: "scaleY(1.12)", opacity: 1, offset: 0.62 }, { transform: "scaleY(0.97)", offset: 0.84 }, { transform: "none", opacity: 1 }], { duration: 520, delay, easing: "cubic-bezier(0.3, 0.7, 0.3, 1)", fill: "backwards" });
       tile.querySelector(".dock-name").animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 300, delay: delay + 200, fill: "backwards" });
     });
-    hint.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 420, fill: "backwards" });
   }
 
   // ---- turning ------------------------------------------------------------------------------------
@@ -135,7 +162,7 @@ export function openHouseArc({ houses, shapeOf }) {
   let coasting = false;
   let holdAt = null; // the held room's finger, when it is near an end
   // onClose: told once when it goes, however it goes (a house picked, a press elsewhere, put away).
-  const api = { el: box, choose, follow, pick, near, rim, close, onSpin: null, onClose: null };
+  const api = { el: box, choose, follow, pick, among, eaves, close, wait: (on) => box.classList.toggle("choosing", on), onSpin: null, onClose: null };
   current = api;
   function frame(now, last) {
     const dt = Math.min(0.033, (now - last) / 1000);
@@ -253,7 +280,6 @@ export function openHouseArc({ houses, shapeOf }) {
    * 그러지 말고"). The one that has it keeps it while the finger trembles: it lets go a little further out
    * than it took, and gives way to another only once that one is clearly nearer.
    */
-  let taker = null;
   function pick(x, y) {
     if (closed) return null;
     if (!near(x, y)) {
@@ -285,12 +311,17 @@ export function openHouseArc({ houses, shapeOf }) {
     if (best) best.style.setProperty("--near", taker ? "1" : Math.max(0, Math.min(1, 2 - far / take)).toFixed(3));
     return taker;
   }
-  /** How far down the screen is free above the planet at `x` (its rim there; the screen's bottom beside it). */
-  function rim(x) {
+  /** How far down the screen is clear above the houses at `x` (their roofs there; the screen's bottom beside the planet). */
+  function eaves(x) {
     const dx = x - g.cx;
-    return Math.abs(dx) < g.r ? Math.min(hgt, g.cy - Math.sqrt(g.r * g.r - dx * dx)) : hgt;
+    const r = g.r + houseW * g.scale * 1.3;
+    return Math.abs(dx) < r ? Math.min(hgt, g.cy - Math.sqrt(r * r - dx * dx)) : hgt;
   }
-  /** Whether (x, y) is over the planet or among its houses: a room brought there is for the planet. */
+  /** Whether a finger at (x, y) is on the planet or where its houses stand. */
+  function among(x, y) {
+    return !closed && Math.hypot(x - g.cx, y - g.cy) <= g.r + houseW * g.scale * 1.3;
+  }
+  /** Whether (x, y) is near enough for a house to begin to answer. */
   function near(x, y) {
     return !closed && Math.hypot(x - g.cx, y - g.cy) <= g.r + houseW * g.scale * 3.6;
   }
@@ -372,16 +403,15 @@ export function openHouseArc({ houses, shapeOf }) {
    * 지속돼… 방에는 들어가나": a press counted as a second finger was let by, so a phone still counting a
    * finger it had taken never put the planet away, while its taps still opened rooms). Only a finger
    * turning it keeps it. A touch that comes without its pointer press, and a click with no press at all
-   * (a key, a screen reader), do the same.
+   * (a key, a screen reader), do the same. `mine(e)`: presses on what is out with it (the picked room, its bar) are
+   * not elsewhere; the planet stays and they answer.
    */
-  function choose(onPick, { pass = null } = {}) {
+  function choose(onPick, { pass = null, mine = null } = {}) {
     if (closed) return;
     box.classList.add("choosing");
     unpick();
-    // Whatever the number of houses, it turns (the owner, 28 November: "행성 스크롤도 내가 할 수 없어요").
-    hint.textContent = houses.length ? "넣을 집을 눌러요 · 옆으로 밀면 행성이 돌아요" : "새 집을 눌러 지어 넣어요";
     let pressed = false;
-    const away = (e) => closed || drag || box.contains(e.target);
+    const away = (e) => closed || drag || box.contains(e.target) || !!mine?.(e);
     const outside = (e) => {
       pressed = true;
       if (away(e)) return;
@@ -397,7 +427,7 @@ export function openHouseArc({ houses, shapeOf }) {
       close();
     };
     const clicked = (e) => {
-      if (closed || box.contains(e.target)) return;
+      if (closed || box.contains(e.target) || mine?.(e)) return;
       // The click of the press that let the room go (a mouse sends one) is not a new press.
       if (!pressed && e.detail > 0) return;
       if (pass?.(e)) return void close();

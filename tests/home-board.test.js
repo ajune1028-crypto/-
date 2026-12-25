@@ -2,7 +2,7 @@
 // 많이 줄이면 제목은 아래에 나오고 아이콘"): each room's spot on a half's board, in cells.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boardLayout, moveSpot, sizeSpot, resizeSpot, pullEdges, paintOrder, clashes, overlaps, covers, tileLook } from "../src/core/home-board.js";
+import { boardLayout, moveSpot, sizeSpot, resizeSpot, pullEdges, pullIcon, pinchSpot, inLine, boardRows, sizeChoices, fitSpot, keptSpots, paintOrder, clashes, overlaps, covers, tileLook } from "../src/core/home-board.js";
 
 const spots = (layout) => Object.fromEntries([...layout].map(([id, s]) => [id, [s.x, s.y, s.w, s.h]]));
 
@@ -88,18 +88,19 @@ test("resized over others, a room leaves them where they are (the smaller in fro
   assert.deepEqual(spots(onto).a, [0, 0, 2, 2]);
   assert.ok(!clashes(onto.get("a"), onto.get("b")), "b not hidden: " + JSON.stringify(spots(onto)));
   assert.equal(onto.get("b").y, 1, "b a row down");
-  assert.deepEqual(spots(sizeSpot(layout, "b", 9, 9, 3)).b, [1, 0, 2, 4], "at most the columns left and four rows");
+  assert.deepEqual(spots(sizeSpot(layout, "b", 9, 9, 3)).b, [1, 0, 2, 6], "at most the columns left and six rows");
   assert.deepEqual(spots(sizeSpot(layout, "b", 0, 0, 3)).b, [1, 0, 1, 1], "at least one cell");
 });
 
 // The owner (3 December): "그 모든 방향에서 꾹 누르면 우선 그 크기 바꿀 수 있게 해 줘": any side or corner is drawn,
 // the side across stays (react-grid-layout's eight handles, n s e w and the corners).
-test("drawn by any side or corner, a room grows or shrinks that way and its other sides stay; inside the board, one cell at least, four rows at most", () => {
+test("drawn by any side or corner, a room grows or shrinks that way and its other sides stay; inside the board, one cell at least, six rows at most", () => {
   const s = { x: 2, y: 2, w: 2, h: 2 };
   assert.deepEqual(pullEdges(s, { l: true }, -2, 0, 6), { x: 0, y: 2, w: 4, h: 2 }, "left, outwards");
   assert.deepEqual(pullEdges(s, { l: true }, 5, 0, 6), { x: 3, y: 2, w: 1, h: 2 }, "left, past the right side: one cell");
   assert.deepEqual(pullEdges(s, { t: true }, 0, -1, 6), { x: 2, y: 1, w: 2, h: 3 }, "top, up");
-  assert.deepEqual(pullEdges(s, { t: true }, 0, -9, 6), { x: 2, y: 0, w: 2, h: 4 }, "top: the board's top, four rows at most");
+  assert.deepEqual(pullEdges(s, { t: true }, 0, -9, 6), { x: 2, y: 0, w: 2, h: 4 }, "top: the board's top");
+  assert.deepEqual(pullEdges(s, { b: true }, 0, 9, 6), { x: 2, y: 2, w: 2, h: 6 }, "bottom: six rows at most");
   assert.deepEqual(pullEdges(s, { r: true }, 9, 0, 6), { x: 2, y: 2, w: 4, h: 2 }, "right: the board's side");
   assert.deepEqual(pullEdges(s, { b: true }, 0, 1, 6), { x: 2, y: 2, w: 2, h: 3 }, "bottom, down");
   assert.deepEqual(pullEdges(s, { b: true, l: true }, -1, 1, 6), { x: 1, y: 2, w: 3, h: 3 }, "a corner: both its sides");
@@ -128,4 +129,69 @@ test("its look comes from its size: one cell an icon with its name below, one co
   assert.equal(tileLook({ w: 1, h: 4 }), "tall");
   assert.equal(tileLook({ w: 3, h: 1 }), "line");
   assert.equal(tileLook({ w: 2, h: 2 }), "card");
+});
+
+// The owner (25 December): "자율성이나 그런 거를 높여줘… 딱 지금은 맞춰져 있는 느낌인데": cells are only the measure.
+test("a room stands anywhere between the cells and is any size, kept to a hundredth of a cell; rooms side by side do not lie on one another", () => {
+  const layout = boardLayout(["a", "b"], { a: [0.4, 1.337, 1.83, 2.251], b: [0, 0, 1, 1] }, 3);
+  assert.deepEqual(spots(layout).a, [0.4, 1.34, 1.83, 2.25]);
+  assert.deepEqual(keptSpots(layout).a, [0.4, 1.34, 1.83, 2.25]);
+  const moved = moveSpot(layout, "a", 0.713, 2.5, 3);
+  assert.deepEqual(spots(moved).a, [0.71, 2.5, 1.83, 2.25], "where the finger left it, not at the nearest cell");
+  assert.deepEqual(pullEdges({ x: 0, y: 0, w: 2, h: 2 }, { r: true, b: true }, 0.37, -0.42, 3), { x: 0, y: 0, w: 2.37, h: 1.58 }, "as far as it is drawn");
+  assert.ok(!overlaps({ x: 0, y: 0, w: 1.04, h: 1 }, { x: 1, y: 0, w: 1, h: 1 }), "a hair past its neighbour's side is still beside it (the gap is between them)");
+  assert.ok(overlaps({ x: 0, y: 0, w: 1.2, h: 1 }, { x: 1, y: 0, w: 1, h: 1 }));
+  assert.equal(boardRows(layout), 3.59, "the board is as tall as its lowest room");
+  assert.equal(boardRows(layout, { x: 0, y: 5, w: 1, h: 1 }), 6);
+  // Laid almost wholly on one of its size it goes only a little aside (half a cell), an icon a whole one.
+  const two = boardLayout(["a", "b"], { a: [0, 0, 2, 2], b: [0, 4, 2, 2] }, 4);
+  assert.deepEqual(spots(moveSpot(two, "b", 0.3, 0.2, 4)).b, [0.8, 0.2, 2, 2]);
+});
+
+test("almost in line with a neighbour it comes into line, or right beside it, and says so; further off it stands where it is", () => {
+  const o = { x: 0.4, y: 0, w: 1.4, h: 2 };
+  const tol = { x: 0.08, y: 0.08 };
+  // Carried: its left side near the other's left side comes into line, a line from the top of one to the foot of the other.
+  const a = inLine({ x: 0.45, y: 2.6, w: 1, h: 1 }, [o], 3, tol);
+  assert.deepEqual([a.x, a.y, a.w, a.h], [0.4, 2.6, 1, 1]);
+  assert.deepEqual(a.lines, [{ axis: "x", at: 0.4, end: false, from: 0, to: 3.6 }]);
+  // In line with the board's own side: there, with nothing to show.
+  const side = inLine({ x: 0.05, y: 2.6, w: 1, h: 1 }, [{ x: 0, y: 0, w: 1.4, h: 2 }], 3, tol);
+  assert.deepEqual([side.x, side.lines], [0, []]);
+  // Right beside it (it ends where the other begins): no line, only the place.
+  const b = inLine({ x: 1.86, y: 0.95, w: 1, h: 1 }, [o], 3, tol);
+  assert.deepEqual([b.x, b.y], [1.8, 1], "beside it, its foot in line with the other's foot");
+  assert.deepEqual(b.lines, [{ axis: "y", at: 2, end: true, from: 0.4, to: 2.86 }]);
+  // Not near anything: free.
+  const c = inLine({ x: 1.6, y: 0.5, w: 1, h: 1 }, [o], 3, tol);
+  assert.deepEqual([c.x, c.y, c.lines], [1.6, 0.5, []]);
+  // Drawn: only the drawn side moves.
+  const d = inLine({ x: 0.3, y: 2, w: 1.45, h: 1 }, [o], 3, tol, { r: true });
+  assert.deepEqual([d.x, d.w], [0.3, 1.5], "its right side to the other's right side; the left one stays");
+  const e = inLine({ x: 1.95, y: 2, w: 1, h: 1 }, [], 3, tol);
+  assert.deepEqual([e.x, e.lines], [2, []], "the board's own side");
+  // A far room does not pull.
+  assert.equal(inLine({ x: 0.05, y: 9, w: 1, h: 1 }, [{ x: 0.1, y: 0, w: 1, h: 1 }], 3, { x: 0.04, y: 0.04 }).x, 0.05);
+});
+
+test("a marble drawn by its edge stays round and grows with the finger, then becomes a card; by one side a line or a tall card of its own height or width", () => {
+  const s = { x: 0, y: 1, w: 1, h: 1 };
+  assert.deepEqual(pullIcon(s, { r: true }, { x: 0.3, y: 0.3 }, 3), { x: 0, y: 1, w: 1.3, h: 1.3 }, "drawn right: rounder and taller together");
+  assert.deepEqual(pullIcon(s, { r: true }, { x: 1.2, y: 1.2 }, 3), { x: 0, y: 1, w: 2.2, h: 1 }, "far enough: a line, as low as it was");
+  assert.deepEqual(pullIcon(s, { b: true }, { x: 1.2, y: 1.2 }, 3), { x: 0, y: 1, w: 1, h: 2.2 }, "down: a tall card, as narrow as it was");
+  assert.deepEqual(pullIcon(s, { r: true, b: true }, { x: 1.1, y: 1.1 }, 3), { x: 0, y: 1, w: 2.1, h: 2.1 }, "by the corner: a card");
+  assert.deepEqual(pullIcon({ x: 1, y: 1, w: 1.3, h: 1.3 }, { l: true, t: true }, { x: -0.2, y: -0.2 }, 3), { x: 1.2, y: 1.2, w: 1.1, h: 1.1 }, "drawn in, the corner across stays");
+});
+
+test("five sizes to choose at a tap, each its own look, as wide as the board has room for; one grown at the right side comes in", () => {
+  assert.deepEqual(sizeChoices(6).map((c) => tileLook(c)), ["icon", "line", "tall", "card", "card"]);
+  assert.deepEqual(sizeChoices(2).map((c) => [c.id, c.w, c.h]), [["icon", 1, 1], ["line", 2, 1], ["tall", 1, 2], ["card", 2, 2], ["big", 2, 3]]);
+  assert.deepEqual(fitSpot({ x: 1, y: 3.2, w: 1, h: 1 }, 2, 2, 2), { x: 0, y: 3.2, w: 2, h: 2 });
+  assert.deepEqual(fitSpot({ x: 0.4, y: 0, w: 2, h: 2 }, 1, 1, 3), { x: 0.4, y: 0, w: 1, h: 1 });
+});
+
+test("two fingers spread or closed: bigger or smaller about its middle, inside the board", () => {
+  assert.deepEqual(pinchSpot({ x: 1, y: 1, w: 1, h: 1 }, 1.5, 4), { x: 0.75, y: 0.75, w: 1.5, h: 1.5 });
+  assert.deepEqual(pinchSpot({ x: 0, y: 0, w: 2, h: 2 }, 3, 3), { x: 0, y: 0, w: 3, h: 6 });
+  assert.deepEqual(pinchSpot({ x: 0, y: 0, w: 2, h: 2 }, 0.1, 3), { x: 0.5, y: 0.5, w: 1, h: 1 });
 });

@@ -7,7 +7,7 @@ import { displaySettings, diagnostics } from "./room-shell.js";
 import { rememberRoom, forgetRoom } from "../identity.js";
 import { validPreview } from "../core/preview.js";
 import { josa } from "../core/josa.js";
-import { boardLayout, moveSpot, resizeSpot, pullEdges, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
+import { boardLayout, boardRows, moveSpot, resizeSpot, pullEdges, pullIcon, pinchSpot, inLine, fitSpot, sizeChoices, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
 import { edgeSpeed } from "../core/edge-scroll.js";
 import { inkColor } from "./ink.js";
 import { RoomSession } from "../sync/session.js";
@@ -19,6 +19,9 @@ import { gesturesPage, hintOnce } from "./gestures.js";
 import { pictureOf } from "./preview-pic.js";
 import { burst } from "./motion.js";
 import { glide, boxesOf } from "./glide.js";
+import { createEdge } from "./tile-edge.js";
+import { carryMarble } from "./carry.js";
+import { openRoomBar, openTopBar } from "./room-bar.js";
 import { roomKeyFrom, keyText, validRoomPassword } from "../core/lock.js";
 import { sealedTransport } from "../sync/sealed.js";
 import { refSounds } from "../reference.js";
@@ -180,19 +183,19 @@ export function showHome(app) {
   let slow = false;
   let closeSheet = null;
   // The room held right now, if any (one at a time: another finger meanwhile scrolls the list or turns
-  // the planet), and the put-away of a board room's size handles while they are out. Home is not drawn
+  // the planet), and the room picked (held and let go: its bar is out, pickRoom). Home is not drawn
   // again under either: drawn again, the held room's row was a new one, and the planet it had raised
   // stayed for good (the owner, 8 December: "아무것도 안 눌러도 또한 눌러도 행성이 지속돼"). What came
   // meanwhile (a change from another device) is drawn once they are done.
   let holding = null;
-  let sizingDone = null;
+  let picked = null;
   // The room just let go and when: the tap a lift ends in is not a press that opens it, even when home
   // was drawn anew under the finger meanwhile (a room from another device, taken in as it was held).
   let lastLift = null;
   let drawLater = false;
   const drawWaiting = () => {
-    if (!drawLater || holding || sizingDone) return;
-    queueMicrotask(() => { if (drawLater && !holding && !sizingDone) draw(); });
+    if (!drawLater || holding || picked) return;
+    queueMicrotask(() => { if (drawLater && !holding && !picked) draw(); });
   };
 
   // A room's row says what kind of room it is, so a whiteboard is told from a song room at a glance.
@@ -201,14 +204,19 @@ export function showHome(app) {
   const cardView = () => getSettings(app.store).roomView === "cards";
   /** 방 보기 '보드': each half a board of cells where the rooms stand where I put them (core/home-board.js). */
   const boardView = () => getSettings(app.store).roomView === "board";
-  const BOARD_CELL = 3.6; // rem: a cell's width at least; a row is a little taller than wide
+  // A board's cells, in rem: how wide at least, how tall a row, and between two of them (the style takes the last two
+  // from here too: --row, --gap).
+  const BOARD_CELL = 3.6;
+  const BOARD_ROW = 4.6;
+  const BOARD_GAP = 0.5;
+  const SNAP = 6; // px: this near being in line with a neighbour, a room comes into line
   const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   /** How many cells across a half's board, from the width the half has now (the line between may be moved). */
   function boardCols(side) {
     const scroll = root.querySelector(`.half.${side} .half-scroll`);
     const share = Number.isFinite(getSettings(app.store).homeSplit) ? getSettings(app.store).homeSplit : 0.5;
     const width = scroll?.clientWidth ? scroll.clientWidth - 1.5 * remPx() : (root.clientWidth || innerWidth) * (side === "daily" ? share : 1 - share) - 1.5 * remPx();
-    const gap = 0.5 * remPx();
+    const gap = BOARD_GAP * remPx();
     return Math.max(2, Math.min(10, Math.floor((width + gap) / (BOARD_CELL * remPx() + gap))));
   }
   const savedSpots = () => app.store.get("homeBoard", {}) || {};
@@ -225,22 +233,51 @@ export function showHome(app) {
     const cols = Number(el.dataset.cols) || 3;
     return { el, cols, layout: boardLayout(ids, savedSpots(), cols) };
   }
-  /** A half's board's cells as they stand on screen: a column's width, a row's height and the gaps. */
+  /** A half's board as it stands on screen: its box, the gap, and from one column and one row to the next. */
   function boardMetrics(board) {
     const r = board.el.getBoundingClientRect();
-    const style = getComputedStyle(board.el);
-    const gap = parseFloat(style.columnGap) || 0;
-    const colW = (r.width - gap * (board.cols - 1)) / board.cols;
-    const rowH = parseFloat(style.gridAutoRows) || 4.4 * remPx();
-    const rowGap = parseFloat(style.rowGap) || 0;
-    return { r, colW, rowH, gap, rowGap };
+    const gap = BOARD_GAP * remPx();
+    return { r, gap, across: (r.width + gap) / board.cols, down: (BOARD_ROW + BOARD_GAP) * remPx() };
   }
-  /** The cell of a half's board under (x, y), or null off it. */
-  function cellAt(board, x, y) {
+  /** The same while (x, y) is over a half's board (a little past its sides, and well under its last room), else null. */
+  function boardUnder(board, x, y) {
     const m = boardMetrics(board);
     const { r } = m;
-    if (x < r.left || x > r.right || y < r.top - 8 || y > r.bottom + 4 * remPx()) return null;
-    return { x: Math.floor((x - r.left) / (m.colW + m.gap)), y: Math.floor((y - r.top) / (m.rowH + m.rowGap)), ...m };
+    const by = 1.4 * remPx();
+    return x < r.left - by || x > r.right + by || y < r.top - by || y > r.bottom + 4 * remPx() ? null : m;
+  }
+  /**
+   * The rooms of a half's board where `layout` has them, kept, each gliding there from where it stood; none is made
+   * anew, so a finger or a bar on one keeps it. `placed` runs when they stand there, before they glide.
+   */
+  function settleBoard(board, layout, { placed = null, ms } = {}) {
+    const was = boardBoxes();
+    const layers = paintOrder(layout);
+    const all = [...layout];
+    for (const cell of board.el.querySelectorAll(":scope > .room-cell")) {
+      const id = cell.dataset.room;
+      const s = layout.get(id);
+      if (s) placeCell(cell, s, { layer: layers.get(id), piled: all.some(([k, o]) => k !== id && overlaps(s, o)) });
+    }
+    board.el.style.setProperty("--rows", String(boardRows(layout)));
+    board.layout = layout;
+    keepSpots(layout);
+    placed?.();
+    glideBoard(was, ms);
+  }
+  /** Fine lines where a room on the board has come into line with others (core/home-board.js inLine); none: gone. */
+  function showLines(board, lines, m) {
+    const had = [...board.el.querySelectorAll(":scope > .board-line")];
+    lines.forEach((l, i) => {
+      const el = had[i] || board.el.appendChild(h("div", { class: "board-line", "aria-hidden": "true" }));
+      const [along, over] = l.axis === "x" ? [m.across, m.down] : [m.down, m.across];
+      const at = l.at * along - (l.end ? m.gap : 0) - 0.5;
+      const from = l.from * over;
+      const long = (l.to - l.from) * over - m.gap;
+      el.dataset.axis = l.axis;
+      Object.assign(el.style, l.axis === "x" ? { left: at + "px", top: from + "px", width: "", height: long + "px" } : { left: from + "px", top: at + "px", width: long + "px", height: "" });
+    });
+    had.slice(lines.length).forEach((el) => el.remove());
   }
 
   /**
@@ -297,15 +334,15 @@ export function showHome(app) {
         if (on) burst(root.querySelector(`.room-star[data-star="${room.id}"]`));
         toast(root, on ? "별표: 맨 위에 둘게요" : "별표를 뺐어요", 1600);
       } }, icon("star"));
-    // Held, the room lifts and the houses come up as a small world from below (ui/house-arc.js);
-    // drawn onto a house it goes in, let go where it was the world stays for a tap on a house (the
-    // owner, 21 November: "꾹 누르면 어디 집에 넣을지"). Its details and actions are two fingers' tap
-    // (or 마우스 왼쪽·오른쪽 together, or the right button): roomMenu.
+    // Held, the room lifts and the houses come up as a small world from below (ui/house-arc.js); drawn onto a house it
+    // goes in, drawn elsewhere on a board it stands there, let go where it was a small bar rises over it with what can
+    // be done (pickRoom). Its details are two fingers' tap (or 마우스 왼쪽·오른쪽 together, or the right button): roomMenu.
     let lift = null;
     // A room from another device aims at its half's board too (it is put there, as one of mine).
     const aimsBoard = () => !!spot || (!mine && boardView());
     const hold = () => {
-      if (fingers.size > 1 || holding || !row.isConnected) return;
+      // (While every room is sized, a room held does nothing more: its edge is what is drawn.)
+      if (fingers.size > 1 || holding || !row.isConnected || (picked?.every() && !picked.takes(cell))) return;
       held = true;
       clearTimeout(timer);
       // Held, a room from another device is mine here from now on: once it is let go, home shows it
@@ -316,8 +353,11 @@ export function showHome(app) {
       // it never came); 햇살's own houses take the room too while it is out.
       // With 햇살 out as its own window, its houses take the room and no planet rises (the owner, 3
       // December: "햇살을 창으로 변경했을 때에는 행성이 안 나와야 하는데").
+      // Picked already, it is taken as it stands: with the planet that waits, or none (이동, 크기: no planet).
+      const here = picked?.takes(cell) ? picked : null;
+      if (!here) picked?.done();
       const floats = !!(panelCtl?.isOpen() && panelCtl.floating);
-      lift = { x: start.x, y: start.y, moved: false, over: null, ghost: null, dock: floats ? null : houseArc() };
+      lift = { x: start.x, y: start.y, moved: false, over: null, ghost: null, here, dock: here ? here.lend() : floats ? null : houseArc() };
       if (lift.dock) lift.dock.onSpin = () => { if (lift?.moved && lift.at) overAt(...lift.at); };
       // Where it was taken hold of within its cell, read before anything scrolls.
       if (spot) lift.grabAt = cell.getBoundingClientRect();
@@ -336,6 +376,8 @@ export function showHome(app) {
       lift?.spotMark?.remove();
       lift?.over?.classList.remove("over");
       lift?.dock?.unpick?.();
+      if (lift?.board) showLines(lift.board, []);
+      cell.classList.remove("going");
       const dock = lift?.dock;
       lift = null;
       if (holding?.row === row) holding = null;
@@ -345,7 +387,10 @@ export function showHome(app) {
     /** Taken from the hand (the phone took the finger, home was left): back where it was, the planet gone. */
     const putBack = () => {
       if (!lift) return;
+      const { board, went, here } = lift;
       endLift();
+      if (went) settleBoard(board, board.layout);
+      here?.done();
       shine(room.id, "back-home", 650);
     };
     /**
@@ -403,20 +448,6 @@ export function showHome(app) {
         for (const [type, fn, capture] of on) window.removeEventListener(type, fn, capture);
       };
     };
-    const putRoom = (id) => {
-      if (!id) return;
-      if (id === "new") {
-        if (panelCtl?.isOpen()) return void panelCtl.show({ name: "build", room: room.id });
-        return void openPanel({ edge: "bottom", strength: 0.3, view: { name: "build", room: room.id } });
-      }
-      putInHouse(app.store, room.id, id);
-      buzz(app, 14);
-      draw();
-      panelCtl?.isOpen() && panelCtl.refresh();
-      // It shines in my colour for a second where it now stands, so it is seen to have gone in.
-      shine(room.id, "put-glow", 1000);
-      toast(root, `'${houses(app.store).find((x) => x.id === id)?.name || "집"}'에 넣었어요`);
-    };
     const dragTo = (x, y) => {
       lift.now = [x, y];
       if (!lift.moved && Math.hypot(x - lift.x, y - lift.y) < 8) return;
@@ -426,16 +457,14 @@ export function showHome(app) {
     const carryAt = (x, y) => {
       if (!lift.moved) {
         lift.moved = true;
-        // What is carried is the room as a small glass icon (its kind's logo) with its name under it, a
-        // light passing over it now and then; where it came from it stays, faint, till it is let go (the
-        // owner, 5 December: "그 옮길 때 더 좋은 ui 디자인으로").
-        lift.ghost = h("div", { class: "room-ghost", "aria-hidden": "true" },
-          h("span", { class: "ghost-icon" }, icon(kind?.icon || "lines")),
-          h("span", { class: "ghost-name", text: room.name }));
-        document.body.append(lift.ghost);
+        // On its board the room itself goes with the finger (boardAim). Off it, over the planet and in the other views,
+        // it is carried as a small glass marble (its kind's mark) with its name under it, a light passing over it now
+        // and then; where it came from it stays, faint, till it is let go (the owner, 5 December: "그 옮길 때 더 좋은 ui
+        // 디자인으로").
+        lift.ghost = carryMarble(kind?.icon || "lines", room.name);
         row.classList.add("carried");
       }
-      lift.ghost.style.translate = `${x}px ${y}px`;
+      lift.ghost.to(x, y);
       lift.at = [x, y];
       overAt(x, y);
       if (aimsBoard()) {
@@ -451,7 +480,7 @@ export function showHome(app) {
               const r = list.getBoundingClientRect();
               const [px] = lift.at;
               if (px < r.left || px > r.right) return null;
-              return { top: r.top, bottom: Math.min(r.bottom, lift.dock ? lift.dock.rim(px) : foot?.getBoundingClientRect().top || r.bottom) };
+              return { top: r.top, bottom: Math.min(r.bottom, lift.dock ? lift.dock.eaves(px) : root.classList.contains("home-arranging") ? innerHeight - 8 : foot?.getBoundingClientRect().top || r.bottom) };
             },
             moved: () => { if (lift?.at) { overAt(...lift.at); boardAim(...lift.at); } },
           });
@@ -467,105 +496,121 @@ export function showHome(app) {
      * just beside it (a finger covers more than a point: the owner, 27 November, "포함 범위가 너무 작기도").
      */
     const overAt = (x, y) => {
-      // A house of the planet close by, else 햇살's window (when it is out) under or beside the finger.
-      const target = lift.dock?.pick(x, y) || panelHouseAt(x, y);
+      // A house of the planet close by, else 햇살's window (when it is out) under or beside the finger. A room low on the
+      // screen has the planet rise right under its finger: no house takes it till the finger has once been clear of
+      // them, or has gone some way (nudged there, it went into a house by itself).
+      const house = lift.dock?.pick(x, y) || null;
+      lift.clear ||= !house || Math.hypot(x - lift.x, y - lift.y) > 3 * remPx();
+      if (house && !lift.clear) lift.dock.unpick();
+      // (With 햇살 out at the bottom the planet stands over it: a house of its window right under the finger is the one meant.)
+      const tile = panelHouseAt(x, y);
+      const right = tile && inBox(tile, x, y) && !(house && inBox(house.querySelector(".dock-body"), x, y));
+      if (right && house) lift.dock.unpick();
+      const target = right ? tile : (lift.clear && house) || tile;
       if (target !== lift.over) {
         lift.over?.classList.remove("over");
         target?.classList.add("over");
         if (target) buzz(app, 6);
         lift.over = target;
+        lift.ghost?.small(!!target);
       }
     };
     /**
-     * On a board, where the room would stand if let go here: a soft mark of its size in the cells under
-     * the finger (held where it was taken hold of). Over a house, the house takes it instead.
+     * On a board, where the room would stand if let go here: the room itself is there, as big as it is, exactly as far
+     * as the finger has taken it, coming into line with its neighbours when it nearly is (the owner, 25 December:
+     * "자율성이나 그런 거를 높여줘… 딱 지금은 맞춰져 있는 느낌인데"). Among the planet's houses it is for them instead. (A room
+     * that is not on the board yet, from another device, shows there as a soft mark of its size.)
      */
     const boardAim = (x, y) => {
       const board = (lift.board ||= boardOfHalf(side, spot ? null : room.id));
       const me = board?.layout.get(room.id);
-      const c = !lift.over && me ? cellAt(board, x, y) : null;
-      if (!c) {
+      const m = me && !lift.over && !lift.dock?.among(x, y) ? boardUnder(board, x, y) : null;
+      if (!m) {
         lift.spotMark?.remove();
         lift.spotMark = null;
         lift.boardTo = null;
+        if (board) showLines(board, []);
+        if (lift.went) {
+          lift.went = false;
+          cell.classList.remove("going");
+          placeCell(cell, me);
+        }
+        row.classList.add("carried");
+        lift.ghost.show(true);
         return;
       }
       if (!lift.grab) {
-        // Where in it the finger has it. (Taken from a list, not yet on the board, by the middle of its first cell.)
-        const r = spot ? lift.grabAt || cell.getBoundingClientRect() : null;
-        lift.grab = r ? { x: start.x - r.left, y: start.y - r.top } : { x: c.colW / 2, y: c.rowH / 2 };
+        // Where in it the finger has it. (Not yet on the board: by the middle of its first cell.)
+        lift.grab = spot ? { x: start.x - lift.grabAt.left, y: start.y - lift.grabAt.top } : { x: (m.across - m.gap) / 2, y: (m.down - m.gap) / 2 };
+        lift.others = [...board.layout].filter(([id]) => id !== room.id).map(([, s]) => s);
+        // No further down than a few rows under the last room (its list grows with it as it is carried on).
+        lift.end = 3 + Math.max(0, ...lift.others.map((s) => s.y + s.h));
       }
-      // The cells nearest to where the carried room itself is (not to the finger: held by its lower edge, it went a row
-      // too far).
-      const cx = Math.round((x - lift.grab.x - c.r.left) / (c.colW + c.gap));
-      const cy = Math.round((y - lift.grab.y - c.r.top) / (c.rowH + c.rowGap));
-      // No further down than a few rows under the last room (its list grows with it as it is carried on).
-      const end = 3 + Math.max(0, ...[...board.layout].filter(([id]) => id !== room.id).map(([, s]) => s.y + s.h));
-      const to = { x: Math.max(0, Math.min(board.cols - me.w, cx)), y: Math.max(0, Math.min(end, cy)) };
-      if (lift.boardTo && lift.boardTo.x === to.x && lift.boardTo.y === to.y) return;
+      const between = (v, most) => Math.max(0, Math.min(most, v));
+      const at = { ...me, x: between((x - lift.grab.x - m.r.left) / m.across, board.cols - me.w), y: between((y - lift.grab.y - m.r.top) / m.down, lift.end) };
+      const to = inLine(at, lift.others, board.cols, { x: SNAP / m.across, y: SNAP / m.down });
+      const was = lift.boardTo;
       lift.boardTo = to;
-      lift.spotMark ||= h("div", { class: "board-spot", "aria-hidden": "true", data: { look: tileLook(me) } });
-      // From cell to cell it glides, as the room would.
-      const was = lift.spotMark.isConnected ? lift.spotMark.getBoundingClientRect() : null;
-      lift.spotGlide?.cancel();
-      lift.spotMark.style.gridColumn = `${to.x + 1} / span ${me.w}`;
-      lift.spotMark.style.gridRow = `${to.y + 1} / span ${me.h}`;
-      if (!lift.spotMark.isConnected) board.el.append(lift.spotMark);
-      else lift.spotGlide = glide(lift.spotMark, was, { ms: 180 });
-    };
-    /**
-     * Let go where it was held (or the phone took the finger away): the world stays for a tap on a house
-     * (or + for a new one); on a board, a grip at its corner sizes it. The room shines once and gives a
-     * little shake.
-     */
-    const wait = () => {
-      const dock = lift.dock;
-      endLift({ keep: true });
-      shine(room.id, "back-home", 650);
-      // A room pressed meanwhile closes it and goes on as that room's press (held: a planet for it).
-      // (A board's size grip goes on as itself too.)
-      if (dock) dock.choose(putRoom, { pass: (e) => {
-        // A handle taken: the planet goes, the handles stay for the pull.
-        if (e.target.closest?.(".tile-grip")) {
-          dock.onClose = null;
-          return true;
-        }
-        const other = e.target.closest?.(".room-row");
-        if (!other) return false;
-        other.dataset.quiet = String(Date.now());
-        return true;
-      } });
-      else toast(root, panelCtl?.isOpen() ? "햇살 창의 집 위로 끌어다 놓아요" : "집 위로 끌어다 놓아요 · 방의 자세한 것은 두 손가락으로 톡", 2600);
-      // On a board, its handles come with the planet and go with it (a house picked, a press elsewhere).
-      const putAway = spot && boardView() ? offerSize(cell, side, () => dock?.close()) : null;
-      if (dock && putAway) dock.onClose = putAway;
-    };
-    const drop = () => {
-      const target = lift.over;
-      const moved = lift.moved;
-      const to = lift.boardTo;
-      const board = lift.board;
-      if (!moved) return void wait();
-      const carried = lift.ghost?.querySelector(".ghost-icon")?.getBoundingClientRect();
-      endLift();
-      if (!target) {
-        // Let go on the board: it stands there (on others too, the last put on top). It unfolds from the
-        // icon that was carried into its place, and whatever it pushed aside glides there (no jump).
-        if (to && board) {
-          const was = boardBoxes();
-          if (carried) was.set(room.id, carried);
-          keepSpots(moveSpot(board.layout, room.id, to.x, to.y, board.cols));
-          buzz(app, 8);
-          draw();
-          glideBoard(was);
-          shine(room.id, "put-glow", 1000);
-          return;
-        }
-        // Back where it was: it shines once and gives a little shake.
-        shine(room.id, "back-home", 650);
+      if (to.lines.length > (was?.lines.length || 0)) buzz(app, 4);
+      showLines(board, to.lines, m);
+      board.el.style.setProperty("--rows", String(Math.max(boardRows(board.layout, to), Number(board.el.style.getPropertyValue("--rows")) || 0)));
+      if (spot) {
+        lift.went = true;
+        placeCell(cell, { ...me, x: to.x, y: to.y });
+        cell.classList.add("going");
+        row.classList.remove("carried");
+        lift.ghost.show(false);
         return;
       }
-      putRoom(target.dataset.house || target.dataset.dropHouse || (target.id === "house-new" ? "new" : null));
+      lift.spotMark ||= board.el.appendChild(h("div", { class: "board-spot", "aria-hidden": "true", data: { look: tileLook(me) } }));
+      for (const k of ["x", "y", "w", "h"]) lift.spotMark.style.setProperty("--" + k, String(k === "x" || k === "y" ? to[k] : me[k]));
+    };
+    /**
+     * Let go where it was held (or the phone took the finger away): it is picked - a bar over it says what can be done,
+     * and the planet stays for a tap on a house (or + for a new one).
+     */
+    const wait = () => {
+      const { dock, here } = lift;
+      endLift({ keep: true });
+      if (here) return void here.back();
+      if (drawLater) draw();
+      pickRoom(room.id, dock);
+    };
+    const drop = () => {
+      const { over: target, moved, boardTo: to, board, here, went } = lift;
+      if (!moved) return void wait();
+      const carried = lift.ghost?.shown() ? lift.ghost.box() : null;
+      if (target) {
+        // In through the house's door.
+        lift.ghost.into((target.querySelector(".house-shape") || target).getBoundingClientRect());
+        lift.ghost = null;
+      }
+      endLift({ keep: !!here });
+      if (target) {
+        here?.done();
+        return void putRoom(room, target.dataset.house || target.dataset.dropHouse || (target.id === "house-new" ? "new" : null));
+      }
+      if (to && board && went) {
+        // Let go on the board: it stands there (on others too, the last put on top); whatever it would hide glides aside.
+        buzz(app, 8);
+        settleBoard(board, moveSpot(board.layout, room.id, to.x, to.y, board.cols));
+        if (here) here.back("move");
+        else shine(room.id, "put-glow", 1000);
+        return;
+      }
+      if (to && board) {
+        const was = boardBoxes();
+        if (carried) was.set(room.id, carried);
+        keepSpots(moveSpot(board.layout, room.id, to.x, to.y, board.cols));
+        buzz(app, 8);
+        draw();
+        glideBoard(was);
+        shine(room.id, "put-glow", 1000);
+        return;
+      }
+      // Back where it was: it shines once and gives a little shake.
+      here?.back();
+      shine(room.id, "back-home", 650);
     };
     // Two fingers on the room at once, a quick tap: its details and what can be done with it (the
     // owner, 21 November: "두 손가락으로 동시에 그 방을 누르면 그 방의 세부 정보나 상호작용").
@@ -588,13 +633,21 @@ export function showHome(app) {
       held = false;
       start = { x: e.clientX, y: e.clientY, id: e.pointerId };
       clearTimeout(timer);
-      if (e.button === 0) timer = setTimeout(hold, 500);
+      if (e.button === 0) timer = setTimeout(hold, picked?.every() && picked.takes(cell) ? 120 : 500);
     });
     row.addEventListener("pointermove", (e) => {
       const at = fingers.get(e.pointerId);
       if (at && two?.at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 16) two.spoiled = true;
       if (lift) return void dragTo(e.clientX, e.clientY);
-      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) clearTimeout(timer);
+      const far = start && e.pointerId === start.id ? Math.hypot(e.clientX - start.x, e.clientY - start.y) : 0;
+      // Picked (its bar is out), it goes with the finger at once: no second hold.
+      // (While all are moved, a finger that slides at once along the list scrolls it: it takes a room when it rests on
+      // it a moment, or goes sideways.)
+      if (far > 5 && picked?.takes(cell) && (e.pointerType === "mouse" ? e.buttons & 1 : !picked.every())) {
+        hold();
+        return void (lift && dragTo(e.clientX, e.clientY));
+      }
+      if (far > 10) clearTimeout(timer);
     });
     const lifted = (e) => {
       if (!fingers.delete(e.pointerId) || fingers.size) return false;
@@ -618,7 +671,11 @@ export function showHome(app) {
     });
     row.addEventListener("pointerleave", () => { if (!lift) clearTimeout(timer); });
     // Lifted, the finger moves the room, not the list.
-    row.addEventListener("touchmove", (e) => { if (lift || fingers.size > 1) e.preventDefault(); }, { passive: false });
+    row.addEventListener("touchmove", (e) => {
+      const t = e.touches[0];
+      if (!lift && start && t && picked?.every() && picked.takes(cell) && Math.abs(t.clientX - start.x) > 6 && Math.abs(t.clientX - start.x) > 1.4 * Math.abs(t.clientY - start.y)) hold();
+      if (lift || fingers.size > 1) e.preventDefault();
+    }, { passive: false });
     // The mouse's right button (alone, or with the left held) is two fingers' tap; a finger's long
     // press may also send this (an iPad does): it is the long press, already in hand, so nothing more.
     row.addEventListener("contextmenu", (e) => {
@@ -643,162 +700,473 @@ export function showHome(app) {
    */
   function placeCell(cell, spot, { layer = null, piled = null } = {}) {
     const look = tileLook(spot);
-    Object.assign(cell.dataset, { x: String(spot.x), y: String(spot.y), w: String(spot.w), h: String(spot.h), look });
-    cell.style.gridColumn = `${spot.x + 1} / span ${spot.w}`;
-    cell.style.gridRow = `${spot.y + 1} / span ${spot.h}`;
+    for (const k of ["x", "y", "w", "h"]) {
+      cell.dataset[k] = String(spot[k]);
+      cell.style.setProperty("--" + k, String(spot[k]));
+    }
     if (layer != null) cell.style.zIndex = String(layer);
     if (piled != null) cell.classList.toggle("piled", piled);
+    if (cell.dataset.look === look) return;
     cell.classList.remove("tile-icon", "tile-tall", "tile-line", "tile-card");
     cell.classList.add("tile-" + look);
+    cell.dataset.look = look;
   }
 
   /**
-   * Held still on a board and let go (the planet waits for a house): handles round the room, one on each
-   * side and corner (the owner, 3 December: "그 모든 방향에서 꾹 누르면 우선 그 크기 바꿀 수 있게"), drawn as 햇살's
-   * window draws its own (5 December: "더 좋은 ui 디자인… 심플하면서도… 질감도"): at each corner a band
-   * hugging the room's rounded corner a little outside it, fading along both sides; on each side a short
-   * bar; quiet until one is held, which then turns my colour, and the room wears a thin ring of it.
-   * Whichever is drawn, those sides follow the finger cell by cell and the sides across stay
-   * (core/home-board.js pullEdges); the room glides from cell to cell. One cell is an icon, one column
-   * taller a tall card. The frame reaches a little past the room and is cut in three each way, its eight
-   * outer parts the handles, so even a one-cell room's are far enough apart for a finger; its middle is
-   * the room's own (a tap opens it, a hold lifts it). A press anywhere but a handle puts it away (the
-   * planet with it), and it sinks back into the room. Returns a function that puts it away (unless a
-   * handle is being drawn), for the planet to call when it goes.
+   * A room's own edge, drawn in my colour, and on a board what takes the finger round it (wider than the line, unseen: a
+   * little past the room's shape all round, cut in three each way; its middle is the room's own). Any side or corner is
+   * drawn exactly as far as the finger goes and the sides across stay (core/home-board.js); drawn to the end of the
+   * list it takes the list along. asks: { parts() → the places drawn full, whole() → whether the fine line shows too,
+   * wide() → whether the places reach well into the room, every() → whether all rooms have theirs out, begin() before
+   * one is drawn, end(sized) after }. Returns { trace(), size(spot), now(), busy(), rest(on), pinch(scale),
+   * stop(), remove() }.
    */
   const PULLS = ["tl", "t", "tr", "l", "r", "bl", "b", "br"];
-  function offerSize(cell, side, closePlanet = () => {}) {
-    document.querySelectorAll(".tile-frame").forEach((g) => g.remove());
-    document.querySelectorAll(".home-board .sizing-ready").forEach((c) => c.classList.remove("sizing-ready", "sizing"));
-    const board = boardOfHalf(side);
-    const spot = board?.layout.get(cell.dataset.room);
-    if (!spot) return;
-    // Above everything (the planet waiting for a house catches every other press), round the room.
-    const frame = h("div", { class: "tile-frame", data: { room: cell.dataset.room } },
-      PULLS.map((pull) => h("span", { class: "tile-grip", role: "separator", data: { pull }, "aria-label": "크기 바꾸기 (끌어서)" })));
+  function frameOf(cell, asks) {
+    const id = cell.dataset.room;
+    const row = cell.querySelector(".room-row");
+    const side = cell.closest(".half").dataset.side;
     const scroller = cell.closest(".half-scroll");
-    let listTop = 0; // where the list stood when the frame was last placed
-    const at = () => {
-      listTop = scroller?.scrollTop || 0;
-      const r = cell.getBoundingClientRect();
-      const margin = 0.8 * remPx();
-      const w = r.width + 2 * margin;
-      const hgt = r.height + 2 * margin;
-      Object.assign(frame.style, { left: r.left - margin + "px", top: r.top - margin + "px", width: w + "px", height: hgt + "px" });
-      // Each handle a third of the frame, but never less than a fingertip nor more than it needs.
-      frame.style.setProperty("--a", Math.min(2.9 * remPx(), Math.max(1.7 * remPx(), w / 3)) + "px");
-      frame.style.setProperty("--b", Math.min(2.9 * remPx(), Math.max(1.7 * remPx(), hgt / 3)) + "px");
-      frame.dataset.look = cell.dataset.look;
+    const onBoard = !!cell.closest(".home-board");
+    const fresh = () => (board = onBoard ? boardOfHalf(side) : null);
+    let board = null;
+    fresh();
+    let drag = null; // a side or corner being drawn
+    let from = null; // two fingers on it: its spot when they came
+    let pinched = null;
+    const now = () => board.layout.get(id);
+    const edge = createEdge();
+    const grips = h("div", { class: "tile-grips" }, PULLS.map((pull) => h("span", { class: "tile-grip", role: "separator", data: { pull }, "aria-label": "크기 바꾸기 (끌어서)" })));
+    cell.append(edge.el, ...(onBoard ? [grips] : []));
+    /** The edge on the room as it is laid out now (its size as set, whatever it glides or shrinks by meanwhile). */
+    const trace = () => {
+      const px = (el, k) => parseFloat(getComputedStyle(el)[k]) || 0;
+      const round = cell.dataset.look === "icon";
+      const w = px(cell, "width");
+      const box = { x: 0, y: 0, w, h: px(cell, "height"), r: px(row, "borderTopLeftRadius"), round };
+      if (round) {
+        const d = px(cell.querySelector(".room-thumb"), "width");
+        Object.assign(box, { x: (w - d) / 2, y: px(row, "paddingTop"), w: d, h: d, r: d / 2 });
+      }
+      edge.el.classList.toggle("bare", !asks.whole() && !drag);
+      edge.set(box, drag ? [drag.pull] : asks.parts());
+      // (While sizes are what is changed they reach well in; else only along the edge, so the room itself is what a finger
+      // on it takes hold of. With every room's out at once, none reaches into its neighbour.)
+      const out = (asks.every() ? 0.25 : 0.8) * remPx();
+      const third = (v) => (asks.wide() ? Math.min(2.9 * remPx(), Math.max(1.7 * remPx(), (v + 2 * out) / 3)) : out + Math.min(1.1 * remPx(), 0.14 * v)) + "px";
+      Object.assign(grips.style, { left: box.x - out + "px", top: box.y - out + "px", width: box.w + 2 * out + "px", height: box.h + 2 * out + "px" });
+      grips.style.setProperty("--a", third(box.w));
+      grips.style.setProperty("--b", third(box.h));
     };
-    at();
-    document.body.append(frame);
-    cell.classList.add("sizing-ready");
-    let drag = null;
-    let gone = false;
-    // A handle drawn to the end of the list takes it along, as far as the room's other side stays in view.
-    const run = scroller && runList(scroller, {
+    /** Its new spot, kept: whatever it would hide glides aside. */
+    const size = (to, ms) => {
+      buzz(app, 8);
+      fresh();
+      settleBoard(board, resizeSpot(board.layout, id, to, board.cols), { placed: trace, ms });
+    };
+    /** While it is drawn: there at once, nothing kept yet. */
+    const show = (to, m) => {
+      const look = cell.dataset.look;
+      placeCell(cell, { ...now(), ...to });
+      if (cell.dataset.look !== look) {
+        // Another look of the room: it comes up softly in it.
+        row.animate?.([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+        buzz(app, 5);
+      }
+      board.el.style.setProperty("--rows", String(Math.max(boardRows(board.layout, to), Number(board.el.style.getPropertyValue("--rows")) || 0)));
+      showLines(board, to.lines || [], m);
+      trace();
+    };
+    /** The drawn side or corner at the finger (x, y), the list's own way under it since then counted in. */
+    const pullTo = (x, y) => {
+      drag.at = [x, y];
+      const m = boardMetrics(board);
+      const dx = x - drag.x;
+      const dy = y - drag.y + (scroller?.scrollTop || 0) - drag.top;
+      if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+      drag.moved = true;
+      const { edges, was } = drag;
+      let to;
+      if (tileLook(was) === "icon") {
+        // A marble: as far as its edge is drawn out, all round (by a corner, the arc there stays under the finger).
+        const sx = edges.l ? -dx : edges.r ? dx : 0;
+        const sy = edges.t ? -dy : edges.b ? dy : 0;
+        const out = (edges.l || edges.r) && (edges.t || edges.b) ? (sx + sy) * 0.586 : sx + sy;
+        to = pullIcon(was, edges, { x: out / m.across, y: out / m.down }, board.cols);
+      } else to = pullEdges(was, edges, dx / m.across, dy / m.down, board.cols);
+      if (tileLook(to) !== "icon") to = inLine(to, drag.others, board.cols, { x: SNAP / m.across, y: SNAP / m.down }, edges);
+      if ((to.lines?.length || 0) > (drag.to.lines?.length || 0)) buzz(app, 4);
+      drag.to = to;
+      show(to, m);
+    };
+    const run = !onBoard || !scroller ? null : runList(scroller, {
       spanOf: () => {
-        if (!drag || !(drag.edges.t || drag.edges.b)) return null;
+        if (!drag?.moved || !(drag.edges.t || drag.edges.b)) return null;
         const r = scroller.getBoundingClientRect();
         const c = cell.getBoundingClientRect();
-        const bottom = Math.min(r.bottom, root.querySelector(".home-foot")?.getBoundingClientRect().top || r.bottom);
+        const bottom = Math.min(r.bottom, root.classList.contains("home-arranging") ? innerHeight - 8 : root.querySelector(".home-foot")?.getBoundingClientRect().top || r.bottom);
+        // Only as far as the room's other side stays in view.
         if (drag.at[1] > (r.top + bottom) / 2 ? c.top <= r.top + 8 : c.bottom >= bottom - 8) return null;
         return { top: r.top, bottom };
       },
-      moved: () => {
-        if (!drag) return;
-        goAlong();
-        pullTo(...drag.at);
-      },
+      moved: () => { if (drag) pullTo(...drag.at); },
     });
-    /** The frame goes along with the list at once (from cell to cell it glides). */
-    const goAlong = () => {
-      const by = scroller.scrollTop - listTop;
-      if (!by) return;
-      listTop = scroller.scrollTop;
-      frame.style.transition = "none";
-      frame.style.top = parseFloat(frame.style.top) - by + "px";
-      void frame.offsetWidth;
-      frame.style.transition = "";
-    };
-    const slid = () => { if (drag) goAlong(); else done(); };
-    const away = (e) => {
-      if (drag || frame.contains(e.target)) return;
-      done();
-    };
-    function done() {
-      if (gone) return;
-      gone = true;
-      if (sizingDone === done) sizingDone = null;
-      drawWaiting();
-      document.removeEventListener("pointerdown", away, true);
-      scroller?.removeEventListener("scroll", slid);
-      run?.stop();
-      cell.classList.remove("sizing-ready", "sizing");
-      // It sinks back into the room (at once with 동작 줄이기).
-      if (!frame.isConnected || matchMedia("(prefers-reduced-motion: reduce)").matches) return void frame.remove();
-      frame.classList.add("leaving");
-      setTimeout(() => frame.remove(), 190);
-    }
-    // One frame at a time; home is not drawn again under it (its room would be a new one).
-    sizingDone?.();
-    sizingDone = done;
-    setTimeout(() => document.addEventListener("pointerdown", away, true), 0);
-    scroller?.addEventListener("scroll", slid);
-    frame.addEventListener("pointerdown", (e) => {
+    grips.addEventListener("pointerdown", (e) => {
       const grip = e.target.closest?.(".tile-grip");
-      if (!grip || drag) return;
+      if (!grip || drag || from || (e.pointerType === "mouse" && e.button !== 0)) return;
       e.stopPropagation();
       e.preventDefault();
       try { grip.setPointerCapture(e.pointerId); } catch { /* fine */ }
       const pull = grip.dataset.pull;
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, at: [e.clientX, e.clientY], top: scroller?.scrollTop || 0, edges: { l: pull.includes("l"), r: pull.includes("r"), t: pull.includes("t"), b: pull.includes("b") }, to: { x: spot.x, y: spot.y, w: spot.w, h: spot.h } };
-      frame.dataset.pulling = pull;
-      cell.classList.add("sizing");
-      // Above the others while it is drawn, so its whole size shows.
-      cell.style.zIndex = "999";
-      closePlanet();
+      fresh();
+      drag = { id: e.pointerId, pull, x: e.clientX, y: e.clientY, at: [e.clientX, e.clientY], top: scroller?.scrollTop || 0, was: { ...now() }, to: { ...now() }, moved: false,
+        others: [...board.layout].filter(([k]) => k !== id).map(([, s]) => s),
+        edges: { l: pull.includes("l"), r: pull.includes("r"), t: pull.includes("t"), b: pull.includes("b") } };
+      asks.begin();
+      trace();
     });
-    frame.addEventListener("pointermove", (e) => {
+    grips.addEventListener("pointermove", (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       pullTo(e.clientX, e.clientY);
       run?.to(e.clientY);
     });
-    /** The drawn sides at the finger (x, y), the list's own way under it since then counted in. */
-    function pullTo(x, y) {
-      drag.at = [x, y];
-      const m = boardMetrics(board);
-      const down = y - drag.y + (scroller?.scrollTop || 0) - drag.top;
-      const to = pullEdges(spot, drag.edges, (x - drag.x) / (m.colW + m.gap), down / (m.rowH + m.rowGap), board.cols);
-      if (to.x === drag.to.x && to.y === drag.to.y && to.w === drag.to.w && to.h === drag.to.h) return;
-      drag.to = to;
-      // Cell by cell it grows or shrinks there smoothly, the handles going ahead with the finger.
-      const was = cell.getBoundingClientRect();
-      drag.glide?.cancel();
-      placeCell(cell, { ...spot, ...to });
-      at();
-      drag.glide = glide(cell, was, { ms: 170 });
-      buzz(app, 4);
-    }
-    const lift = (e) => {
+    const letGo = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      const to = drag.to;
-      drag.glide?.finish();
+      const { to, moved } = drag;
+      stop();
+      if (moved) size(to);
+      else trace();
+      asks.end(moved);
+    };
+    grips.addEventListener("pointerup", letGo);
+    grips.addEventListener("pointercancel", letGo);
+    /** Whatever is being drawn is let be (nothing kept). */
+    function stop() {
       drag = null;
       run?.stop();
-      // A handle let go without a pull is a tap, and the tap would land on the room under it once the
-      // frame has gone (opening it): eaten.
-      if (e.type === "pointerup") eatTap();
-      done();
-      // Whatever it pushed aside glides to where it now stands.
-      const was = boardBoxes();
-      keepSpots(resizeSpot(board.layout, cell.dataset.room, to, board.cols));
-      draw();
-      glideBoard(was);
+      if (board) showLines(board, []);
+    }
+    return {
+      cell, trace, size, now,
+      busy: () => !!drag || !!from,
+      /** In a hand itself: only its line stays, nothing takes a finger round it. */
+      rest(on) {
+        grips.hidden = !!on;
+        edge.el.classList.toggle("resting", !!on);
+        if (!on) {
+          fresh();
+          trace();
+        }
+      },
+      /** Two fingers on it: `scale` against when they came (null: they have come; "end": they have gone, what they drew is kept). */
+      pinch(scale) {
+        if (scale === null) {
+          stop();
+          fresh();
+          placeCell(cell, now());
+          from = { ...now() };
+          pinched = null;
+        } else if (scale === "end") {
+          from = null;
+          if (pinched) size(pinched);
+        } else {
+          pinched = pinchSpot(from, scale, board.cols);
+          show(pinched, boardMetrics(board));
+        }
+      },
+      remove() {
+        const mid = drag?.moved || (from && pinched);
+        stop();
+        from = null;
+        if (mid) settleBoard(board, board.layout);
+        grips.remove();
+        edge.leave();
+      },
     };
-    frame.addEventListener("pointerup", lift);
-    frame.addEventListener("pointercancel", lift);
-    return () => { if (!drag) done(); };
+  }
+
+  /**
+   * A room held and let go where it was is picked: its edge is drawn in my colour and a small bar rises over it, while
+   * the planet waits for a house (`dock`) and another bar comes down at the very top (ui/room-bar.js). The owner, 25
+   * December: "그거를 잘 서로 어떻게 할지가 관건이고. 꾹 누르고서 바로 놓으면 위에 바 같은 게 올라오고, 거기에 이동 아니면 크기 바꾸기
+   * 그런 거 넣자", "맨 위에, 정말 맨 위에… 그 방만 움직이고 그런 게 아니라 그냥 그런 모드를 할 수 있게끔", "지금 것도 좀 좋아서… 둘 다
+   * 가능하게". Before, the planet and eight handles came up together and lay over one another. So one thing at a time:
+   *   nothing chosen    its edge can be drawn right away (the planet goes then); drawn itself it is carried, a house takes it;
+   *   이동 / 크기 over it   the planet goes; this room goes with a finger at once, or its size changes: by its edge, by two
+   *                     fingers, or at a tap on one of five shapes;
+   *   이동 / 크기 at the top the same for every room of both boards, whichever is touched, until 완료.
+   * In the other views a room has no place or size of its own: 별표 and 더보기, and no bar at the top. A tap on bare ground
+   * (or, with one room picked, on any room) only puts all of it away. Sets `picked`.
+   */
+  function pickRoom(id, dock = null) {
+    picked?.done();
+    const cellOf = (k) => root.querySelector(`.room-cell[data-room="${CSS.escape(k)}"]`);
+    const cell = cellOf(id);
+    const room = allRooms().find((r) => r.id === id);
+    if (!cell || !room) return void dock?.close();
+    const onBoard = !!cell.closest(".home-board");
+    const lists = [...root.querySelectorAll(".half-scroll")];
+    let mode = null; // "move", "size" or nothing chosen
+    let all = false; // for every room (chosen at the top), not only this one
+    let here = id; // the room it is about now (with all: the one touched last)
+    let gone = false;
+    let pressed = false; // a press since it was picked (the click of the letting go is none)
+    let spent = false; // the press now down has done its work (a pull, two fingers): its click is none
+    const frames = new Map(); // room id → its frame: the picked room's, or every room's while all are sized
+    const cols = (k) => Number(cellOf(k)?.closest(".home-board")?.dataset.cols) || 3;
+    const choices = (k) => sizeChoices(cols(k));
+
+    const frameFor = (k, c) => {
+      const f = frameOf(c, {
+        parts: () => (!onBoard || mode === "move" ? [] : ["br"]),
+        whole: () => k === here,
+        wide: () => mode === "size",
+        every: () => all,
+        begin: () => {
+          letPlanetGo();
+          about(k);
+          look();
+        },
+        end: (sized) => {
+          spent = true;
+          // Its size was changed: from here that is what is chosen.
+          if (sized && mode !== "size") choose("size", all);
+          else look();
+        },
+      });
+      frames.set(k, f);
+      f.trace();
+      return f;
+    };
+    /** From now on it is about this room (touched last, of all). */
+    function about(k) {
+      if (here === k) return;
+      const was = here;
+      here = k;
+      frames.get(was)?.trace();
+      frames.get(k)?.trace();
+    }
+    const shape = (to) => {
+      const c = choices(here).find((x) => x.id === to);
+      const f = frames.get(here);
+      if (!f || !c) return;
+      f.size(fitSpot(f.now(), c.w, c.h, cols(here)));
+      look();
+    };
+
+    // ---- the two bars ----
+    const isStarred = starred(app.store).has(id);
+    const bar = openRoomBar({
+      name: room.name,
+      when: room.local ? "이 기기만" : room.at ? whenLabel(room.at) : "",
+      dots: (room.people || []).map((c) => memberColor(c, currentTheme())),
+      shapes: onBoard ? choices(id) : [],
+      onShape: shape,
+      items: [
+        ...(onBoard ? [
+          { id: "move", name: "이동", icon: "move", mode: true, onPick: () => choose("move", false) },
+          { id: "size", name: "크기", icon: "resize", mode: true, onPick: () => choose("size", false) },
+        ] : [
+          { id: "star", name: isStarred ? "별표 빼기" : "별표", icon: "star", onPick: () => {
+            const on = toggleStar(app.store, id);
+            done();
+            draw();
+            toast(root, on ? "별표: 맨 위에 둘게요" : "별표를 뺐어요", 1600);
+          } },
+        ]),
+        { id: "more", name: "더보기", icon: "more", onPick: () => { done(); roomMenu(room); } },
+      ],
+    });
+    const top = onBoard ? openTopBar({ shapes: choices(id), onShape: shape, onMode: (m) => choose(m, true), onDone: () => done() }) : null;
+    if (top) root.classList.add("home-topbar");
+    /** Both bars as things stand now: over the room, clear of the planet's houses; gone while the room is in a hand or out of its list's sight. */
+    function look() {
+      if (gone) return;
+      const f = frames.get(here);
+      if (onBoard && f && mode === "size") {
+        const s = f.now();
+        const is = choices(here).find((c) => Math.abs(c.w - s.w) < 0.06 && Math.abs(c.h - s.h) < 0.06)?.id || null;
+        bar.shape(is);
+        top?.shape(is, all ? allRooms().find((r) => r.id === here)?.name : "");
+      }
+      const c = cell.getBoundingClientRect();
+      const list = cell.closest(".half-scroll")?.getBoundingClientRect();
+      bar.away(all || !!holding || !!f?.busy() || (!dock && !!list && (c.bottom < list.top + 6 || c.top > list.bottom - 6)));
+      const mid = c.left + c.width / 2;
+      bar.place(c, { floor: dock ? Math.min(dock.eaves(mid - 90), dock.eaves(mid), dock.eaves(mid + 90)) : innerHeight - 8, ceiling: top ? top.bottom() : 0 });
+    }
+    function letPlanetGo() {
+      const d = dock;
+      dock = null;
+      if (!d) return;
+      d.onClose = null;
+      d.close();
+    }
+    /** What is done from now on, and to which rooms: this one, or every one. Chosen again, it is let go again. */
+    function choose(m, every) {
+      mode = mode === m && all === every ? null : m;
+      if (!mode && every) return void done();
+      all = every;
+      letPlanetGo();
+      root.classList.toggle("home-arranging", !!mode);
+      root.classList.toggle("home-all-move", all && mode === "move");
+      root.classList.toggle("home-all-size", all && mode === "size");
+      if (!all) about(id);
+      cell.classList.toggle("picked", !all);
+      cell.dataset.mode = all ? "" : mode || "";
+      // The frames there should be: this room's; every room's to size them all; none to move them all.
+      const want = all ? (mode === "size" ? [...root.querySelectorAll(".home-board > .room-cell")] : []) : [cell];
+      for (const [k, f] of [...frames]) {
+        if (want.includes(f.cell)) continue;
+        frames.delete(k);
+        f.remove();
+      }
+      for (const c of want) if (!frames.has(c.dataset.room)) frameFor(c.dataset.room, c);
+      for (const f of frames.values()) f.trace();
+      bar.choose(all ? null : mode);
+      top?.choose(all ? mode : null);
+      look();
+      buzz(app, 6);
+    }
+
+    // ---- two fingers, and presses elsewhere ----
+    const touches = new Map();
+    let pinch = null;
+    const apart = () => {
+      const [a, b] = [...touches.values()];
+      return Math.max(24, Math.hypot(a[0] - b[0], a[1] - b[1]));
+    };
+    const inBars = (e) => bar.el.contains(e.target) || !!top?.el.contains(e.target);
+    const down = (e) => {
+      pressed = true;
+      if (e.isPrimary) spent = false;
+      if (e.pointerType !== "touch" || inBars(e)) return;
+      if (e.isPrimary) touches.clear();
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      if (mode !== "size" || holding || touches.size !== 2) return;
+      // The second finger: from here the two draw the room it is about (what the first had begun is taken back).
+      frames.get(here)?.pinch(null);
+      pinch = { far: apart(), began: false };
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    const move = (e) => {
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      if (!pinch) return;
+      e.stopPropagation();
+      const far = apart();
+      if (!pinch.began && Math.abs(far - pinch.far) < 6) return;
+      if (!pinch.began) {
+        pinch.began = true;
+        look();
+      }
+      frames.get(here)?.pinch(far / pinch.far);
+    };
+    const up = (e) => {
+      touches.delete(e.pointerId);
+      if (!pinch) return;
+      e.stopPropagation();
+      if (touches.size > 1) return;
+      pinch = null;
+      spent = true;
+      frames.get(here)?.pinch("end");
+      look();
+    };
+    // Under two fingers the page neither scrolls nor zooms.
+    const still = (e) => { if ((pinch || frames.get(here)?.busy()) && e.cancelable) e.preventDefault(); };
+    // A tap on a room (with all: it is about that one now) or on bare ground never opens anything; on anything else it goes on as well.
+    const click = (e) => {
+      // (The planet's own presses are the planet's; the click a letting go still sends is no new press.)
+      if (gone || inBars(e) || dock?.el.contains(e.target)) return;
+      if (!pressed && e.detail > 0) return;
+      const end = spent;
+      const other = e.target.closest?.(".room-cell");
+      if (end || e.target.closest?.(".half-scroll, .half-head")) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      }
+      if (end) return;
+      if (all && other) {
+        if (mode === "size") {
+          about(other.dataset.room);
+          look();
+        }
+        return;
+      }
+      done();
+    };
+    const key = (e) => { if (e.key === "Escape") done(); };
+    const on = [["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", up], ["touchmove", still], ["click", click], ["keydown", key], ["resize", () => done()]];
+    for (const [type, fn] of on) window.addEventListener(type, fn, { capture: true, passive: false });
+    for (const list of lists) list.addEventListener("scroll", look, { passive: true });
+
+    function done() {
+      if (gone) return;
+      gone = true;
+      if (picked === me) picked = null;
+      for (const [type, fn] of on) window.removeEventListener(type, fn, true);
+      for (const list of lists) list.removeEventListener("scroll", look);
+      for (const f of frames.values()) f.remove();
+      cell.classList.remove("picked");
+      delete cell.dataset.mode;
+      root.classList.remove("home-arranging", "home-all-move", "home-all-size", "home-topbar");
+      bar.close();
+      top?.close();
+      letPlanetGo();
+      drawWaiting();
+    }
+    const me = {
+      done,
+      /** Whether this room goes with a finger at once: the picked one, or any while all are moved. */
+      takes: (c) => (all ? mode === "move" && !!c.closest(".home-board") : c === cell),
+      /** Every room is being arranged: a room held does nothing else. */
+      every: () => all,
+      /** It goes into a hand: the bars step aside, and the planet that waits (if any) goes along to take it. */
+      lend() {
+        pressed = false;
+        bar.away(true);
+        top?.away(true);
+        frames.get(here)?.rest(true);
+        dock?.wait(false);
+        return dock;
+      },
+      /** Out of the hand again; moved about the board by itself, 이동 is what is chosen. */
+      back(as = null) {
+        if (gone) return;
+        top?.away(false);
+        dock?.wait(true);
+        frames.get(here)?.rest(false);
+        if (as && !all && mode !== as) choose(as, false);
+        else look();
+      },
+    };
+    picked = me;
+    cell.classList.add("picked");
+    cell.dataset.mode = "";
+    // It gives a little shake: this is the one (3 December: "그 원래 방이 반짝이고 좀 흔들리거나").
+    if (cell.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) cell.animate([{ rotate: "0deg" }, { rotate: "-1.6deg" }, { rotate: "1.2deg" }, { rotate: "-0.6deg" }, { rotate: "0deg" }], { duration: 420, easing: "ease-in-out" });
+    frameFor(id, cell);
+    if (dock) {
+      const waiting = dock;
+      dock.onClose = () => {
+        if (dock !== waiting) return;
+        dock = null;
+        done();
+      };
+      dock.choose((to) => putRoom(room, to), {
+        // The room itself, its edge and the bars are not elsewhere: they answer while the planet waits.
+        mine: (e) => inBars(e) || cell.contains(e.target),
+        // Another room pressed meanwhile closes it and goes on as that room's press (held: the planet for it).
+        pass: (e) => {
+          const other = e.target.closest?.(".room-row");
+          if (!other) return false;
+          other.dataset.quiet = String(Date.now());
+          return true;
+        },
+      });
+    }
+    look();
   }
 
   /** The nearest thing from el up that scrolls up and down (a half's rooms, 햇살's list…), or null. */
@@ -827,6 +1195,10 @@ export function showHome(app) {
     const timer = setTimeout(stop, 450);
   }
 
+  const inBox = (el, x, y) => {
+    const r = el.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  };
   /** 햇살's house under (x, y), or the nearest one within 18 px of it; the window itself when it asks for a house. */
   function panelHouseAt(x, y) {
     const under = document.elementFromPoint(x, y)?.closest?.(".home-panel .house-tile, .home-panel[data-drop-house]");
@@ -867,6 +1239,21 @@ export function showHome(app) {
   /** The world of houses that rises while a room is held (ui/house-arc.js). */
   function houseArc() {
     return openHouseArc({ houses: houses(app.store), shapeOf: houseShape });
+  }
+  /** A room put into the house `to` ("new": one is built for it first). */
+  function putRoom(room, to) {
+    if (!to) return;
+    if (to === "new") {
+      if (panelCtl?.isOpen()) return void panelCtl.show({ name: "build", room: room.id });
+      return void openPanel({ edge: "bottom", strength: 0.3, view: { name: "build", room: room.id } });
+    }
+    putInHouse(app.store, room.id, to);
+    buzz(app, 14);
+    draw();
+    panelCtl?.isOpen() && panelCtl.refresh();
+    // It shines in my colour for a second where it now stands, so it is seen to have gone in.
+    shine(room.id, "put-glow", 1000);
+    toast(root, `'${houses(app.store).find((x) => x.id === to)?.name || "집"}'에 넣었어요`);
   }
 
   // ---- ⋮: 찾기와 집 ---------------------------------------------------------------------------
@@ -1122,7 +1509,7 @@ export function showHome(app) {
     const layers = paintOrder(layout);
     const all = [...layout];
     const piled = (id, s) => all.some(([k, o]) => k !== id && overlaps(s, o));
-    return h("div", { class: "home-board", data: { side, cols: String(cols) }, style: { "--cols": String(cols) } },
+    return h("div", { class: "home-board", data: { side, cols: String(cols) }, style: { "--cols": String(cols), "--row": BOARD_ROW + "rem", "--gap": BOARD_GAP + "rem", "--rows": String(boardRows(layout)) } },
       rooms.map((r) => {
         const s = layout.get(r.id);
         return roomRow(r, r.local ? "이 기기만" : whenLabel(r.at), true, { ...s, layer: layers.get(r.id), piled: piled(r.id, s) });
@@ -1131,7 +1518,7 @@ export function showHome(app) {
 
   function draw() {
     if (!alive) return;
-    if (holding || sizingDone) return void (drawLater = true);
+    if (holding || picked) return void (drawLater = true);
     drawLater = false;
     const serverKind = app.transport?.info().kind;
     const notice = app.limited
@@ -1190,12 +1577,18 @@ export function showHome(app) {
     const step = (now) => {
       raf = 0;
       const span = y == null ? null : spanOf();
-      const v = span ? edgeSpeed(y, span, { since: since ? now - since : 0 }) : 0;
+      // (A finger only passing through the end does not move it: it runs once the finger has been there a moment.)
+      const held = since ? now - since - 140 : -140;
+      const v = span ? edgeSpeed(y, span, { since: Math.max(0, held) }) : 0;
       if (!v) {
         since = last = rest = 0;
         return;
       }
       since ||= now;
+      if (held < 0) {
+        raf = requestAnimationFrame(step);
+        return;
+      }
       rest += (v * (last ? Math.min(50, now - last) : 16)) / 1000;
       last = now;
       const px = Math.trunc(rest);
@@ -1652,11 +2045,11 @@ export function showHome(app) {
   return () => {
     alive = false;
     // Nothing of home stays over what comes next (the owner, 8 December: "방 들어가도 안 사라지고"): a held
-    // room goes back, a planet waiting for a house sinks away, a board room's size handles go.
+    // room goes back, a planet waiting for a house sinks away, a picked room's bar goes.
     holding?.cancel();
+    picked?.done();
     closeHouseArc();
-    sizingDone?.();
-    document.querySelectorAll(".room-ghost, .tile-frame").forEach((n) => n.remove());
+    document.querySelectorAll(".room-ghost, .room-bar").forEach((n) => n.remove());
     clearTimeout(slowTimer);
     clearTimeout(welcome);
     clearTimeout(homeHint);

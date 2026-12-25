@@ -152,7 +152,8 @@ for (const { name, run } of scenarios) {
     console.log(`ok   ${name} (${Date.now() - t0} ms)`);
   } catch (err) {
     failed++;
-    console.log(`FAIL ${name}\n     ${String(err.message).split("\n").join("\n     ")}`);
+    const line = /scenarios\.mjs:(\d+)/.exec(err.stack || "")?.[1];
+    console.log(`FAIL ${name}\n     ${String(err.message).split("\n").join("\n     ")}${line ? `\n     at tools/scenarios.mjs:${line}` : ""}`);
   }
   // Every scenario runs in its own space (?ns=), but they all share one origin, whose localStorage holds
   // about 5 MB: what one leaves (a song's shared original, a filled drawing) is cleared before the
