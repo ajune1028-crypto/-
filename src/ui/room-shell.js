@@ -67,7 +67,7 @@ export function displaySettings(app, { withColors, part = "all", aboveSize = nul
   return h("div", { class: "form" },
     look && h("div", { class: "row" }, h("span", { class: "label", text: "화면 밝기" }),
       segmented([["system", "기기 설정"], ["light", "밝게"], ["dark", "어둡게"]], settings.theme, (v) => change("theme", v), "themeChoice")),
-    look && h("div", { class: "row" }, h("span", { class: "label", text: "글라스 색 (밝게·어둡게 모두 같은 색)" }), accents),
+    look && h("div", { class: "row" }, h("span", { class: "label" }, "글라스 색", h("span", { class: "label-note", text: " (밝게·어둡게 모두 같은 색)" })), accents),
     feel && h("div", { class: "row" }, h("span", { class: "label", text: "색 세기 (줄이면 밝게는 흰색, 어둡게는 검정이 늘어요)" }),
       h("div", { class: "tint-amount-row" }, slider, amountText, back)),
     look && aboveSize,

@@ -1,6 +1,6 @@
 // Home: two halves side by side. 일상 on the left, 창작 on the right.
 
-import { h, icon, iconButton, mountKeeping, inputRow, openSheet, formBox, toast, toggle } from "./dom.js";
+import { h, icon, iconButton, mountKeeping, inputRow, openSheet, formBox, toast, toggle, placeToasts } from "./dom.js";
 import { openHouseArc, closeHouseArc } from "./house-arc.js";
 import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory } from "./room-actions.js";
 import { displaySettings, diagnostics } from "./room-shell.js";
@@ -21,6 +21,7 @@ import { burst } from "./motion.js";
 import { glide, boxesOf } from "./glide.js";
 import { createEdge } from "./tile-edge.js";
 import { carryMarble } from "./carry.js";
+import { openSkySheet, skySay } from "./sky.js";
 import { openRoomBar, openTopBar } from "./room-bar.js";
 import { roomKeyFrom, keyText, validRoomPassword } from "../core/lock.js";
 import { sealedTransport } from "../sync/sealed.js";
@@ -193,6 +194,21 @@ export function showHome(app) {
   // was drawn anew under the finger meanwhile (a room from another device, taken in as it was held).
   let lastLift = null;
   let drawLater = false;
+  // The small words under 일상 and 창작 are for one who is new here: the third time one comes in they are gone, and the
+  // row is free for what comes up there (ui/sky.js; the owner, 25 December: "2번 들어오고서는 사라지게"). 일상 and 창작
+  // themselves always stay: the home in two halves is who we are.
+  if (!app.cameIn) {
+    app.cameIn = (Number(app.store.get("homeCame", 0)) || 0) + 1;
+    app.store.set("homeCame", app.cameIn);
+  }
+  const isNew = app.cameIn <= 2;
+  // Where the last press was: what comes into the place at the top is pulled down from there.
+  let pressedAt = null;
+  const notePress = (e) => { pressedAt = e.clientX; };
+  root.addEventListener("pointerdown", notePress, { capture: true, passive: true });
+  // A notice is said by the half one was pressing in.
+  const pressedSide = () => (pressedAt != null && pressedAt > (root.querySelector(".half.creative")?.getBoundingClientRect().left ?? Infinity) ? "creative" : "daily");
+  placeToasts((to, el, ms) => to === root && alive && skySay(root, el, ms, pressedSide()));
   const drawWaiting = () => {
     if (!drawLater || holding || picked) return;
     queueMicrotask(() => { if (drawLater && !holding && !picked) draw(); });
@@ -748,8 +764,12 @@ export function showHome(app) {
         const d = px(cell.querySelector(".room-thumb"), "width");
         Object.assign(box, { x: (w - d) / 2, y: px(row, "paddingTop"), w: d, h: d, r: d / 2 });
       }
-      edge.el.classList.toggle("bare", !asks.whole() && !drag);
-      edge.set(box, drag ? [drag.pull] : asks.parts());
+      // The room it is about has its line in full; every other one that can be drawn too has it faintly, so that its
+      // fuller corner is a part of a line there as well.
+      const parts = drag ? [drag.pull] : asks.parts();
+      edge.el.classList.toggle("other", !asks.whole() && !drag);
+      edge.el.classList.toggle("bare", !asks.whole() && !parts.length);
+      edge.set(box, parts);
       // (While sizes are what is changed they reach well in; else only along the edge, so the room itself is what a finger
       // on it takes hold of. With every room's out at once, none reaches into its neighbour.)
       const out = (asks.every() ? 0.25 : 0.8) * remPx();
@@ -977,8 +997,9 @@ export function showHome(app) {
         { id: "more", name: "더보기", icon: "more", onPick: () => { done(); roomMenu(room); } },
       ],
     });
-    const top = onBoard ? openTopBar({ shapes: choices(id), onShape: shape, onMode: (m) => choose(m, true), onDone: () => done() }) : null;
-    if (top) root.classList.add("home-topbar");
+    if (onBoard) root.classList.add("home-topbar");
+    const seat = cell.getBoundingClientRect();
+    const top = onBoard ? openTopBar(root, { from: seat.left + seat.width / 2, shapes: choices(id), onShape: shape, onMode: (m) => choose(m, true), onDone: () => done() }) : null;
     /** Both bars as things stand now: over the room, clear of the planet's houses; gone while the room is in a hand or out of its list's sight. */
     function look() {
       if (gone) return;
@@ -1036,7 +1057,8 @@ export function showHome(app) {
       const [a, b] = [...touches.values()];
       return Math.max(24, Math.hypot(a[0] - b[0], a[1] - b[1]));
     };
-    const inBars = (e) => bar.el.contains(e.target) || !!top?.el.contains(e.target);
+    // (The bar at the top is no card: its empty part, below its row of buttons, is the ground like any other.)
+    const inBars = (e) => bar.el.contains(e.target) || (!!top?.el.contains(e.target) && e.target !== top.el);
     const down = (e) => {
       pressed = true;
       if (e.isPrimary) spent = false;
@@ -1532,7 +1554,7 @@ export function showHome(app) {
     // The notice takes its own row above the halves, so it never lies over a button.
     mountKeeping(root, out,
       notice && h("div", { class: "notice", id: "notice", role: "status", text: notice }),
-      h("div", { class: "home-wrap" + (getSettings(app.store).reference ? "" : " one-row") },
+      h("div", { class: "home-wrap" + (getSettings(app.store).reference ? "" : " one-row") + (isNew ? "" : " no-notes") },
         h("div", { class: "home", id: "home", style: splitStyle(getSettings(app.store).homeSplit) },
           half("daily", SIDES.daily.title, SIDES.daily.note, "아직 방이 없어요. 아래 +로 오늘을 같이 적을 방을 만들어 보세요."),
           half("creative", SIDES.creative.title, SIDES.creative.note, "아직 방이 없어요. 아래 +로 같이 부르고 놓을 방을 만들어 보세요.")),
@@ -1611,9 +1633,10 @@ export function showHome(app) {
     };
   }
 
-  /** How wide 일상 is against 창작 (a share of the width, 0.5 = halves). */
+  /** How wide 일상 is against 창작 (a share of the width, 0.5 = halves). What is about both hangs on the line between them (--pillar). */
   function splitStyle(share) {
     const a = Number.isFinite(share) ? Math.min(0.75, Math.max(0.25, share)) : 0.5;
+    root.style.setProperty("--pillar", (a * 100).toFixed(2) + "%");
     return { "--split-a": (a * 100).toFixed(2) + "fr", "--split-b": ((1 - a) * 100).toFixed(2) + "fr" };
   }
 
@@ -1762,7 +1785,9 @@ export function showHome(app) {
   function sheet(title, build, opts) {
     closeSheet?.();
     closeWindows("sheet");
-    closeSheet = openSheet(root, title, build, opts);
+    // At the top (ui/sky.js), from where it was called, in one half when it is about that half alone, in the names' own
+    // place when it has small words of its own (note); a room's details are the drawer at the side.
+    closeSheet = opts?.side ? openSheet(root, title, build, opts) : openSkySheet(root, title, build, { from: pressedAt, side: opts?.half || null, note: opts?.note });
   }
 
   /**
@@ -1780,16 +1805,17 @@ export function showHome(app) {
   }
 
   function chooseKind(side) {
-    sheet("어떤 방을 만들까요?", (panel, close) => {
+    sheet("새 방", (panel, close) => {
       panel.append(h("div", { class: "kinds" }, kindsOf(side).map((k) =>
         h("button", { class: "kind", type: "button", data: { kind: k.kind }, disabled: !k.mount, onclick: () => { close(); roomForm(k); } },
           h("span", { class: "kind-icon" }, icon(k.icon)),
           h("span", { class: "kind-name" }, k.name, h("span", { class: "kind-note", text: k.note })),
           !k.mount && h("span", { class: "soon", text: "준비 중" })))));
-    });
+    }, { half: side, note: madeIn(side) });
   }
+  const madeIn = (side) => (side === "daily" ? "일상" : "창작") + "에 만들어요";
 
-  function roomForm({ kind, name: kindName }) {
+  function roomForm({ kind, name: kindName, side }) {
     sheet("새 " + kindName + " 방", (panel, close) => {
       const last = app.store.get("last", {});
       const room = inputRow("room-name", "방 이름", { maxLength: 30, placeholder: "예: 우리 둘" });
@@ -1880,7 +1906,7 @@ export function showHome(app) {
           error.textContent = "방을 만들지 못했어요. 잠시 뒤에 다시 해 주세요.";
         }
       }
-    });
+    }, { note: madeIn(side) });
   }
 
   function openCode() {
@@ -1909,7 +1935,7 @@ export function showHome(app) {
         close();
         app.go("r-" + id);
       }
-    });
+    }, { note: "친구에게 받은 코드로 바로 가요" });
   }
 
   function openSettings() {
@@ -1928,6 +1954,9 @@ export function showHome(app) {
         void now.offsetWidth;
         now.classList.add(id === "main" ? "out" : "in");
         panel.scrollTop = 0;
+        // (In the row under the names stands where one is.)
+        const name = panel.closest(".panel")?.querySelector(".sheet-head h2");
+        if (name) name.textContent = now.querySelector(".settings-page-title")?.textContent || "설정";
       };
       const page = (id, title, ...children) => {
         const el = h("div", { class: "settings-page sub", data: { settingsPage: id }, hidden: true },
@@ -2055,6 +2084,15 @@ export function showHome(app) {
     clearTimeout(homeHint);
     offMe();
     closeSheet?.();
+    // (And nothing stays in its place at the top.)
+    placeToasts(null);
+    root.removeEventListener("pointerdown", notePress, { capture: true });
+    root.querySelectorAll(".sky").forEach((n) => n.remove());
+    for (const v of ["--sky-daily", "--sky-creative", "--pillar"]) root.style.removeProperty(v);
+    root.classList.remove("sky-open", "sky-tall", "sky-saying");
+    delete root.dataset.skySide;
+    delete root.dataset.skyOver;
+    delete root.dataset.saying;
     watchWindows.disconnect();
     root.classList.remove("home-window", "home-sun-out");
   };

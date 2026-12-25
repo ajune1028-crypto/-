@@ -7,6 +7,7 @@
 
 import { h, icon } from "./dom.js";
 import { bloomLabel } from "./motion.js";
+import { skyPlace } from "./sky.js";
 
 const SHAPE = {
   icon: ["sizeIcon", "구슬"],
@@ -90,19 +91,22 @@ export function openRoomBar({ name, when = "", dots = [], items, shapes = [], on
 }
 
 /**
- * The bar at the very top, about every room: 이동, 크기, 완료. shapes, onShape(id): the five sizes for the room touched last
- * (named beside them). Returns { el, choose(mode), shape(id, name), bottom(), away(on), close() }.
+ * The bar at the very top, about every room: 이동, 크기, 완료. It stands in the place of 일상 and 창작 (ui/sky.js) until it is
+ * done, no taller than they are, so no room moves for it; called from the x of the room held. shapes, onShape(id): the five sizes for the room touched last (named beside them).
+ * Returns { el, choose(mode), shape(id, name), bottom(), away(on), close() }.
  */
-export function openTopBar({ shapes = [], onShape = () => {}, onMode, onDone }) {
+export function openTopBar(root, { from = null, shapes = [], onShape = () => {}, onMode, onDone }) {
   const way = (id, name, ic) => h("button", { type: "button", id: "top-bar-" + id, class: "top-bar-way", "aria-pressed": "false", data: { mode: id }, onclick: () => onMode(id) }, icon(ic), h("span", { text: name }));
   const ways = h("div", { class: "top-bar-ways" }, way("move", "이동", "move"), way("size", "크기", "resize"));
   const sizes = shapeRow(shapes, onShape);
   const who = h("b", { class: "top-bar-who" });
   const second = h("div", { class: "top-bar-second", hidden: true }, who, sizes.el);
   const el = h("div", { class: "top-bar", id: "top-bar", role: "toolbar", "aria-label": "모든 방" },
-    h("div", { class: "top-bar-first" }, h("b", { text: "모든 방" }), ways, h("button", { type: "button", class: "top-bar-done", id: "top-bar-done", text: "완료", onclick: onDone })),
+    h("div", { class: "top-bar-first" }, h("b", { class: "top-bar-name", text: "모든 방" }), ways, h("button", { type: "button", class: "top-bar-done", id: "top-bar-done", text: "완료", onclick: onDone })),
     second);
-  document.body.append(el);
+  const place = skyPlace(root, el, { from, kind: "sky-bar", over: true });
+  root.append(place.el);
+  place.enter();
   return {
     el,
     choose(mode) {
@@ -114,11 +118,11 @@ export function openTopBar({ shapes = [], onShape = () => {}, onMode, onDone }) 
       sizes.mark(id);
       who.textContent = name;
     },
-    /** How far down it reaches (as it stands, not as it slides in). */
-    bottom: () => el.offsetTop + el.offsetHeight,
+    /** How far down the screen it needs (as it stands, not as it comes down): its row of buttons, or its line with the shapes under them. */
+    bottom: () => root.getBoundingClientRect().top + (second.hidden ? place.row().from : place.line()),
     away(on) {
       el.classList.toggle("away", !!on);
     },
-    close: () => leave(el, 220),
+    close: () => place.leave(),
   };
 }

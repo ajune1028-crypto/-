@@ -1,7 +1,7 @@
 // A room's edge on home and the fuller parts of that same line (ui/tile-edge.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { edgeLine, partOf } from "../src/ui/tile-edge.js";
+import { edgeLine, fuller, partOf, pointOn } from "../src/ui/tile-edge.js";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.02, `${msg}: ${a} ≠ ${b}`);
 
@@ -24,4 +24,39 @@ test("a part of it: as long as asked, round its place, the rest left out", () =>
   const p = partOf(100, 30, 20);
   assert.deepEqual(p, { dash: "20.00 80.01", offset: "-20.00" });
   assert.equal(partOf(10, 5, 50).dash, "10.00 0.01");
+});
+
+// The owner, 25 December, a ring drawn round the corner of a picture: one fine line that is fuller there, its ends melting back into it.
+test("a corner's fuller part: as long on one side as on the other, and it melts away right at its two ends", () => {
+  const box = { x: 0, y: 0, w: 166, h: 208, r: 18 };
+  const e = edgeLine(box);
+  const [mx, my] = pointOn(box, e.at.br);
+  near(mx, 166 - 18 + 18 * Math.SQRT1_2, "the middle of the corner, across");
+  near(my, 208 - 18 + 18 * Math.SQRT1_2, "and down");
+  const p = fuller(box, "br");
+  assert.ok(p.long > e.bend + 30 && p.long < e.bend + 44, "it runs on along both sides: " + p.long);
+  const [ax, ay] = pointOn(box, e.at.br - p.long / 2);
+  const [bx, by] = pointOn(box, e.at.br + p.long / 2);
+  near(ax, 166, "it begins on the right side");
+  near(by, 208, "and ends on the bottom one");
+  near(208 - ay, 166 - bx, "as far from the corner on both");
+  near(Math.hypot(ax - p.x, ay - p.y), p.reach, "gone exactly where it begins");
+  near(Math.hypot(bx - p.x, by - p.y), p.reach, "and where it ends");
+});
+
+test("on a low room it is shorter, on a marble it is a part of the ring", () => {
+  const low = { x: 0, y: 0, w: 166, h: 60, r: 18 };
+  assert.ok(fuller(low, "br").long <= edgeLine(low).bend + 24, "never more than half of a short side");
+  const ring = { x: 0, y: 0, w: 48, h: 48, r: 24, round: true };
+  const p = fuller(ring, "br");
+  near(p.long, Math.PI * 48 * 0.3, "three tenths of it");
+  near(Math.hypot(p.x - 24, p.y - 24), 24, "its middle lies on the ring");
+});
+
+test("a place along the line, all the way round", () => {
+  const box = { x: 10, y: 20, w: 100, h: 60, r: 10 };
+  const e = edgeLine(box);
+  const at = (name) => pointOn(box, e.at[name]).map((v) => Math.round(v * 100) / 100);
+  assert.deepEqual([at("t"), at("r"), at("b"), at("l")], [[60, 20], [110, 50], [60, 80], [10, 50]]);
+  assert.deepEqual(pointOn(box, e.length + e.at.t), pointOn(box, e.at.t), "round again it is the same place");
 });

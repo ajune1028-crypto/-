@@ -597,11 +597,19 @@ export function toast(root, text, ms = 2600, action = null) {
     ? h("div", { class: "toast with-act", role: "status" }, h("span", { text }), h("button", { class: "toast-act", type: "button", text: action.label, onpointerdown: (e) => e.preventDefault(), onclick: () => { el.remove(); action.run(); } }))
     : h("div", { class: "toast", role: "status", text });
   root.append(el);
+  const stay = action ? Math.max(ms, 6000) : ms;
+  toastTimer = setTimeout(() => el.remove(), stay);
+  if (toastPlace?.(root, el, stay)) return;
   // Above the bars and tool rows lying along the bottom, never over them (the owner, 12 December: a notice
   // came up over the whiteboard's tools, "아래에 … 나오는데 개 드러워").
   const lift = clearOfBottom(root);
   if (lift > 0) el.style.bottom = `${Math.ceil(lift) + 10}px`;
-  toastTimer = setTimeout(() => el.remove(), action ? Math.max(ms, 6000) : ms);
+}
+
+/** A screen with a place of its own for notices (home: its top, ui/sky.js) puts them there: place(root, el, ms) → done. */
+let toastPlace = null;
+export function placeToasts(place) {
+  toastPlace = place;
 }
 
 /** How far up from the room's bottom the bars and tool rows along it reach (0 when there are none). */
