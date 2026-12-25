@@ -23,11 +23,12 @@ const still = () => typeof matchMedia === "function" && matchMedia("(prefers-red
 /** A settling spring's curve (a touch past, then home). */
 export const GLIDE_EASE = "cubic-bezier(0.22, 1.08, 0.36, 1)";
 
-/** `el` glides from the box `was` (where it stood before the screen was drawn again) to where it is now. */
-export function glide(el, was, { ms = 340 } = {}) {
+/** `el` glides from the box `was` (where it stood before the screen was drawn again) to where it is now; move: it only moves, whatever its size was. */
+export function glide(el, was, { ms = 340, move = false } = {}) {
   if (!el?.animate || still()) return null;
   const step = flipOf(was, el.getBoundingClientRect());
   if (!step) return null;
+  if (move) step.sx = step.sy = 1;
   return el.animate([
     { transformOrigin: "0 0", transform: `translate(${step.dx}px, ${step.dy}px) scale(${step.sx}, ${step.sy})` },
     { transformOrigin: "0 0", transform: "none" },

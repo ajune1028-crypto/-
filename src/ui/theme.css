@@ -230,7 +230,7 @@ h1, h2, p { margin: 0; }
 /* ---- glass ---------------------------------------------------------------- */
 /* Floating chrome: lets the colour behind it through, blurred, with a bright rim. */
 
-.plate, .toolbar, .pill, .add, .home-top .icon-btn {
+.plate-title, .toolbar, .pill, .add, .home-top .icon-btn {
   background: var(--glass-bg);
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shine), var(--glass-shadow);
@@ -900,10 +900,28 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .bg-choice.photo { display: inline-flex; gap: 0.3rem; width: auto; padding: 0 0.8rem; }
 .bg-choice.photo svg { width: 1rem; height: 1rem; }
 .bar { display: flex; align-items: center; gap: 0.15rem; padding: 0.6rem 0.4rem 0.4rem; flex: none; }
-/* 문패 (ui/room-plate.js): the top of every room, one piece of glass. First line: the way out, the room's name in full, who
-   is here, 비서, settings. Second line, under a hair: where in the room one is and its small tools, by name. */
-.plate { position: relative; flex: none; margin: 0.55rem 0.6rem 0.45rem; border-radius: 1.42rem; translate: 0 var(--pull, 0); transition: translate 0.28s var(--ease), opacity 0.25s var(--ease); }
-.plate > .bar { gap: 0; min-height: 2.8rem; padding: 0.1rem 0.2rem 0.1rem 0.1rem; touch-action: none; }
+/* 문패 (ui/room-plate.js): the top of every room, two pieces that are clearly two. The title, the same in every room: the
+   way out, the room's name in full, who is here, a game, 비서, settings. Under it the room's own line, a lighter strip. The title is
+   a piece of glass that slides (--pull, under a finger); what it takes of the screen is its slot's, which changes at once. */
+.plate { --plate-h: 2.86rem; --band: 1.24rem; position: relative; z-index: 6; flex: none; margin: 0.55rem 0.6rem 0.45rem; }
+.plate-slot { position: relative; height: var(--plate-h); }
+.plate-title { position: absolute; inset: 0 0 auto; height: var(--plate-h); border-radius: 1.43rem; overflow: hidden; translate: 0 calc(var(--up, 0px) + var(--pull, 0px)); transition: translate 0.38s var(--spring), box-shadow 0.2s; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.plate[style*="--pull"] .plate-title { transition: none; }
+.plate-title > .bar { gap: 0; height: 100%; padding: 0 0.2rem 0 0.1rem; transition: opacity 0.18s; }
+/* Held: it quivers, a little lifted ("찌직"). */
+.plate-title.held { box-shadow: var(--glass-shine), 0 10px 26px color-mix(in srgb, var(--tint) 26%, rgb(20 30 60 / 0.16)); animation: plate-quiver 0.3s linear; }
+@keyframes plate-quiver { 18% { rotate: -0.42deg; } 40% { rotate: 0.42deg; } 62% { rotate: -0.26deg; } 82% { rotate: 0.14deg; } }
+/* Pushed up: about a third of it stays in sight at the top edge, with the name and who is here, small. */
+.plate-band { position: absolute; inset: auto 0 0; display: flex; align-items: center; justify-content: center; gap: 0.4rem; height: var(--band); padding: 0 1.2rem; opacity: 0; pointer-events: none; font-size: 0.7rem; font-weight: 760; letter-spacing: -0.02em; line-height: 1; transition: opacity 0.18s; }
+.band-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.band-faces { flex: none; display: inline-flex; }
+.band-faces .face { --face: 0.92rem; }
+.band-faces .face + .face { margin-left: -0.2rem; }
+.room.plate-folded > .plate { --up: calc(var(--band) - 0.55rem - var(--plate-h)); }
+.room.plate-folded .plate-slot { height: calc(var(--band) - 0.55rem); }
+.room.plate-folded .plate-title > .bar { opacity: 0; pointer-events: none; }
+.room.plate-folded .plate-band { opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .plate-title { transition: none; } .plate-title.held { animation: none; } }
 .plate .bar .icon-btn { flex: none; width: 2.5rem; height: 2.5rem; }
 .plate-name { flex: 1; min-width: 0; display: grid; align-content: center; gap: 0.1rem; padding-right: 0.4rem; }
 .plate-name h1 { min-width: 0; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.026em; word-spacing: 0.06em; line-height: 1.16; white-space: nowrap; overflow: hidden; }
@@ -916,8 +934,8 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 :root[data-theme="dark"] .plate-off { color: #f0a884; }
 .plate-people { flex: none; display: inline-flex; align-items: center; height: 2.1rem; margin-right: 0.1rem; padding: 0 0.32rem 0 0.38rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .plate-people.alone { padding: 0 0.5rem; }
-.plate-people .face, .plate-person .face { --rim: var(--paper); display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; color: #fff; font-size: 0.76rem; font-weight: 800; line-height: 1; background: linear-gradient(180deg, color-mix(in oklab, var(--c) 82%, white), var(--c)); box-shadow: 0 0 0 1.6px var(--rim); }
-:root[data-theme="dark"] :is(.plate-people, .plate-person) .face { color: #17191e; }
+.plate-people .face { --face: 1.56rem; box-shadow: 0 0 0 1.4px var(--paper); }
+.plate-person .face { --face: 1.7rem; }
 .plate-people .face + .face { margin-left: -0.3rem; }
 .plate-more { padding-left: 0.2rem; font-size: 0.72rem; font-weight: 750; color: var(--muted); }
 .plate-plus { display: grid; place-items: center; width: 1.3rem; height: 1.5rem; color: var(--soft); }
@@ -936,18 +954,6 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .plate-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.4rem; }
 .plate-acts .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; padding: 0 0.5rem; white-space: nowrap; }
 .plate-acts .btn svg { width: 1.1rem; height: 1.1rem; }
-/* Folded away for a while: only the way out and the faces, each on its own small glass; a short line brings it back. */
-.plate-handle { display: none; }
-.room.plate-folded > .plate, .room.plate-folded[data-kind] > .plate { position: absolute; z-index: 5; left: 0; right: 0; top: 0; border-color: transparent; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
-.room.plate-folded > .plate > .bar { justify-content: space-between; padding: 0; }
-.room.plate-folded > .plate :is(.plate-name, #room-reference, #room-settings, .room-top) { display: none; }
-.room.plate-folded > .plate :is(#back, .plate-people) { pointer-events: auto; border: 1px solid var(--glass-edge); background: var(--glass-bg), color-mix(in srgb, var(--paper) 70%, transparent); box-shadow: var(--glass-shine), 0 4px 14px color-mix(in srgb, var(--tint) 16%, transparent); }
-.room.plate-folded > .plate #back { width: 2.6rem; height: 2.6rem; border-radius: 50%; }
-.room.plate-folded > .plate .plate-people { height: 2.6rem; margin: 0; padding-inline: 0.55rem; }
-.room.plate-folded .plate-handle { display: block; position: absolute; left: 50%; top: -0.55rem; width: 6rem; height: 1.9rem; translate: -50% 0; pointer-events: auto; }
-.plate-handle::before { content: ""; position: absolute; left: 50%; top: 0.5rem; width: 2.1rem; height: 0.26rem; translate: -50% 0; border-radius: 999px; background: color-mix(in srgb, var(--ink) 30%, transparent); }
-/* (The song room's ruler begins right under it, and the writing's first line: they keep the height of the two.) */
-.room.plate-folded:is([data-kind="creative-song"], [data-kind="daily-text"]) > .room-body { margin-top: 3.4rem; }
 .room-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 /* The text room zooms its own page (two fingers): the browser keeps its hands off, and a zoomed page scrolls sideways too. */
 .room-body.text-body { overflow-x: auto; touch-action: pan-x pan-y; }
@@ -1339,9 +1345,10 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 /* The timeline is a bright, nearly solid sheet like the writing paper, so the
    clips' colours read; the controls above and below it float as glass. */
 
-/* The nameplate's second line: where one is, large, and the room's small tools, each by its name on a quiet pill. */
+/* The room's own line under the title (song: where one is, large, and its small tools by name; whiteboard: its modes): thinner, lighter
+   glass, a little narrower, so it is never taken for the title. */
 .room-top:empty { display: none; }
-.room-top { flex: none; margin: 0 0.55rem; padding: 0.32rem 0 0.38rem; border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
+.room-top { margin: 0.34rem 0.55rem 0; padding: 0.16rem 0.22rem; border-radius: 1.2rem; border: 1px solid color-mix(in srgb, var(--glass-edge) 62%, transparent); background: color-mix(in srgb, var(--paper) 40%, transparent); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
 .plate-line { display: flex; align-items: center; gap: 0.32rem; min-height: 1.85rem; }
 .plate-where { flex: 1; min-width: 0; padding-left: 0.3rem; text-align: left; font-size: 1.1rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
 .plate-chip { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 0.28rem; min-width: 1.85rem; height: 1.85rem; padding: 0 0.62rem; border-radius: 999px; font-size: 0.77rem; font-weight: 720; letter-spacing: -0.015em; white-space: nowrap; color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
@@ -2124,7 +2131,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* The whiteboard: its bars and tools float without a coloured glow around them (the owner: the colour
    that "sprays" past the glass under the title was distracting there), and the board reaches the
    very top edge, so no strip of the room's background shows above the bars in the dark. */
-.room[data-kind="creative-board"] > .plate,
+.room[data-kind="creative-board"] .plate-title,
 .room[data-kind="creative-board"] > .board-top .board-modes,
 .room[data-kind="creative-board"] .rail-btn,
 .room[data-kind="creative-board"] > .toolbar,
@@ -2133,7 +2140,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    button had the graphics card blur the board under it again at each step of a push or a pinch, two thirds of the
    work of putting a frame together (measured 25 December; the owner: "놓친 이유는 없는지 또 분석좀"). A sheet or a
    window still blurs: nothing moves under one. */
-.room[data-kind="creative-board"] > .plate,
+.room[data-kind="creative-board"] .plate-title,
 .room[data-kind="creative-board"] .rail-btn,
 .room[data-kind="creative-board"] > .toolbar,
 .room[data-kind="creative-board"] .ink-tools,
@@ -2405,12 +2412,9 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-icon .room-thumb { order: -1; flex: none; width: var(--m); height: var(--m); border-radius: 50%; background: var(--marble); box-shadow: inset 0 0 0 1px var(--glass-edge), 0 2px 6px rgb(0 0 0 / 0.12); }
 .home-board .tile-icon :is(.page-head, .page-day) { display: contents; }
 .home-board .tile-icon :is(.page-in, .room-when), .home-board .tile-icon .room-thumb::after { display: none; }
-/* Who is in it: on its corner too, as an app's badge is, clear of the house in the middle and of the name; whoever was there
-   last, and one more behind. */
-.home-board .tile-icon .room-people { --face: 0.88rem; right: calc(50% - var(--m) / 2 - 0.34rem); bottom: auto; top: calc(0.12rem + var(--m) - 0.74rem); }
-.home-board .tile-icon .room-people .face + .face { margin-right: calc(var(--face) * -0.44); }
-/* (Of the one behind only the ring is seen: half a letter reads as another.) */
-.home-board .tile-icon .room-people .face + .face > b { font-size: 0; }
+/* Not who is in it: that comes after the day, and there is no day here either (the owner, 25 December: "크기 작은 아이콘 방은
+   굳이 누가 왔는지 안 넣어도 돼. 그거는 날짜보다 아래인 거라서"). */
+.home-board .tile-icon .room-people { display: none; }
 /* With 미리보기 on and something to show, it is its page, a small rounded square (the owner, 25 December: "미리보기가… 약간 곡선
    네모 식으로 보이고 끄면 사라지게"); its mark before it only as far as I want it there (core/home-look.js). */
 .home-board .tile-icon .room-thumb:not(.no-preview) { overflow: visible; border-radius: 27%; background: var(--page-tooth), var(--page); box-shadow: 0 2px 7px color-mix(in srgb, var(--tint) 20%, rgb(20 30 60 / 0.1)); }
@@ -3140,7 +3144,6 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .layer-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .layer-actions .chip { height: 1.9rem; padding: 0 0.6rem; font-size: 0.72rem; }
 .layer-name-input { height: 2rem; font-size: max(16px, 0.85rem); }
-#draw-layers[data-count]::before { content: attr(data-count); position: absolute; top: 0.1rem; right: 0.15rem; min-width: 1rem; height: 1rem; padding: 0 0.2rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.6rem; font-weight: 800; line-height: 1rem; text-align: center; }
 #draw-layers { position: relative; }
 
 /* What a gesture did, said for a moment at the top (Procreate: "Undo"). */
@@ -3201,12 +3204,17 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .anim-show { z-index: 2; background: var(--paper-c, #fffdf8); border-radius: 0.4rem; }
 .draw-page[data-paper="clear"] .anim-show { background: repeating-conic-gradient(#dfe1e6 0% 25%, #ffffff 0% 50%) 0 0 / 22px 22px; }
 .anim-back { z-index: 0; }
-/* ‹ 3/12 ›: stays at the strip's start while it scrolls. */
-.anim-nav { position: sticky; left: 0; z-index: 2; flex: none; display: flex; align-items: center; gap: 0.1rem; align-self: center; padding: 0.15rem 0.2rem; border-radius: 0.8rem; background: color-mix(in srgb, var(--paper) 86%, transparent); box-shadow: 0 0 0 1px var(--glass-edge); }
-.anim-step { display: grid; place-items: center; width: 1.9rem; height: 2.6rem; border: 0; border-radius: 0.6rem; background: transparent; color: var(--ink); font: 800 1.25rem/1 var(--font); }
+/* The room's own line: ‹ 3/12 ›, then how fast it plays, the frames shining through, keeping it. */
+.anim-nav { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
+.anim-step { display: grid; place-items: center; width: 1.8rem; height: 1.95rem; border: 0; border-radius: 0.7rem; background: transparent; color: var(--accent-ink); font: 800 1.25rem/1 var(--font); }
 .anim-step:active { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .anim-step:disabled { opacity: 0.3; }
-.anim-where { min-width: 2.6rem; text-align: center; font-size: 0.72rem; font-weight: 800; color: var(--muted); white-space: nowrap; }
+.plate-where.anim-where { flex: 0 1 auto; min-width: 2.2rem; padding: 0; text-align: center; }
+.plate-gap { flex: 1 1 auto; }
+/* 그림 방's: the layer one draws on, by its name, and how many there are. */
+.draw-top #draw-layers { min-width: 0; font-size: 0.86rem; }
+.draw-top #draw-layers .plate-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draw-top #draw-layers:not([data-count="1"])::after { content: attr(data-count); min-width: 1.05rem; height: 1.05rem; padding: 0 0.24rem; border-radius: 999px; font-size: 0.62rem; line-height: 1.05rem; text-align: center; color: var(--on-accent); background: var(--accent-ink); }
 .anim-frame.anim-bg .anim-num { font-size: 0.55rem; }
 .anim-record { position: fixed; left: -10000px; top: 0; pointer-events: none; }
 .anim-strip { display: flex; align-items: flex-end; gap: 0.35rem; width: min(100% - 1rem, 40rem); margin: 0 auto 0.3rem; padding: 0.35rem 0.45rem; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; border: 1px solid var(--glass-edge); border-radius: 1rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 62%, transparent); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
@@ -3455,21 +3463,16 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .gesture-how { font-weight: 700; }
 .gesture-what { color: var(--muted); }
 
-/* 애니메이션 방's foot: the frames and their buttons in one glass (the timeline), the frames above;
-   on a short, wide screen side by side, so the page has the height. */
-.anim-dock { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 0.05rem; width: min(100% - 1rem, 40rem); margin: 0 auto 0.65rem; padding: 0.25rem 0.3rem 0.15rem; border: 1px solid var(--glass-edge); border-radius: 1.25rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 62%, transparent); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
-.anim-dock > .anim-strip { width: auto; margin: 0; padding: 0.2rem 0.15rem 0.25rem; border: 0; border-radius: 0.9rem; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-.anim-dock > .toolbar { margin: 0 auto; padding: 0; border-color: transparent; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* 애니메이션 방's foot, one row of one glass: back and forward, the frames, ▶. */
+.anim-dock { flex: none; display: flex; align-items: center; gap: 0.2rem; width: min(100% - 1rem, 44rem); margin: 0 auto 0.65rem; padding: 0.22rem 0.32rem; box-sizing: border-box; border: 1px solid var(--glass-edge); border-radius: 1.35rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 62%, transparent); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); transition: opacity 0.25s var(--ease); }
+.anim-tools { display: contents; }
+.anim-tools > .hand-steps { order: 0; }
+.anim-tools > #anim-play { order: 2; flex: none; display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center; width: 3.1rem; height: 3.2rem; padding: 0.3rem 0 0.3rem; border-radius: 1.05rem; color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 11%, transparent); }
+.anim-tools > #anim-play::after { content: attr(data-cap); font-size: 0.64rem; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+.anim-tools > #anim-play svg { width: 1.35rem; height: 1.35rem; }
+.anim-dock > .anim-strip { order: 1; flex: 1 1 auto; min-width: 0; width: auto; margin: 0; padding: 0.16rem 0.3rem 0.2rem; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 0.42rem calc(100% - 0.42rem), transparent); mask-image: linear-gradient(90deg, transparent, #000 0.42rem calc(100% - 0.42rem), transparent); }
 .room.bare .anim-dock { opacity: 0; pointer-events: none; }
-.anim-dock { transition: opacity 0.25s var(--ease); }
-@media (orientation: landscape) and (max-height: 560px) {
-  .anim-dock { flex-direction: row; align-items: center; gap: 0.3rem; width: min(100% - 1rem, 64rem); margin-bottom: 0.4rem; }
-  .anim-dock > .anim-strip { order: 2; flex: 1 1 auto; min-width: 0; }
-  .anim-dock > .toolbar { order: 1; margin: 0; }
-}
-/* ‹ 3/12 › a little smaller, so more frames are in view on a phone. */
-.anim-dock .anim-step { width: 1.6rem; height: 2.4rem; }
-.anim-dock .anim-where { min-width: 2.3rem; }
+@media (orientation: landscape) and (max-height: 560px) { .anim-dock { width: min(100% - 1rem, 64rem); margin-bottom: 0.4rem; } }
 
 /* Home's pictures of drawings (ui/preview-pic.js): painted as the room paints them; a flipbook's frames
    one after another (still when motion is turned down). */

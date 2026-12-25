@@ -19,6 +19,8 @@ import { strokeOps, eraseOps, invertInkOps, brushOf, widthOf, opacityOf, moveStr
 import { UndoStack } from "../core/undo.js";
 import { getSettings, setSetting, roomEntry } from "../identity.js";
 import { buzz } from "./chime.js";
+import { plateChip } from "./room-plate.js";
+import { roomHand } from "./room-hand.js";
 
 /** The page, in stroke units (hundredths of a rem): 22.5 × 30 rem, a phone's width at 1×. */
 export const PAGE_W = 2250;
@@ -45,12 +47,16 @@ export function mountDrawRoom(body, app, session, frame) {
   const { page, stage } = view;
   const inkTools = h("div", { class: "ink-tools", id: "ink-tools", role: "toolbar", "aria-label": "그리기 도구" });
   const panel = h("aside", { class: "layers-panel", id: "layers-panel", hidden: true, "aria-label": "레이어" });
-  const undoButton = iconButton("draw-undo", "undo", "되돌리기", () => step("undo"), "되돌리기");
-  const redoButton = iconButton("draw-redo", "redo", "다시하기", () => step("redo"), "다시하기");
-  const layersButton = iconButton("draw-layers", "layers", "레이어", () => showPanel(panel.hidden), "레이어");
-  const saveButton = iconButton("draw-save", "save", "그림을 이미지로 저장", () => saveImage(), "저장");
-  const replayButton = iconButton("draw-replay", "replay", "그린 과정 보기 (누가 언제 그렸는지 처음부터)", () => showReplay(), "과정");
-  const toolbar = h("div", { class: "toolbar draw-tools", id: "draw-tools" }, undoButton, redoButton, layersButton, replayButton, saveButton);
+  // At the foot what the hand goes to while one draws: back and forward, and ＋ 넣기 (what lies in 비서's 바구니). Which layer one is on,
+  // how it was drawn and keeping it are on the room's own line under the title, as in every room (ui/room-plate.js).
+  const undoButton = iconButton("draw-undo", "undo", "되돌리기", () => step("undo"));
+  const redoButton = iconButton("draw-redo", "redo", "다시하기", () => step("redo"));
+  const layersButton = plateChip("draw-layers", "layers", "레이어", "레이어", () => showPanel(panel.hidden));
+  const saveButton = plateChip("draw-save", "save", "저장", "그림을 이미지로 저장", () => saveImage());
+  const replayButton = plateChip("draw-replay", "replay", "과정", "그린 과정 보기 (누가 언제 그렸는지 처음부터)", () => showReplay());
+  frame.top.append(h("div", { class: "plate-line draw-top" }, layersButton, h("span", { class: "plate-gap" }), replayButton, saveButton));
+  const hand = roomHand({ id: "draw-tools", cls: "draw-tools", steps: [undoButton, redoButton], add: frame.reference ? { id: "draw-add", onclick: () => frame.reference("basket") } : null });
+  const toolbar = hand.el;
   body.append(panel);
   body.after(inkTools, toolbar);
   // The rail keeps between the bars (never over the toolbar), and the page fits beside it.
@@ -187,6 +193,7 @@ export function mountDrawRoom(body, app, session, frame) {
       restyle: () => { for (const { ink } of hosts.values()) ink.setStyle({ color: pen.color, width: pen.width, brush: pen.brush, size: pen.size || null }); },
       pieces: "creative-draw", drop: (x, y) => dropTarget(x, y) });
     if (!panel.hidden) drawPanel();
+    layersButton.querySelector(".plate-chip-name").textContent = (doc.layer?.(active) || list.find((l) => l.id === active))?.name || "레이어";
     layersButton.dataset.count = String(list.length);
   }
 
@@ -541,7 +548,9 @@ export function mountDrawRoom(body, app, session, frame) {
       offBand();
       releasePieces(inkTools);
       inkTools.remove();
+      hand.close();
       toolbar.remove();
+      frame.top.replaceChildren();
     },
   };
 }

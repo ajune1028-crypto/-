@@ -56,7 +56,7 @@ export function glassTab() {
  * makeGlass(): the element of a glass standing by itself. host(): what it stands in. after: the element it comes after.
  * band(): { top, foot } it keeps between. clear(): rects it keeps off.
  * stands: true when a glass stands up at the sides and lies down elsewhere by itself.
- * holds: true when a piece held is taken too, not only its tab.
+ * holds: true when a piece held is taken too, not only its tab. carrying(on): something is in the hand, or no longer.
  * redraw(): builds the tools again. words, buttons: the line while arranging, and the caller's own buttons in it.
  */
 export class GlassPieces {
@@ -257,13 +257,19 @@ export class GlassPieces {
         buzz(8);
       }
       ev.preventDefault();
-      if (!g.drag && d > MOVE_PX) g.drag = this.lift(g, ev);
+      if (!g.drag && d > MOVE_PX) {
+        g.drag = this.lift(g, ev);
+        if (g.drag) this.kit.carrying?.(true);
+      }
       if (g.drag) this.carry(g.drag, ev);
     };
     const up = (ev) => {
       if (ev.pointerId !== g.id) return;
       end();
-      if (g.drag) return void this.drop(g.drag);
+      if (g.drag) {
+        this.drop(g.drag);
+        return void this.kit.carrying?.(false);
+      }
       if (!g.tab) return;
       // A tap on a tab: while arranging its glass turns a quarter; else it says what the tab is for.
       if (g.was) this.turn(el);
@@ -274,6 +280,7 @@ export class GlassPieces {
       end();
       if (!g.drag) return;
       if (g.drag.own) g.drag.ghost.remove();
+      this.kit.carrying?.(false);
       this.unlight();
       this.kit.redraw();
     };

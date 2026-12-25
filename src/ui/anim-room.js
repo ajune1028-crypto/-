@@ -28,6 +28,7 @@ import { getSettings, setSetting, roomEntry } from "../identity.js";
 import { buzz } from "./chime.js";
 import { memberColor, personColor } from "../core/paint.js";
 import { currentTheme } from "./theme.js";
+import { plateChip } from "./room-plate.js";
 
 const ONION = { before: "#e5484d", after: "#2f9e5b" };
 const LOOP_NAMES = { loop: "반복", pingpong: "왕복", once: "한 번" };
@@ -40,7 +41,7 @@ const paperColour = (key) => (PAPERS.find(([k]) => k === key) || PAPERS[0])[1];
 const GIF_W = 480;
 const canRecord = () => typeof HTMLCanvasElement !== "undefined" && typeof HTMLCanvasElement.prototype.captureStream === "function" && typeof window.MediaRecorder === "function";
 
-export function mountAnimRoom(body, app, session) {
+export function mountAnimRoom(body, app, session, frame) {
   const root = app.root;
   const doc = session.doc("anim");
   const undo = new UndoStack(100, 0);
@@ -123,32 +124,34 @@ export function mountAnimRoom(body, app, session) {
 
   const strip = h("div", { class: "anim-strip", id: "anim-strip", role: "listbox", "aria-label": "장" });
   const inkTools = h("div", { class: "ink-tools", id: "ink-tools", role: "toolbar", "aria-label": "그리기 도구" });
-  const undoButton = iconButton("anim-undo", "undo", "되돌리기", () => step("undo"), "되돌리기");
-  const redoButton = iconButton("anim-redo", "redo", "다시하기", () => step("redo"), "다시하기");
+  // The foot holds only what the thumb goes to while one draws (the owner, 5 December: "애니메이션은 굳이 아래에 넣을 것만, 위나 다른 곳이
+  // 좋은 것은 하나하나 분석"): back and forward, the frames, ▶ - one row, so the page has the height. What is set once in a while - how
+  // fast it plays, the frames shining through, keeping it - is on the room's own line under the title, after the frame one is on.
+  const undoButton = iconButton("anim-undo", "undo", "되돌리기", () => step("undo"));
+  const redoButton = iconButton("anim-redo", "redo", "다시하기", () => step("redo"));
   const playButton = iconButton("anim-play", "play", "재생", () => (playing ? stopPlay() : startPlay()), "재생");
-  const onionButton = iconButton("anim-onion-btn", "onion", "양파 껍질: 앞뒤 장을 옅게 비춰요", () => {
+  const onionButton = plateChip("anim-onion-btn", "onion", "양파", "양파 껍질: 앞뒤 장을 옅게 비춰요", () => {
     setSetting(app.store, "animOnion", !onionOn());
     paintOnion();
     drawTools();
-  }, "양파");
-  // 빠르기 and what happens at the end share one chip and one small menu (Procreate keeps them in its
-  // Animation Assist settings), so the bar fits a 360-wide phone; the paper is held in the 배경 cell,
-  // the bottom of the stack, as 그림 방 keeps it at the bottom of its layers. 저장 gives GIF (a chat
+  });
+  // 빠르기 and what happens at the end share one chip and one small menu (Procreate keeps them in its Animation Assist
+  // settings); the paper is held in the 배경 cell, the bottom of the stack, as 그림 방 keeps it at the bottom of its layers. 저장 gives GIF (a chat
   // plays it by itself, over and over) or 영상, as FlipaClip and Procreate export both.
-  const speedChip = h("button", { class: "chip anim-chip", id: "anim-speed", type: "button", "aria-haspopup": "menu", title: "재생: 빠르기와 끝나면", onclick: () => playMenu() });
-  const saveButton = iconButton("anim-save", "save", "저장: GIF나 영상으로", () => saveMenu(), "저장");
+  const speedChip = plateChip("anim-speed", null, "12장/초", "재생: 빠르기와 끝나면", () => playMenu());
+  speedChip.setAttribute("aria-haspopup", "menu");
+  const saveButton = plateChip("anim-save", "save", "저장", "저장: GIF나 영상으로", () => saveMenu());
   saveButton.setAttribute("aria-haspopup", "menu");
-  const toolbar = h("div", { class: "toolbar draw-tools anim-tools", id: "anim-tools" }, undoButton, redoButton, playButton, onionButton, speedChip, saveButton);
-  // The frames and what plays them are one thing at the room's foot, as Procreate's Animation Assist
-  // and Dreams keep the timeline as one band under the canvas: one glass, the frames above their
-  // buttons (beside them on a short, wide screen). The rail keeps between the bars, never over it.
+  const toolbar = h("div", { class: "anim-tools", id: "anim-tools" }, h("div", { class: "hand-steps" }, undoButton, redoButton), playButton);
+  // The frames and what plays them are one thing at the room's foot, as Procreate's Animation Assist and Dreams keep the
+  // timeline as one band under the canvas. The rail keeps between the bars, never over it.
   const dock = h("div", { class: "anim-dock", id: "anim-dock" }, strip, toolbar);
   body.after(inkTools, dock);
   const offBand = keepRailBetween(inkTools);
 
   function drawTools() {
     const { fps, loop } = doc.settings();
-    rollTo(speedChip, `${fps}장/초`);
+    rollTo(speedChip.querySelector(".plate-chip-name"), `${fps}장/초`);
     speedChip.setAttribute("aria-label", `재생: 1초에 ${fps}장, 끝나면 ${LOOP_NAMES[loop]}`);
     onionButton.setAttribute("aria-pressed", String(onionOn()));
     setIcon(playButton, playing ? "pause" : "play");
@@ -369,9 +372,8 @@ export function mountAnimRoom(body, app, session) {
     return out;
   }
 
-  // ‹ 3/12 ›: to the frame before or after without hunting along the strip (as FlipaClip and
-  // RoughAnimator step through frames); it stays at the strip's start while the strip scrolls.
-  const where = h("span", { class: "anim-where", id: "anim-where" });
+  // ‹ 3/12 ›: where one is, large, and the frame before or after it (as FlipaClip and RoughAnimator step through frames).
+  const where = h("span", { class: "plate-where anim-where", id: "anim-where" });
   // 배경 sits before the first frame on the strip, so from it › is frame 1; at either end the
   // arrow greys out rather than wrapping round (FlipaClip does not wrap either).
   const stepTo = (by) => {
@@ -383,6 +385,7 @@ export function mountAnimRoom(body, app, session) {
   const prevButton = h("button", { class: "anim-step", id: "anim-prev", type: "button", "aria-label": "앞 장", text: "‹", onclick: () => stepTo(-1) });
   const nextButton = h("button", { class: "anim-step", id: "anim-next", type: "button", "aria-label": "다음 장", text: "›", onclick: () => stepTo(1) });
   const nav = h("div", { class: "anim-nav", id: "anim-nav" }, prevButton, where, nextButton);
+  frame.top.append(h("div", { class: "plate-line anim-top" }, nav, speedChip, onionButton, saveButton));
   const bgThumb = h("canvas", { class: "anim-thumb", width: 54, height: 72, "aria-hidden": "true" });
   const bgCell = h("button", { class: "anim-frame anim-bg", id: "anim-bg", type: "button", role: "option", data: { frame: BG }, "aria-label": "배경 (모든 장 밑에)" }, bgThumb, h("span", { class: "anim-num", text: "배경" }),
     h("span", { class: "anim-peers" }));
@@ -399,7 +402,7 @@ export function mountAnimRoom(body, app, session) {
     // Only what is out of place moves: a node taken out and put back starts its motion over (the frame
     // number rolled in twice, once at the tap and again when my own presence drew the strip anew).
     const after = (el) => { let n = el.nextElementSibling; while (n?.classList.contains("anim-drop")) n = n.nextElementSibling; return n; };
-    if (strip.firstElementChild !== nav || nav.nextElementSibling !== bgCell) strip.prepend(nav, bgCell);
+    if (strip.firstElementChild !== bgCell) strip.prepend(bgCell);
     let last = bgCell;
     const at = list.findIndex((f) => f.id === current);
     rollTo(where, current === BG ? `배경 · ${list.length}장` : `${at + 1}/${list.length}`);
@@ -562,7 +565,8 @@ export function mountAnimRoom(body, app, session) {
     const r = anchor.getBoundingClientRect();
     const mr = menu.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(innerWidth - mr.width - 8, r.left + r.width / 2 - mr.width / 2)) + "px";
-    menu.style.top = Math.max(8, r.top - mr.height - 10) + "px";
+    // (Over what is at the foot, under what is at the top.)
+    menu.style.top = (r.top < innerHeight / 2 ? r.bottom + 10 : Math.max(8, r.top - mr.height - 10)) + "px";
     let stop = null;
     function close() {
       stop?.();
@@ -1022,6 +1026,7 @@ export function mountAnimRoom(body, app, session) {
       offBand();
       releasePieces(inkTools);
       dock.remove();
+      frame.top.replaceChildren();
       inkTools.remove();
     },
   };

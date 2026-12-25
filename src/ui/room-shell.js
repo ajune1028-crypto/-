@@ -322,7 +322,7 @@ export function showRoom(app, roomId) {
     const reference = getSettings(app.store).reference ? (tab = null) => openReference(app, { insert: screen.insertText || null, insertSound: screen.insertSound || null, takes: screen.takes || null, put: screen.put || null, roomId, tab: typeof tab === "string" ? tab : null }) : null;
     // 문패: who and where, and the room's own small tools under it (ui/room-plate.js).
     const plate = roomPlate({
-      app, session, memberId, games,
+      app, session, memberId, games, kind,
       calls: {
         home: () => app.go(""), invite: openInvite, settings: openSettings,
         reference,
@@ -334,6 +334,7 @@ export function showRoom(app, roomId) {
     drawTitle();
     drawPeople();
     drawStatus();
+    plate.open();
     // Words and icons straight on the background read it and take white or black (contrast.js).
     {
       const seen = watchContrast(backdrop.parentElement, backdrop);

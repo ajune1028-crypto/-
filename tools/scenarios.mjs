@@ -13987,7 +13987,7 @@ scenario("방명록: who has been in, one line each - their last three comings i
 
 // The owner, 25 December: "되살리기만 하지 말고 어떻게 할 거고 크기를 뭐하면 어떻게 될 것이며"; "자기가 원하는 사진… 아님 자기 이름이 가운데
 // 가고 테두리로 그 사람 색깔".
-scenario("home: whoever is in a room sits on its card's lower right corner at every size - their photo or name in a ring of their colour, whoever was there last at the corner - never over the name, the day or the house; drawn wider they come out one by one; 목록 has them by name", async ({ open, out }) => {
+scenario("home: whoever is in a room sits on its card's lower right corner at every size that says the day (not on the smallest) - their photo or name in a ring of their colour, whoever was there last at the corner - never over the name, the day or the house; drawn wider they come out one by one; 목록 has them by name", async ({ open, out }) => {
   const photo = `(() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"); g.fillStyle = "#58a"; g.fillRect(0, 0, 64, 64); g.fillStyle = "#fc9"; g.beginPath(); g.arc(32, 32, 20, 0, 7); g.fill(); return c.toDataURL("image/png"); })()`;
   const people = `{ const s = window.__app.store, r = s.get("rooms", [])[0]; s.set("faces", { p1: ${photo} }); s.set("rooms", [{ ...r, who: [{ n: "나래", c: 4, f: "p1" }, { n: "다온", c: 2 }, { n: "라온", c: 5 }], last: { n: "나래", c: 4, k: "글" } }]); s.set("houses", [{ id: "h1", name: "가족", color: "yellow", icon: "heart", rooms: ["guestroom001"], at: 1 }]); }`;
   const look = `(() => {
@@ -14012,14 +14012,19 @@ scenario("home: whoever is in a room sits on its card's lower right corner at ev
   await guestRoom(page, { view: "board", board: { guestroom001: [0, 0, 2, 2] } });
   await pause(500);
   await page.waitFor(`window.__app?.booted && document.querySelector('.room-row[data-id="guestroom001"]')`);
-  for (const [spot, n] of [[[0, 0, 2, 2], 3], [[0, 0, 2, 1], 3], [[0, 0, 1, 2], 3], [[0, 0, 1, 1], 2]]) {
+  for (const [spot, n] of [[[0, 0, 2, 2], 3], [[0, 0, 2, 1], 3], [[0, 0, 1, 2], 3]]) {
     const seen = await shown(spot);
     const said = spot.slice(2).join("x") + ": " + JSON.stringify(seen);
     assert.ok(seen.n === n && seen.photo && seen.ring && seen.last && !seen.over.length && seen.inside, said);
     assert.equal(seen.names[0], "다", said);
-    if (spot[2] > 1 || spot[3] > 1) assert.ok(seen.corner.every((v) => v >= 0 && v < 9), "on the corner: " + said);
+    assert.ok(seen.corner.every((v) => v >= 0 && v < 9), "on the corner: " + said);
     await page.shot(out(`room-faces-${spot[2]}${spot[3]}.png`));
   }
+  // The smallest: neither the day nor who (the owner: "그거는 날짜보다 아래인 거라서").
+  await page.eval(`(() => { window.__app.store.set("homeBoard", { guestroom001: [0, 0, 1, 1] }); setTimeout(() => location.reload(), 40); return 1; })()`);
+  await pause(400);
+  await page.waitFor(`window.__app?.booted && document.querySelector('.room-cell[data-look="icon"]')`);
+  assert.deepEqual(await page.eval(`[".room-people", ".room-when"].map((q) => document.querySelector('.room-cell[data-look="icon"] ' + q)?.getBoundingClientRect().width || 0)`), [0, 0]);
   // 목록: no picture, their names, each in their own colour; and the day's line of a wide card says who made what last.
   await page.eval(`(() => { const s = window.__app.store; s.set("settings", { ...s.get("settings", {}), roomView: "list" }); setTimeout(() => location.reload(), 40); return 1; })()`);
   await pause(400);

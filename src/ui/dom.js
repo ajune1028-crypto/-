@@ -331,7 +331,7 @@ export function segmented(options, current, onPick, attr) {
       const changed = e.currentTarget.getAttribute("aria-pressed") !== "true";
       paint(value);
       onPick(value);
-      if (changed) bloomLabel(e.currentTarget);
+      if (changed) bloomLabel(e.currentTarget.querySelector(".seg-name") || e.currentTarget);
     } }));
   }
   paint(current);

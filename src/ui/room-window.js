@@ -1,8 +1,8 @@
 // A room as home shows it (the owner, 25 December, about a card: "서로 뭐를 의미하고 뭐가 전달이 되어야 하고 이것의 본질은
 // 뭐고"): its name on top, and under it one page of a picture diary - the day on its first line, what the room holds
 // written, sung or drawn beneath. The day says the most ("누가 들어왔는지보단 날짜가 더욱 더욱 중요") and has its line for itself.
-// Whoever is in it with me sits on the page's lower right corner, as on a window's sill, at every size ("방에 누가 있었는지…
-// 방 아이콘에"; the plan of 25 December, 15절): what lies on the page is in their colours, and round each face is the same
+// Whoever is in it with me sits on the card's lower right corner, as on a window's sill, at every size that has a day
+// ("방에 누가 있었는지… 방 아이콘에"; the plan of 25 December, 15절): what lies on the page is in their colours, and round each face is the same
 // colour. What is seen is never a drawing about the room: words stand in their writers' colours on their
 // lines, a recording is its own wave in its singer's, a board shows its photos, words and recordings where they lie, a
 // drawing its paper, a flipbook its film. So the page itself says what kind of room it is, and the kind's round mark
@@ -294,11 +294,11 @@ export function fitPages(cells) {
       const n = Number(people.dataset.n);
       const face = parseFloat(getComputedStyle(people).getPropertyValue("--face")) || 1.28;
       const { look } = cell.dataset;
-      // (On a low card, beside its small page; on the smallest two, and no number.)
-      const page = cell.querySelector(look === "line" ? ".page-head" : ".room-thumb");
+      // (On a low card, beside its small page; on the smallest, where the day is not said either, they are not: theme.css.)
+      const page = look === "icon" ? null : cell.querySelector(look === "line" ? ".page-head" : ".room-thumb");
       const wide = page?.clientWidth / rem || 0;
       if (wide) {
-        const { shown, more } = look === "icon" ? { shown: Math.min(2, n), more: 0 } : sitting(n, wide / (look === "line" ? 0.78 : 1), face, wide > 13 ? 6 : 4);
+        const { shown, more } = sitting(n, wide / (look === "line" ? 0.78 : 1), face, wide > 13 ? 6 : 4);
         todo.push(() => seat(people, shown, more));
       }
     }
