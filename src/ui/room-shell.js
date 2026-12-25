@@ -23,6 +23,7 @@ import { RoomSession } from "../sync/session.js";
 import { getSettings, setSetting, rememberRoom, roomEntry, forgetRoom } from "../identity.js";
 import { keepRoomWords, keepRoomPhotos, roomPhotos, setPhotoThumb } from "../houses.js";
 import { mountGames } from "./game.js";
+import { roomPlate } from "./room-plate.js";
 import { hintOnce } from "./gestures.js";
 import { memberColor, personColor, PALETTE } from "../core/paint.js";
 import { memberOps, makeVerifier, validPin } from "../core/room.js";
@@ -245,22 +246,9 @@ export function showRoom(app, roomId) {
       app.store.set("colourFixed", { ...fixed, [roomId]: true });
     }
 
-    const title = h("h1", { id: "room-title" });
-    const people = h("div", { class: "people", id: "people" });
-    const status = h("span", { class: "status", id: "status", role: "img" });
     const banner = h("div", { class: "banner", id: "banner", role: "status", hidden: true });
     const body = h("div", { class: "room-body", id: "room-body" });
 
-    const drawTitle = () => { title.textContent = session.room.meta("name") || "방"; };
-    const drawPeople = () => {
-      const here = [memberId, ...session.peers.map((p) => p.state?.m)].filter((id, i, all) => typeof id === "string" && all.indexOf(id) === i);
-      mount(people, here.map((id) => session.room.member(id)).filter(Boolean)
-        .map((m) => h("span", { class: "dot", title: m.name, style: { background: personColor(m, currentTheme()) } })));
-    };
-    const drawStatus = () => {
-      status.dataset.status = session.status;
-      status.setAttribute("aria-label", session.status === "online" ? "연결됨" : "연결이 끊겼어요. 쓴 글은 기기에 남아 있어요");
-    };
     const notices = { readOnly: false, unknown: session.room.unknown.length > 0 };
     const drawBanner = () => {
       notices.readOnly = !!session.transport.readOnly;
@@ -273,7 +261,6 @@ export function showRoom(app, roomId) {
     };
 
     const kind = session.room.meta("kind") || "daily-text";
-    const top = h("div", { class: "room-top", id: "room-top" });
     // The room's background lies behind everything (over the colour field, under its grain).
     const backdrop = h("div", { class: "room-bg", id: "room-bg", "aria-hidden": "true" });
     let bgUrl = null;
@@ -313,16 +300,19 @@ export function showRoom(app, roomId) {
     // The whole page keeps from the browser's zoom while a room is open (theme.css html.in-room).
     document.documentElement.classList.add("in-room");
     offs.push(() => document.documentElement.classList.remove("in-room"));
-    mount(root, h("div", { class: "room field " + sideOf(kind), data: { kind } },
-      backdrop,
-      h("header", { class: "bar" },
-        iconButton("back", "back", "홈으로", () => app.go("")),
-        title, status, people,
-        getSettings(app.store).reference && iconButton("room-reference", "book", "비서 (나만 보기)", () => openReference(app, { insert: screen.insertText || null, insertSound: screen.insertSound || null, takes: screen.takes || null, put: screen.put || null, roomId })),
-        games.button,
-        iconButton("invite", "invite", "친구 초대", openInvite),
-        iconButton("room-settings", "more", "방 설정", openSettings)),
-      banner, top, body));
+    // 비서, with what this room can take from it; a room's ＋ 넣기 opens it too, on the tab it asks for.
+    const reference = getSettings(app.store).reference ? (tab = null) => openReference(app, { insert: screen.insertText || null, insertSound: screen.insertSound || null, takes: screen.takes || null, put: screen.put || null, roomId, tab: typeof tab === "string" ? tab : null }) : null;
+    // 문패: who and where, and the room's own small tools under it (ui/room-plate.js).
+    const plate = roomPlate({
+      app, session, memberId, games,
+      calls: {
+        home: () => app.go(""), invite: openInvite, settings: openSettings,
+        reference,
+      },
+    });
+    const { top, drawTitle, drawPeople, drawStatus } = plate;
+    offs.push(() => plate.close());
+    mount(root, h("div", { class: "room field " + sideOf(kind), data: { kind } }, backdrop, plate.el, banner, body));
     drawTitle();
     drawPeople();
     drawStatus();
@@ -350,7 +340,7 @@ export function showRoom(app, roomId) {
     );
     // The kind's own screen goes into the body. A kind this version does not know says so.
     const info = kindInfo(kind);
-    const made = info?.mount ? info.mount(body, app, session, { top }) : unsupported(body);
+    const made = info?.mount ? info.mount(body, app, session, { top, reference }) : unsupported(body);
     screen = typeof made === "function" ? { close: made } : made || {};
     offs.push(() => screen.close?.());
     drawBanner();
@@ -538,7 +528,7 @@ export function showRoom(app, roomId) {
       // Its photos small, as they stand on the board now (in the order home's map has them).
       const photos = (preview?.cards || []).some((c) => c[4] === "p")
         ? smallPhotos(session.doc("board").items().filter((i) => i.kind === "photo").map((i) => root.querySelector(`.card[data-id="${CSS.escape(i.id)}"] img.card-photo`))) : null;
-      const ink = preview?.map ? boardInkPicture(session.doc("k:board").strokes(), preview.map) : null;
+      const ink = preview?.map ? boardInkPicture(session.doc("k:board").strokes(), preview.map, preview) : null;
       return ink || photos ? { ...(ink || { img: "", n: 1, ink: true }), ...(photos ? { photos } : {}) } : null;
     }
     return undefined;

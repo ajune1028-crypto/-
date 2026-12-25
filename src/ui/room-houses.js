@@ -62,8 +62,8 @@ export function seatRoomHouses(cell, { app = null, live = false } = {}) {
   let plan;
   let shoulder = false;
   if (look === "icon") {
-    // On a marble's shoulder there is one place, however many they are.
-    size = Math.max(0.9 * rem, 0.44 * cell.querySelector(".room-thumb").offsetWidth);
+    // On the smallest room there is one place, however many they are: the middle of its page, or its mark's shoulder. Never
+    // larger than anywhere else (the owner, 25 December: "집 크기를 키우면 안 되고 그냥 일관성 있게").
     plan = { under: false, cols: 1, sizes: [n], scale: 1 };
   } else {
     const ts = getComputedStyle(title);

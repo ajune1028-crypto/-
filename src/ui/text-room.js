@@ -1,6 +1,7 @@
 // The shared sheets of a daily text room: one sheet per day, newest at the bottom.
 
-import { h, icon, iconButton, toast, openSheet, flashHint, nextFrame, closeOnOutside } from "./dom.js";
+import { h, icon, iconButton, setChildren, toast, openSheet, flashHint, nextFrame, closeOnOutside } from "./dom.js";
+import { roomHand, toolsIn } from "./room-hand.js";
 import { shrinkPhoto } from "./photo.js";
 import { watchPickers } from "./picker-watch.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
@@ -44,8 +45,8 @@ export function mountTextRoom(body, app, session) {
   let settled = false;
 
   const list = h("div", { class: "sheets", id: "sheets" });
-  const undoButton = iconButton("undo", "undo", "실행취소", () => step("undo"), "되돌리기");
-  const redoButton = iconButton("redo", "redo", "다시실행", () => step("redo"), "다시하기");
+  const undoButton = iconButton("undo", "undo", "되돌리기", () => step("undo"));
+  const redoButton = iconButton("redo", "redo", "다시하기", () => step("redo"));
   const colorsButton = iconButton("toggle-colors", "palette", "사람마다 다른 색으로 보기", () => {
     setSetting(app.store, "colors", !getSettings(app.store).colors);
     app.events.emit("settings");
@@ -59,21 +60,21 @@ export function mountTextRoom(body, app, session) {
   const inkTools = h("div", { class: "ink-tools", id: "ink-tools", hidden: true, role: "toolbar", "aria-label": "그리기 도구" });
   // 사진: choose words, then a photo; it hides in them and they sparkle (2 s hold brings it out).
   const photoInput = h("input", { type: "file", accept: "image/*", id: "photo-file", class: "vh", tabindex: "-1" });
-  const photoButton = h("label", { class: "icon-btn", id: "photo", for: "photo-file", role: "button", "aria-label": "글자에 사진 숨기기", data: { cap: "사진" } }, icon("photo"));
-  // The words a photo goes into: the ones chosen, else the word at the caret, else today's last word.
+  // The words a photo or a recording goes into: the ones chosen, else the word at the caret, else today's last word.
   let chosen = null; // { editor, ch, to }
-  photoButton.addEventListener("click", (e) => {
+  /** Whether there are words for it to go into; if not, says so. */
+  function wordsFor(what) {
     if (!readOnlyNow()) {
       if (!chosen) {
         const ed = editors.get(today);
         const word = ed?.wordAround(Infinity);
         if (word) chosen = { editor: ed, ...word };
       }
-      if (chosen) return;
+      if (chosen) return true;
     }
-    e.preventDefault();
-    toast(app.root, readOnlyNow() ? "이 방은 읽기만 할 수 있어요" : "먼저 글을 써 주세요. 사진은 글자 속에 숨어요", 3200);
-  });
+    toast(app.root, readOnlyNow() ? "이 방은 읽기만 할 수 있어요" : `먼저 글을 써 주세요. ${what} 글자 속에 숨어요`, 3200);
+    return false;
+  }
   photoInput.addEventListener("change", async () => {
     const file = photoInput.files?.[0];
     photoInput.value = "";
@@ -108,14 +109,31 @@ export function mountTextRoom(body, app, session) {
     showOlder: () => { older += FIRST_SHEETS; drawList(); },
     buzz: () => buzz(app),
   });
-  const toolbar = h("div", { class: "toolbar" }, undoButton, redoButton, jog.button, colorsButton, penButton, photoButton, kbDownButton);
-  // Chosen words get their own row (the first description's 선택 도구): 표시 in 빨주노초파남보,
-  // a photo or a recording hidden in them, 잠금.
-  const selTools = h("div", { class: "sel-tools", id: "sel-tools", hidden: true, role: "toolbar", "aria-label": "고른 글자" });
+  // 손 (ui/room-hand.js): back and forward, the day, whose colours, drawing, and ＋ 넣기: what hides in the words.
+  const hand = roomHand({
+    steps: [undoButton, redoButton], tools: [jog.button, colorsButton, penButton], tail: [kbDownButton],
+    add: {
+      items: (tool) => {
+        const items = [
+          tool("photo", "photo", "사진", (e) => { if (!wordsFor("사진은")) e.preventDefault(); }, { forFile: "photo-file", label: "글자에 사진 숨기기" }),
+          tool("add-sound", "wave", "녹음", () => { if (wordsFor("녹음은")) openSoundSheet(chosen); }, { label: "글자에 녹음 숨기기" }),
+        ];
+        // The caret and the keyboard stay while one chooses.
+        for (const b of items) b.addEventListener("pointerdown", (e) => e.preventDefault());
+        return items;
+      },
+    },
+  });
+  hand.plus.addEventListener("pointerdown", (e) => e.preventDefault());
+  const toolbar = hand.el;
+  // Chosen words take the bar (the first description's 선택 도구; the owner chose the bar that changes, 5 December, over a
+  // second row of tools): 섞기, 형광펜, a photo or a recording hidden in them, 옮기기, 잠금.
+  const selTools = h("div", { id: "sel-tools", role: "toolbar", "aria-label": "고른 글자" });
+  let selView = "main"; // or "marks": 형광펜's colours in their place
   let sel = null; // { editor, ch, to } while words are chosen
   // 옮기기: while chosen words are lifted, what they are and where to put them down.
   let lifted = null; // { editor, ids }
-  const moveChip = h("div", { class: "sel-tools move-chip", id: "move-chip", hidden: true, role: "status", "aria-live": "polite" });
+  const moveChip = h("div", { id: "move-chip", role: "status", "aria-live": "polite" });
   const mic = micSupport();
   let closeSound = null;
   let soundTarget = null;
@@ -125,7 +143,7 @@ export function mountTextRoom(body, app, session) {
   });
   body.append(photoInput, ...soundInputs);
   body.append(list);
-  body.after(selTools, moveChip, inkTools, toolbar);
+  body.after(inkTools, toolbar);
   // A room one writes in: with the keyboard up it fits what is still seen (theme.css html.kb-up .writes).
   const roomEl = body.closest(".room");
   roomEl?.classList.add("writes");
@@ -269,8 +287,6 @@ export function mountTextRoom(body, app, session) {
   function buttons() {
     undoButton.disabled = !undo.canUndo;
     redoButton.disabled = !undo.canRedo;
-    // 다시하기 shows once there is something to do again (no grey button); 되돌리기 stays, the row's anchor.
-    redoButton.hidden = !undo.canRedo;
     colorsButton.setAttribute("aria-pressed", String(getSettings(app.store).colors));
     penButton.setAttribute("aria-pressed", String(!!pen.tool));
   }
@@ -567,81 +583,76 @@ export function mountTextRoom(body, app, session) {
   // The row for chosen words is made once and then only brought up to date: while a handle is
   // dragged the words change many times a second (the owner: "글자를 고르고… 툭툭 끊기지 않게"), so
   // nothing is made again, and an update waits for the next frame (one per frame at most).
-  let selRow = null;
   let selFrame = null;
+  let selKey = null;
   const marksNow = () => (sel ? touching(sel.editor.sheet.marks(), sel) : []);
   const attsNow = () => (sel ? touching(sel.editor.sheet.attachments(), sel) : []);
   const freeableNow = () => (sel ? touching(sel.editor.sheet.locks(), sel).filter((l) => l.by === session.memberId || isOwner()) : []);
-  // The row's first line says who wrote the chosen words and when (the owner, 28 November: who and when
-  // "더 효율적인 것"; and the phone's own menu over the words, ours under them, never on one spot). 섞기
-  // (the first description's 두 번 눌러 섞기, now that a double tap chooses the word as phones do) shows
-  // where it would change something: 섞기, then 한 색으로, then 처음 색으로.
-  function buildSel() {
-    const mixName = h("span", { text: "섞기" });
-    const row = {
-      who: h("p", { class: "sel-who", id: "sel-who" }),
-      mix: h("button", { class: "chip sel-mix", id: "sel-mix", type: "button", onclick: () => mixSel() }, icon("palette"), mixName),
-      mixName,
-      unmark: h("button", { class: "chip", id: "sel-unmark", type: "button", text: "지우기", onclick: () => undoRanges("mark", marksNow()) }),
-      unlock: h("button", { class: "chip", id: "sel-unlock", type: "button", onclick: () => undoRanges("lock", freeableNow()) }, icon("lock"), "잠금 풀기"),
-      lock: h("button", { class: "chip", id: "sel-lock", type: "button", onclick: () => lockSel() }, icon("lock"), "잠금"),
-      move: h("button", { class: "chip", id: "sel-move", type: "button", onclick: () => liftSel() }, icon("move"), "옮기기"),
+  const who = h("span", { id: "sel-who" });
+  // The words stay chosen while something here is pressed.
+  selTools.addEventListener("pointerdown", (e) => e.preventDefault());
+  /**
+   * What can be done with the chosen words, in the bar: 섞기 (the first description's 두 번 눌러 섞기, now that a double
+   * tap chooses the word as phones do) where it would change something - 섞기, then 한 색으로, then 처음 색으로; 형광펜
+   * with its colours behind it; a photo or a recording hidden in them; 옮기기; 잠금. Who wrote them and when stands over
+   * the bar where one asked for it in the room's settings (the owner, 5 December: "언제 이 글을 썼는지는 설정에 들어가…").
+   */
+  function paintSel() {
+    if (lifted) return void hand.hold(moveChip, () => hand.say(null));
+    // Who and when, for everyone who chose words (one who may only look too); the rest for writers.
+    const looking = readOnlyNow();
+    if (!sel || pen.tool) {
+      selView = "main";
+      selKey = null;
+      if (!hand.held()) return;
+      hand.hold(null);
+      hand.say(null);
+      return;
+    }
+    const wrote = getSettings(app.store).whoWrote ? sel.editor.wroteOf(sel.ch, sel.to) : "";
+    if (who.textContent !== wrote) who.textContent = wrote;
+    const mix = looking ? null : sel.editor.mixFor(sel.ch, sel.to);
+    const locks = looking ? [] : touching(sel.editor.sheet.locks(), sel);
+    const freeable = locks.filter((l) => l.by === session.memberId || isOwner());
+    const atts = looking ? [] : attsNow();
+    const kinds = new Set(atts.map((a) => a.kind));
+    const marks = looking ? [] : marksNow();
+    const still = locks.length > 0 || !!sel.editor.sheet.dayLock();
+    // Made again only when what it holds changes (a handle being dragged changes the words at every frame).
+    const key = [looking, selView, mix?.shows, mix?.next, locks.length, freeable.length, still, [...kinds].join(), marks.map((m) => m.c).join(), !!wrote, currentTheme()].join("|");
+    if (key === selKey && hand.held() === selTools) return;
+    selKey = key;
+    if (looking) {
+      hand.hold(null);
+      hand.say(wrote ? who : null);
+      return;
+    }
+    const tool = toolsIn(selTools);
+    const see = (view) => { selView = view; paintSel(); };
+    const lit = marks.at(-1)?.c;
+    const tools = selView === "marks" ? [
+      tool("sel-back", "back", "뒤로", () => see("main"), { cls: "back" }),
+      ...MARK_COLORS.map((c) => [...selTools.children].find((x) => x.dataset.hl === c) || h("button", { class: "sel-color menu-dot", type: "button", data: { hl: c }, "aria-label": "형광펜 " + MARK_NAMES[c], onclick: () => { selView = "main"; markSel(c); } })),
+      marks.length > 0 && tool("sel-unmark", "eraser", "지우기", () => { selView = "main"; undoRanges("mark", marksNow()); }),
+    ] : [
+      mix?.shows && tool("sel-mix", "palette", mix.next === 2 ? "한 색" : mix.next === 1 ? "섞기" : "처음 색", () => mixSel(), { label: mix.next === 2 ? "한 색으로" : mix.next === 1 ? "섞기" : "처음 색으로" }),
+      tool("sel-mark", "marker", "형광펜", () => see("marks"), { pressed: marks.length > 0 }),
+      tool("sel-photo", "photo", kinds.has("photo") ? "바꾸기" : "사진", null, { forFile: "photo-file", label: kinds.has("photo") ? "사진 바꾸기" : "사진" }),
+      tool("sel-sound", "wave", "녹음", () => openSoundSheet(sel)),
       // A hidden photo or recording is taken out of the words here, never from its own view (the owner:
       // "사진 빼기는 말고 그냥 내가 내리면… 계속 보게").
-      unattach: h("button", { class: "chip", id: "sel-unattach", type: "button", onclick: () => unattachSel() }),
-      photoName: h("span", { text: "사진" }),
-    };
-    row.marks = h("div", { class: "sel-row" },
-      h("span", { class: "sel-label", text: "표시" }),
-      ...MARK_COLORS.map((c) => h("button", { class: "sel-color", type: "button", data: { hl: c }, "aria-label": "표시 " + MARK_NAMES[c], onclick: () => markSel(c) })),
-      row.unmark);
-    row.acts = h("div", { class: "sel-row" },
-      row.mix,
-      h("label", { class: "chip", id: "sel-photo", for: "photo-file", role: "button" }, icon("photo"), row.photoName),
-      h("button", { class: "chip", id: "sel-sound", type: "button", onclick: () => openSoundSheet(sel) }, icon("record"), "녹음"),
-      row.move, row.unattach, row.unlock, row.lock);
-    selTools.replaceChildren(row.who, row.marks, row.acts);
-    // The words stay chosen while a button here is pressed.
-    for (const b of selTools.querySelectorAll("button, label")) b.addEventListener("pointerdown", (e) => e.preventDefault());
-    return row;
-  }
-  function paintSel() {
-    // Who and when, for everyone who chose words (one who may only look too); the rest for writers.
-    const show = !!sel && !lifted && !pen.tool;
-    if (selTools.hidden === show) selTools.hidden = !show;
-    if (!show) return;
-    selRow ||= buildSel();
-    const set = (el, hidden) => { if (el.hidden !== hidden) el.hidden = hidden; };
-    const who = sel.editor.wroteOf(sel.ch, sel.to);
-    if (selRow.who.textContent !== who) selRow.who.textContent = who;
-    set(selRow.who, !who);
-    const looking = readOnlyNow();
-    set(selRow.marks, looking);
-    set(selRow.acts, looking);
-    if (looking) return;
-    const mix = sel.editor.mixFor(sel.ch, sel.to);
-    set(selRow.mix, !mix?.shows);
-    const mixWord = !mix ? "섞기" : mix.next === 1 ? "섞기" : mix.next === 2 ? "한 색으로" : "처음 색으로";
-    if (selRow.mixName.textContent !== mixWord) selRow.mixName.textContent = mixWord;
-    const locks = touching(sel.editor.sheet.locks(), sel);
-    const freeable = locks.filter((l) => l.by === session.memberId || isOwner());
-    set(selRow.unmark, !marksNow().length);
-    set(selRow.lock, locks.length > 0);
-    set(selRow.unlock, !(locks.length && freeable.length));
-    set(selRow.move, locks.length > 0 || !!sel.editor.sheet.dayLock());
-    const atts = attsNow();
-    const photoWord = atts.some((a) => a.kind === "photo") ? "사진 바꾸기" : "사진";
-    if (selRow.photoName.textContent !== photoWord) selRow.photoName.textContent = photoWord;
-    set(selRow.unattach, !atts.length || locks.length > 0 || !!sel.editor.sheet.dayLock());
-    if (atts.length) {
-      const kinds = new Set(atts.map((a) => a.kind));
-      const word = kinds.size > 1 ? "사진·녹음 빼기" : kinds.has("sound") ? "녹음 빼기" : "사진 빼기";
-      if (selRow.unattach.textContent !== word) selRow.unattach.replaceChildren(icon(kinds.has("photo") ? "photo" : "record"), word);
-    }
+      atts.length > 0 && !still && tool("sel-unattach", "takeOut", "빼기", () => unattachSel(), { label: kinds.size > 1 ? "사진·녹음 빼기" : kinds.has("sound") ? "녹음 빼기" : "사진 빼기" }),
+      !still && tool("sel-move", "move", "옮기기", () => liftSel()),
+      locks.length > 0 ? freeable.length > 0 && tool("sel-unlock", "lock", "풀기", () => undoRanges("lock", freeableNow()), { label: "잠금 풀기", pressed: true }) : tool("sel-lock", "lock", "잠금", () => lockSel()),
+    ];
+    selTools.querySelector("[data-hl][aria-pressed]")?.removeAttribute("aria-pressed");
+    if (lit && selView === "marks") tools.find((b) => b?.dataset?.hl === lit)?.setAttribute("aria-pressed", "true");
+    hand.hold(selTools, () => setChildren(selTools, tools.filter(Boolean)));
+    hand.say(wrote ? who : null);
   }
   function drawSel() {
     // Shown or put away at once (a finger may go straight for a button); words moving within it, next frame.
-    if (selTools.hidden || !sel || lifted || pen.tool) {
+    if (hand.held() !== selTools || !sel || lifted || pen.tool) {
       selFrame?.();
       selFrame = null;
       return paintSel();
@@ -725,14 +736,13 @@ export function mountTextRoom(body, app, session) {
     if (lockedEdit(ed.sheet, ed.snap.ids, a, b - a)) return void toast(app.root, ed.sheet.dayLock() ? "잠긴 날이라 옮길 수 없어요" : "잠긴 글이라 옮길 수 없어요", 2600);
     const words = ed.snap.text.slice(a, b).replace(/\s+/g, " ").trim();
     lifted = { editor: ed, ids: ed.snap.ids.slice(a, b) };
-    moveChip.replaceChildren(h("div", { class: "sel-row" },
+    moveChip.replaceChildren(
       icon("move"),
-      h("span", { class: "move-what", id: "move-what", text: "‘" + (words.length > 14 ? words.slice(0, 13) + "…" : words) + "’" }),
-      h("span", { class: "sel-label", text: "놓을 곳을 누르세요" }),
-      h("button", { class: "chip", id: "move-cancel", type: "button", text: "그만", onclick: () => dropLifted() })));
+      h("span", { class: "move-what", id: "move-what", text: "‘" + (words.length > 9 ? words.slice(0, 8) + "…" : words) + "’" }),
+      h("span", { class: "move-say", text: "놓을 곳을 누르세요" }),
+      h("button", { class: "hand-stop", id: "move-cancel", type: "button", text: "그만", onclick: () => dropLifted() }));
     // The words stay chosen while 그만 is pressed, as with the chosen words' own row.
-    for (const btn of moveChip.querySelectorAll("button")) btn.addEventListener("pointerdown", (e) => e.preventDefault());
-    moveChip.hidden = false;
+    moveChip.querySelector("button").addEventListener("pointerdown", (e) => e.preventDefault());
     // They stay chosen (highlighted) where they are while lifted; the next tap in the writing puts
     // the caret where they go.
     drawSel();
@@ -740,7 +750,6 @@ export function mountTextRoom(body, app, session) {
   function dropLifted() {
     if (!lifted) return;
     lifted = null;
-    moveChip.hidden = true;
     drawSel();
   }
   /** Puts the lifted words down at `index` of `ed`'s writing. */
@@ -1169,8 +1178,7 @@ export function mountTextRoom(body, app, session) {
     for (const input of soundInputs) input.remove();
     selFrame?.();
     closeDay?.();
-    selTools.remove();
-    moveChip.remove();
+    hand.close();
     document.removeEventListener("keydown", onEscape);
     stopPhotoWatch();
     photoInput.remove();

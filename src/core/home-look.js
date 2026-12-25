@@ -17,9 +17,11 @@ const MAX_POINTS = 160; // of what was drawn round
 
 /**
  * 미리보기 for every room at once, by its words (끄기 · 조금 · 보통 · 많이); a room's own numbers go before these. As it
- * comes, the smallest room is as the owner drew it: its mark in the middle of its page.
+ * comes, the smallest room is its page with no mark on it: what is on the page says what room it is, and the middle is its
+ * house's (the owner, 25 December: "작은 거로 됐을 때는 가운데 저 표시 말고 그냥 집 표시를… 왜냐면 미리 보기로 나오니까… 동그라미 빼고
+ * 그 자리에 집을"). With 미리보기 off, or nothing in it yet, the mark is all of it ("미리보기 없애면 그 아이콘이 나오고").
  */
-export const OVERALL = { none: { off: true, b: 0, k: 0 }, some: { b: 26, k: 55 }, mid: { b: 42, k: 100 }, lots: { b: 68, k: 130 } };
+export const OVERALL = { none: { off: true, b: 0, k: 0 }, some: { b: 26, k: 55 }, mid: { b: 100, k: 100 }, lots: { b: 100, k: 130 } };
 export const overallOf = (setting) => (setting === false || setting === "none" ? "none" : setting === "some" || setting === "lots" ? setting : "mid");
 
 const inside = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
@@ -45,8 +47,8 @@ export function lookOf(own, setting) {
   // 끄기 is off for the rooms I dressed too; one dressed while it is off is seen all the same.
   const off = mine.off ?? !!all.off;
   const usual = all.off ? OVERALL.mid : all;
-  // Cut out in a shape, what is in it is what is to be seen: the mark is out of its way (at the corner) until I say more.
-  const back = mine.s ? Math.max(OVERALL.lots.b, usual.b) : usual.b;
+  // Cut out in a shape, what is in it is what is to be seen: no mark until I bring it back.
+  const back = mine.s ? 100 : usual.b;
   return { w: mine.w || "page", s: mine.s || "page", b: mine.b ?? back, k: Math.max(30, mine.k ?? usual.k), cut: mine.cut || null, off };
 }
 

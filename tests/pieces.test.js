@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PIECES, defaultLayout, wholeLayout, putPiece, putStack, turnStack, clearSpot } from "../src/core/pieces.js";
+import { PIECES, defaultLayout, wholeLayout, putPiece, putStack, turnStack, clearSpot, BOARD_SET, turnThere, fromOldBars } from "../src/core/pieces.js";
 
 // The owner (27 November): "그 바… 기능마다 있는거 따로 분리할 수 있게… 끝부분에꺼가 좀 튀어나오는데 그거 꾹
 // 누르면… 각자거를 빼서 어디다가 눌 수도 있고. 다시 조립할 수도… 분리된거는 아래에 조그마낫게 뭐가 튀어나오고…
@@ -104,4 +104,63 @@ test("clearSpot: a float wanted over a room's own tools stands at the nearest sp
   // No free spot at all: where it was wanted (inside the screen).
   const full = [{ left: 0, top: 0, right: 400, bottom: 800 }];
   assert.deepEqual(clearSpot({ x: 100, y: 200 }, size, full, bounds), { x: 100, y: 200 });
+});
+
+// ---- the whiteboard's own pieces: 모드 and 작은 도구 (the owner, 25 December, with a red ring round the modes at the side:
+// "우리가 브러쉬나 막 그런 거에 끝쪽에 뭐 나와있고… 누르면 뭐 변형할 수 있고 넣고 막 그런 거와 같이 만들어줘") ----
+
+const board = (layout) => layout.stacks.map((s) => (s.home || "float") + ":" + s.pieces.join("+")).join(" | ");
+
+test("the whiteboard's pieces have two homes: 모드 in the nameplate, 작은 도구 in the bar at the foot", () => {
+  const l = wholeLayout(null, BOARD_SET);
+  assert.equal(board(l), "plate:modes | hand:tools");
+  // Whatever was kept wrongly, each piece is somewhere once; what is missing goes to its own home.
+  assert.equal(board(wholeLayout({ stacks: [{ home: "hand", pieces: ["zzz"] }, { pieces: ["modes", "modes"], x: 9, y: 0.3, turn: 100 }] }, BOARD_SET)), "plate: | hand:tools | float:modes");
+  // (The brush rail's own layouts stay as they are.)
+  assert.deepEqual(wholeLayout(null), defaultLayout());
+});
+
+test("taken off, put together, put back: 모드 stands at the side, 작은 도구 joins it as one glass, and either goes home", () => {
+  let l = wholeLayout(null, BOARD_SET);
+  l = putPiece(l, "modes", { x: 1, y: 0.2, turn: 0 });
+  assert.equal(board(l), "plate: | hand:tools | float:modes");
+  assert.deepEqual([l.stacks[2].x, l.stacks[2].y, l.stacks[2].turn], [1, 0.2, 0]);
+  l = putPiece(l, "tools", { stack: 2, end: "end" });
+  assert.equal(board(l), "plate: | hand: | float:modes+tools");
+  // The one glass taken to the foot: both lie there, the modes as its upper line.
+  const foot = putStack(l, 2, { stack: 1, end: "start" });
+  assert.equal(board(foot), "plate: | hand:modes+tools");
+  // Or only the tools go home again.
+  assert.equal(board(putPiece(l, "tools", { stack: 1, end: "end" })), "plate: | hand:tools | float:modes");
+  // A home taken by its own tab leaves as a float, lying down.
+  const off = putStack(wholeLayout(null, BOARD_SET), 0, { x: 0.3, y: 0.5, turn: 270 });
+  assert.equal(board(off), "plate: | hand:tools | float:modes");
+  assert.equal(off.stacks[2].turn, 270);
+  // A float turns by quarters; a home does not.
+  assert.equal(turnStack(off, 2).stacks[2].turn, 0);
+  assert.equal(turnStack(off, 1).stacks[1].turn, 0);
+  // Kept and read again, it is the same.
+  assert.equal(board(wholeLayout(JSON.parse(JSON.stringify(off)), BOARD_SET)), board(off));
+});
+
+test("a glass stands up at the sides of the screen and lies down in its middle, top and foot", () => {
+  assert.equal(turnThere(30, 400, 384, 735), 0);
+  assert.equal(turnThere(360, 300, 384, 735), 0);
+  assert.equal(turnThere(192, 300, 384, 735), 270);
+  assert.equal(turnThere(192, 700, 384, 735), 270);
+  // It changes its mind only well past the line, so it does not flutter there: what it is now counts.
+  assert.equal(turnThere(96, 400, 384, 735, 0), 0);
+  assert.equal(turnThere(96, 400, 384, 735, 270), 270);
+});
+
+test("where someone had put the bars before, the pieces stand", () => {
+  assert.equal(fromOldBars({}), null, "never moved: nothing to bring over");
+  const at = (old) => board(wholeLayout(fromOldBars(old), BOARD_SET));
+  assert.equal(at({ boardRailAt: "bottom" }), "plate:modes | hand:tools");
+  assert.equal(at({ boardModesAt: "bottom" }), "plate: | hand:modes+tools");
+  const left = wholeLayout(fromOldBars({ boardModesAt: "left", boardModesAlong: 0.7, boardRailAt: "right" }), BOARD_SET);
+  assert.equal(board(left), "plate: | hand: | float:modes | float:tools");
+  const [modes, tools] = left.stacks.slice(2);
+  assert.deepEqual([modes.x, modes.turn, tools.x, tools.turn], [0, 0, 1, 0]);
+  assert.ok(modes.y > 0.4 && modes.y < 0.8, "about where it was along its edge: " + modes.y);
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Clock } from "../src/core/crdt.js";
 import { SongDoc, sourceOp, addClipOps, setClipOps } from "../src/core/song.js";
 import { BoardDoc, addItemOps, songCardData } from "../src/core/board.js";
-import { textPreview, songPreview, boardPreview, validPreview, waveDigits } from "../src/core/preview.js";
+import { textPreview, songPreview, boardPreview, validPreview, waveDigits, nearBoard, nearCards, NEAR_GRID } from "../src/core/preview.js";
 import { toBase64 } from "../src/core/b64.js";
 
 test("a text room shows the last line written on the latest sheet that has words", () => {
@@ -243,3 +243,40 @@ test("a board's cards keep what they are: a recording its wave, words their firs
   assert.ok(!validPreview({ ...p, looks: p.looks.slice(1) }));
 });
 
+
+// The owner, 25 December, of rooms as small as an icon: "저거 작은 거로 했을 때 화이트보드는 어떻게 나오는지 한번 봐줄래?" All of a
+// board on a page that small is only specks, so it is seen from near: the square of it with the most to see.
+test("a board on a small page is seen from near: a photo whole, a long recording with both its ends, words from where they begin", () => {
+  const has = ([x, y, side], [cx, cy, w, h]) => x <= cx + 0.01 && y <= cy + 0.01 && x + side >= cx + w - 0.01 && y + side >= cy + h - 0.01;
+  const trip = { t: "board", cards: [[0, 6, 46, 34, "p"], [54, 28, 34, 15, "s"], [54, 6, 46, 5, "n"], [0, 49, 46, 5, "n"]] };
+  const photo = nearBoard(trip);
+  assert.ok(photo[2] < 62 && has(photo, trip.cards[0]), "the photo, all of it: " + photo);
+  const long = { t: "board", cards: [[0, 26, 100, 8, "s"]] };
+  const near = nearBoard(long);
+  assert.ok(near[2] <= 40, "near enough to see its wave: " + near);
+  const [card] = nearCards(long, near);
+  assert.ok(card.x >= near[0] && card.x + card.w <= near[0] + near[2] && card.w > near[2] * 0.7, "a whole recording: " + JSON.stringify(card));
+  const said = { t: "board", cards: [[24, 27, 52, 6, "n"]] };
+  const from = nearBoard(said);
+  assert.ok(from[2] <= 33 && from[0] <= 24 && from[0] > 18 && from[1] <= 27 && from[1] + from[2] >= 33, "from their first letter: " + from);
+  assert.equal(nearCards(said, from).length, 1, "and they are drawn there");
+  // Few letters in a wide card stand in the middle, as wide as they are.
+  const few = { ...said, looks: [[5, "도레미", 2, 4.2]] };
+  const at = nearBoard(few);
+  assert.ok(nearCards(few, at).length === 1 && Math.abs(at[0] + at[2] / 2 - 30.3) < 2.5, "their middle: " + at);
+  // Words that begin outside it are left out (half letters are dirt); a photo may run off its edge.
+  const side = nearCards({ cards: [[0, 10, 30, 4, "n"], [12, 10, 10, 4, "n"], [0, 20, 20, 20, "p"]] }, [10, 5, 30]);
+  assert.deepEqual(side.map((c) => c.i), [1, 2]);
+});
+
+test("what is drawn on a board draws the look to where most of it is", () => {
+  const [cols, rows] = NEAR_GRID;
+  const ink = new Array(cols * rows).fill(0);
+  const put = (x, y, v) => { ink[Math.floor(y / 2) * cols + Math.floor(x / 2)] = v; };
+  for (let x = 66; x < 84; x += 2) for (let y = 12; y < 28; y += 2) put(x, y, 0.8);
+  put(4, 50, 0.6); put(20, 4, 0.5);
+  const near = nearBoard({ t: "board", map: [0, 0, 1, 0, 0], cards: [] }, ink);
+  assert.ok(near[2] <= 33 && near[0] <= 66 && near[0] + near[2] >= 84 && near[1] <= 12 && near[1] + near[2] >= 28, String(near));
+  // Nothing on it at all: the middle, not an error.
+  assert.equal(nearBoard({ t: "board", cards: [] }).length, 3);
+});

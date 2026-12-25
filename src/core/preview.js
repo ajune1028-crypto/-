@@ -176,6 +176,89 @@ export function boardPreview(board, ink = null, { toneOf = null } = {}) {
   return out;
 }
 
+/** How finely what is drawn on a board is counted for nearBoard: columns and rows over its 100 × 60 map. */
+export const NEAR_GRID = [50, 30];
+const NEAR_SIDES = [22, 27, 33, 40, 49, 62];
+const NEAR_EDGE = 0.06; // of the square: the ground left round what is seen
+
+/** A card as it is seen from near ([x, y, side] of the map): { i, x, y, w, h, worth }, or null when it is not worth its place there. */
+function cardNear([x, y, box, h, k], i, [nx, ny, side], look = null) {
+  // (Words are as wide as they are, not as their card.)
+  const w = k === "n" && look?.[3] > 0 ? Math.min(box, Math.max(...String(look[1]).split("\n").map(emWidth)) * look[3]) : box;
+  const m = side * NEAR_EDGE * 0.6;
+  const right = nx + side;
+  const low = ny + side;
+  if (k === "p") {
+    const seen = Math.max(0, Math.min(x + w, right) - Math.max(x, nx)) * Math.max(0, Math.min(y + h, low) - Math.max(y, ny));
+    return seen > 0 ? { i, x, y, w, h, worth: seen * (seen >= w * h * 0.98 ? 1 : 0.4) } : null;
+  }
+  if (y < ny + m || y + h > low - m) return null;
+  if (k === "s") {
+    // A recording longer than the square is drawn shorter, so it is seen to be one: both its ends are there.
+    const most = side * (1 - 2 * NEAR_EDGE);
+    if (w > most) {
+      if (Math.min(x + w, right) - Math.max(x, nx) < most * 0.8) return null;
+      return { i, x: nx + (side - most) / 2, y, w: most, h, worth: most * h * 1.2 };
+    }
+    return x >= nx + m && x + w <= right - m ? { i, x, y, w, h, worth: w * h * 1.2 } : null;
+  }
+  // Words are read from where they begin; long ones run off the page.
+  if (x < nx + m || x > right - side * 0.3) return null;
+  return { i, x, y, w, h, worth: Math.min(w, right - x) * h * 1.1 };
+}
+
+/** The cards seen in that square of the map, in their order: { i (which card), x, y, w, h }. */
+export const nearCards = (p, near) => p.cards.map((c, i) => cardNear(c, i, near, p.looks?.[i])).filter(Boolean);
+
+/**
+ * Where a small page looks at a board, [x, y, side] of its map. On a page as small as an icon the whole board is only
+ * specks (the owner, 25 December: "작은 거로 했을 때 화이트보드는 어떻게 나오는지 한번 봐줄래?"), so it is seen from near: the square
+ * with the most to see for its size. ink: how much is drawn in each field of NEAR_GRID over the map (0…1), row by row.
+ */
+export function nearBoard(p, ink = null) {
+  const [cols, rows] = NEAR_GRID;
+  const step = MAP_W / cols;
+  // Sums of the ink from the corner, so any square's is four look-ups.
+  const sum = ink ? new Float64Array((cols + 1) * (rows + 1)) : null;
+  if (sum) for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) sum[(r + 1) * (cols + 1) + c + 1] = (ink[r * cols + c] || 0) + sum[r * (cols + 1) + c + 1] + sum[(r + 1) * (cols + 1) + c] - sum[r * (cols + 1) + c];
+  const drawn = (x, y, side) => {
+    if (!sum) return 0;
+    const at = (v, most) => Math.max(0, Math.min(most, Math.round(v / step)));
+    const [c0, c1, r0, r1] = [at(x, cols), at(x + side, cols), at(y, rows), at(y + side, rows)];
+    return (sum[r1 * (cols + 1) + c1] - sum[r0 * (cols + 1) + c1] - sum[r1 * (cols + 1) + c0] + sum[r0 * (cols + 1) + c0]) * step * step * 0.9;
+  };
+  const cards = p.cards || [];
+  let best = [19, -1, 62];
+  let most = 0;
+  for (const side of NEAR_SIDES) {
+    const edge = side * NEAR_EDGE;
+    for (let y = -edge; y <= Math.max(-edge, MAP_H + edge - side) + 0.01; y += step) {
+      for (let x = -edge; x <= MAP_W + edge - side + 0.01; x += step) {
+        const at = [x, y, side];
+        let worth = drawn(x, y, side);
+        for (let i = 0; i < cards.length; i++) worth += cardNear(cards[i], i, at, p.looks?.[i])?.worth || 0;
+        // Much of it, and large: a square twice as wide must hold two and a half times as much.
+        const score = worth / side ** 1.3;
+        if (score > most * 1.001) [most, best] = [score, at];
+      }
+    }
+  }
+  if (!most) return best;
+  return inMiddle(p, best, drawn).map(round1);
+}
+
+/** The same square moved so that what is seen in it stands in its middle (words by their beginning, long as they are). */
+function inMiddle(p, near, drawn) {
+  const [x, y, side] = near;
+  const seen = nearCards(p, near).filter((c) => c.worth > 0 && !(p.cards[c.i][4] === "p" && c.worth < c.w * c.h * 0.9));
+  if (!seen.length || drawn(x, y, side) > 0) return near;
+  const lo = [Math.min(...seen.map((c) => c.x)), Math.min(...seen.map((c) => c.y))];
+  const hi = [Math.min(x + side, Math.max(...seen.map((c) => c.x + c.w))), Math.max(...seen.map((c) => c.y + c.h))];
+  // (Never past where the first of them begins: words that run off the page keep their first letter on it.)
+  const from = (i) => Math.min((lo[i] + hi[i] - side) / 2, lo[i] - side * NEAR_EDGE);
+  return [from(0), from(1), side];
+}
+
 const MAX_LINES = 40;
 const MAX_POINTS = 15;
 const DRAW_SCALE = 0.2; // a small doodle is drawn larger, never more than this

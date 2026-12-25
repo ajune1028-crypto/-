@@ -4,15 +4,16 @@
 // small at its end. What is seen is never a drawing about the room: words stand in their writers' colours on their
 // lines, a recording is its own wave in its singer's, a board shows its photos, words and recordings where they lie, a
 // drawing its paper, a flipbook its film. So the page itself says what kind of room it is, and the kind's round mark
-// stands on it only where nothing is to be seen yet ("그럴 필요 없잖아") - and, as the owner drew it, before the page of the
-// smallest rooms. How much of the page shows and in what shape it is cut out is each one's own (core/home-look.js).
+// stands only where nothing is to be seen ("그럴 필요 없잖아", "미리보기 없애면 그 아이콘이 나오고"). The smaller the page, the nearer it
+// looks: a board as small as an icon shows its part with the most to see, not all of it as specks (core/preview.js
+// nearBoard). How much of the page shows and in what shape it is cut out is each one's own (core/home-look.js).
 
 import { h, icon } from "./dom.js";
 import { kindInfo } from "./kinds.js";
 import { currentTheme } from "./theme.js";
 import { memberColor, personColor } from "../core/paint.js";
 import { inkColor } from "./ink.js";
-import { validPreview } from "../core/preview.js";
+import { validPreview, nearBoard, nearCards } from "../core/preview.js";
 import { factsText } from "../core/room-facts.js";
 import { facesThatFit, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
 import { lookOf, beadOf, cutPath, pieceSize, SHAPE_PATHS, SHAPE_ROOM, PAGE_W, PAGE_H } from "../core/home-look.js";
@@ -140,16 +141,22 @@ const BAR = 2.7; // px from one bar to the next
 function songView(p, piano) {
   const clips = p.clips || [];
   if (!clips.length && !p.notes.length) return null;
-  const pct = (v) => v / 10 + "%";
-  const rows = Math.min(4, 1 + Math.max(0, ...clips.map((c) => c[2])));
+  // What there is fills the page: the rows sung on, and the time from the first of them to the end of the last.
+  const used = [...new Set(clips.map((c) => c[2]))].sort((a, b) => a - b).slice(0, 4);
+  const rows = Math.max(1, used.length);
+  const seen = [...clips, ...(piano ? p.notes : [])];
+  const from = Math.min(...seen.map((c) => c[0]));
+  const span = Math.max(1, Math.max(...seen.map((c) => c[0] + c[1])) - from);
+  const pct = (v) => Math.round((v / span) * 1000) / 10 + "%";
   const el = h("span", { class: "room-preview room-preview-song", "aria-hidden": "true", style: { "--rows": String(rows) } },
-    clips.map(([x, w, row], i) => {
+    clips.map(([x, w, lane], i) => {
       const [tone, digits, muted] = p.waves?.[i] || [];
-      return row < rows && h("span", { class: "pv-clip" + (muted ? " muted" : ""), style: { left: pct(x), width: pct(w), "--row": String(row), ...(tone != null ? { "--c": toneColor(tone) } : {}) } },
+      const row = used.indexOf(lane);
+      return row >= 0 && h("span", { class: "pv-clip" + (muted ? " muted" : ""), style: { left: pct(x - from), width: pct(w), "--row": String(row), ...(tone != null ? { "--c": toneColor(tone) } : {}) } },
         digits && !(piano && p.notes.length) && wave(digits));
     }),
     // The notes only where the piano is on: without it the room shows its takes, and so does this.
-    (piano ? p.notes : []).map(([x, w, y]) => h("span", { class: "pv-note", style: { left: pct(x), width: pct(w), top: 8 + y * 0.62 + "%" } })));
+    (piano ? p.notes : []).map(([x, w, y]) => h("span", { class: "pv-note", style: { left: pct(x - from), width: pct(w), top: 8 + y * 0.62 + "%" } })));
   return el;
 }
 
@@ -165,8 +172,12 @@ function linesView(p) {
 }
 
 let clipIds = 0;
-/** The board from above: what is drawn on it, its photos, words and recordings where they lie. */
-function boardView(p, pic) {
+/**
+ * The board from above: what is drawn on it, its photos, words and recordings where they lie. small: how wide (px) its page
+ * is when it is as small as an icon's; it is seen from near then.
+ */
+function boardView(p, pic, small = 0) {
+  const near = small ? pic?.near || nearBoard(p) : null;
   // The page is filled with what is on the board, whatever its shape (a few small things are not blown up without end).
   const x0 = p.map ? 0 : Math.min(...p.cards.map((c) => c[0]));
   const y0 = p.map ? 0 : Math.min(...p.cards.map((c) => c[1]));
@@ -174,15 +185,18 @@ function boardView(p, pic) {
   const high = (p.map ? 60 : Math.max(...p.cards.map((c) => c[1] + c[3]))) - y0;
   const w0 = Math.max(wide, 44) + 7;
   const h0 = Math.max(high, 26) + 5;
-  const el = svg("svg", { class: "room-preview room-preview-board", viewBox: [x0 + wide / 2 - w0 / 2, y0 + high / 2 - h0 / 2, w0, h0].map((v) => Math.round(v * 10) / 10).join(" "), "aria-hidden": "true" });
+  const el = svg("svg", { class: "room-preview room-preview-board", viewBox: (near ? [...near, near[2]] : [x0 + wide / 2 - w0 / 2, y0 + high / 2 - h0 / 2, w0, h0]).map((v) => Math.round(v * 10) / 10).join(" "), "aria-hidden": "true" });
+  el.board = { p, pic, small };
   // What is drawn on the board, under its cards (painted as drawn; turned for 어둡게 as the board turns it).
   if (pic?.ink && pic.img && p.map) el.append(svg("image", { href: pic.img, x: 0, y: 0, width: 100, height: 60, preserveAspectRatio: "none", class: "pv-ink" + (currentTheme() === "dark" ? " dark" : "") }));
-  let photo = 0;
-  p.cards.forEach(([x, y, w, hgt, k], i) => {
+  const photoOf = new Map(p.cards.map((c, i) => [i, c[4]]).filter(([, k]) => k === "p").map(([i], n) => [i, n]));
+  const shown = near ? nearCards(p, near) : p.cards.map(([x, y, w, hgt], i) => ({ i, x, y, w, h: hgt }));
+  shown.forEach(({ i, x, y, w, h: hgt }) => {
+    const k = p.cards[i][4];
     const look = p.looks?.[i];
     const card = (more = {}) => svg("rect", { x, y, width: w, height: hgt, rx: Math.min(1.6, hgt / 3), class: "pv-card pv-" + k, ...more });
     if (k === "p") {
-      const thumb = pic?.photos?.[photo++];
+      const thumb = pic?.photos?.[photoOf.get(i)];
       if (!thumb) return void el.append(card());
       const id = "pv-photo-" + ++clipIds;
       el.append(svg("clipPath", { id }, svg("rect", { x, y, width: w, height: hgt, rx: 1.4 })),
@@ -191,7 +205,11 @@ function boardView(p, pic) {
     }
     if (!look) return void el.append(card());
     const colour = toneColor(look[0]);
-    if (k === "s") return void el.append(card({ style: `--c:${colour}` }), wave(look[1], { x: x + 1.2, y: y + hgt * 0.16, width: Math.max(1, w - 2.4), height: hgt * 0.68, style: `--c:${colour}` }));
+    if (k === "s") {
+      const line = wave(look[1], { x: x + 1.2, y: y + hgt * 0.16, width: Math.max(1, w - 2.4), height: hgt * 0.68, style: `--c:${colour}` });
+      if (near) setBars(line, Math.max(3, Math.min(look[1].length * 2, Math.round((((w - 2.4) / near[2]) * small) / BAR))));
+      return void el.append(card({ style: `--c:${colour}` }), line);
+    }
     const lines = look[1].split("\n");
     // As large as they stand there; words kept before that was known, as the card's box lets them.
     const size = Number.isFinite(look[3]) ? Math.max(2.2, look[3]) : Math.min(6, (hgt / Math.max(1, lines.length)) * 0.6, w / Math.max(1, ...lines.map(emWidth)));
@@ -227,6 +245,13 @@ export function fitPages(cells) {
   }
   const todo = [];
   for (const cell of cells) {
+    // The smaller the page, the nearer it looks at a board.
+    const map = cell.querySelector(".room-preview-board");
+    if (map?.board && !map.closest('.piece[data-shape="cut"]')) {
+      const wide = map.parentElement.clientWidth;
+      const small = wide < 7 * rem ? Math.round(wide) : 0;
+      if (wide && !small !== !map.board.small) todo.push(() => map.replaceWith(boardView(map.board.p, map.board.pic, small)));
+    }
     const words = cell.querySelector(".page-in > .room-preview-text");
     if (words) {
       const cut = words.scrollHeight > words.clientHeight + 1;

@@ -230,7 +230,7 @@ h1, h2, p { margin: 0; }
 /* ---- glass ---------------------------------------------------------------- */
 /* Floating chrome: lets the colour behind it through, blurred, with a bright rim. */
 
-.room > .bar, .toolbar, .pill, .add, .home-top .icon-btn {
+.plate, .toolbar, .pill, .add, .home-top .icon-btn {
   background: var(--glass-bg);
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shine), var(--glass-shadow);
@@ -523,7 +523,7 @@ h1, h2, p { margin: 0; }
 .pv-ink.dark { filter: invert(1) hue-rotate(180deg); }
 /* 그림: its own sheet, from edge to edge. 애니메이션: the frames between the holes of a film. */
 .room-preview-draw { width: 100%; height: 100%; }
-.room-thumb[data-paper="film"] { --lines: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='13'><rect x='2.6' y='3' width='4.8' height='7' rx='1.5' fill='rgb(30,38,66)' fill-opacity='0.15'/></svg>") 0.1rem 0.1rem / 10px 13px repeat-y, url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='13'><rect x='2.6' y='3' width='4.8' height='7' rx='1.5' fill='rgb(30,38,66)' fill-opacity='0.15'/></svg>") right 0.1rem top 0.1rem / 10px 13px repeat-y; }
+.room-thumb[data-paper="film"] { --lines: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='13'><rect x='2.6' y='3' width='4.8' height='7' rx='1.5' fill='rgb(30,38,66)' fill-opacity='0.15'/></svg>") var(--hole-in, 0.1rem) 0.1rem / var(--hole, 10px 13px) repeat-y, url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='13'><rect x='2.6' y='3' width='4.8' height='7' rx='1.5' fill='rgb(30,38,66)' fill-opacity='0.15'/></svg>") right var(--hole-in, 0.1rem) top 0.1rem / var(--hole, 10px 13px) repeat-y; }
 .room-thumb[data-paper="film"] .room-preview { inset: 0.2rem 0.82rem; width: auto; height: auto; }
 .room-thumb:is([data-paper="draw"], [data-paper="film"]) .room-preview { mix-blend-mode: multiply; }
 .page-in { background: var(--lines, none); }
@@ -853,13 +853,54 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .bg-choice.photo { display: inline-flex; gap: 0.3rem; width: auto; padding: 0 0.8rem; }
 .bg-choice.photo svg { width: 1rem; height: 1rem; }
 .bar { display: flex; align-items: center; gap: 0.15rem; padding: 0.6rem 0.4rem 0.4rem; flex: none; }
-/* The room's own bar floats as one glass capsule. */
-.room > .bar { margin: 0.6rem 0.6rem 0.45rem; padding: 0.15rem 0.2rem; border-radius: 999px; gap: 0.05rem; }
-.bar h1 { flex: 1; min-width: 0; font-size: 1rem; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.people { display: flex; align-items: center; padding: 0 0.3rem; }
-.people .dot { margin-left: -0.2rem; box-shadow: 0 0 0 2px var(--glass-edge); }
-.status { width: 0.45rem; height: 0.45rem; margin: 0 0.35rem; border-radius: 50%; background: #2fa36b; flex: none; }
-.status[data-status="offline"] { background: var(--muted); }
+/* 문패 (ui/room-plate.js): the top of every room, one piece of glass. First line: the way out, the room's name in full, who
+   is here, 비서, settings. Second line, under a hair: where in the room one is and its small tools, by name. */
+.plate { position: relative; flex: none; margin: 0.55rem 0.6rem 0.45rem; border-radius: 1.42rem; translate: 0 var(--pull, 0); transition: translate 0.28s var(--ease), opacity 0.25s var(--ease); }
+.plate > .bar { gap: 0; min-height: 2.8rem; padding: 0.1rem 0.2rem 0.1rem 0.1rem; touch-action: none; }
+.plate .bar .icon-btn { flex: none; width: 2.5rem; height: 2.5rem; }
+.plate-name { flex: 1; min-width: 0; display: grid; align-content: center; gap: 0.1rem; padding-right: 0.4rem; }
+.plate-name h1 { min-width: 0; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.026em; word-spacing: 0.06em; line-height: 1.16; white-space: nowrap; overflow: hidden; }
+.plate-name h1:not([data-size="1"]) { max-height: 2.24em; font-size: 0.9rem; line-height: 1.12; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.plate-name h1[data-size="3"] { font-size: 0.78rem; letter-spacing: -0.02em; }
+.plate-name h1[data-size="4"] { max-height: 3.36em; font-size: 0.72rem; letter-spacing: -0.02em; }
+/* (Only a lost connection is said.) */
+.plate-off { font-size: 0.66rem; font-weight: 650; line-height: 1.2; color: var(--warn, #b4532a); }
+.plate-off:empty { display: none; }
+:root[data-theme="dark"] .plate-off { color: #f0a884; }
+.plate-people { flex: none; display: inline-flex; align-items: center; height: 2.1rem; margin-right: 0.1rem; padding: 0 0.32rem 0 0.38rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.plate-people.alone { padding: 0 0.5rem; }
+.plate-people .face, .plate-person .face { --rim: var(--paper); display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; color: #fff; font-size: 0.76rem; font-weight: 800; line-height: 1; background: linear-gradient(180deg, color-mix(in oklab, var(--c) 82%, white), var(--c)); box-shadow: 0 0 0 1.6px var(--rim); }
+:root[data-theme="dark"] :is(.plate-people, .plate-person) .face { color: #17191e; }
+.plate-people .face + .face { margin-left: -0.3rem; }
+.plate-more { padding-left: 0.2rem; font-size: 0.72rem; font-weight: 750; color: var(--muted); }
+.plate-plus { display: grid; place-items: center; width: 1.3rem; height: 1.5rem; color: var(--soft); }
+.plate-plus svg { width: 0.86rem; height: 0.86rem; stroke-width: 2.7; }
+.plate-people.alone .plate-plus { color: var(--accent-ink); }
+.plate-people.alone .plate-plus svg { width: 1.25rem; height: 1.25rem; stroke-width: 2; }
+.plate-pop { position: fixed; z-index: 80; display: grid; gap: 0.5rem; width: min(17rem, calc(100vw - 1rem)); padding: 0.75rem 0.75rem 0.7rem; border: 1px solid var(--glass-edge); border-radius: 1.3rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 84%, transparent); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); transform-origin: calc(100% - 2rem) 0; animation: plate-pop 0.24s var(--ease); }
+@keyframes plate-pop { from { opacity: 0; scale: 0.92; translate: 0 -0.4rem; } }
+.plate-pop-title { margin: 0 0.2rem; font-size: 0.92rem; font-weight: 800; letter-spacing: -0.02em; }
+.plate-list { display: grid; gap: 0.1rem; max-height: 42vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.plate-person { display: flex; align-items: center; gap: 0.55rem; padding: 0.3rem 0.2rem; font-size: 0.86rem; }
+.plate-person b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 720; }
+.plate-person span:last-child { flex: none; font-size: 0.74rem; color: var(--muted); }
+.plate-person.here span:last-child { color: var(--accent-ink); font-weight: 650; }
+.plate-person:not(.here) .face { opacity: 0.5; }
+.plate-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.4rem; }
+.plate-acts .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; padding: 0 0.5rem; white-space: nowrap; }
+.plate-acts .btn svg { width: 1.1rem; height: 1.1rem; }
+/* Folded away for a while: only the way out and the faces, each on its own small glass; a short line brings it back. */
+.plate-handle { display: none; }
+.room.plate-folded > .plate, .room.plate-folded[data-kind] > .plate { position: absolute; z-index: 5; left: 0; right: 0; top: 0; border-color: transparent; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+.room.plate-folded > .plate > .bar { justify-content: space-between; padding: 0; }
+.room.plate-folded > .plate :is(.plate-name, #room-reference, #room-settings, .room-top) { display: none; }
+.room.plate-folded > .plate :is(#back, .plate-people) { pointer-events: auto; border: 1px solid var(--glass-edge); background: var(--glass-bg), color-mix(in srgb, var(--paper) 70%, transparent); box-shadow: var(--glass-shine), 0 4px 14px color-mix(in srgb, var(--tint) 16%, transparent); }
+.room.plate-folded > .plate #back { width: 2.6rem; height: 2.6rem; border-radius: 50%; }
+.room.plate-folded > .plate .plate-people { height: 2.6rem; margin: 0; padding-inline: 0.55rem; }
+.room.plate-folded .plate-handle { display: block; position: absolute; left: 50%; top: -0.55rem; width: 6rem; height: 1.9rem; translate: -50% 0; pointer-events: auto; }
+.plate-handle::before { content: ""; position: absolute; left: 50%; top: 0.5rem; width: 2.1rem; height: 0.26rem; translate: -50% 0; border-radius: 999px; background: color-mix(in srgb, var(--ink) 30%, transparent); }
+/* (The song room's ruler begins right under it, and the writing's first line: they keep the height of the two.) */
+.room.plate-folded:is([data-kind="creative-song"], [data-kind="daily-text"]) > .room-body { margin-top: 3.4rem; }
 .room-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 /* The text room zooms its own page (two fingers): the browser keeps its hands off, and a zoomed page scrolls sideways too. */
 .room-body.text-body { overflow-x: auto; touch-action: pan-x pan-y; }
@@ -1072,13 +1113,72 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .toolbar .icon-btn[data-cap] { display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center; width: auto; min-width: min(2.75rem, 11.4vw); height: 3.05rem; padding: 0.3rem 0.15rem 0.28rem; border-radius: 1.1rem; }
 .toolbar .icon-btn[data-cap]::after { content: attr(data-cap); font-size: min(0.6rem, 2.7vw); font-weight: 700; line-height: 1; letter-spacing: -0.03em; white-space: nowrap; color: var(--soft); }
 .toolbar .icon-btn[data-cap][aria-pressed="true"]::after { color: inherit; }
+/* 손 (ui/room-hand.js): the same bar in every room. Back and forward at its left end, two arrows without words; what the
+   room is for in the middle; ＋ 넣기 at its right end. While something is chosen its tools stand there instead. */
+.toolbar.hand { position: relative; align-items: center; gap: 0; height: 3.45rem; max-width: calc(100% - 1rem); padding: 0 0.4rem; box-sizing: border-box; }
+.hand-steps { flex: none; display: flex; }
+.hand-steps .icon-btn { width: 2.05rem; height: 2.8rem; }
+.hand-steps .icon-btn svg { width: 1.3rem; height: 1.3rem; }
+.hand-steps .icon-btn:disabled { opacity: 0.3; }
+.hand-line { flex: none; width: 1px; height: 1.55rem; margin: 0 0.22rem; background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.hand-mid, .hand-held { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.hand-mid::-webkit-scrollbar, .hand-held::-webkit-scrollbar { display: none; }
+.hand.holding > :is(.hand-mid, .hand-add) { display: none; }
+.hand [hidden] { display: none !important; }
+/* A tool: its sign over its name. (The rooms' own buttons, the whiteboard's small tools and what is chosen's: one look.) */
+.toolbar.hand .hand-mid .icon-btn[data-cap], .hand .hand-tool, .hand .rail-btn { flex: none; display: grid; grid-template-rows: 1.45rem auto; align-content: center; justify-items: center; align-items: center; gap: 0.14rem; width: auto; min-width: min(2.62rem, 10vw); height: 3.1rem; padding: 0 0.1rem; border: 0; border-radius: 1rem; background: none; box-shadow: none; color: var(--ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.toolbar.hand .hand-mid .icon-btn[data-cap]::after, .hand-name, .hand .rail-cap { font-size: 0.64rem; font-weight: 680; line-height: 1; letter-spacing: -0.03em; white-space: nowrap; color: var(--soft); }
+.hand .hand-tool svg, .hand .rail-btn svg, .toolbar.hand .hand-mid .icon-btn[data-cap] svg { width: 1.3rem; height: 1.3rem; }
+.hand-text, .hand .rail-text { font-size: 0.92rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.hand-swatch { width: 1.08rem; height: 1.08rem; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--paper), 0 0 0 2.5px color-mix(in srgb, var(--ink) 16%, transparent); }
+.hand-swatch.small { display: inline-block; width: 0.72rem; height: 0.72rem; margin-right: 0.34rem; vertical-align: -0.06rem; box-shadow: none; }
+.toolbar.hand .hand-mid .icon-btn[data-cap][aria-pressed="true"], .hand .hand-tool[aria-pressed="true"], .hand .rail-btn[aria-pressed="true"] { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 11%, transparent); }
+.hand :is(.hand-tool, .rail-btn, .icon-btn)[aria-pressed="true"] :is(.hand-name, .rail-cap), .toolbar.hand .hand-mid .icon-btn[data-cap][aria-pressed="true"]::after { color: inherit; }
+.toolbar.hand .hand-mid .icon-btn[aria-pressed="false"] { color: var(--ink); }
+.hand :is(.hand-tool, .rail-btn, .icon-btn):active { scale: 0.94; }
+.hand .hand-tool.back { min-width: 2rem; grid-template-rows: 1fr; }
+.hand .hand-tool.back .hand-name { display: none; }
+.hand #card-delete, .hand #board-delete, .hand #clip-delete { color: var(--danger); }
+.hand :is(#card-delete, #board-delete, #clip-delete) :is(.hand-name, .rail-cap) { color: inherit; }
+.hand-held .menu-dot { flex: none; width: 1.42rem; height: 1.42rem; min-height: 0; margin: 0 0.17rem; padding: 0; border: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px transparent; }
+.hand-held .menu-dot[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.6px var(--accent-ink); }
+/* ＋ 넣기, and what it opens: a small fan growing out of it. */
+.hand-add { flex: none; display: inline-flex; align-items: center; gap: 0.22rem; height: 2.55rem; margin: 0 0.05rem 0 0.28rem; padding: 0 0.85rem 0 0.62rem; border-radius: 999px; font-size: 0.82rem; font-weight: 780; letter-spacing: -0.02em; white-space: nowrap; color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 13%, transparent); }
+.hand-add svg { width: 1.15rem; height: 1.15rem; stroke-width: 2.6; transition: rotate 0.26s var(--ease); }
+.hand-add[aria-expanded="true"] svg { rotate: 45deg; }
+.hand-add:active { scale: 0.95; }
+/* Where the room's own tools need the space, ＋ stands by itself. */
+.hand.tight .hand-add { width: 2.55rem; margin-left: 0.15rem; padding: 0; justify-content: center; }
+.hand.tight .hand-add-name { display: none; }
+.hand-fan { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 0.5rem); display: flex; gap: 0.32rem; max-width: calc(100vw - 1.2rem); padding: 0.45rem; border: 1px solid var(--glass-edge); border-radius: 1.45rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 86%, transparent); box-shadow: var(--glass-shine), 0 10px 30px color-mix(in srgb, var(--tint) 24%, transparent); transform-origin: calc(100% - 2.6rem) 100%; animation: hand-fan 0.24s var(--ease); }
+.hand .hand-fan .hand-tool { width: 3.15rem; height: 3.35rem; background: color-mix(in srgb, var(--ink) 5%, transparent); cursor: pointer; animation: hand-item 0.3s var(--ease) calc(var(--i, 0) * 28ms) backwards; }
+.hand .hand-fan .hand-tool svg { color: var(--accent-ink); }
+.hand .hand-fan .hand-name { font-size: 0.7rem; color: var(--ink); }
+@keyframes hand-fan { from { opacity: 0; scale: 0.86; translate: 0 0.5rem; } }
+@keyframes hand-item { from { opacity: 0; scale: 0.6; translate: 0.6rem 0.8rem; } }
+/* A line over the bar about what is chosen. */
+.hand-say { position: absolute; left: 50%; bottom: calc(100% + 0.42rem); width: max-content; max-width: min(calc(100vw - 2rem), 24rem); margin: 0; padding: 0.32rem 0.8rem; translate: -50% 0; border: 1px solid var(--glass-edge); border-radius: 1rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 84%, transparent); color: var(--soft); font-size: 0.74rem; font-weight: 640; line-height: 1.35; text-align: center; word-break: keep-all; pointer-events: none; }
+.hand.holding .hand-held { animation: hand-in 0.22s var(--ease); }
+.hand-say:has(.tile-edit-foot) { pointer-events: auto; }
+.hand-say .menu-info { margin: 0; padding: 0; font: inherit; color: inherit; }
+/* Editing the row (꾹): the tools shake, a finger takes them, and the row no longer slides under it. */
+.hand-held.editing { overflow: visible; }
+.hand-held.editing > [data-tile] { position: relative; animation: tile-wiggle 0.26s ease-in-out infinite alternate; touch-action: none; }
+.hand-held.editing > [data-tile]:nth-of-type(even) { animation-delay: -0.13s; }
+.hand-held .dragging { z-index: 4; opacity: 0.9; animation: none !important; }
+@keyframes hand-in { from { opacity: 0; translate: 0 0.35rem; } }
+@media (prefers-reduced-motion: reduce) { .hand-fan, .hand .hand-fan .hand-tool, .hand.holding .hand-held, .hand-held.editing > [data-tile] { animation: none; } }
+/* The whiteboard's small tools, sitting in the bar. */
+.hand .board-rail { position: static; display: flex; align-items: center; gap: 0; direction: ltr; pointer-events: auto; }
+.room[data-kind] .hand .rail-btn { border: 0; background: none; box-shadow: none; }
+.room[data-kind] .hand .rail-btn[aria-pressed="true"] { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 11%, transparent); }
 /* Writing with the keyboard up (ui/keyboard.js). The owner, 5 December: "그 텍스트 그거 올려지면 그 UI만
    따로 보이게 해줘. 지금 너무 비효율적이야.. 화면 쓰는게". The keyboard lies over the page (resizes-visual):
    the app takes just the part still seen above it, the room's top bar steps back (it comes back with the
    keyboard), and the tool row sits right on the keyboard, icons only, 내리기 at its end. Nothing else
    moves: the words keep their width, so nothing is laid out again. */
 html.kb-up #app:has(.room.writes) { position: fixed; left: 0; right: 0; top: var(--vv-top, 0px); height: var(--vv-h, 100%); }
-html.kb-up .room.writes > .bar, html.kb-up .room.writes > .banner { display: none; }
+html.kb-up .room.writes > .plate, html.kb-up .room.writes > .banner { display: none; }
 html.kb-up .room.writes .toolbar { margin: 0.3rem auto 0.3rem; padding: 0.12rem 0.3rem; }
 html.kb-up .room.writes .toolbar .icon-btn[data-cap] { grid-template-rows: 1fr; height: 2.55rem; min-width: 2.65rem; padding: 0.2rem 0.3rem; }
 html.kb-up .room.writes .toolbar .icon-btn[data-cap]::after { display: none; }
@@ -1192,15 +1292,29 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 /* The timeline is a bright, nearly solid sheet like the writing paper, so the
    clips' colours read; the controls above and below it float as glass. */
 
+/* The nameplate's second line: where one is, large, and the room's small tools, each by its name on a quiet pill. */
 .room-top:empty { display: none; }
-.room-top { flex: none; padding: 0 0.7rem 0.4rem; }
-.song-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.song-top-left { display: flex; align-items: center; }
-.song-top .icon-btn { width: 2.2rem; height: 2.2rem; color: var(--soft); }
-.song-top .icon-btn svg { width: 1.15rem; height: 1.15rem; }
-.song-clock { display: grid; justify-items: start; min-width: 3.6rem; padding: 0.1rem 0.35rem; text-align: left; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: var(--ink); }
-.clock-time { font-size: 0.86rem; font-weight: 800; line-height: 1.15; }
-.clock-beat { font-size: 0.6rem; font-weight: 700; line-height: 1.1; color: var(--accent-ink); white-space: nowrap; }
+.room-top { flex: none; margin: 0 0.55rem; padding: 0.32rem 0 0.38rem; border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
+.plate-line { display: flex; align-items: center; gap: 0.32rem; min-height: 1.85rem; }
+.plate-where { flex: 1; min-width: 0; padding-left: 0.3rem; text-align: left; font-size: 1.1rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
+.plate-chip { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 0.28rem; min-width: 1.85rem; height: 1.85rem; padding: 0 0.62rem; border-radius: 999px; font-size: 0.77rem; font-weight: 720; letter-spacing: -0.015em; white-space: nowrap; color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.plate-chip svg { width: 1.02rem; height: 1.02rem; stroke-width: 2.1; color: var(--accent-ink); }
+.plate-chip[aria-pressed="true"] { color: var(--on-accent); background: var(--accent-ink); }
+.plate-chip[aria-pressed="true"] svg { color: inherit; }
+.plate-chip:active { scale: 0.95; }
+/* 박자 once it is set says its own (♩120 · 1.1): no sign beside it. */
+#beat.set { padding: 0 0.55rem; font-variant-numeric: tabular-nums; }
+#beat.set svg { display: none; }
+.plate-pair { flex: none; display: inline-flex; align-items: center; height: 1.85rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.plate-pair .plate-chip { padding: 0; width: 1.85rem; background: none; }
+.plate-pair-name { font-size: 0.77rem; font-weight: 720; letter-spacing: -0.015em; }
+/* (원본 · 피아노 · 둘 다, for whoever has the piano on: a line of its own on a phone.) */
+.song-top { flex-wrap: wrap; }
+.song-top .mode-switch { flex: 1 1 100%; margin: 0.1rem 0 0.1rem; }
+.song-top .mode-switch[hidden] { display: none; }
+/* The whiteboard's modes are its second line: no glass of their own there, the chosen one in my colour. */
+.room-top .board-modes { max-width: none; margin: 0 -0.25rem; padding: 0; background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.room[data-bar-size="2"] .room-top .board-modes button { height: 1.95rem; }
 /* 박자: bar and beat lines under the clips and the notes. */
 .lanes.beats { background-image: repeating-linear-gradient(to right, color-mix(in srgb, var(--ink) 16%, transparent) 0 1px, transparent 1px var(--bar-px)), repeating-linear-gradient(to right, color-mix(in srgb, var(--ink) 7%, transparent) 0 1px, transparent 1px var(--beat-px)); background-position: var(--grid-x) 0; }
 .grid.beats { background-image: repeating-linear-gradient(to right, color-mix(in srgb, var(--ink) 20%, transparent) 0 1px, transparent 1px var(--bar-px)), repeating-linear-gradient(to right, color-mix(in srgb, var(--ink) 9%, transparent) 0 1px, transparent 1px var(--beat-px)); background-position: var(--bar-x) 0, var(--beat-x) 0; }
@@ -1576,7 +1690,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* The whiteboard runs under the bars to every edge of the screen (the owner: "엄청 크게…
    무한적으로"); the bars float over it as glass. The room body stays the part in view. */
 .room-body.board-body { position: relative; overflow: visible; z-index: 0; } /* its own layer: nothing of the board rises over the bars */
-.room[data-kind="creative-board"] > :is(.bar, .banner, .room-top, .toolbar, .ink-tools) { position: relative; z-index: 2; }
+.room[data-kind="creative-board"] > :is(.plate, .banner, .toolbar, .ink-tools) { position: relative; z-index: 2; }
 /* The drawing tools' rail floats at the left edge over the board too, out of the way of the board's
    own bars: beside the mode column when that stands at the left, and on the other side from the
    helper rail when that was put at the left (as the helper rail itself steps beside the modes). */
@@ -1618,8 +1732,9 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card[data-chain]::after { content: attr(data-chain); position: absolute; top: -0.6rem; right: -0.6rem; display: grid; place-items: center; min-width: 1.5rem; height: 1.5rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.75rem; font-weight: 800; box-shadow: 0 2px 8px rgb(30 50 100 / 0.25); }
 .card[data-chain] { box-shadow: 0 0 0 3px var(--accent), 0 6px 18px rgb(30 50 100 / 0.2); }
 /* A picture card. The picture is the card's own size; its frame goes round it, outside (the owner, 11
-   December: with the frame inside, putting it on or taking it off made the picture smaller or bigger). */
-.card.photo { box-sizing: content-box; margin: calc(-0.3rem - 1.5px); padding: 0.3rem; background: var(--gloss), var(--paper); }
+   December: with the frame inside, putting it on or taking it off made the picture smaller or bigger): one fine line in
+   the colour of whoever put it there, right at the picture (it was a white band and a line, two frames). */
+.card.photo { box-sizing: content-box; margin: -1.5px; padding: 0; background: none; }
 .card-photo { display: block; width: 100%; height: auto; border-radius: 0.75rem; pointer-events: none; -webkit-user-drag: none; }
 /* A photo without its frame: the picture alone on the board, a see-through one showing the board
    through it (the owner: "그대로 그 투명색"). Chosen, a dashed line says so, as for plain words. */
@@ -1962,8 +2077,8 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* The whiteboard: its bars and tools float without a coloured glow around them (the owner: the colour
    that "sprays" past the glass under the title was distracting there), and the board reaches the
    very top edge, so no strip of the room's background shows above the bars in the dark. */
-.room[data-kind="creative-board"] > .bar,
-.room[data-kind="creative-board"] .board-modes,
+.room[data-kind="creative-board"] > .plate,
+.room[data-kind="creative-board"] > .board-top .board-modes,
 .room[data-kind="creative-board"] .rail-btn,
 .room[data-kind="creative-board"] > .toolbar,
 .room[data-kind="creative-board"] .ink-tools { box-shadow: var(--glass-shine), 0 1px 2px rgb(0 0 0 / 0.14); }
@@ -1971,7 +2086,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    button had the graphics card blur the board under it again at each step of a push or a pinch, two thirds of the
    work of putting a frame together (measured 25 December; the owner: "놓친 이유는 없는지 또 분석좀"). A sheet or a
    window still blurs: nothing moves under one. */
-.room[data-kind="creative-board"] > .bar,
+.room[data-kind="creative-board"] > .plate,
 .room[data-kind="creative-board"] .rail-btn,
 .room[data-kind="creative-board"] > .toolbar,
 .room[data-kind="creative-board"] .ink-tools,
@@ -2076,8 +2191,8 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .room[data-modes-icons="true"] .board-modes button svg { width: 1.2rem; height: 1.2rem; }
 .room[data-modes-icons="true"] .board-modes { width: auto; }
 /* Four fingers tapped (Procreate's 전체 화면): the tools step out of the way until four fingers again. */
-.room > .bar, .room .toolbar, .room .board-top, .room .board-rail, .room .ink-tools, .room .anim-strip { transition: opacity 0.25s var(--ease); }
-.room.bare > .bar, .room.bare .toolbar, .room.bare .board-top, .room.bare .board-rail, .room.bare .ink-tools, .room.bare .anim-strip { opacity: 0; pointer-events: none; }
+.room > .plate, .room .toolbar, .room .board-top, .room .board-rail, .room .ink-tools, .room .anim-strip { transition: opacity 0.25s var(--ease); }
+.room.bare > .plate, .room.bare .toolbar, .room.bare .board-top, .room.bare .board-rail, .room.bare .ink-tools, .room.bare .anim-strip { opacity: 0; pointer-events: none; }
 /* A song card's own recording (원본), the notes over it in 같이: as the song room shows it. */
 .card-wave { display: block; width: 100%; height: 2.2rem; margin-top: 0.25rem; overflow: visible; }
 .card-wave path { fill: color-mix(in srgb, var(--c, var(--accent)) 55%, var(--ink)); opacity: 0.75; }
@@ -2209,8 +2324,8 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-icon .room-thumb { order: -1; flex: none; width: var(--m); height: var(--m); border-radius: 50%; background: var(--marble); box-shadow: inset 0 0 0 1px var(--glass-edge), 0 2px 6px rgb(0 0 0 / 0.12); }
 .home-board .tile-icon :is(.page-head, .page-day) { display: contents; }
 .home-board .tile-icon :is(.page-in, .room-when, .room-people), .home-board .tile-icon .room-thumb::after { display: none; }
-/* With 미리보기 on and something to show, it is its page, a small rounded square, and its mark stands before it (the owner,
-   25 December: "미리보기가 동그라미 뒤에 약간 곡선 네모 식으로 보이고 끄면 사라지게"). */
+/* With 미리보기 on and something to show, it is its page, a small rounded square (the owner, 25 December: "미리보기가… 약간 곡선
+   네모 식으로 보이고 끄면 사라지게"); its mark before it only as far as I want it there (core/home-look.js). */
 .home-board .tile-icon .room-thumb:not(.no-preview) { overflow: visible; border-radius: 27%; background: var(--page-tooth), var(--page); box-shadow: 0 2px 7px color-mix(in srgb, var(--tint) 20%, rgb(20 30 60 / 0.1)); }
 .home-board .tile-icon .room-thumb:not(.no-preview)::after { display: block; }
 .home-board .tile-icon .room-thumb:not(.no-preview) .page-in { display: block; position: absolute; inset: 0; border: 0; border-radius: inherit; overflow: hidden; }
@@ -2225,6 +2340,15 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-icon .room-title { position: static; }
 .home-board .tile-icon .room-houses { position: absolute; z-index: 1; top: -0.04rem; left: calc(50% + var(--m) * 0.14); }
 .home-board .tile-icon:has(.room-thumb:not(.no-preview)) .room-houses { top: -0.22rem; left: calc(50% + var(--m) * 0.24); }
+/* No mark before the page: the house stands in its place, in the middle, as large as anywhere else (the owner: "동그라미 빼고
+   그 자리에 집을… 집 크기를 키우면 안 되고 그냥 일관성 있게"). */
+.home-board .tile-icon:has(.room-thumb.bare:not(.no-preview)) .room-houses { top: calc(0.12rem + var(--m) / 2); left: 50%; translate: -50% -50%; }
+/* (A thin edge of the page round it, so it stands clear of whatever is drawn there.) */
+.home-board .tile-icon:has(.room-thumb.bare:not(.no-preview)) .room-houses { filter: drop-shadow(0 0 0.8px var(--house-edge)) drop-shadow(0 0 1.6px var(--house-edge)) drop-shadow(0 1px 2px rgb(20 30 60 / 0.3)); --house-edge: var(--page); }
+:root[data-theme="dark"] .home-board .tile-icon:has(.room-thumb.bare:is([data-paper="draw"], [data-paper="film"])) .room-houses { --house-edge: #eceae3; }
+/* A flipbook this small: narrow holes, so its frames are what is seen. */
+.home-board .tile-icon .room-thumb[data-paper="film"] { --hole: 6px 7.8px; --hole-in: 0.06rem; }
+.home-board .tile-icon .room-thumb[data-paper="film"] .room-preview { inset: 0.14rem 0.46rem; }
 .home-board .tile-icon .room-name { max-width: 100%; padding: 0; text-align: center; font-size: 0.68rem; font-weight: 650; line-height: 1.18; word-break: keep-all; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .home-board .tile-icon .room-star { display: none; }
 .home-board .tile-icon.room-cell .room-title { padding-right: 0; max-width: 100%; justify-content: center; }
@@ -3208,8 +3332,10 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
   .song-side .clip-menu.side .side-btn:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
   .song-side .clip-menu.side .side-btn:active { scale: 0.95; }
   .side-btn svg { width: 1.3rem; height: 1.3rem; }
-  .side-btn .menu-swatch { width: 1.25rem; height: 1.25rem; margin: 0; }
-  .side-btn-word { font-size: 0.72rem; font-weight: 700; line-height: 1.15; word-break: keep-all; }
+  .side-btn .hand-swatch { width: 1.2rem; height: 1.2rem; }
+  .side-btn .hand-text { display: grid; place-items: center; height: 1.3rem; }
+  .side-btn .hand-name { font-size: 0.72rem; font-weight: 700; line-height: 1.15; word-break: keep-all; color: inherit; }
+  .song-side .clip-menu.side .side-btn[aria-pressed="true"] { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 11%, transparent); }
   #clip-delete.side-btn { color: var(--danger, #e5484d); }
 }
 

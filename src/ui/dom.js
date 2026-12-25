@@ -97,6 +97,11 @@ const ICONS = {
   join: '<path d="M10 14l4-4"/><path d="M8.6 16.4l-1.2 1.2a3 3 0 01-4.2-4.2l3-3a3 3 0 014.2 0"/><path d="M15.4 7.6l1.2-1.2a3 3 0 014.2 4.2l-3 3a3 3 0 01-4.2 0"/>',
   speed: '<path d="M4 17.5a8 8 0 1116 0"/><path d="M12 17.5l4.2-5.2"/><circle cx="12" cy="17.5" r="1" fill="currentColor" stroke="none"/>',
   fork: '<path d="M9 3.5v7.5a3 3 0 006 0V3.5"/><path d="M12 14v6.5"/>',
+  frame: '<rect x="4" y="4" width="16" height="16" rx="3.2"/><rect x="7.6" y="7.6" width="8.8" height="8.8" rx="1.4"/>',
+  corner: '<path d="M5 20v-6.5A8.5 8.5 0 0 1 13.5 5H20"/><path d="M20 20h.01M20 14.5h.01M14.5 20h.01M9.5 20h.01M20 9.8h.01" stroke-width="2.4"/>',
+  marker: '<path d="M14.5 4.6l4.9 4.9-7.6 7.6H7v-4.8z"/><path d="M10.6 8.5l4.9 4.9"/><path d="M4 20.4h11"/>',
+  takeOut: '<path d="M12 14V4M8.2 7.6L12 3.8l3.8 3.8"/><path d="M7 11H5.6A1.6 1.6 0 0 0 4 12.6v5.8A1.6 1.6 0 0 0 5.6 20h12.8a1.6 1.6 0 0 0 1.6-1.6v-5.8a1.6 1.6 0 0 0-1.6-1.6H17"/>',
+  metronome: '<path d="M9.4 4h5.2l3.4 16H6z"/><path d="M7.2 15h9.6"/><path d="M12 15l5.4-8.6"/>',
   chords: '<circle cx="8" cy="17.5" r="2.3"/><circle cx="8" cy="11" r="2.3"/><path d="M10.3 17.5V5h6.2M10.3 11V8.5"/>',
   send: '<path d="M4.5 12l15-7-4.5 15-3-6z"/><path d="M12 14l7.5-9"/>',
   hideRight: '<path d="M9 6l6 6-6 6"/>',
@@ -227,7 +232,7 @@ export function swallowPress(e) {
 }
 
 /** The screen's frame: bars, tool rows and sheets work as usual while a menu is open. */
-const FRAME = ".room > .bar, .room-top, .toolbar, .board-rail, .ink-tools, .sel-tools, .scrim, .panel, .drawer, .home-top, .home-foot";
+const FRAME = ".room > .plate, .toolbar, .board-rail, .ink-tools, .sel-tools, .scrim, .panel, .drawer, .home-top, .home-foot";
 
 /**
  * While a menu is open, a press on the content outside it (the empty board, the empty rows) only

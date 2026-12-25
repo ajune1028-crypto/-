@@ -14,7 +14,8 @@
 // a drag inside it moves it with its cards, its chip drags just the loop, ✕ takes it
 // off, and it closes itself the shortest way when the end does not reach the start.
 
-import { h, icon, iconButton, setIcon, setChildren, segmented, openSheet, toast, closeOnOutside, swallowPress, flashHint, mount, menuTop } from "./dom.js";
+import { h, icon, iconButton, setIcon, setChildren, segmented, openSheet, toast, closeOnOutside, swallowPress, flashHint, mount } from "./dom.js";
+import { roomHand, toolsIn } from "./room-hand.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { Plane } from "./plane.js";
@@ -106,7 +107,7 @@ export function mountBoardRoom(body, app, session, frame) {
   let solo = null; // a card played alone (▶ 듣기)
   let starting = null; // pressed, and its first recording is being read: { id (the card), solo, loop }
   let readied = null; // the chosen card whose recording was asked for
-  let menu = null; // the chosen card's menu, by the card
+  let menu = null; // the chosen card's tools, in the bar at the foot
   let frameReq = 0;
   let busy = null;
   let editor = null;
@@ -177,6 +178,10 @@ export function mountBoardRoom(body, app, session, frame) {
       along: frac(s.boardModesAlong), railAlong: frac(s.boardRailAlong) };
   };
   const boardTop = h("div", { class: "board-top" });
+  // A phone, held either way: nothing stands beside the board there.
+  const narrow = matchMedia("(max-width: 699px), (max-height: 499px)");
+  const turned = () => { if (alive) { buildModes(); measureInsets(); draw(); } };
+  narrow.addEventListener("change", turned);
   let modes = null;
   function buildModes() {
     const look = barLook();
@@ -196,7 +201,11 @@ export function mountBoardRoom(body, app, session, frame) {
       room.dataset.modesAt = look.at;
       room.dataset.barSize = String(look.size);
       room.dataset.modesIcons = String(look.icons);
-      room.dataset.railAt = look.rail === "auto" ? (look.at === "right" ? "left" : "right") : look.rail;
+      // The mode's tools: in the bar at the foot where there is no room beside the board (and wherever one chose 아래), else at a side.
+      const joined = look.rail === "bottom" || (look.rail === "auto" && narrow.matches);
+      room.dataset.railAt = joined ? "hand" : look.rail === "auto" ? (look.at === "right" ? "left" : "right") : look.rail;
+      if (joined && rail.parentElement !== hand.mid) hand.mid.append(rail);
+      else if (!joined && rail.parentElement !== body) surface.after(rail);
     }
     requestAnimationFrame(() => placeChrome());
   }
@@ -238,8 +247,8 @@ export function mountBoardRoom(body, app, session, frame) {
     } else boardTop.style.justifyContent = "";
     // The tools.
     for (const k of ["top", "bottom", "left", "right", "maxHeight", "maxWidth"]) rail.style[k] = "";
-    if (look.railAlong === null) return;
     const side = room.dataset.railAt;
+    if (look.railAlong === null || side === "hand") return;
     if (side === "left" || side === "right") {
       const top = 8;
       const span = body.clientHeight - top - 10;
@@ -259,15 +268,26 @@ export function mountBoardRoom(body, app, session, frame) {
   const roomShell = () => frame.top.closest?.(".room");
   frame.top.append(boardTop);
 
-  const playButton = iconButton("board-play", "play", "전체 재생 (왼쪽부터, 잇기 순서대로)", () => togglePlay(), "전체 재생");
+  const playButton = iconButton("board-play", "play", "전체 재생 (왼쪽부터, 잇기 순서대로)", () => togglePlay(), "재생");
   const penButton = iconButton("board-pen", "pen", "그리기", () => setPen(pen.tool ? null : "pen"), "그리기");
   penButton.setAttribute("aria-pressed", "false"); // off reads as off, as in the text room
-  const toolbar = h("div", { class: "toolbar board-tools", id: "board-tools" },
-    playButton,
-    penButton,
-    iconButton("board-undo", "undo", "실행취소", () => step("undo"), "되돌리기"),
-    iconButton("board-redo", "redo", "다시실행", () => step("redo"), "다시하기"),
-    iconButton("board-delete", "eraser", "고른 카드 지우기", () => removeSelected(), "지우기"));
+  const undoButton = iconButton("board-undo", "undo", "되돌리기", () => step("undo"));
+  const redoButton = iconButton("board-redo", "redo", "다시하기", () => step("redo"));
+  // 손 (ui/room-hand.js): back and forward, what the mode is for, and ＋ 넣기, the one way things come onto the board.
+  const hand = roomHand({
+    id: "board-tools", cls: "board-tools", steps: [undoButton, redoButton], tools: [playButton, penButton],
+    add: {
+      items: (tool) => [
+        tool("add-note", "textSize", "글", () => addNote()),
+        tool("add-photo", "photo", "사진", null, { forFile: "board-photo-file" }),
+        tool("board-add-sound", "wave", "소리", () => openAddSound()),
+        tool("my-songs", "library", "내 노래", () => openSongDrawer()),
+        // (Only while something copied waits to be put down.)
+        !!newestOf(app.store, ["board-items", "song-clip"]) && tool("add-song", "paste", "붙이기", () => addSong()),
+      ],
+    },
+  });
+  const toolbar = hand.el;
   body.after(toolbar);
 
   // The board runs under the bars to every edge of the screen (the owner: "엄청 크게… 무한적으로");
@@ -431,7 +451,9 @@ export function mountBoardRoom(body, app, session, frame) {
     if (!alive) return;
     place();
     const items = board.items();
-    const order = playOrder(board).map((i) => i.id);
+    // (Its place in the order is said on a card only when there is an order: a song by itself has none.)
+    const inOrder = playOrder(board).map((i) => i.id);
+    const order = inOrder.length > 1 ? inOrder : [];
     const keep = new Set();
     for (const item of items) {
       keep.add(item.id);
@@ -491,13 +513,12 @@ export function mountBoardRoom(body, app, session, frame) {
       hint.style.animation = "";
     }
     hint.hidden = !said;
-    toolbar.querySelector("#board-undo").disabled = !undo.canUndo;
-    toolbar.querySelector("#board-redo").disabled = !undo.canRedo;
-    const gathered = !selected && lassoing() && theLoop() ? loopHolds(theLoop().id) : null;
-    const trash = toolbar.querySelector("#board-delete");
-    trash.disabled = readOnly() || !(selected || gathered?.cards.length || gathered?.strokes.length);
-    const what = gathered ? "올가미에 담긴 것 지우기" : "고른 카드 지우기";
-    if (trash.title !== what) { trash.title = what; trash.setAttribute("aria-label", what); }
+    undoButton.disabled = !undo.canUndo;
+    redoButton.disabled = !undo.canRedo;
+    // What the mode is for: ▶ where the board is listened to, 그리기 in 전체; 올가미 has its own.
+    playButton.hidden = mode === "write" || mode === "lasso";
+    penButton.hidden = mode !== "all";
+    hand.plus.hidden = readOnly() || (mode === "lasso" && !!theLoop());
     // (One card by itself has its own ■: 전체 재생 is not what plays then.)
     const all = (player?.playing && !solo) || (starting && !starting.solo) ? "pause" : "play";
     setIcon(playButton, all);
@@ -513,12 +534,11 @@ export function mountBoardRoom(body, app, session, frame) {
   }
 
   /** Where the mode's tools stand now, in words (they can be moved to the left). */
-  const toolSide = () => ({ left: "왼쪽", top: "위", bottom: "아래" })[roomEl?.dataset.railAt] || "오른쪽";
 
   function hintText(items) {
     if (cutting) return "자를 곳을 노래 카드 위에서 누르세요";
     if (lassoing()) return theLoop() ? "" : "모을 것을 둘러 그려 보세요. 한 묶음이 돼요.";
-    if (!items.length) return mode === "song" ? `${toolSide()} '내 노래'나 '소리 넣기'로 노래 카드를 놓아 보세요.` : `노래 방의 '보내기'나 ${toolSide()} 아이콘으로 글·노래·사진을 놓아 보세요.`;
+    if (!items.length) return mode === "song" ? "＋ 넣기에서 소리나 내 노래를 놓아 보세요." : `노래 방의 '보내기'나 아래 ＋ 넣기로 글·노래·사진을 놓아 보세요.`;
     if (mode === "link") return linkFrom ? "다음에 올 카드를 누르거나 줄을 그으세요. 한 카드에서 여러 줄도 돼요(나중 줄이 다음). 번호를 누르면 지워져요." : "카드를 재생할 차례대로 누르거나, 카드에서 카드로 줄을 그어 이으세요.";
     return "";
   }
@@ -763,6 +783,7 @@ export function mountBoardRoom(body, app, session, frame) {
       can && held.cards.length > 1 && railButton("lasso-tidy", "row", "정리", () => tidyLasso(id)),
       can && songs.length > 1 && railButton("lasso-chain", "join", "잇기", () => chainLasso(id)),
       can && songs.length > 0 && railButton("lasso-mute", quiet ? "sound" : "muted", quiet ? "소리 켜기" : "음소거", () => muteLasso(id)),
+      can && some && railButton("board-delete", "trash", "지우기", () => removeSelected()),
     ];
   }
 
@@ -810,7 +831,9 @@ export function mountBoardRoom(body, app, session, frame) {
     // (What the 올가미 holds stands in a line above a bottom row of tools: the window opens above that too.)
     const line = loopBar.hidden ? null : loopBar.getBoundingClientRect();
     const foot = line ? Math.min(all.top, line.top) : all.top;
+    const over = [r.left - area.left + r.width / 2 - box.offsetWidth / 2, (line ? line.top - area.top : area.height) - box.offsetHeight - 6];
     const put = {
+      hand: over,
       top: [r.left - area.left + r.width / 2 - box.offsetWidth / 2, all.bottom - area.top + 8],
       bottom: [r.left - area.left + r.width / 2 - box.offsetWidth / 2, foot - area.top - box.offsetHeight - 8],
       left: [all.right - area.left + 8, r.top - area.top],
@@ -1067,11 +1090,6 @@ export function mountBoardRoom(body, app, session, frame) {
 
   // ---- the tools on the right ------------------------------------------------------
 
-  /** A rail tool that opens a picker: a label, so the chooser opens straight from the tap. */
-  function railLabel(id, iconName, label, forId) {
-    return h("label", { class: "rail-btn", id, for: forId, role: "button", "aria-label": label, title: label }, icon(iconName), h("span", { class: "rail-cap", text: label }));
-  }
-
   /** A tool. One already standing there stays the same button and changes in place: a finger on it keeps its press. */
   function railButton(id, iconName, label, onclick, { text, pressed, main = false } = {}) {
     let b = rail.querySelector(`button[id="${id}"]`);
@@ -1097,12 +1115,8 @@ export function mountBoardRoom(body, app, session, frame) {
     const chosen = selected ? board.item(selected) : null;
     const song = chosen && !chosen.removed && chosen.kind === "song" ? chosen : null;
     const tools = {
-      all: [
-        can && railButton("add-note", null, "글", () => addNote(), { text: "+글" }),
-        can && railButton("add-song", null, "붙이기", () => addSong(), { text: "+♪" }),
-        can && railLabel("add-photo", "photo", "사진", "board-photo-file"),
-        can && railButton("my-songs", "library", "내 노래", () => openSongDrawer()),
-      ],
+      // (What 전체 puts on the board is behind ＋ 넣기.)
+      all: [],
       move: [
         railButton("board-fit", "fit", "모두 보기", () => fitAll()),
         railButton("board-zoom-in", "zoomIn", "크게", () => zoomAt(1.25)),
@@ -1114,15 +1128,13 @@ export function mountBoardRoom(body, app, session, frame) {
         can && railButton("write-size", null, "글 크기", () => setWriteStyle({ size: (writeStyle().size % 3) + 1 }), { text: ["작게", "보통", "크게"][writeStyle().size - 1] }),
       ],
       link: [
-        railButton("order-list", "lines", "순서 목록", () => openOrderList()),
+        railButton("order-list", "lines", "순서", () => openOrderList()),
         railButton("order-slots", "slots", "순서 칸", () => openSlots()),
         lineColorsButton(LINE_STYLES[s.lineColors] ? s.lineColors : "rainbow"),
         can && railButton("unlink-all", "eraser", "줄 지우기", () => unlinkAll()),
       ],
       song: [
-        can && railButton("my-songs", "library", "내 노래", () => openSongDrawer()),
-        railButton("order-list", "lines", "순서 목록", () => openOrderList()),
-        can && railButton("board-add-sound", "upload", "소리 넣기", () => openAddSound()),
+        railButton("order-list", "lines", "순서", () => openOrderList()),
         railButton("stretch-in", "stretch", "늘이기", () => stretchChosen(1.4)),
         railButton("stretch-out", "squeeze", "줄이기", () => stretchChosen(1 / 1.4)),
         railButton("board-speed", null, "빠르기", () => nextSpeed(), { text: (s.songSpeed || 1) + "×" }),
@@ -1133,27 +1145,34 @@ export function mountBoardRoom(body, app, session, frame) {
       lasso: loopTools(),
     }[mode];
     setChildren(rail, tools.filter(Boolean));
+    rail.hidden = !rail.childElementCount;
+    hand.fit();
     // Choosing a colour or size keeps the words being written in focus (and the keyboard up).
     for (const b of rail.querySelectorAll("#write-color, #write-size")) b.addEventListener("pointerdown", (e) => e.preventDefault());
   }
 
-  // ---- a card's menu: tap a card, act on it right there (as in the song room) ----------
+  // ---- a chosen card's tools: the bar at the foot holds them (ui/room-hand.js) -------------
 
-  /** Builds (when asked) and places the chosen card's menu above the card, or below it near the top. */
+  /**
+   * What is chosen takes the bar: its tools, in one order for every kind of card (hear it, cut it, its look, copy, away),
+   * only those that can be used now; a line over the bar says what needs saying (where its original stands, whose it is).
+   * It never lies over a card (the owner, 12 December: "녹음이나 뭐시기를 터치하면 맨 왼쪽에 뜨니?"; 25 December, of a menu whose
+   * 지우기 stood alone on a second line).
+   */
   function placeMenu(build) {
     const item = selected ? board.item(selected) : null;
-    const el = item && !item.removed && !cutting && mode !== "link" ? content.querySelector(`.card[data-id="${item.id}"]`) : null;
-    if (!el) {
-      menu?.stopGuard?.();
-      menu?.remove();
+    if (!item || item.removed || cutting || mode === "link") {
+      if (!menu) return;
+      menu.stopGuard?.();
       menu = null;
+      hand.hold(null);
+      hand.say(null);
       return;
     }
+    if (menu && !build) return;
     if (!menu) {
-      menu = h("div", { class: "clip-menu card-menu", id: "card-menu", role: "toolbar", "aria-label": "카드 메뉴" });
-      body.append(menu);
-      build = true;
-      // A tap on the empty board only puts the menu away; one on another card chooses that card at
+      menu = h("div", { id: "card-menu", role: "toolbar", "aria-label": "고른 카드" });
+      // A tap on the empty board only lets the card go; one on another card chooses that card at
       // once (the card itself and the tool bars still work).
       menu.stopGuard = closeOnOutside(
         (t) => menu?.contains(t) || !!content.querySelector(`.card[data-id="${selected}"]`)?.contains(t),
@@ -1164,83 +1183,70 @@ export function mountBoardRoom(body, app, session, frame) {
       menu.view = "main";
     }
     const coming = item.kind === "song" ? originalLine(item) : "";
-    const key = [item.id, item.kind, !!item.muted, playsAlone(item.id), readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, menu.view, songMode(), !!settings().piano, item.data?.notes?.length || 0, item.frame, item.round, coming].join("|");
-    if (build && menu.dataset.key !== key) {
-      menu.dataset.key = key;
-      const can = !readOnly();
-      const one = (id, text, onclick) => h("button", { type: "button", id, text, onclick: (e) => { e.stopPropagation(); onclick(); } });
-      // 색 for a song or a photo card: the people colours in place of the menu, and 기본 (whoever placed it).
-      // Whose it is, so a colour that is a person's is not taken for theirs (the owner: "색깔 들어가면은 누구 건지도").
-      const owner = session.room.member(item.by)?.name || "누군가";
-      const whose = (i) => session.room.members().filter((m) => m.color === i).map((m) => m.name);
-      const tints = () => [
-        h("p", { class: "menu-info", id: "card-owner" }, h("span", { class: "menu-swatch", style: { background: colorOf(item.by) } }), `${josa(owner, "이", "가")} 넣었어요`),
-        ...PALETTE.map((_, i) => h("button", { type: "button", class: "menu-dot", data: { tint: String(i) }, "aria-label": whose(i).length ? whose(i).join(", ") + "의 색" : "색 " + (i + 1), title: whose(i).join(", "),
-          "aria-pressed": String((item.tint ?? null) === i),
-          style: { background: memberColor(i, currentTheme()) }, onclick: (e) => { e.stopPropagation(); menu.view = "main"; apply(setItemOps(session.clock, board, item.id, { tint: i })); } })),
-        item.tint != null && one("card-tint-none", "기본", () => { menu.view = "main"; apply(setItemOps(session.clock, board, item.id, { tint: null })); }),
-      ];
-      const tintButton = () => can && h("button", { type: "button", id: "card-tint", onclick: (e) => { e.stopPropagation(); menu.view = "tints"; placeMenu(true); } },
-        h("span", { class: "menu-swatch", style: { background: item.tint != null ? memberColor(item.tint, currentTheme()) : colorOf(item.by) } }), "색");
-      menu.replaceChildren(...(item.kind !== "note" && menu.view === "tints" ? tints() : item.kind === "song" ? [
-        // Where its original stands, for a screen that does not have it (the song room's clip says the same).
-        coming && h("p", { class: "menu-info", id: "card-arrival", text: coming === NO_ORIGINAL && can ? coming + PUT_AGAIN : coming }),
-        one("card-play", playsAlone(item.id) ? "■ 멈춤" : "▶ 듣기", () => playCard(item.id)),
-        settings().piano && one("card-sound", { original: "원본", both: "둘 다" }[songMode()] || "피아노", () => toggleSoundMode()),
-        can && one("card-cut", "분할", () => { if (cursor?.id === item.id) cutAtMs(item.id, cursor.ms); else { cutting = true; draw(); } }),
-        settings().piano && one("card-notes", "음 편집", () => editCardNotes(item.id)),
-        can && one("card-mute", item.muted ? "소리 켜기" : "음소거", () => apply(setItemOps(session.clock, board, item.id, { muted: !item.muted }))),
+    const key = [item.id, item.kind, !!item.muted, playsAlone(item.id), readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, menu.view, songMode(), !!settings().piano, item.data?.notes?.length || 0, item.frame, item.round, coming, currentTheme()].join("|");
+    if (menu.dataset.key === key) return;
+    menu.dataset.key = key;
+    const can = !readOnly();
+    const tool = toolsIn(menu);
+    const set = (fields) => { menu.view = "main"; apply(setItemOps(session.clock, board, item.id, fields)); };
+    const see = (view) => { menu.view = view; placeMenu(true); };
+    const back = () => tool("card-back", "back", "뒤로", () => see("main"), { cls: "back" });
+    const dot = (data, color, on, label, pick) => h("button", { type: "button", class: "menu-dot", data, "aria-label": label, title: label, "aria-pressed": String(on), style: { background: color }, onclick: (e) => { e.stopPropagation(); pick(); } });
+    // Whose it is, so a colour that is a person's is not taken for theirs (the owner: "색깔 들어가면은 누구 건지도").
+    const owner = session.room.member(item.by)?.name || "누군가";
+    const whose = (i) => session.room.members().filter((m) => m.color === i).map((m) => m.name);
+    const tint = () => can && tool("card-tint", { color: item.tint != null ? memberColor(item.tint, currentTheme()) : colorOf(item.by) }, "색", () => see("tints"));
+    const copy = (fn) => tool("card-copy", "copy", "복사", fn);
+    const away = () => can && tool("card-delete", "trash", "지우기", () => removeSelected());
+    const views = {
+      // 색 for a song or a photo card: the people colours, and 기본 (whoever placed it).
+      tints: () => [
+        back(),
+        ...PALETTE.map((_, i) => dot({ tint: String(i) }, memberColor(i, currentTheme()), (item.tint ?? null) === i, whose(i).length ? whose(i).join(", ") + "의 색" : "색 " + (i + 1), () => set({ tint: i }))),
+        item.tint != null && tool("card-tint-none", "undo", "기본", () => set({ tint: null })),
+      ],
+      // Plain text's colours.
+      colors: () => [
+        back(),
+        ...INK_COLORS.map((c) => dot({ textColor: c }, inkColor(c), (item.color || "black") === c, "글자 색", () => set({ color: c, tint: null }))),
+      ],
+      song: () => [
+        tool("card-play", playsAlone(item.id) ? "stop" : "play", playsAlone(item.id) ? "멈춤" : "듣기", () => playCard(item.id)),
+        can && tool("card-cut", "scissors", "분할", () => { if (cursor?.id === item.id) cutAtMs(item.id, cursor.ms); else { cutting = true; draw(); } }),
         // Its own 빠르기: the card plays that much faster (pitch kept). Its size stays as it is
         // (the owner: "빠르기를 설정하는데… 왜 크기까지 녹음 직사각형이 바뀌는지"): its head says the speed and the new length.
-        can && one("card-speed", `빠르기 ${item.speed || 1}×`, () => {
-          const next = CLIP_SPEEDS[(CLIP_SPEEDS.indexOf(item.speed || 1) + 1) % CLIP_SPEEDS.length];
-          apply(setItemOps(session.clock, board, item.id, { speed: next }));
-        }),
+        can && tool("card-speed", { text: (item.speed || 1) + "×" }, "빠르기", () => set({ speed: CLIP_SPEEDS[(CLIP_SPEEDS.indexOf(item.speed || 1) + 1) % CLIP_SPEEDS.length] })),
+        tint(),
+        can && tool("card-mute", item.muted ? "muted" : "sound", "음소거", () => set({ muted: !item.muted }), { pressed: !!item.muted }),
+        copy(() => copyCard(item.id)),
+        away(),
+        settings().piano && tool("card-sound", { original: "wave", both: "mixed" }[songMode()] || "note", { original: "원본", both: "둘 다" }[songMode()] || "피아노", () => toggleSoundMode()),
+        settings().piano && tool("card-notes", "roll", "음 편집", () => editCardNotes(item.id)),
         // 화음: the harmony found under the tune, left out or brought back (only when there is some).
-        can && settings().piano && item.data.notes.some((n) => n[4] === 1) && one("card-chords", item.chords === false ? "화음 켜기" : "화음 끄기", () => apply(setItemOps(session.clock, board, item.id, { chords: item.chords === false }))),
-        tintButton(),
-        one("card-copy", "복사", () => copyCard(item.id)),
-        can && one("card-delete", "지우기", () => removeSelected()),
-      ] : item.kind === "note" && menu.view === "colors" ? [
-        // Plain text's colours, in place of the menu (small, so it covers little).
-        ...INK_COLORS.map((c) => h("button", { type: "button", class: "menu-dot", data: { textColor: c }, "aria-label": "글자 색", "aria-pressed": String((item.color || "black") === c),
-          style: { background: inkColor(c) }, onclick: (e) => { e.stopPropagation(); menu.view = "main"; apply(setItemOps(session.clock, board, item.id, { color: c, tint: null })); } })),
-      ] : item.kind === "note" ? [
-        can && one("card-edit", "고치기", () => write(item.id)),
-        can && h("button", { type: "button", id: "card-color", onclick: (e) => { e.stopPropagation(); menu.view = "colors"; placeMenu(true); } },
-          h("span", { class: "menu-swatch", style: { background: inkColor(item.color || "black") } }), "색"),
-        can && one("card-size", ["작게", "보통", "크게"][(item.size || 2) - 1], () => apply(setItemOps(session.clock, board, item.id, { size: ((item.size || 2) % 3) + 1 }))),
-        can && one("card-delete", "지우기", () => removeSelected()),
-      ] : item.kind === "photo" ? [
+        can && settings().piano && item.data.notes.some((n) => n[4] === 1) && tool("card-chords", "chords", "화음", () => set({ chords: item.chords === false }), { pressed: item.chords !== false }),
+      ],
+      note: () => [
+        can && tool("card-edit", "pen", "고치기", () => write(item.id)),
+        can && tool("card-size", "textSize", ["작게", "보통", "크게"][(item.size || 2) - 1], () => set({ size: ((item.size || 2) % 3) + 1 }), { label: "글자 크기" }),
+        can && tool("card-color", { color: inkColor(item.color || "black") }, "색", () => see("colors")),
+        copy(() => copyLasso({ cards: [board.item(item.id)] })),
+        away(),
+      ],
+      photo: () => [
+        can && tool("card-frame", "frame", "테두리", () => set({ frame: !photoFramed(item) }), { pressed: photoFramed(item) }),
         // A frame's colour is all 색 changes: without a frame there is nothing to colour.
-        photoFramed(item) && tintButton(),
-        can && one("card-frame", photoFramed(item) ? "테두리 없애기" : "테두리 넣기", () => apply(setItemOps(session.clock, board, item.id, { frame: !photoFramed(item) }))),
-        can && one("card-round", item.round === false ? "모서리 둥글게" : "모서리 각지게", () => apply(setItemOps(session.clock, board, item.id, { round: item.round === false }))),
-        one("card-copy", "복사", () => copyPhoto(item.id)),
-        can && one("card-delete", "지우기", () => removeSelected()),
-      ] : [
-        tintButton(),
-        can && one("card-delete", "지우기", () => removeSelected()),
-      ]).filter(Boolean));
-    }
-    const area = body.getBoundingClientRect();
-    const box = el.getBoundingClientRect();
-    // Never over the tools standing at the right: the menu wraps onto another line instead. Only a column
-    // at the right counts: on a phone the tools are a row along the bottom (or away), and taking that row's
-    // left end for a wall put the menu at the far left whatever it belonged to (the owner, 12 December:
-    // "녹음이나 뭐시기를 터치하면 맨 왼쪽에 뜨니?"). That row is only something to keep clear of, above or below.
-    const tools = rail.getBoundingClientRect();
-    const atRight = tools.width > 0 && tools.left > area.left + area.width / 2;
-    const room = (atRight ? tools.left - area.left : area.width) - 6;
-    // A compact block by its card (two rows of buttons), not a bar across the whole screen.
-    menu.style.maxWidth = Math.max(160, Math.min(room - 6, 19 * parseFloat(getComputedStyle(document.documentElement).fontSize))) + "px";
-    const w = menu.offsetWidth;
-    const hgt = menu.offsetHeight;
-    const left = Math.max(6, Math.min(room - w, box.left - area.left + box.width / 2 - w / 2));
-    const others = [...content.querySelectorAll(".card[data-id]")].filter((c) => c.dataset.id !== item.id).map((c) => c.getBoundingClientRect());
-    if (!atRight && tools.width > 0) others.push(tools);
-    menu.style.left = left + "px";
-    menu.style.top = menuTop({ above: box.top - area.top - hgt - 8, below: box.bottom - area.top + 8, left, w, h: hgt, area, others }) + "px";
+        photoFramed(item) && tint(),
+        can && tool("card-round", "corner", "둥글게", () => set({ round: item.round === false }), { label: "모서리 둥글게", pressed: item.round !== false }),
+        copy(() => copyPhoto(item.id)),
+        away(),
+      ],
+      other: () => [tint(), away()],
+    };
+    const view = views[menu.view] ? menu.view : views[item.kind] ? item.kind : "other";
+    menu.dataset.view = view;
+    hand.hold(menu, () => setChildren(menu, views[view]().filter(Boolean)));
+    hand.say(view === "tints" ? h("span", { id: "card-owner" }, h("span", { class: "hand-swatch small", style: { background: colorOf(item.by) } }), `${josa(owner, "이", "가")} 넣었어요`)
+      : coming ? h("span", { id: "card-arrival", text: coming === NO_ORIGINAL && can ? coming + PUT_AGAIN : coming }) : null);
   }
 
   // ---- looking around ----------------------------------------------------------------
@@ -1324,7 +1330,7 @@ export function mountBoardRoom(body, app, session, frame) {
     if (!el) return;
     const r = body.getBoundingClientRect(); // the part in view
     const c = el.getBoundingClientRect();
-    const right = r.right - rail.offsetWidth - 24;
+    const right = r.right - (roomEl?.dataset.railAt === "right" ? rail.offsetWidth : 0) - 24;
     if (c.right > right) panX -= Math.min(c.right - right, c.left - r.left - 16);
     else if (c.left < r.left + 16) panX += r.left + 16 - c.left;
     if (c.bottom > r.bottom - 48) panY -= Math.min(c.bottom - (r.bottom - 48), c.top - r.top - 16);
@@ -1918,8 +1924,8 @@ export function mountBoardRoom(body, app, session, frame) {
   /** cont: a part of one line drawn in pieces (its look changed mid-line): one step with the parts before it. */
   function record(atoms, cont = null) {
     if (atoms.length) undo.record(atoms, { now: Date.now(), typing: false, group: cont || null });
-    toolbar.querySelector("#board-undo").disabled = !undo.canUndo;
-    toolbar.querySelector("#board-redo").disabled = !undo.canRedo;
+    undoButton.disabled = !undo.canUndo;
+    redoButton.disabled = !undo.canRedo;
   }
 
   function apply(made) {
@@ -1950,7 +1956,7 @@ export function mountBoardRoom(body, app, session, frame) {
   function spotFor(kind, data) {
     const r = body.getBoundingClientRect(); // the part in view
     const from = toBoard(r.left + 16, r.top + 16);
-    const to = toBoard(r.right - rail.offsetWidth - 28, r.bottom - 56);
+    const to = toBoard(r.right - (roomEl?.dataset.railAt === "right" ? rail.offsetWidth : 0) - 28, r.bottom - 56);
     const w = kind === "song" ? songWidth(data.dur) : 200 / sx;
     const tall = kind === "song" ? 100 : kind === "photo" ? Math.round((200 * data.h) / data.w) + 16 : 84;
     const boxes = [...content.querySelectorAll(".card")].map((el) => {
@@ -2199,10 +2205,7 @@ export function mountBoardRoom(body, app, session, frame) {
         onpointerdown: (e) => e.preventDefault(),
         onclick: (e) => { e.stopPropagation(); close(); setWriteStyle({ color: c }); } })));
     body.append(box);
-    const area = body.getBoundingClientRect();
-    const r = anchor.getBoundingClientRect();
-    box.style.left = Math.max(6, r.left - area.left - box.offsetWidth - 8) + "px";
-    box.style.top = Math.max(4, r.top - area.top) + "px";
+    besideRail(box, anchor);
     let open = true;
     const stopGuard = closeOnOutside((t) => box.contains(t) || anchor.contains(t), () => close(), box);
     function close() {
@@ -2374,9 +2377,9 @@ export function mountBoardRoom(body, app, session, frame) {
         count < 9 && h("button", { type: "button", class: "chip slot-more", id: "slot-more", text: "+ 칸", onclick: () => { count++; paint(); } }));
     };
     paint();
-    const top = anchor ? anchor.getBoundingClientRect().top - body.getBoundingClientRect().top : 8;
-    menu.style.top = Math.max(8, top) + "px";
     body.append(menu);
+    if (anchor && roomEl?.dataset.railAt === "hand") besideRail(menu, anchor);
+    else menu.style.top = Math.max(8, anchor ? anchor.getBoundingClientRect().top - body.getBoundingClientRect().top : 8) + "px";
     let stopGuard = () => {};
     setTimeout(() => { if (open) stopGuard = closeOnOutside((t) => menu.contains(t) || t === anchor || !!anchor?.contains(t), () => close(), menu); }, 0);
     let open = true;
@@ -2747,7 +2750,7 @@ export function mountBoardRoom(body, app, session, frame) {
     (async () => {
       for (const extra of (await reachableRooms(app, ["creative-song"])).others) rooms.push(extra);
       if (!open) return;
-      if (!rooms.length && !copied) list.append(h("p", { class: "help", text: `아직 노래 방이 없어요. ${toolSide()} '소리 넣기'로 여기에 바로 넣어도 돼요.` }));
+      if (!rooms.length && !copied) list.append(h("p", { class: "help", text: "아직 노래 방이 없어요. ＋ 넣기의 '소리'로 여기에 바로 넣어도 돼요." }));
       for (const room of rooms) {
         const wait = h("p", { class: "help", text: "불러오는 중…" });
         const box = h("div", { class: "drawer-section" }, h("p", { class: "drawer-room", text: room.name }), wait);
@@ -3248,7 +3251,8 @@ export function mountBoardRoom(body, app, session, frame) {
       cancelAnimationFrame(frameReq);
       closeExtra?.();
       menu?.stopGuard?.();
-      menu?.remove();
+      hand.close();
+      narrow.removeEventListener("change", turned);
       editor?.close();
       stopPickers();
       stopPhotoWatch();

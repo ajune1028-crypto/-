@@ -9,43 +9,53 @@
 export const PIECES = ["tools", "color", "size", "widths"];
 export const TURNS = [0, 90, 180, 270];
 
+/**
+ * A set of pieces: which they are, and the homes they may lie in (a home is there even when empty, and never turns).
+ * The brush rail's one home is its dock at the left. The whiteboard's pieces are 모드 and 작은 도구 (the owner, 25
+ * December: "우리가 브러쉬나 막 그런 거에 끝쪽에 뭐 나와있고… 누르면 뭐 변형할 수 있고 넣고… 같이 만들어줘"), and each has a home:
+ * the nameplate's second line, and the bar at the foot.
+ */
+export const INK_SET = { pieces: PIECES, homes: ["dock"], homeOf: () => "dock" };
+export const BOARD_SET = { pieces: ["modes", "tools"], homes: ["plate", "hand"], homeOf: (piece) => (piece === "modes" ? "plate" : "hand") };
+
 const clamp01 = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5);
 
 export function defaultLayout() {
   return { stacks: [{ pieces: [...PIECES], dock: true, x: 0, y: 0.5, turn: 0 }] };
 }
 
-const dockOf = (pieces) => ({ pieces, dock: true, x: 0, y: 0.5, turn: 0 });
+const homeStack = (name, pieces) => (name === "dock" ? { pieces, dock: true, x: 0, y: 0.5, turn: 0 } : { pieces, dock: false, home: name, x: 0, y: 0, turn: 0 });
+const isHome = (s) => s.dock === true || !!s.home;
+const liesIn = (s, name) => (name === "dock" ? s.dock === true : s.home === name);
 const floatOf = (pieces, x, y, turn = 0) => ({ pieces, dock: false, x: clamp01(x), y: clamp01(y), turn: TURNS.includes(turn) ? turn : 0 });
 
 /**
- * A kept layout made whole: each known piece exactly once (what was missing goes back into the dock),
- * the dock first, floats inside the screen (0..1 of it) turned by quarters, no empty float.
+ * A kept layout made whole: each known piece exactly once (what was missing goes back to its home),
+ * the homes first, floats inside the screen (0..1 of it) turned by quarters, no empty float.
  */
-export function wholeLayout(raw) {
-  const list = Array.isArray(raw?.stacks) ? raw.stacks.filter((s) => s && typeof s === "object" && Array.isArray(s.pieces)) : null;
-  if (!list) return defaultLayout();
+export function wholeLayout(raw, set = INK_SET) {
+  const list = Array.isArray(raw?.stacks) ? raw.stacks.filter((s) => s && typeof s === "object" && Array.isArray(s.pieces)) : [];
   const seen = new Set();
-  const take = (pieces) => pieces.filter((p) => PIECES.includes(p) && !seen.has(p) && seen.add(p));
-  const dockRaw = list.find((s) => s.dock === true);
-  const dock = dockOf(dockRaw ? take(dockRaw.pieces) : []);
+  const take = (pieces) => pieces.filter((p) => set.pieces.includes(p) && !seen.has(p) && seen.add(p));
+  const kept = set.homes.map((name) => list.find((s) => liesIn(s, name)));
+  const homes = set.homes.map((name, i) => homeStack(name, kept[i] ? take(kept[i].pieces) : []));
   const floats = [];
   for (const s of list) {
-    if (s === dockRaw) continue;
+    if (kept.includes(s)) continue;
     const pieces = take(s.pieces);
     if (pieces.length) floats.push(floatOf(pieces, s.x, s.y, s.turn));
   }
-  for (const p of PIECES) if (!seen.has(p)) dock.pieces.push(p);
-  return { stacks: [dock, ...floats] };
+  for (const p of set.pieces) if (!seen.has(p)) homes[set.homes.indexOf(set.homeOf(p))].pieces.push(p);
+  return { stacks: [...homes, ...floats] };
 }
 
 const copy = (layout) => ({ stacks: layout.stacks.map((s) => ({ ...s, pieces: [...s.pieces] })) });
 
-// After a change: no float left empty (the dock stays, even empty).
-const tidy = (layout) => ({ stacks: layout.stacks.filter((s) => s.dock || s.pieces.length) });
+// After a change: no float left empty (a home stays, even empty).
+const tidy = (layout) => ({ stacks: layout.stacks.filter((s) => isHome(s) || s.pieces.length) });
 
 /**
- * A piece taken out of its stack and put down: `to` { x, y } stands it on its own there (upright), or
+ * A piece taken out of its stack and put down: `to` { x, y, turn } stands it on its own there (upright unless turned), or
  * { stack, end: "start" | "end" } joins it to that stack (by its index in `layout`) at that end.
  */
 export function putPiece(layout, piece, to) {
@@ -55,12 +65,12 @@ export function putPiece(layout, piece, to) {
   if (target) {
     if (to.end === "start") target.pieces.unshift(piece);
     else target.pieces.push(piece);
-  } else l.stacks.push(floatOf([piece], to?.x, to?.y));
+  } else l.stacks.push(floatOf([piece], to?.x, to?.y, to?.turn));
   return tidy(l);
 }
 
 /**
- * A whole stack moved: `to` { x, y } puts it there (the dock's pieces leave it as one float, the dock
+ * A whole stack moved: `to` { x, y, turn } puts it there (a home's pieces leave it as one float, the home
  * stays empty), or { stack, end } joins all its pieces to another stack at that end.
  */
 export function putStack(layout, i, to) {
@@ -73,22 +83,61 @@ export function putStack(layout, i, to) {
     from.pieces = [];
     if (to.end === "start") target.pieces.unshift(...moving);
     else target.pieces.push(...moving);
-  } else if (from.dock) {
-    if (from.pieces.length) l.stacks.push(floatOf(from.pieces, to?.x, to?.y));
+  } else if (isHome(from)) {
+    if (from.pieces.length) l.stacks.push(floatOf(from.pieces, to?.x, to?.y, to?.turn));
     from.pieces = [];
   } else {
     from.x = clamp01(to?.x);
     from.y = clamp01(to?.y);
+    if (TURNS.includes(to?.turn)) from.turn = to.turn;
   }
   return tidy(l);
 }
 
-/** A floating stack turned a quarter clockwise (the dock stays upright). */
+/** A floating stack turned a quarter clockwise (a home never turns). */
 export function turnStack(layout, i) {
   const l = copy(layout);
   const s = l.stacks[i];
-  if (s && !s.dock) s.turn = (s.turn + 90) % 360;
+  if (s && !isHome(s)) s.turn = (s.turn + 90) % 360;
   return l;
+}
+
+/**
+ * How a glass carried by a finger stands where its middle is (cx, cy on a screen w × h): upright at the sides, lying
+ * down elsewhere, as one would lay it there. now: how it stands already - it turns only well past the line.
+ */
+export function turnThere(cx, cy, w, h, now = null) {
+  const line = Math.min(110, w * 0.26);
+  const from = Math.min(cx, w - cx);
+  const slack = 16;
+  if (now === 0) return from < line + slack ? 0 : 270;
+  if (now !== null) return from < line - slack ? 0 : 270;
+  return from < line ? 0 : 270;
+}
+
+/**
+ * The whiteboard's bars as they were put before they were pieces (a side and how far along it): the same places, as a
+ * layout; null when neither had been moved. old: { boardModesAt, boardModesAlong, boardRailAt, boardRailAlong }.
+ */
+export function fromOldBars(old) {
+  const sides = ["top", "bottom", "left", "right"];
+  const modes = sides.includes(old?.boardModesAt) ? old.boardModesAt : null;
+  const tools = sides.includes(old?.boardRailAt) ? old.boardRailAt : null;
+  if (!modes && !tools) return null;
+  const homes = [{ home: "plate", pieces: [] }, { home: "hand", pieces: [] }];
+  const floats = [];
+  const put = (piece, at, along, usual) => {
+    if (at === "bottom") return void homes[1].pieces.push(piece);
+    if (piece === "modes" && (!at || at === "top")) return void homes[0].pieces.push(piece);
+    if (!at) return void homes[1].pieces.push(piece);
+    const far = Number.isFinite(along) ? clamp01(along) : usual;
+    // (Along its edge was the middle of the bar; a float is kept by its corner: a little before it.)
+    if (at === "top") floats.push(floatOf([piece], far - 0.3, 0.12, 270));
+    else floats.push(floatOf([piece], at === "left" ? 0 : 1, 0.1 + far * 0.62, 0));
+  };
+  put("modes", modes, old.boardModesAlong, 0.05);
+  put("tools", tools, old.boardRailAlong, 0.05);
+  return { stacks: [...homes, ...floats] };
 }
 
 /**

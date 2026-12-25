@@ -14,7 +14,7 @@ import { SIDES, kindsOf, sideOf, kindInfo } from "./kinds.js";
 import { openReference } from "./reference.js";
 import { myCode, myCodeSection, openMyCodeIntro } from "./my-code.js";
 import { gesturesPage, hintOnce } from "./gestures.js";
-import { pictureOf, doorOf, hangDoor } from "./preview-pic.js";
+import { pictureOf, doorOf, hangDoor, findNear } from "./preview-pic.js";
 import { burst } from "./motion.js";
 import { glide, boxesOf } from "./glide.js";
 import { createEdge } from "./tile-edge.js";
@@ -282,6 +282,9 @@ export function showHome(app) {
     if (next) all[id] = next;
     else delete all[id];
     app.store.set("homeLooks", all);
+    showPage(id);
+  }
+  function showPage(id) {
     const thumb = root.querySelector(`.room-cell[data-room="${CSS.escape(id)}"] .room-thumb`);
     const room = allRooms().find((r) => r.id === id);
     if (!thumb || !room) return;
@@ -289,6 +292,13 @@ export function showHome(app) {
     thumb.replaceWith(pageOf(room));
     seatRoomHouses(cell, { app });
     fitPages([cell]);
+  }
+  /** Boards whose picture was kept before small pages looked at them from near: where to look is found once, one at a time. */
+  async function seeNear() {
+    for (const room of allRooms().filter((r) => r.kind === "creative-board" && r.preview?.map)) {
+      if (!root.isConnected) return;
+      if (await findNear(app.store, room.id, room.preview)) showPage(room.id);
+    }
   }
   /** The photos a room has on this device, small, to hang one on its door: a board's, or those hidden in its words. */
   function photosIn(room) {
@@ -2163,6 +2173,7 @@ export function showHome(app) {
   }
 
   draw();
+  seeNear().catch((err) => console.warn(err));
   // Another device's code typed in: this device meets that universe; whatever it brings, home shows.
   function codeChanged() {
     app.me?.restart();

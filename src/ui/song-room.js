@@ -10,7 +10,7 @@
 // and seen; the speed button plays 0.5x to 3x; the tone button switches the
 // piano between 밝게 and 어둡게. Those three are this device's own choice.
 
-import { h, icon, iconButton, setIcon, segmented, toggle, openSheet, toast, closeOnOutside, mount, menuTop } from "./dom.js";
+import { h, icon, iconButton, setIcon, setChildren, segmented, toggle, openSheet, toast, closeOnOutside, mount } from "./dom.js";
 import { pianoChoice } from "./piano-choice.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { Timeline, timeText, arrivalLine, NO_ORIGINAL, PUT_AGAIN } from "./song-view.js";
@@ -39,6 +39,8 @@ import { keepTake, takeWhere } from "./keep-take.js";
 import { soundTitle } from "./names.js";
 import { buzz } from "./chime.js";
 import { holdOpen, shareTake, takeSound, holdSound } from "./share-take.js";
+import { plateChip } from "./room-plate.js";
+import { roomHand, toolsIn } from "./room-hand.js";
 import { Originals } from "./originals.js";
 import { sayInside, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
 import { reachableRooms, meIn, sendOriginals } from "./room-actions.js";
@@ -73,7 +75,6 @@ export function mountSongRoom(body, app, session, frame) {
   let menu = null;
   let menuView = "main"; // the clip menu's words, or "tints" (색)
   let editor = null;
-  let closeAdd = null;
   const peerRecs = new Map(); // peer key → { row, at, since, name, color }
   // 올가미 in the song room (the owner: "노래 만들기에서도 올가미 기능도 있어야… 센스 있게"): the
   // clips a drawn loop went round, worked on together until let go.
@@ -107,31 +108,29 @@ export function mountSongRoom(body, app, session, frame) {
       draw();
     },
     canMove: (id) => !readOnly() && !song.clip(id)?.locked,
-    zoomed: () => { placeMenu(); positionGroupMenu(); },
+    zoomed: () => {},
     rowMute: (row) => muteRow(row),
     rowSolo: (row) => soloRowToggle(row),
     buzz: (ms) => buzz(app, ms),
   });
   body.append(timeline.el);
-  timeline.el.addEventListener("scroll", () => { placeMenu(); positionGroupMenu(); });
 
   // ---- controls ------------------------------------------------------------------
 
-  // The time, and under it the song's 박자; a tap opens the 박자 sheet.
-  const clockTime = h("span", { class: "clock-time", id: "song-clock", text: "0:00.0" });
-  const beatLabel = h("span", { class: "clock-beat", id: "beat-label", text: "♩ 박자" });
-  const clock = h("button", { class: "song-clock", id: "beat", type: "button", "aria-label": "박자 (빠르기, 박자표, 메트로놈)", onclick: () => openBeatSheet(), data: { contrast: "" } }, clockTime, beatLabel);
-  const zoomOut = iconButton("zoom-out", "zoomOut", "좁게 보기", () => timeline.setZoom(timeline.pps / 1.4, playhead));
-  const zoomIn = iconButton("zoom-in", "zoomIn", "넓게 보기", () => timeline.setZoom(timeline.pps * 1.4, playhead));
-  const lassoButton = iconButton("song-lasso", "lasso", "올가미 (둘러서 여러 클립 고르기)", () => setLasso(!timeline.lassoOn));
+  // The nameplate's second line: where in the song one is, then its small tools by name (박자 says its own once it is set).
+  const clockTime = h("span", { class: "plate-where", id: "song-clock", text: "0:00.0" });
+  const clock = plateChip("beat", "metronome", "박자", "박자 (빠르기, 박자표, 메트로놈)", () => openBeatSheet());
+  const beatLabel = clock.querySelector(".plate-chip-name");
+  beatLabel.id = "beat-label";
+  const zoomOut = plateChip("zoom-out", "minus", null, "좁게 보기", () => timeline.setZoom(timeline.pps / 1.4, playhead));
+  const zoomIn = plateChip("zoom-in", "plus", null, "넓게 보기", () => timeline.setZoom(timeline.pps * 1.4, playhead));
+  const lassoButton = plateChip("song-lasso", "lasso", "올가미", "올가미 (둘러서 여러 클립 고르기)", () => setLasso(!timeline.lassoOn));
   function setLasso(on) {
     timeline.setLasso(on);
     lassoButton.setAttribute("aria-pressed", String(!!on));
     if (on) toast(root, "클립들을 손가락으로 둘러 그리세요", 1800);
   }
   const modeSwitch = segmented([["original", "원본", "mode-original"], ["piano", "피아노", "mode-piano"], ["both", "둘 다", "mode-both"]], settings().songMode, (mode) => setMode(mode), "mode");
-  // They lie straight on the room's background: they read it (white, black or a deeper black).
-  for (const el of [zoomOut, zoomIn, lassoButton, modeSwitch]) el.dataset.contrast = "";
   modeSwitch.classList.add("mode-switch");
   modeSwitch.setAttribute("aria-label", "듣는 방식");
   // What each one is, held or pointed at (the owner, 26 November: "같이는 또 뭐야"): '둘 다' is the
@@ -140,15 +139,14 @@ export function mountSongRoom(body, app, session, frame) {
     const b = modeSwitch.querySelector("#" + id);
     if (b) b.title = words;
   }
-  frame.top.append(h("div", { class: "song-top" }, h("div", { class: "song-top-left" }, clock, zoomOut, zoomIn, lassoButton), modeSwitch));
+  frame.top.append(h("div", { class: "plate-line song-top" }, clockTime, clock, h("span", { class: "plate-pair" }, zoomOut, h("span", { class: "plate-pair-name", "aria-hidden": "true", text: "확대" }), zoomIn), lassoButton, modeSwitch));
 
   const startButton = iconButton("to-start", "start", "처음으로", () => seek(0), "처음");
   const playButton = iconButton("play", "play", "재생", () => togglePlay(), "재생");
   const recordButton = iconButton("record", "record", "녹음", () => toggleRecord(), "녹음");
   recordButton.classList.add("rec-btn");
-  const addButton = iconButton("import", "upload", "소리 넣기", () => openAddSheet(), "넣기");
-  const undoButton = iconButton("undo", "undo", "실행취소", () => step("undo"), "되돌리기");
-  const redoButton = iconButton("redo", "redo", "다시실행", () => step("redo"), "다시하기");
+  const undoButton = iconButton("undo", "undo", "되돌리기", () => step("undo"));
+  const redoButton = iconButton("redo", "redo", "다시하기", () => step("redo"));
   const speedButton = h("button", { class: "icon-btn speed-btn", id: "speed", type: "button", "aria-label": "재생 빠르기", data: { cap: "빠르기" }, onclick: () => nextSpeed() });
   const toneButton = iconButton("tone", "sun", "피아노 음색", () => setTone(settings().pianoTone === "dark" ? "bright" : "dark"), "음색");
   // ● with what the phone's recorder app keeps (the owner, 26 November: "다른 진짜 녹음 어플로 들어가서 녹음,
@@ -160,19 +158,32 @@ export function mountSongRoom(body, app, session, frame) {
   // "app" or "import"; ways kept from before (the recorder app, a voice memo) are "import" now.
   const recordWay = () => { const way = getSettings(app.store).recordWith; return way === "app" ? "app" : way ? "import" : null; };
   const onPhone = () => matchMedia("(pointer: coarse)").matches && (isApple() || /Android/i.test(navigator.userAgent || ""));
-  const toolbar = h("div", { class: "toolbar song-tools", id: "song-tools" }, startButton, playButton, recordButton, addButton, undoButton, redoButton, speedButton, toneButton);
+  // 손 (ui/room-hand.js): back and forward, what one does with a song, and ＋ 넣기, the one way sounds come in.
+  const hand = roomHand({
+    id: "song-tools", cls: "song-tools", steps: [undoButton, redoButton], tools: [startButton, playButton, recordButton, speedButton, toneButton],
+    add: {
+      id: "import",
+      items: (tool) => [
+        tool("add-file", "upload", "파일", null, { forFile: "song-file", label: importLabel() }),
+        frame.reference && tool("add-takes", "wave", "내 녹음", () => frame.reference("sounds")),
+        copiedClips() && tool("add-paste", "paste", "붙이기", () => pasteCopied()),
+      ],
+    },
+  });
+  const addButton = hand.plus;
+  const toolbar = hand.el;
   body.after(toolbar);
 
   // The pickers (opened by <label>s; a tap that opens nothing gets a way out, see sound-in.js).
   const { inputs: pickers, stop: stopPickerWatch } = soundPickers("song", {
-    onFile: (file) => { closeAdd?.(); importFile(file); },
-    onSilent: () => { if (alive) { closeAdd?.(); noChooserHelp({ app, roomId: session.roomId, root, mic }); } },
+    onFile: (file) => { closeWays?.(); importFile(file); },
+    onSilent: () => { if (alive) { closeWays?.(); noChooserHelp({ app, roomId: session.roomId, root, mic }); } },
   });
   body.append(...pickers);
   // ●'s own door: the same, sounds only (sound-in.js RECORDING_TYPES).
   const { inputs: recPickers, stop: stopRecWatch } = soundPickers("song-rec", {
     accept: RECORDING_TYPES,
-    onFile: (file) => { closeAdd?.(); importFile(file); },
+    onFile: (file) => importFile(file),
     onSilent: () => { if (alive) noChooserHelp({ app, roomId: session.roomId, root, mic }); },
   });
   body.append(...recPickers);
@@ -258,14 +269,20 @@ export function mountSongRoom(body, app, session, frame) {
     return soundWays({ app, roomId: session.roomId, root, name: "song", prefix, mic, canRecord: !readOnly(), onRecord: () => { after(); toggleRecord(); } });
   }
 
-  function openAddSheet() {
+  /** The ways a sound comes in, told in full: for whoever pressed ● where there is no microphone. */
+  let closeWays = null;
+  function openWaysSheet() {
     if (readOnly() || rec) return;
-    closeAdd?.();
-    closeAdd = openSheet(root, "소리 넣기", (panel, close, onClose) => {
-      panel.append(h("div", { class: "form", id: "add-sound" }, ...waysIn("add-", close)));
-      onClose(() => { closeAdd = null; });
+    closeWays?.();
+    closeWays = openSheet(root, "소리 넣기", (panel, close, onClose) => {
+      panel.append(h("div", { class: "form", id: "add-sound" }, ...waysIn("way-", close)));
+      onClose(() => { closeWays = null; });
     });
   }
+
+  /** What was copied in a song room (one clip, or some gathered by the lasso), waiting to be put down. */
+  const copiedClips = () => !!(clipboardItem(app.store, "song-clip") || clipboardItem(app.store, "song-clips")) && !readOnly();
+  const pasteCopied = () => (newestOf(app.store, ["song-clip", "song-clips"])?.kind === "song-clips" ? pasteGroup() : pasteClip());
 
   // ---- drawing ------------------------------------------------------------------
 
@@ -451,7 +468,8 @@ export function mountSongRoom(body, app, session, frame) {
     if (tempo) {
       const at = barBeat(playhead, tempo);
       beatLabel.textContent = `♩${tempo.bpm} · ${at.bar}.${at.beat}`;
-    } else beatLabel.textContent = "♩ 박자";
+    } else beatLabel.textContent = "박자";
+    clock.classList.toggle("set", !!tempo);
   }
 
   const speedLabel = (s) => (s === 1 ? "1×" : String(s) + "×");
@@ -899,7 +917,7 @@ export function mountSongRoom(body, app, session, frame) {
     if (busy === "count") return void cancelCount?.();
     if (readOnly() || busy) return;
     // Where the page may not use the microphone, say why and offer the phone's recorder.
-    if (!mic.ok) return openAddSheet();
+    if (!mic.ok) return openWaysSheet();
     if (!song.canAddClip()) return void toast(root, "클립은 방 하나에 200개까지예요");
     stopAlone();
     const ctx = await ready();
@@ -921,7 +939,7 @@ export function mountSongRoom(body, app, session, frame) {
       // Not allowed: one tap brings the browser's own question back; anything else, the other ways in.
       if (err?.name === "NotAllowedError" || err?.name === "SecurityError") return void micRefused({ app, root, err, retry: () => toggleRecord() });
       toast(root, micProblem(err) + " 녹음 앱·파일에서 가져올 수도 있어요.", 4200);
-      return void openAddSheet();
+      return void openWaysSheet();
     }
     busy = null;
     if (!alive) return void recorder.stop();
@@ -1181,63 +1199,54 @@ export function mountSongRoom(body, app, session, frame) {
 
   // ---- 올가미: the gathered clips ------------------------------------------------------
 
-  /** The group's own bar over the rows: what can be done with the gathered clips together. */
+  /** What can be done with the gathered clips together, in the bar at the foot; the line over it says how many they are. */
   function placeGroupMenu() {
     for (const id of [...group]) if (!song.clip(id) || song.clip(id).removed) group.delete(id);
     if (!group.size || rec) {
-      groupMenu?.remove();
+      if (!groupMenu) return;
       groupMenu = null;
       groupView = "main";
+      if (hand.held()?.id === "group-menu") {
+        hand.hold(null);
+        hand.say(null);
+      }
       return;
     }
-    if (!groupMenu) {
-      groupMenu = h("div", { class: "group-menu", id: "group-menu", role: "toolbar", "aria-label": "올가미로 고른 클립" });
-      body.append(groupMenu);
-    }
+    if (!groupMenu) groupMenu = h("div", { id: "group-menu", role: "toolbar", "aria-label": "올가미로 고른 클립" });
     const clips = [...group].map((id) => song.clip(id));
     const can = !readOnly() && clips.every((c) => !c.locked);
-    const one = (id, text, fn, show = true) => show && h("button", { type: "button", id, text, onclick: (e) => { e.stopPropagation(); fn(); } });
-    if (groupView === "tints" && can) {
-      groupMenu.replaceChildren(...PALETTE.map((_, i) => h("button", { type: "button", class: "menu-dot", data: { tint: String(i) }, "aria-label": dotLabel(i),
-        style: { background: memberColor(i, currentTheme()) }, onclick: (e) => { e.stopPropagation(); groupView = "main"; groupSet(() => ({ tint: i })); } })),
-      one("group-tint-none", "기본", () => { groupView = "main"; groupSet(() => ({ tint: null })); }),
-      one("group-tint-back", "←", () => { groupView = "main"; placeGroupMenu(); }));
-      return;
-    }
+    const tool = toolsIn(groupMenu);
+    const see = (view) => { groupView = view; placeGroupMenu(); };
     const muted = clips.every((c) => c.muted);
-    groupMenu.replaceChildren(...[
-      h("span", { class: "group-count", text: `클립 ${clips.length}개` }),
-      one("group-play", alone?.group ? "■ 멈춤" : "▶ 듣기", () => playGroup()),
-      one("group-repeat", groupRepeat ? "반복 끄기" : "반복", () => { groupRepeat = !groupRepeat; if (groupRepeat && !alone?.group) playGroup(); placeGroupMenu(); }),
-      one("group-mute", muted ? "소리 켜기" : "음소거", () => groupSet(() => ({ muted: !muted })), can),
-      one("group-speed", `빠르기 ${clips[0].speed || 1}×`, () => {
-        const next = CLIP_SPEEDS[(CLIP_SPEEDS.indexOf(clips[0].speed || 1) + 1) % CLIP_SPEEDS.length];
-        groupSet(() => ({ speed: next }));
-      }, can),
-      one("group-tint", "색", () => { groupView = "tints"; placeGroupMenu(); }, can),
-      one("group-copy", "복사", () => copyGroup()),
-      one("group-delete", "지우기", () => { const atoms = []; for (const c of clips) { const made = removeClipOps(session.clock, song, c.id); if (made?.ops?.length) { session.commit("song", made.ops); atoms.push(...made.atoms); } } record(atoms); group = new Set(); draw(); }, can),
-      one("group-close", "✕", () => { group = new Set(); if (alone?.group) stopAlone(); draw(); }),
-    ].filter(Boolean));
-    positionGroupMenu();
-  }
-
-  /** The group's menu goes just below the gathered clips (above them when there is no room), never over them. */
-  function positionGroupMenu() {
-    if (!groupMenu) return;
-    const area = body.getBoundingClientRect();
-    const rects = [...group].map((id) => timeline.el.querySelector(`.clip[data-id="${id}"]`)?.getBoundingClientRect()).filter(Boolean);
-    if (!rects.length) return;
-    const w = groupMenu.offsetWidth;
-    const hgt = groupMenu.offsetHeight;
-    const top = Math.min(...rects.map((r) => r.top));
-    const bottom = Math.max(...rects.map((r) => r.bottom));
-    let y = bottom - area.top + 6;
-    if (y + hgt > area.height - 4) y = top - area.top - hgt - 6;
-    if (y < 4) y = Math.max(4, area.height - hgt - 4);
-    const mid = (Math.max(area.left, Math.min(...rects.map((r) => r.left))) + Math.min(area.right, Math.max(...rects.map((r) => r.right)))) / 2;
-    groupMenu.style.left = Math.max(4, Math.min(area.width - w - 4, mid - area.left - w / 2)) + "px";
-    groupMenu.style.top = y + "px";
+    const speed = clips[0].speed || 1;
+    const removeAll = () => {
+      const atoms = [];
+      for (const c of clips) {
+        const made = removeClipOps(session.clock, song, c.id);
+        if (!made?.ops?.length) continue;
+        session.commit("song", made.ops);
+        atoms.push(...made.atoms);
+      }
+      record(atoms);
+      group = new Set();
+      draw();
+    };
+    const tools = groupView === "tints" && can ? [
+      tool("group-tint-back", "back", "뒤로", () => see("main"), { cls: "back" }),
+      ...PALETTE.map((_, i) => h("button", { type: "button", class: "menu-dot", data: { tint: String(i) }, "aria-label": dotLabel(i),
+        style: { background: memberColor(i, currentTheme()) }, onclick: (e) => { e.stopPropagation(); groupView = "main"; groupSet(() => ({ tint: i })); } })),
+      tool("group-tint-none", "undo", "기본", () => { groupView = "main"; groupSet(() => ({ tint: null })); }),
+    ] : [
+      tool("group-play", alone?.group ? "stop" : "play", alone?.group ? "멈춤" : "듣기", () => playGroup()),
+      tool("group-repeat", "replay", "반복", () => { groupRepeat = !groupRepeat; if (groupRepeat && !alone?.group) playGroup(); placeGroupMenu(); }, { pressed: groupRepeat }),
+      can && tool("group-speed", { text: speed + "×" }, "빠르기", () => groupSet(() => ({ speed: CLIP_SPEEDS[(CLIP_SPEEDS.indexOf(speed) + 1) % CLIP_SPEEDS.length] }))),
+      can && tool("group-tint", "palette", "색", () => see("tints")),
+      can && tool("group-mute", muted ? "muted" : "sound", "음소거", () => groupSet(() => ({ muted: !muted })), { pressed: muted }),
+      tool("group-copy", "copy", "복사", () => copyGroup()),
+      can && tool("group-delete", "trash", "지우기", removeAll),
+    ];
+    hand.hold(groupMenu, () => setChildren(groupMenu, tools.filter(Boolean)));
+    hand.say(h("span", { class: "group-count", text: `클립 ${clips.length}개` }));
   }
 
   /** The same change to every gathered clip, as one undo step. */
@@ -1537,28 +1546,31 @@ export function mountSongRoom(body, app, session, frame) {
     return !!c && playhead > c.start + 50 && playhead < c.start + clipSpan(c) - 50;
   }
 
-  // The small menu by a chosen clip.
+  /**
+   * What can be done with the chosen clip: at the side on a wide screen lying down (옆 패널), else in the bar at the foot,
+   * in the place of the room's own tools (ui/room-hand.js). Only what can be done now is there (본질 5, "가리지 않는다"),
+   * in the whiteboard's order: hear it, cut it, how it sounds and looks, copy, away; then the less usual.
+   */
   function placeMenu() {
-    if (!selected || rec) {
+    const clip = selected && !rec ? song.clip(selected) : null;
+    if (!clip || clip.removed) {
       tileEdit = false;
-      menu?.stopGuard?.();
-      menu?.remove();
+      if (!menu) return;
+      menu.stopGuard?.();
+      menu.remove();
       menu = null;
+      if (hand.held()?.id === "clip-menu") hand.hold(null);
+      hand.say(null);
       return;
     }
-    const clip = song.clip(selected);
-    if (!clip || clip.removed) return;
-    const box = timeline.clipBox(selected);
-    const area = body.getBoundingClientRect();
-    if (!box) return;
     const locked = clip.locked || readOnly();
     const next = song.nextOnRow(clip.id);
     const docked = wideSide.matches;
     if (!menu) {
-      menu = h("div", { class: "clip-menu" + (docked ? " side" : ""), id: "clip-menu", role: "toolbar", "aria-label": "클립 메뉴" });
-      (docked ? side : body).append(menu);
+      menu = h("div", { class: docked ? "clip-menu side" : null, id: "clip-menu", role: "toolbar", "aria-label": "고른 클립" });
+      if (docked) side.append(menu);
       watchTiles(menu);
-      // A tap on the empty rows only puts the menu away; one on another clip chooses it at once (as
+      // A tap on the empty rows only lets the clip go; one on another clip chooses it at once (as
       // at the side); the chosen clip, the time bar (to place the playhead for 분할) and the tool
       // bars still work.
       if (!docked) {
@@ -1567,85 +1579,90 @@ export function mountSongRoom(body, app, session, frame) {
           () => select(null), menu, (t) => !!t.closest?.(".clip[data-id]"));
       }
     }
-    // Only what can be done now is there: no greyed words (본질 5, "가리지 않는다"). At the side (옆 패널)
-    // they stand as a grid of buttons, the icon above and the word below (the owner: "너무 나열식…
-    // 버튼 형식으로다가 설명은 아래에"); floating, as words.
-    const item = (id, text, onclick, can = true, ic = null) => can && (docked && ic
-      ? h("button", { type: "button", id, class: "side-btn", "aria-label": text.replace(/^[▶■] /, ""), onclick: (e) => { e.stopPropagation(); onclick(); } }, icon(ic), h("span", { class: "side-btn-word", text: text.replace(/^[▶■] /, "") }))
-      : h("button", { type: "button", id, text, onclick: (e) => { e.stopPropagation(); onclick(); } }));
-    // 색: the people colours in place of the menu (small, so it covers little), and 기본 (the recorder's).
-    const named = clipName(clip);
-    menu.classList.toggle("tints", menuView === "tints" && !locked);
-    if (menuView === "tints" && !locked) {
+    // At the side they stand as a grid of buttons, the sign above and the word below, as in the bar.
+    const make = toolsIn(menu, docked ? "side-btn" : "");
+    const item = (can, ...what) => can && make(...what);
+    const set = (fields) => { menuView = "main"; apply(setClipOps(session.clock, song, clip.id, fields)); draw(); };
+    const see = (view) => { menuView = view; placeMenu(); };
+    const tints = menuView === "tints" && !locked;
+    menu.classList.toggle("tints", tints);
+    let tools;
+    let info;
+    if (tints) {
+      // 색: the people colours in place of the tools, and 기본 (the recorder's). Whose it is, so a colour that is a person's
+      // is not taken for theirs (the owner: "색깔 들어가면은 누구 건지도 알 수 있게끔").
       const now = clip.tint ?? null;
-      // Whose it is, so a colour that is a person's is not taken for theirs (the owner: "색깔 들어가면은
-      // 누구 건지도 알 수 있게끔"): the maker's name by their colour, and on each dot that is someone's here, their first letter.
-      const owner = session.room.member(song.source(clip.src)?.by || clip.by);
-      menu.replaceChildren(...[
-        h("p", { class: "menu-info", id: "clip-owner" }, h("span", { class: "menu-swatch", style: { background: colorOf(song.source(clip.src)?.by || clip.by) } }), `${owner?.name || "누군가"}의 녹음`),
+      const maker = song.source(clip.src)?.by || clip.by;
+      info = [h("p", { class: "menu-info", id: "clip-owner" }, h("span", { class: "hand-swatch small", style: { background: colorOf(maker) } }), `${session.room.member(maker)?.name || "누군가"}의 녹음`)];
+      tools = [
+        item(true, "clip-tint-back", "back", "뒤로", () => see("main"), { cls: "back" }),
         ...PALETTE.map((_, i) => h("button", { type: "button", class: "menu-dot", data: { tint: String(i) }, "aria-label": dotLabel(i), title: dotLabel(i), "aria-pressed": String(now === i),
-          style: { background: memberColor(i, currentTheme()) }, onclick: (e) => { e.stopPropagation(); menuView = "main"; apply(setClipOps(session.clock, song, clip.id, { tint: i })); draw(); } })),
-        item("clip-tint-none", "기본", () => { menuView = "main"; apply(setClipOps(session.clock, song, clip.id, { tint: null })); draw(); }, now !== null),
-        item("clip-tint-back", "←", () => { menuView = "main"; placeMenu(); }),
-      ].filter(Boolean));
-    } else menu.replaceChildren(...[
-      // What it is: its name, what it came from, who put it in.
-      h("p", { class: "menu-info", id: "clip-info", text: [named.title, named.long, named.who && josa(named.who, "이", "가") + " 넣었어요"].filter(Boolean).join(" · ") }),
-      !settings().piano && !readOnly() && originals.missing(keyOf(clip.src)) && whyNot(clip.src) === NO_ORIGINAL && h("p", { class: "menu-info", id: "clip-arrival", text: NO_ORIGINAL + PUT_AGAIN }),
-      item("clip-play", playsAlone(clip.id) ? "■ 멈춤" : "▶ 듣기", () => playClip(clip.id), !rec, playsAlone(clip.id) ? "stop" : "play"),
-      item("clip-split", "분할", () => splitClip(clip.id), !locked && insideClip(clip.id), "scissors"),
-      item("clip-copy", "복사", () => copyClip(clip.id), true, "copy"),
-      item("clip-paste", "붙여넣기", () => (newestOf(app.store, ["song-clip", "song-clips"])?.kind === "song-clips" ? pasteGroup() : pasteClip()), !!(clipboardItem(app.store, "song-clip") || clipboardItem(app.store, "song-clips")) && !readOnly(), "paste"),
-      item("clip-mute", clip.muted ? "소리 켜기" : "음소거", () => toggleMute(clip.id), !readOnly(), "muted"),
-      // 화음: the harmony found under the tune, left out or brought back (only when there is some).
-      item("clip-chords", clip.chords === false ? "화음 켜기" : "화음 끄기", () => { apply(setClipOps(session.clock, song, clip.id, { chords: clip.chords === false })); draw(); }, !!settings().piano && !readOnly() && song.hasHarmony(clip.src), "chords"),
-      // Its own 빠르기 (1×, 1.5×, 2×, 3×, 0.5×), on top of the whole song's.
-      item("clip-speed", `빠르기 ${clip.speed || 1}×`, () => { apply(setClipOps(session.clock, song, clip.id, { speed: CLIP_SPEEDS[(CLIP_SPEEDS.indexOf(clip.speed || 1) + 1) % CLIP_SPEEDS.length] })); draw(); }, !locked && !readOnly(), "speed"),
-      !locked && h("button", { type: "button", id: "clip-tint", class: docked ? "side-btn" : null, onclick: (e) => { e.stopPropagation(); menuView = "tints"; placeMenu(); } },
-        h("span", { class: "menu-swatch", style: { background: clipColor(clip) } }), docked ? h("span", { class: "side-btn-word", text: "색" }) : "색"),
-      item("clip-join", "잇기", () => joinClip(clip.id), !locked && !!next && !next.locked && !busy, "join"),
-      item("clip-notes", "음 편집", () => editNotes(clip.id), !!settings().piano, "roll"),
-      item("clip-send", "보내기", () => sendClip(clip.id), true, "send"),
-      item("clip-lock", clip.locked ? "잠금 풀기" : "잠금", () => toggleLock(clip.id), !readOnly(), "lock"),
-      item("clip-delete", "삭제", () => deleteClip(clip.id), !locked, "trash"),
-    ].filter(Boolean));
-    arrangeTiles(docked);
-    if (docked) return;
-    const w = menu.offsetWidth;
-    const hgt = menu.offsetHeight;
-    let left = box.left - area.left + box.width / 2 - w / 2;
-    left = Math.max(6, Math.min(area.width - w - 6, left));
-    const others = [...document.querySelectorAll(".clip[data-id]")].filter((c) => c.dataset.id !== clip.id).map((c) => c.getBoundingClientRect());
-    menu.style.left = left + "px";
-    menu.style.top = menuTop({ above: box.top - area.top - hgt - 6, below: box.bottom - area.top + 6, left, w, h: hgt, area, others }) + "px";
+          style: { background: memberColor(i, currentTheme()) }, onclick: (e) => { e.stopPropagation(); set({ tint: i }); } })),
+        item(now !== null, "clip-tint-none", "undo", "기본", () => set({ tint: null })),
+      ];
+    } else {
+      // What it is: its name, what it came from, who put it in; and that its original is nowhere yet.
+      const named = clipName(clip);
+      info = [
+        h("p", { class: "menu-info", id: "clip-info", text: [named.title, named.long, named.who && josa(named.who, "이", "가") + " 넣었어요"].filter(Boolean).join(" · ") }),
+        !settings().piano && !readOnly() && originals.missing(keyOf(clip.src)) && whyNot(clip.src) === NO_ORIGINAL && h("p", { class: "menu-info", id: "clip-arrival", text: NO_ORIGINAL + PUT_AGAIN }),
+      ].filter(Boolean);
+      const away = item(!locked, "clip-delete", "trash", "지우기", () => deleteClip(clip.id));
+      const alone = playsAlone(clip.id);
+      tools = [
+        item(!rec, "clip-play", alone ? "stop" : "play", alone ? "멈춤" : "듣기", () => playClip(clip.id)),
+        item(!locked && insideClip(clip.id), "clip-split", "scissors", "분할", () => splitClip(clip.id)),
+        // Its own 빠르기 (1×, 1.5×, 2×, 3×, 0.5×), on top of the whole song's.
+        item(!locked, "clip-speed", { text: (clip.speed || 1) + "×" }, "빠르기", () => set({ speed: CLIP_SPEEDS[(CLIP_SPEEDS.indexOf(clip.speed || 1) + 1) % CLIP_SPEEDS.length] })),
+        item(!locked, "clip-tint", { color: clipColor(clip) }, "색", () => see("tints")),
+        item(!readOnly(), "clip-mute", clip.muted ? "muted" : "sound", "음소거", () => toggleMute(clip.id), { pressed: !!clip.muted }),
+        item(true, "clip-copy", "copy", "복사", () => copyClip(clip.id)),
+        !docked && away,
+        item(copiedClips(), "clip-paste", "paste", "붙이기", () => pasteCopied()),
+        item(!locked && !!next && !next.locked && !busy, "clip-join", "join", "잇기", () => joinClip(clip.id)),
+        item(!!settings().piano, "clip-notes", "roll", "음 편집", () => editNotes(clip.id)),
+        // 화음: the harmony found under the tune, left out or brought back (only when there is some).
+        item(!!settings().piano && !readOnly() && song.hasHarmony(clip.src), "clip-chords", "chords", "화음", () => set({ chords: clip.chords === false }), { pressed: clip.chords !== false }),
+        item(true, "clip-send", "send", "보내기", () => sendClip(clip.id)),
+        item(!readOnly(), "clip-lock", "lock", clip.locked ? "풀기" : "잠금", () => toggleLock(clip.id), { label: clip.locked ? "잠금 풀기" : "잠금", pressed: !!clip.locked }),
+        docked && away,
+      ];
+    }
+    if (docked) return void layTiles(true, tools.filter(Boolean), info);
+    hand.hold(menu, () => layTiles(false, tools.filter(Boolean)));
+    if (!tileEdit) hand.say(h("span", {}, ...info));
   }
 
-  /** The clip's tiles in the order kept, without the ones put away; while editing, what can be changed. */
-  function arrangeTiles(docked) {
-    if (!menu) return;
+  /**
+   * The clip's tools in the order kept, without the ones put away; while editing, what can be changed. What stands there
+   * already stays the same button (a press belongs to what it began on).
+   */
+  function layTiles(docked, tools, info = []) {
+    const isTile = (el) => /^clip-/.test(el.id) && !/^clip-tint-/.test(el.id);
+    const tiles = tools.filter(isTile);
+    const editing = tileEdit && tiles.length > 0;
+    menu.classList.toggle("editing", editing);
+    if (!tiles.length) return void setChildren(menu, [...info, ...tools]);
     const look = tileLook();
-    const tiles = [...menu.children].filter((el) => el.tagName === "BUTTON" && /^clip-/.test(el.id) && !/^clip-tint-/.test(el.id));
     const rank = new Map(tiles.map((el, i) => [el.id, look.order.includes(el.id) ? look.order.indexOf(el.id) : 1000 + i]));
-    const off = [];
-    for (const el of tiles.sort((a, b) => rank.get(a.id) - rank.get(b.id))) {
-      if (look.hidden.includes(el.id)) {
-        off.push(el);
-        el.remove();
-        continue;
-      }
+    tiles.sort((x, y) => rank.get(x.id) - rank.get(y.id));
+    const shown = tiles.filter((el) => !look.hidden.includes(el.id));
+    const off = tiles.filter((el) => look.hidden.includes(el.id));
+    for (const el of shown) {
       el.classList.toggle("wide", docked && look.wide.includes(el.id));
       el.dataset.tile = el.id;
-      menu.append(el);
-      if (tileEdit) el.append(h("span", { class: "tile-minus", data: { tileOff: el.id }, "aria-label": "빼기", text: "−" }));
+      const minus = el.querySelector(":scope > .tile-minus");
+      if (editing && !minus) el.append(h("span", { class: "tile-minus", data: { tileOff: el.id }, "aria-label": "빼기", text: "−" }));
+      else if (!editing) minus?.remove();
     }
-    menu.classList.toggle("editing", tileEdit);
-    if (!tileEdit) return;
-    const word = (el) => el.getAttribute("aria-label") || el.textContent.replace(/^[▶■] /, "");
-    menu.append(h("div", { class: "tile-edit-foot", id: "tile-edit-foot" },
+    const word = (el) => el.getAttribute("aria-label") || el.textContent;
+    const foot = editing && h("div", { class: "tile-edit-foot", id: "tile-edit-foot" },
       ...off.map((el) => h("button", { type: "button", class: "chip tile-back", data: { tileBack: el.id }, text: "+ " + word(el),
         onclick: (e) => { e.stopPropagation(); saveTiles({ hidden: tileLook().hidden.filter((id) => id !== el.id) }); placeMenu(); } })),
       h("p", { class: "help small tile-help", text: docked ? "끌어서 순서, 톡 누르면 크게·작게" : "끌어서 순서" }),
-      h("button", { type: "button", class: "btn small", id: "tile-done", text: "완료", onclick: (e) => { e.stopPropagation(); tileEdit = false; placeMenu(); } })));
+      h("button", { type: "button", class: "btn small", id: "tile-done", text: "완료", onclick: (e) => { e.stopPropagation(); tileEdit = false; placeMenu(); } }));
+    setChildren(menu, [...info, ...shown, docked && foot].filter(Boolean));
+    if (foot && !docked) hand.say(foot);
   }
 
   /**
@@ -1852,7 +1869,7 @@ export function mountSongRoom(body, app, session, frame) {
   /** The 박자 sheet. Changes are heard and seen at once; closing it keeps them as one undo step. */
   function openBeatSheet() {
     if (rec) return;
-    closeAdd?.();
+    closeWays?.();
     const before = song.tempo();
     let tempo = before || { bpm: 100, beats: 4, unit: 4 };
     const live = (next) => {
@@ -1944,7 +1961,7 @@ export function mountSongRoom(body, app, session, frame) {
             segmented([["bright", "밝게", "tone-bright"], ["dark", "어둡게", "tone-dark"]], s.pianoTone, (v) => setTone(v), "toneChoice")),
           s.piano && toggle("set-wave", "피아노로 볼 때 원본 파형도 흐리게 보기", s.showWave, (on) => { setSetting(app.store, "showWave", on); app.events.emit("settings"); draw(); }),
           h("div", { class: "row" }, h("label", { for: "set-sync", text: "싱크 보정: 겹쳐 녹음한 소리가 늦거나 이르게 놓일 때" }), sync, syncText),
-          h("button", { class: "btn quiet", id: "settings-import", type: "button", text: "소리 넣기 (녹음·녹음 앱·파일)", onclick: () => { close(); openAddSheet(); } })));
+          h("button", { class: "btn quiet", id: "settings-import", type: "button", text: "소리 넣기 (녹음·녹음 앱·파일)", onclick: () => { close(); openWaysSheet(); } })));
     };
     paint();
     return box;
@@ -2065,7 +2082,7 @@ export function mountSongRoom(body, app, session, frame) {
       player?.close();
       originals.close();
       editor?.close();
-      closeAdd?.();
+      closeWays?.();
       stopPickerWatch();
       stopRecWatch();
       for (const off of offs) off();

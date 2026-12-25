@@ -7,7 +7,7 @@
 // store never fills up for them.
 
 import { paintLayers, fixedInk } from "./ink.js";
-import { inkBox, boxMap, filmPlan } from "../core/preview.js";
+import { inkBox, boxMap, filmPlan, nearBoard, NEAR_GRID } from "../core/preview.js";
 import { BOARD_INK_UNIT } from "../core/ink.js";
 
 const W = 480; // one picture, 5 : 3 like home's 100 × 60 map (sharp on a page as wide as a phone's half)
@@ -109,16 +109,45 @@ export function filmPicture(frames, fps, layersOf, paper) {
 /**
  * What is drawn on a whiteboard, as the picture under home's map of its cards (`map` from
  * boardPreview: [x0, y0, scale, ox, oy], board px into the map). Painted as drawn, black as black;
- * home turns it for 어둡게 as the board turns its ink.
+ * home turns it for 어둡게 as the board turns its ink. `near`: where a small page looks at it.
  */
-export function boardInkPicture(strokes, map) {
+export function boardInkPicture(strokes, map, preview) {
   if (!strokes?.length || !map) return null;
   const [x0, y0, scale, ox, oy] = map;
   const c = canvasOf(W, H);
   const g = c.getContext("2d");
   if (!g) return null;
   paintLayers(g, [{ strokes }], W, H, placing({ x0: x0 * BOARD_INK_UNIT, y0: y0 * BOARD_INK_UNIT, scale: scale / BOARD_INK_UNIT, ox, oy }, W), fixedInk);
-  return { img: encode(c), n: 1, ink: true };
+  return { img: encode(c), n: 1, ink: true, near: nearBoard(preview, inkFields(c)) };
+}
+
+/** How much is drawn in each field of NEAR_GRID over a board's picture (0…1), row by row; null where it cannot be read. */
+function inkFields(picture) {
+  const [cols, rows] = NEAR_GRID;
+  const g = canvasOf(cols, rows).getContext("2d", { willReadFrequently: true });
+  if (!g) return null;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(picture, 0, 0, cols, rows);
+  const px = g.getImageData(0, 0, cols, rows).data;
+  // (A thin line covers little of its field; what counts is that something is drawn there.)
+  return Array.from({ length: cols * rows }, (_, i) => Math.min(1, (px[i * 4 + 3] / 255) * 2.5));
+}
+
+/** Where a small page looks at this board: kept with its picture. Pictures kept before that was known are looked at once. */
+export async function findNear(store, roomId, preview) {
+  const pic = pictureOf(store, roomId);
+  if (!pic?.ink || !pic.img || pic.near || preview?.t !== "board" || !preview.map) return false;
+  const im = new Image();
+  im.src = pic.img;
+  try {
+    await im.decode();
+  } catch {
+    return false;
+  }
+  const near = nearBoard(preview, inkFields(im));
+  const now = store.get(keyOf(roomId), null);
+  if (now?.img !== pic.img) return false;
+  return store.trySet ? store.trySet(keyOf(roomId), { ...now, near }) : (store.set(keyOf(roomId), { ...now, near }), true);
 }
 
 /** A board's photos small, from the pictures standing on it (null where one has not come yet: home draws a plain card). */
@@ -189,5 +218,6 @@ export function pictureOf(store, roomId) {
   // (A board may keep its photos alone, with nothing drawn on it.)
   const box = Array.isArray(p.box) && p.box.length === 4 && p.box.every(Number.isFinite) ? p.box : null;
   const paper = typeof p.paper === "string" && /^#[0-9a-f]{3,8}$/i.test(p.paper) ? p.paper : null;
-  return isPicture(p.img) || (p.ink && photos?.some(Boolean)) ? { ...p, photos, box, paper } : null;
+  const near = Array.isArray(p.near) && p.near.length === 3 && p.near.every(Number.isFinite) && p.near[2] > 0 ? p.near : null;
+  return isPicture(p.img) || (p.ink && photos?.some(Boolean)) ? { ...p, photos, box, paper, near } : null;
 }
