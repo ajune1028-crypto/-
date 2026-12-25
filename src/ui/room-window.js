@@ -378,8 +378,9 @@ const SEATS = 3;
  * corner: "더 좋게 바꾸어 줘야 될 것 같아. 이것의 본질은 뭔지"): with whom, said once and quietly, and nothing of the picture covered for
  * it. Their faces, whoever was there last first, then their names (core/face.js; fitPages says how many have room). who: [{ n: name, c: colour, h: own colour, f: their photo's name in `photos` }]; a room
  * from before names were kept has only its people's colours. Nobody else in it: nothing.
+ * place: how many rem it has until it is fitted.
  */
-export function roomFaces(room, photos = {}) {
+export function roomFaces(room, photos = {}, place = 4) {
   const who = Array.isArray(room.who) ? room.who.filter((p) => p && typeof p.n === "string") : (room.people || []).length > 1 ? room.people.map((c) => ({ c })) : [];
   if (!who.length) return null;
   const names = who.map((p) => p.n).filter(Boolean);
@@ -389,7 +390,7 @@ export function roomFaces(room, photos = {}) {
     h("span", { class: "room-names" }), h("span", { class: "room-more" }));
   el.names = names.map(saidName);
   for (const f of el.querySelectorAll(".face")) for (const a of ["role", "aria-label", "title"]) f.removeAttribute(a);
-  seat(el, 4);
+  seat(el, place);
   return el;
 }
 /** As many faces and names as `room` rem have place for, and how many more there are. said: how wide the first names are together. */

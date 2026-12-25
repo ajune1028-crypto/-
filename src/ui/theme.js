@@ -171,7 +171,7 @@ const CLEAR_ACCENT = "#3a3d46";
 
 export const TEXT_SIZES = [[0.9, "작게"], [1, "보통"], [1.15, "크게"], [1.3, "아주 크게"]];
 
-const ACCENT_VARS = ["--accent", "--accent-top", "--accent-bottom", "--accent-2", "--accent-ink", "--ring", "--on-accent"];
+const ACCENT_VARS = ["--accent", "--accent-top", "--accent-bottom", "--accent-2", "--accent-ink-light", "--accent-ink-dark", "--on-accent"]; // (theme.css: --accent-ink and --ring take the one for the theme)
 
 /** The app's own colour, when none is chosen (theme.css --accent). */
 const APP_ACCENT = "#2466dc";

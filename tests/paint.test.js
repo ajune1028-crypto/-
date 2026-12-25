@@ -167,9 +167,9 @@ test("an accent of your own: text on it reads, and its icons show on both papers
     assert.equal(c["--accent"], hex, "the colour itself is kept as chosen");
     // White or near-black, whichever reads better; a mid-grey can reach no more than about 4.4.
     assert.ok(contrast(c["--on-accent"], hex) >= 4.4, `${hex}: text on it ${contrast(c["--on-accent"], hex).toFixed(2)}`);
-    for (const paper of [PAPER.light, PAPER.dark]) {
+    for (const [ink, paper] of [["--accent-ink-light", PAPER.light], ["--accent-ink-dark", PAPER.dark]]) {
       if (hex === "#000000" || hex === "#ffffff") continue;
-      assert.ok(contrast(c["--accent-ink"], paper) >= 3, `${hex}: icon colour ${c["--accent-ink"]} on ${paper} is ${contrast(c["--accent-ink"], paper).toFixed(2)}`);
+      assert.ok(contrast(c[ink], paper) >= 3, `${hex}: icon colour ${c[ink]} on ${paper} is ${contrast(c[ink], paper).toFixed(2)}`);
     }
   }
   assert.equal(accentColors("#2466dc")["--on-accent"], "#ffffff");
@@ -345,4 +345,19 @@ test("what sounds is lit up in its own colour, exactly as in the sample that was
     }
     assert.ok(hexToOklch(playTone("#6b6b6b", theme)).c < 0.03, "grey stays grey");
   }
+});
+
+// The owner's own glass is brown and their screen dark: 완료, 넣기 and the chosen modes were hard to see there. They had asked
+// for that brown to shine ("갈색 → 구릿빛 금색"), not to be another colour.
+test("my colour written on the dark: the same hue, light enough to read at a glance; grey stays grey", async () => {
+  const { accentColors, contrast, hexToOklch, PAPER } = await import("../src/core/paint.js");
+  for (const hex of ["#8a5a33", "#8a5a36", "#3346b8", "#2466dc", "#d93a3a", "#7a4ad8", "#16865a", "#4a1010", "#d4a514", "#e05298"]) {
+    const ink = accentColors(hex)["--accent-ink-dark"];
+    assert.ok(contrast(ink, PAPER.dark) >= 6, `${hex}: ${ink} ${contrast(ink, PAPER.dark).toFixed(2)}`);
+    const [a, b] = [hexToOklch(hex), hexToOklch(ink)];
+    const turn = Math.abs(((a.h - b.h + 540) % 360) - 180);
+    assert.ok(turn < 9, `${hex}: turned ${turn.toFixed(1)}`);
+    assert.ok(b.c > 0.05, `${hex}: washed out ${b.c.toFixed(3)}`);
+  }
+  assert.ok(hexToOklch(accentColors("#3a3d46")["--accent-ink-dark"]).c < 0.03);
 });

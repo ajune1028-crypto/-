@@ -26,8 +26,8 @@
   --accent: #2466dc;
   --accent-top: #3478ec;
   --accent-bottom: #1d5bd0;
-  --accent-ink: #1d5bd0;
-  --ring: #2466dc;
+  --accent-ink: var(--accent-ink-light, #1d5bd0);
+  --ring: var(--accent-ink-light, #2466dc);
   --frame-a: color-mix(in srgb, var(--tint) calc(45% * var(--tint-amount, 1)), #ffffff);
   --frame-b: color-mix(in srgb, var(--accent-2) 80%, #ffffff);
   /* The same hue a little lighter, for the frame round a big screen and the grains of sand. */
@@ -43,6 +43,11 @@
   --btn2-edge: var(--btn-edge);
   --btn2-shadow: var(--btn-shadow);
   --btn2-ink: var(--on-accent);
+  /* A chosen way in a row of ways: paper with my colour in it and its letters in my ink. (Not a block of my colour: brown in
+     밝게 made one of mud, the owner, 24 December.) */
+  --pick-bg: color-mix(in srgb, var(--accent) 13%, #ffffff);
+  --pick-ink: var(--accent-ink);
+  --pick-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent), 0 1px 3px color-mix(in srgb, var(--accent) 16%, rgb(20 30 60 / 0.12));
   --switch-on: linear-gradient(180deg, var(--accent-top), var(--accent-bottom));
   /* colour fields: the corners take the glass colour (--sky); only the middle differs,
      orange for 일상 and periwinkle for 창작, the same in light and dark */
@@ -93,8 +98,8 @@
     --soft-tone: #e6e6ec;
     --line: rgb(255 255 255 / 0.1);
     --danger: #ff9188;
-    --accent-ink: #a7c6ff;
-    --ring: #8fb8ff;
+    --accent-ink: var(--accent-ink-dark, #a7c6ff);
+    --ring: var(--accent-ink-dark, #8fb8ff);
     --frame-a: color-mix(in srgb, var(--tint) calc(55% * var(--tint-amount, 1)), #000000);
     --frame-b: color-mix(in srgb, var(--accent-2) 55%, #000000);
     /* The middle keeps the light-mode colours; on near-black they glow at half strength so text on them reads (4.5:1). */
@@ -121,6 +126,9 @@
     --btn2-edge: rgb(255 255 255 / 0.22);
     --btn2-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 6px 18px rgb(0 0 0 / 0.45);
     --btn2-ink: #fff;
+    --pick-bg: color-mix(in srgb, var(--accent-ink) 22%, transparent);
+    --pick-ink: color-mix(in srgb, var(--accent-ink) 62%, #ffffff);
+    --pick-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-ink) 26%, transparent);
     --switch-on: linear-gradient(180deg, color-mix(in srgb, var(--accent-top) 84%, transparent), color-mix(in srgb, var(--accent-bottom) 84%, transparent));
     color-scheme: dark;
   }
@@ -137,8 +145,8 @@
   --soft-tone: #e6e6ec;
   --line: rgb(255 255 255 / 0.1);
   --danger: #ff9188;
-  --accent-ink: #a7c6ff;
-  --ring: #8fb8ff;
+  --accent-ink: var(--accent-ink-dark, #a7c6ff);
+  --ring: var(--accent-ink-dark, #8fb8ff);
   --frame-a: color-mix(in srgb, var(--tint) calc(55% * var(--tint-amount, 1)), #000000);
   --frame-b: color-mix(in srgb, var(--accent-2) 55%, #000000);
   /* The middle keeps the light-mode colours; on near-black they glow at half strength so text on them reads (4.5:1). */
@@ -165,6 +173,9 @@
   --btn2-edge: rgb(255 255 255 / 0.22);
   --btn2-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 6px 18px rgb(0 0 0 / 0.45);
   --btn2-ink: #fff;
+  --pick-bg: color-mix(in srgb, var(--accent-ink) 22%, transparent);
+  --pick-ink: color-mix(in srgb, var(--accent-ink) 62%, #ffffff);
+  --pick-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-ink) 26%, transparent);
   --switch-on: linear-gradient(180deg, color-mix(in srgb, var(--accent-top) 84%, transparent), color-mix(in srgb, var(--accent-bottom) 84%, transparent));
   color-scheme: dark;
 }
@@ -2581,7 +2592,11 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 :root { --line-full: color-mix(in oklab, var(--clear) 50%, var(--accent-ink)); --melt: transparent, #000 0.5rem, #000 calc(100% - 0.5rem), transparent; }
 .tile-edge path { fill: none; stroke-linecap: butt; }
 .edge-line { stroke: var(--clear); stroke-width: 1.5; opacity: 0.8; }
-.tile-edge.other .edge-line { opacity: 0.38; }
+/* (The others while rooms are sized: no line round them, only a quiet mark at the corner they are drawn by. The owner, 25
+   December: "잘못 보면 모든 방을 내가 선택하고 있는 건지 라는 생각도 들고".) */
+.tile-edge.other .edge-line { opacity: 0; }
+.tile-edge.other stop { stop-color: color-mix(in srgb, var(--ink) 30%, var(--paper)); }
+.tile-edge.other .edge-part { stroke-width: 2.4; }
 /* (Its ends melt back into the line: a round fade over them, ui/tile-edge.js.) */
 .edge-part { stroke-width: 5; animation: edge-in 0.16s ease-out; transition: opacity 0.14s ease-out; }
 .tile-edge stop { stop-color: var(--line-full); }
@@ -2591,7 +2606,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .edge-line { transition: opacity 0.16s ease-out; }
 @keyframes edge-in { from { opacity: 0; } }
 .tile-grips { position: absolute; z-index: 3; display: grid; grid-template-columns: var(--a) 1fr var(--a); grid-template-rows: var(--b) 1fr var(--b); pointer-events: none; }
-.tile-grips[hidden], .picked[data-mode="move"] .tile-grips { display: none; }
+.tile-grips[hidden], .home-all-move .tile-grips { display: none; }
 .tile-grip { pointer-events: auto; touch-action: none; }
 .tile-grip[data-pull="tl"] { grid-area: 1 / 1; cursor: nwse-resize; }
 .tile-grip[data-pull="t"] { grid-area: 1 / 2; cursor: ns-resize; }
@@ -2605,15 +2620,10 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    say anywhere will do. With the bar at the very top out, the titles and the round buttons there step aside for it. */
 .home-wrap .add, .home-foot { transition: opacity 0.22s var(--ease), translate 0.22s var(--ease); }
 .home-arranging .add, .home-arranging .home-foot { opacity: 0; translate: 0 1rem; pointer-events: none; }
-.half-head > *, .home-top { transition: opacity 0.2s var(--ease); }
+.half-title, .half-note, .home-top { transition: opacity 0.2s var(--ease); }
 .half .home-board::before { content: ""; position: absolute; inset: -6rem -0.75rem -20rem; pointer-events: none; opacity: 0; background: radial-gradient(circle, var(--ink) 0.9px, transparent 1.3px) 0 0 / 1.1rem 1.1rem; transition: opacity 0.3s var(--ease); }
 .home-arranging .home-board::before { opacity: 0.13; }
-/* 이동 of one room: it is loose - off the board a little, ready to go with a finger - and the others step back. */
-.home-board:has(> .picked[data-mode="move"]) > .room-cell:not(.picked) { opacity: 0.55; transition: opacity 0.2s var(--ease); }
-.picked[data-mode="move"] > .room-row { cursor: grab; }
-.home-board > .picked[data-mode="move"]:not(.tile-icon) > .room-row { box-shadow: var(--glass-shine), 0 12px 26px rgb(20 30 50 / 0.2); }
-.home-board > .picked[data-mode="move"].tile-icon .room-thumb { box-shadow: inset 0 0 0 1px var(--glass-edge), 0 9px 18px rgb(20 30 50 / 0.24); }
-/* 이동 of all: every room is loose, and sways a little as things do here when they can be moved (노래 방's tiles, the drawing
+/* 이동: every room is loose, and sways a little as things do here when they can be moved (노래 방's tiles, the drawing
    bar's pieces). */
 .home-all-move .home-board > .room-cell > .room-row { cursor: grab; animation: room-sway 0.44s ease-in-out infinite alternate; }
 .home-all-move .home-board > .room-cell:nth-child(even) > .room-row { animation-delay: -0.21s; }
@@ -2633,18 +2643,21 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .top-bar.away { opacity: 0.35; pointer-events: none; }
 .top-bar.leaving { animation: top-go 0.17s ease-in forwards; pointer-events: none; }
 @keyframes top-go { to { opacity: 0; translate: 0 -0.6rem; } }
-.home-topbar .half-head > *, .home-topbar .home-top { opacity: 0; pointer-events: none; }
+/* (Named one by one: "everything in the head" makes the browser work out the whole of home again.) */
+.home-topbar .half-title, .home-topbar .half-note, .home-topbar .home-top { opacity: 0; pointer-events: none; }
 .top-bar-room { grid-area: room; display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .top-bar-sign { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.72rem; color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 11%, transparent); }
 .top-bar-sign svg { width: 1.2rem; height: 1.2rem; }
-.top-bar-who { min-width: 0; overflow: hidden; font-size: 1.16rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-.top-bar-who.long { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 0.84rem; letter-spacing: -0.02em; line-height: 1.18; white-space: normal; overflow-wrap: anywhere; word-break: keep-all; }
+.top-bar-words { display: grid; min-width: 0; }
+.top-bar-line { display: flex; align-items: center; gap: 0.3rem; min-width: 0; height: 0.9rem; font-size: 0.66rem; font-weight: 640; line-height: 0.9rem; color: var(--soft); white-space: nowrap; }
+.top-bar-line .room-people { --face: 0.88rem; margin: 0; }
+.top-bar-line .room-people .face { box-shadow: 0 0 0 1.2px var(--gap); }
+.top-bar-who { min-width: 0; overflow: hidden; font-size: 1.1rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.top-bar-who.long { font-size: 0.9rem; letter-spacing: -0.035em; }
 .top-bar-ways { grid-area: ways; display: flex; gap: 0.1rem; padding: 0.16rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .top-bar-way { display: inline-flex; align-items: center; justify-content: center; gap: 0.26rem; box-sizing: border-box; width: 3.75rem; height: 2.1rem; padding: 0 0.15rem 0 0; border-radius: 999px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; transition: background-color 0.18s var(--ease), color 0.18s var(--ease); }
 .top-bar-way svg { width: 1.1rem; height: 1.1rem; }
-/* (The chosen one stands on my colour, where my colour cannot be read: its letters only take a tint of it.) */
-.top-bar .top-bar-way[aria-pressed="true"] .bloom { --bloom-ink: color-mix(in srgb, var(--btn2-ink) 66%, var(--accent-ink)); }
-.top-bar-way[aria-pressed="true"] { color: var(--btn2-ink); background: var(--btn2-bg); box-shadow: var(--btn2-shadow); }
+.top-bar-way[aria-pressed="true"] { color: var(--pick-ink); background: var(--pick-bg); box-shadow: var(--pick-shadow); }
 .top-bar-done { grid-area: done; height: 2.4rem; padding: 0 0.45rem; border-radius: 999px; font-size: 0.86rem; font-weight: 750; color: var(--accent-ink); }
 .top-bar .room-bar-shapes { grid-area: sizes; align-self: start; display: flex; gap: 0.3rem; height: 2.2rem; opacity: 0; visibility: hidden; transition: opacity 0.16s ease-out, visibility 0s 0.16s; }
 .top-bar.sized .room-bar-shapes { opacity: 1; visibility: visible; transition: opacity 0.2s 0.05s ease-out; }
@@ -2657,14 +2670,19 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .room-bar.away { opacity: 0; scale: 0.94; pointer-events: none; }
 .room-bar.leaving { animation: bar-gone 0.17s ease-in forwards; pointer-events: none; }
 @keyframes bar-gone { to { opacity: 0; transform: translateY(0.3rem) scale(0.94); } }
+/* (Its tail: a corner of the same paper, at the room it is about.) */
+.room-bar-tail { position: absolute; left: var(--from, 50%); bottom: calc(-0.42rem - 1px); width: 0.82rem; height: 0.82rem; border: solid var(--clear); border-width: 0 1.7px 1.7px 0; border-radius: 0 0 0.26rem 0; background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--clear) 5%, var(--paper)) 50%); translate: -50% 0; rotate: 45deg; }
+.room-bar-tail::before { content: ""; position: absolute; inset: 0; background: linear-gradient(135deg, transparent 38%, color-mix(in srgb, var(--clear) 5%, var(--paper)) 38%); }
+.room-bar[data-side="under"] > .room-bar-tail { top: calc(-0.42rem - 1px); bottom: auto; rotate: 225deg; }
+.room-bar.on > .room-bar-tail { display: none; }
 .room-bar-facts { display: flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 1.5rem; padding: 0 0.5rem; font-size: 0.78rem; line-height: 1.2; }
-.room-bar-facts[hidden], .room-bar-shapes[hidden] { display: none; }
+.room-bar-facts[hidden] { display: none; }
 .room-bar-facts b { min-width: 0; max-width: 11rem; overflow: hidden; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
 .room-bar-when { flex: none; color: var(--soft); font-size: 0.68rem; }
 .room-bar-items { display: flex; justify-content: center; gap: 0.15rem; }
 .room-bar-item { display: grid; justify-items: center; align-content: center; gap: 0.16rem; min-width: 3.7rem; height: 2.75rem; padding: 0 0.5rem; border-radius: 0.95rem; color: var(--ink); font-size: 0.68rem; font-weight: 700; line-height: 1; white-space: nowrap; transition: background-color 0.18s var(--ease), color 0.18s var(--ease); }
 .room-bar-item svg { width: 1.2rem; height: 1.2rem; }
-.room-bar-item[aria-pressed="true"] { color: var(--btn2-ink); background: var(--btn2-bg); box-shadow: var(--btn2-shadow); }
+.room-bar-item[aria-pressed="true"] { color: var(--pick-ink); background: var(--pick-bg); box-shadow: var(--pick-shadow); }
 .room-bar-shapes { display: flex; justify-content: center; gap: 0.1rem; }
 .room-bar-shapes button { display: grid; place-items: center; width: 2.35rem; height: 1.95rem; border-radius: 0.7rem; color: var(--soft); }
 .room-bar-shapes button svg { width: 1.4rem; height: 1.4rem; }

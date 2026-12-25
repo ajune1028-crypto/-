@@ -373,9 +373,10 @@ export function paintCss(paint, aspect = 1) {
 
 /**
  * The colours one chosen accent brings: lighter and darker ends for gradients,
- * a second hue to blend into, a version for icons and small text that shows
- * on both papers (nudged only when it would not), and the text colour that
- * reads on the accent itself. The same in light and dark.
+ * a second hue to blend into, a version for icons and small text on each
+ * paper - in 밝게 nudged only when it would not show, in 어둡게 as light as is read
+ * at a glance on black, its hue kept - and the text colour that reads on the
+ * accent itself.
  */
 export function accentColors(hex) {
   const { l, c, h } = hexToOklch(hex);
@@ -387,9 +388,11 @@ export function accentColors(hex) {
     L += L > 0.6 ? -0.015 : 0.015;
     ink = oklchToHex(L, c, h);
   }
+  let lit = hex;
+  for (let i = 0, L = Math.max(l, 0.72), C = c < 0.025 ? c : Math.max(c, 0.1); i < 24 && (i === 0 || contrast(lit, PAPER.dark) < 6); i++, L += 0.015) lit = oklchToHex(Math.min(0.95, L), C, h);
   const white = contrast("#ffffff", hex);
   const onAccent = white >= 4.5 || white >= contrast("#111216", hex) ? "#ffffff" : "#111216";
-  return { "--accent": hex, "--accent-top": top, "--accent-bottom": bottom, "--accent-2": second, "--accent-ink": ink, "--ring": ink, "--on-accent": onAccent };
+  return { "--accent": hex, "--accent-top": top, "--accent-bottom": bottom, "--accent-2": second, "--accent-ink-light": ink, "--accent-ink-dark": lit, "--on-accent": onAccent };
 }
 
 /**
