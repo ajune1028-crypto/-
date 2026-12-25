@@ -4,6 +4,8 @@
 import { h, iconButton, mount, inputRow, segmented, formBox } from "./dom.js";
 import { currentTheme, colorInRoom, myOwnColor } from "./theme.js";
 import { getSettings } from "../identity.js";
+import { mainProfile, saveProfile } from "../profiles.js";
+import { comingAs } from "./profile-picker.js";
 import { alikeColors, personColor } from "../core/paint.js";
 import { faceOf } from "./face.js";
 import { Attempts, newMemberId, makeVerifier, checkVerifier, validPin, joinOps, inviteDoneOps } from "../core/room.js";
@@ -14,15 +16,16 @@ export function showJoin(app, session, onDone, invite = null) {
   // somebody who has that one comes in meanwhile.
   let color = null;
   const myColor = () => {
-    if (!color || session.room.members().some((m) => alikeColors(m, color))) color = colorInRoom(getSettings(app.store), session.room);
+    if (!color || session.room.members().some((m) => alikeColors(m, color))) color = colorInRoom(getSettings(app.store), session.room, as?.profile().color);
     return color;
   };
+  let as = null; // which of my profiles I come in as
   const root = app.root;
   const attempts = new Attempts();
   const last = app.store.get("last", {}) || {};
   // Asked in by name: who did, and my name is there already (the one I go by on this device first).
   const asked = () => session.room.invites().find((i) => i.code === invite && !i.came) || null;
-  const typed = { name: last.name || asked()?.name || "", pin: last.pin || "", backPin: "" };
+  const typed = { name: mainProfile(app.store).name || last.name || asked()?.name || "", pin: last.pin || "", backPin: "" };
   let mode = "new";
   let chosen = null;
   const error = h("p", { class: "error", id: "form-error", role: "alert" });
@@ -32,7 +35,7 @@ export function showJoin(app, session, onDone, invite = null) {
   /** What my words will look like here, and why when that is not my own colour. */
   const colorLine = () => {
     const mine = myColor();
-    const own = myOwnColor(getSettings(app.store));
+    const own = myOwnColor(getSettings(app.store), as?.profile().color);
     const who = own && !mine.own ? session.room.members().find((m) => alikeColors(m, own)) : null;
     return h("p", { class: "preview", id: "join-color" }, dot(mine),
       who ? `${who.name} 님이 내 색을 쓰고 있어서, 이 방에서는 이 색으로 써져요. 들어온 뒤에 바꿀 수 있어요.` : "내 글은 이 색으로 써져요. 들어온 뒤에 바꿀 수 있어요.");
@@ -41,8 +44,11 @@ export function showJoin(app, session, onDone, invite = null) {
   function newForm() {
     const name = inputRow("join-name", "별명", { maxLength: 20, value: typed.name, oninput: () => { typed.name = name.input.value; } });
     const pin = inputRow("join-pin", "개인 식별 코드 (숫자 5자리, 안 정해도 돼요)", { maxLength: 5, inputMode: "numeric", value: typed.pin, oninput: () => { typed.pin = pin.input.value; } });
-    return formBox(enterNew, name.row,
-      colorLine(),
+    // Another of my profiles brings its name and its colour.
+    as = comingAs({ app, name: name.input, onPick: () => { typed.name = name.input.value; color = null; line.replaceWith((line = colorLine())); } });
+    let line = colorLine();
+    return formBox(enterNew, as.el, name.row,
+      line,
       pin.row,
       h("p", { class: "help", text: "코드가 있으면 다른 기기에서도 같은 사람, 같은 색으로 들어올 수 있어요." }),
       error, h("button", { class: "btn", id: "enter", type: "button", text: "들어가기", onclick: enterNew }));
@@ -72,7 +78,9 @@ export function showJoin(app, session, onDone, invite = null) {
     const memberId = newMemberId();
     const verifier = pin ? await makeVerifier(pin) : null;
     const taken = asked();
-    session.commit("room", joinOps(session.clock, session.room, { memberId, name, pin: verifier, now: Date.now(), color: myColor() }));
+    session.commit("room", joinOps(session.clock, session.room, { memberId, name, pin: verifier, now: Date.now(), color: myColor(),
+      more: { ...as.fields(name), via: taken?.by ? "by:" + taken.by : app.cameBy === "code" ? "code" : "link" } }));
+    app.cameBy = null;
     if (taken) session.commit("room", inviteDoneOps(session.clock, session.room, taken.code, memberId));
     app.store.set("last", { name, pin });
     onDone(memberId);
@@ -88,6 +96,9 @@ export function showJoin(app, session, onDone, invite = null) {
     if (await checkVerifier(pin, member.pin)) {
       attempts.ok();
       app.store.set("last", { name: member.name, pin });
+      // (A device that has no name of mine yet takes the one I have here.)
+      const mine = mainProfile(app.store);
+      if (!mine.name) saveProfile(app.store, mine.id, { name: member.name, face: member.face });
       return onDone(member.id);
     }
     attempts.fail(Date.now());

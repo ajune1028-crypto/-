@@ -5,7 +5,8 @@ import { openHouseArc, closeHouseArc } from "./house-arc.js";
 import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory, hiddenPhoto } from "./room-actions.js";
 import { displaySettings, diagnostics } from "./room-shell.js";
 import { settingsPages } from "./settings-pages.js";
-import { colorChoice } from "./my-color.js";
+import { profilesPage, asPerson, comingAs } from "./profile-picker.js";
+import { mainProfile, profiles } from "../profiles.js";
 import { rememberRoom, forgetRoom } from "../identity.js";
 import { boardLayout, boardRows, moveSpot, resizeSpot, pullEdges, pullIcon, pinchSpot, inLine, fitSpot, sizeChoices, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
 import { edgeSpeed } from "../core/edge-scroll.js";
@@ -31,9 +32,8 @@ import { openHomePanel, lastPanelEdge, rememberPanelEdge } from "./home-panel.js
 import { houseShape, housePlan } from "./house.js";
 import { roomHouses, seatRoomHouses, welcomeHouse } from "./room-houses.js";
 import { roomWindow, roomPage, roomLine, roomFaces, fitPages } from "./room-window.js";
-import { facesOf, photosToWear } from "../faces.js";
+import { facesOf } from "../faces.js";
 import { faceOf } from "./face.js";
-import { faceEditor } from "./face-editor.js";
 import { storyView } from "./room-story.js";
 import { cutter } from "./look-cutter.js";
 import { dressRows } from "./room-dress.js";
@@ -1972,14 +1972,15 @@ export function showHome(app) {
     sheet("새 " + kindName + " 방", (panel, close) => {
       const last = app.store.get("last", {});
       const room = inputRow("room-name", "방 이름", { maxLength: 30, placeholder: "예: 우리 둘" });
-      const me = inputRow("my-name", "내 별명", { maxLength: 20, value: last.name || "" });
+      const me = inputRow("my-name", "내 별명", { maxLength: 20, value: mainProfile(app.store).name || last.name || "" });
+      const as = comingAs({ app, name: me.input });
       const pin = inputRow("my-pin", "개인 식별 코드 (숫자 5자리, 안 정해도 돼요)", { maxLength: 5, inputMode: "numeric", value: last.pin || "" });
       // 방 비밀번호 (the owner, 21 November: "들어갈 때 비밀번호도 정할 수 있게"): a real lock (core/lock.js).
       const password = inputRow("room-password", "방 비밀번호 (안 정해도 돼요)", { type: "password", maxLength: 64, autocomplete: "new-password", placeholder: "4자 이상" });
       const error = h("p", { class: "error", id: "form-error", role: "alert" });
       const status = h("p", { class: "help", id: "form-status", role: "status" });
       const button = h("button", { class: "btn", id: "create-room", type: "button", text: "방 만들기", onclick: submit });
-      panel.append(formBox(submit, room.row, me.row, pin.row,
+      panel.append(formBox(submit, room.row, as.el, me.row, pin.row,
         h("p", { class: "help", text: "코드가 있으면 다른 기기에서도 같은 사람, 같은 색으로 들어올 수 있어요." }),
         password.row,
         h("p", { class: "help", text: "정하면 주소만으로는 들어올 수 없고, 들어올 때 이 비밀번호를 물어요. 방에 쓴 것은 비밀번호로 잠겨서 오가요." }),
@@ -2043,7 +2044,7 @@ export function showHome(app) {
           const memberId = newMemberId();
           session.commit("room", createRoomOps(session.clock, {
             kind, name: roomName, tz: localZone(), now: Date.now(), memberId, memberName: myName,
-            pin: code ? await makeVerifier(code) : null, color: { ...(myOwnColor(getSettings(app.store)) || { color: 0 }), own: true },
+            pin: code ? await makeVerifier(code) : null, color: { ...(myOwnColor(getSettings(app.store), as.profile().color) || { color: 0 }), own: true }, more: as.fields(myName),
           }));
           rememberRoom(app.store, { id, kind, name: roomName, memberId, local, made: Date.now(), ...(keyKept ? { key: keyKept } : {}) });
           app.store.set("last", { name: myName, pin: code });
@@ -2086,6 +2087,8 @@ export function showHome(app) {
       button.disabled = false;
       if (!found) return void (error.textContent = "그 코드의 방을 찾을 수 없어요.");
       closeSheet?.();
+      // (Its guest book says how one came in.)
+      app.cameBy = pasted ? "link" : "code";
       app.go("r-" + id);
     }
 
@@ -2117,26 +2120,16 @@ export function showHome(app) {
             draw();
           }, "homePreview"));
       looks.hidden = listView();
-      // 내 얼굴: how friends see me in every room (core/face.js): a photo or my name, my colour round it. On home there is no
-      // name of mine but the last one I used.
-      const me = () => ({ name: app.store.get("last", {})?.name || "나", ...(myOwnColor(getSettings(app.store)) || { color: 0, hex: null }) });
-      const wears = () => getSettings(app.store).face ?? null;
-      const editor = faceEditor({ me, worn: wears(), photos: photosToWear(app.store, pictureOf), say: (words) => toast(root, words, 3600),
-        onWear: (img) => {
-          setSetting(app.store, "face", img);
-          paintMine();
-          toast(root, img ? "이 사진이 내 얼굴이에요" : "내 이름이 내 얼굴이에요", 1800);
-        } });
-      // 내 색, my own one: what I begin with in a room (core/paint.js beginColor).
-      const keepColor = (v) => { setSetting(app.store, "myColor", v); paintMine(); editor.redraw(); paintBack(); };
-      const colors = colorChoice({ app, now: me, onPick: (c, done) => { if (done) keepColor(c.hex || c.color); } });
-      const back = h("button", { class: "chip", id: "color-own-back", type: "button", text: "글라스 색 따라가기", onclick: () => { keepColor(undefined); colors.redraw(); } });
-      const paintBack = () => { back.hidden = getSettings(app.store).myColor === undefined; };
-      paintBack();
-      const mine = h("button", { class: "settings-link settings-me", id: "my-face", type: "button", data: { settingsPart: "face" }, onclick: () => { editor.redraw(); go("face"); } });
-      const paintMine = () => mount(mine, faceOf({ ...me(), face: wears() }, "", { letters: 2 }),
-        h("span", { class: "settings-link-text" }, h("span", { class: "settings-link-label", text: "내 얼굴" }), h("span", { class: "settings-link-hint", text: "사진이나 이름, 테두리는 내 색" })),
-        h("span", { class: "settings-link-go", "aria-hidden": "true", text: "›" }));
+      // 내 프로필 (src/profiles.js, ui/profile-picker.js): how friends see me, as many as I like; the one new rooms begin with stands here.
+      const mine = h("button", { class: "settings-link settings-me", id: "my-face", type: "button", data: { settingsPart: "face" }, onclick: () => go("face") });
+      const paintMine = () => {
+        const all = profiles(app.store);
+        const first = mainProfile(app.store);
+        mount(mine, faceOf(asPerson(app.store, first), "", { letters: 2 }),
+          h("span", { class: "settings-link-text" }, h("span", { class: "settings-link-label", text: "내 프로필" }),
+            h("span", { class: "settings-link-hint", text: all.length > 1 ? all.map((p) => p.name || "이름 없음").join(" · ") : "사진 · 이름 · 색, 여러 개 만들 수 있어요" })),
+          h("span", { class: "settings-link-go", "aria-hidden": "true", text: "›" }));
+      };
       paintMine();
       main.append(mine,
         // 나의 고유 코드 first (the owner: "설정에서 잘 보이게").
@@ -2150,9 +2143,7 @@ export function showHome(app) {
           link("gestures", "몸짓", "손가락으로 할 수 있는 것"),
           link("diag", "연결 진단", "문제가 있을 때")));
       panel.append(main,
-        page("face", "내 얼굴", editor.el,
-          h("div", { class: "form" }, h("div", { class: "row" }, h("span", { class: "label", text: "내 색" }), colors.el,
-            h("p", { class: "help color-note" }, h("span", { text: "방에 들어가면 이 색으로 써져요. 먼저 온 사람과 겹치면 그 방에서만 다른 색으로 시작해요." }), back)))),
+        page("face", "내 프로필", profilesPage({ app, onChange: paintMine })),
         page("code", "코드로 들어가기", codeForm()),
         page("feel", "색 세기 · 효과음 · 진동", displaySettings(app, { withColors: false, part: "feel" })),
         page("find", "찾기 · 햇살 · 비서",

@@ -8,15 +8,16 @@
 import { h, icon, inputRow, mount, openSheet, toast } from "./dom.js";
 import { settingsPages } from "./settings-pages.js";
 import { colorChoice } from "./my-color.js";
-import { faceEditor } from "./face-editor.js";
 import { faceOf } from "./face.js";
 import { storyView } from "./room-story.js";
-import { photosToWear } from "../faces.js";
+import { newProfile, profileEditor, profileRow } from "./profile-picker.js";
+import { profileOf } from "../profiles.js";
+import { particle } from "../core/josa.js";
 import { watchPickers } from "./picker-watch.js";
 import { shrinkPhoto, typeOfData } from "./photo.js";
 import { myOwnColor } from "./theme.js";
-import { getSettings, setSetting, forgetRoom, roomEntry } from "../identity.js";
-import { alikeColors } from "../core/paint.js";
+import { getSettings, forgetRoom, roomEntry } from "../identity.js";
+import { alikeColors, beginColor } from "../core/paint.js";
 import { fileOps } from "../core/files.js";
 import { inviteOps, inviteDoneOps, makeVerifier, memberOps, validPin } from "../core/room.js";
 import { dayWords } from "../core/time.js";
@@ -34,9 +35,9 @@ export function whenWords(at) {
 /**
  * session(), screen() (the room's own screen: settings(close), settingsName, settingsHint); here(): who is in it now, me too:
  * [{ member, doing }]; copy(text, said, hint, button); isLocal(); display(): the app's own look; diag(): how it is connected;
- * pictureOf: a room's kept picture (for photos to wear). Returns { open(page), invite(), people() (who is here has changed), close() }.
+ * wearProfile(): my profile's changes brought into this room. Returns { open(page), invite(), people() (who is here has changed), close() }.
  */
-export function roomSettings({ app, roomId, session, screen, here, copy, isLocal, display, diag, pictureOf }) {
+export function roomSettings({ app, roomId, session, screen, here, copy, isLocal, display, diag, wearProfile }) {
   const { root } = app;
   const offs = [];
   const mine = () => session().me;
@@ -152,23 +153,37 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
       h("p", { class: "help", text: "방 전체에 보여요. 방에 있는 누구나 바꿀 수 있어요." }));
   }
 
-  // ---- 나: my face, my name and my colour here ----
-  function meView(onChange) {
+  // ---- 나: which of my profiles I wear here, and what is only this room's ----
+  function meView(onChange, toProfile) {
     const me = mine();
     const set = (fields) => { session().commit("room", memberOps(session().clock, me.id, fields)); onChange(); };
-    const editor = faceEditor({ me: mine, worn: me.face, photos: photosToWear(app.store, pictureOf), say: (words) => toast(root, words, 3600),
-      onWear: (img) => {
-        setSetting(app.store, "face", img);
-        set({ face: img });
-        toast(root, img ? "이 사진이 내 얼굴이에요" : "내 이름이 내 얼굴이에요", 1800);
-      } });
+    const worn = () => profileOf(app.store, mine().prof);
+    const own = () => myOwnColor(getSettings(app.store), worn()?.color ?? null);
+    /** This one from now on, in this room: its photo, its name and its colour (another where somebody here has that). */
+    const wear = (id) => {
+      const p = profileOf(app.store, id);
+      if (!p) return;
+      const { color, hex, own: kept } = beginColor(myOwnColor(getSettings(app.store), p.color), others());
+      set({ prof: p.id, alias: false, face: p.face, color, hex, own: kept, ...(p.name ? { name: p.name } : {}) });
+      draw();
+      if (p.name) toast(root, `이 방에서는 '${p.name}'${particle(p.name, "으로", "로")} 보여요`, 1900);
+    };
+    const row = profileRow({ store: app.store, chosen: () => mine().prof, onPick: wear, look: (p) => (p.id === mine().prof ? mine() : null),
+      onAdd: () => { const made = newProfile(app); if (made) { wear(made.id); toProfile(); } } });
     const myName = inputRow("set-name", "내 별명", { maxLength: 20, value: me.name,
-      onchange: () => { const v = myName.input.value.trim(); if (v && v !== mine().name) set({ name: v }); } });
-    // The colour I have in this room only; my own one stays as it is (설정 → 내 얼굴 on home).
-    const own = myOwnColor(getSettings(app.store));
-    const back = h("button", { class: "chip", id: "color-own-back", type: "button", text: "원래 색으로", onclick: () => { set({ color: own.color, hex: own.hex, own: true }); choice.redraw(); said(); } });
-    const choice = colorChoice({ app, now: mine, people: others(), onPick: (c, done) => { if (done) { set({ ...c, own: false }); said(); } } });
-    const said = () => { back.hidden = !own || alikeColors(mine(), own) || others().some((p) => alikeColors(p, own)); };
+      onchange: () => { const v = myName.input.value.trim(); if (v && v !== mine().name) { set({ name: v, alias: v !== worn()?.name }); said(); } } });
+    const nameBack = h("button", { class: "chip", id: "name-own-back", type: "button", text: "원래 이름으로", onclick: () => { set({ name: worn().name, alias: false }); draw(); } });
+    const colorBack = h("button", { class: "chip", id: "color-own-back", type: "button", text: "원래 색으로", onclick: () => { const c = own(); set({ color: c.color, hex: c.hex, own: true }); draw(); } });
+    const choice = colorChoice({ app, now: mine, people: others(), onPick: (c, done) => { if (done) { set({ ...c, own: false }); row.redraw(); said(); } } });
+    const note = h("span", {});
+    const said = () => {
+      const c = own();
+      const taken = c && others().find((m) => alikeColors(m, c));
+      nameBack.hidden = !worn()?.name || worn().name === mine().name;
+      colorBack.hidden = !c || !!taken || alikeColors(mine(), c);
+      note.textContent = taken ? `내 색은 ${taken.name} 님이 먼저 쓰고 있어요. 여기서는 이 색이에요.` : "여기서 바꾼 색은 이 방에서만이에요. 프로필의 색은 그대로예요.";
+    };
+    const draw = () => { row.redraw(); myName.input.value = mine().name; choice.redraw(); said(); };
     said();
     const pin = h("input", { class: "input", id: "set-pin", type: "text", inputMode: "numeric", maxLength: 5, autocomplete: "off", placeholder: me.pin ? "새 코드" : "숫자 5자리" });
     const pinError = h("p", { class: "error", id: "pin-error", role: "alert" });
@@ -181,15 +196,16 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
       pin.value = "";
       toast(root, "개인 식별 코드를 저장했어요");
     };
-    const view = [editor.el,
-      h("div", { class: "form" }, myName.row,
-        h("div", { class: "row" }, h("span", { class: "label", text: "이 방에서 내 색" }), choice.el,
-          h("p", { class: "help color-note" }, h("span", { text: "이 방에서만 바뀌고 원래 내 색은 그대로예요." }), back)),
+    const view = [
+      h("div", { class: "me-worn" }, row.el, h("button", { class: "chip", id: "profile-edit", type: "button", onclick: toProfile }, icon("pen"), "이 프로필 고치기")),
+      h("div", { class: "form" },
+        h("p", { class: "section-title", text: "이 방에서만" }), myName.row, nameBack,
+        h("div", { class: "row" }, h("span", { class: "label", text: "내 색" }), choice.el, h("p", { class: "help color-note" }, note, colorBack)),
         h("div", { class: "row" }, h("label", { for: "set-pin", text: me.pin ? "개인 식별 코드 바꾸기" : "개인 식별 코드 정하기" }),
           h("div", { class: "with-btn" }, pin, h("button", { class: "btn small", id: "save-pin", type: "button", text: "저장", onclick: savePin })),
           pinError,
           h("p", { class: "help", text: "다른 기기에서 내 이름을 고르고 이 코드를 넣으면 같은 사람으로 들어와요." })))];
-    return { view, redraw: () => { editor.redraw(); choice.redraw(); } };
+    return { view, draw, worn };
   }
 
   /** at: the page it opens on (people, me, room, kind, look, link), else the first. */
@@ -203,7 +219,17 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
         onchange: () => { const v = roomName.input.value.trim(); if (v) { session().commit("room", [{ t: "meta", id: session().clock.next(), k: "name", v }]); paintFirst(); } } });
       const own = screen().settings?.(close);
       const firsts = h("div", { class: "settings-links room-first" });
-      const meIn = meView(() => paintFirst());
+      const editing = page("profile", "프로필 고치기");
+      editing.dataset.from = "me";
+      const meIn = meView(() => paintFirst(), () => {
+        const p = meIn.worn();
+        if (!p) return;
+        // Changed for every room that wears it; this one at once.
+        const editor = profileEditor({ app, id: p.id, onChange: () => { wearProfile(); meIn.draw(); paintFirst(); } });
+        mountAfterTitle(editing, [h("p", { class: "help", text: "이 프로필을 쓰는 모든 방에서 바뀌어요." }), editor.el]);
+        go("profile");
+        if (!p.name) editor.name.focus();
+      });
       const code = h("div", { class: "form" },
         h("p", { class: "help", text: "다른 기기의 홈에서 '코드로 들어가기'에 이 코드를 넣어요." }),
         h("div", { class: "with-btn", style: { alignItems: "center" } },
@@ -217,7 +243,7 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
         mount(firsts,
           link("people", `사람 ${all}명`, now > 1 ? `지금 ${now}명이 같이 있어요 · 방명록 · 초대` : "다녀간 사람 · 부른 친구 · 초대", { id: "set-people" },
             [mine(), ...room.others(mine().id)].slice(0, 4).map((m) => faceOf(m))),
-          link("me", mine().name, "내 얼굴 · 별명 · 이 방에서 내 색 · 식별 코드", { id: "my-face" }, faceOf(mine(), "", { letters: 2 })),
+          link("me", mine().name, "프로필 바꾸기 · 이 방에서만 이름과 색 · 식별 코드", { id: "my-face" }, faceOf(mine(), "", { letters: 2 })),
           link("room", room.meta("name") || "방", isOwner ? "방 이름 · 배경" : "배경", { id: "set-look" }, h("span", { class: "sign-bg", data: bg?.p ? { bg: String(bg.p) } : {} }, icon(bg ? "photo" : "house"))),
           own && link("kind", screen().settingsName || "이 방만의 설정", screen().settingsHint || "", { id: "set-kind" }, icon(screen().settingsIcon || "sliders")),
           link("look", "화면", "밝기 · 글라스 색 · 글자 크기 (모든 방에)", { id: "set-screen" }, icon("sun")),
@@ -233,7 +259,7 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
         h("div", { class: "section" },
           h("button", { class: "btn quiet", id: "leave", type: "button", text: "방 나가기", onclick: () => { close(); forgetRoom(app.store, roomId); app.go(""); } }),
           h("p", { class: "help", style: { marginTop: "0.5rem" }, text: "내 목록에서만 빠져요. 방과 글은 그대로 남아요." })));
-      const pages = [main, people, asking, page("me", "이 방의 나", ...meIn.view), page("room", isOwner ? "방 이름 · 배경" : "배경", h("div", { class: "form" }, roomName.row), backgroundSection()),
+      const pages = [main, people, asking, page("me", "이 방의 나", ...meIn.view), editing, page("room", isOwner ? "방 이름 · 배경" : "배경", h("div", { class: "form" }, roomName.row), backgroundSection()),
         own && page("kind", screen().settingsName || "이 방만의 설정", own),
         page("look", "화면", h("p", { class: "help", text: "이 방만이 아니라 앱 전체에 바뀌어요." }), display()),
         page("link", "방 코드 · 연결", code, h("div", { class: "section" }, h("p", { class: "section-title", text: "연결 진단" }), diag()))].filter(Boolean);

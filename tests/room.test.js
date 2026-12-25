@@ -52,7 +52,7 @@ test("creating a room sets its info and its first person", () => {
   assert.equal(room.meta("name"), "우리 방");
   assert.equal(room.meta("tz"), "Asia/Seoul");
   assert.equal(room.meta("createdBy"), "m1");
-  assert.deepEqual(room.members(), [{ id: "m1", name: "나", color: 0, hex: null, face: null, pin: null, joinedAt: 5 }]);
+  assert.deepEqual(room.members(), [{ id: "m1", name: "나", color: 0, hex: null, own: null, prof: null, alias: null, via: null, face: null, pin: null, joinedAt: 5 }]);
 });
 
 test("joining takes the lowest unused colour, then the least used", () => {
@@ -82,7 +82,7 @@ test("room info and each person's fields are last-writer-wins in any order", () 
     const room = new RoomState();
     room.applyAll(shuffle(rng(seed), [...ops, ...ops.slice(0, 3)]));
     assert.equal(room.meta("name"), "나중에 바꿈");
-    assert.deepEqual(room.member("m1"), { id: "m1", name: "나", color: 3, hex: null, face: null, pin: null, joinedAt: 0 });
+    assert.deepEqual(room.member("m1"), { id: "m1", name: "나", color: 3, hex: null, own: null, prof: null, alias: null, via: null, face: null, pin: null, joinedAt: 0 });
   }
 });
 

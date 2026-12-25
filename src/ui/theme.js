@@ -235,17 +235,16 @@ export function glassHex(settings) {
 }
 
 /**
- * 내 색, my own one in every room ({ color, hex }): the one I chose beside my face (설정 → 내 얼굴), else the people colour
+ * 내 색, a profile's own one ({ color, hex }): the one chosen for it (src/profiles.js; mine: its color), else the people colour
  * nearest my glass colour, so my words and recordings come in "my colour"; null for a grey glass (none in particular).
  */
-export function myOwnColor(settings) {
-  const mine = settings?.myColor;
+export function myOwnColor(settings, mine = null) {
   if (typeof mine === "string" && /^#[0-9a-f]{6}$/.test(mine)) return { color: nearestPeopleColor(mine) ?? 0, hex: mine };
   const color = Number.isInteger(mine) && mine >= 0 && mine < PALETTE.length ? mine : nearestPeopleColor(glassHex(settings));
   return color == null ? null : { color, hex: null };
 }
 
-/** The colour I begin with in a room (core/paint.js beginColor): my own, or another one where somebody there has it. */
-export function colorInRoom(settings, room = null) {
-  return beginColor(myOwnColor(settings), room ? room.members() : []);
+/** The colour I begin with in a room (core/paint.js beginColor): my profile's, or another one where somebody there has it. */
+export function colorInRoom(settings, room = null, mine = null) {
+  return beginColor(myOwnColor(settings, mine), room ? room.members() : []);
 }

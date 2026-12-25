@@ -36,7 +36,7 @@ export function plateChip(id, sign, name, label, onclick) {
 }
 
 /**
- * calls: { home, reference (null while 비서 is off), invite, people (the room's settings at 사람), settings }; games: ui/game.js's, or null.
+ * calls: { home, reference (null while 비서 is off), invite, people (the room's settings at 사람), me (at 이 방의 나), settings }; games: ui/game.js's, or null.
  * kind: the kind of room (a kind whose title was pushed up opens so the next time).
  * Returns { el, top, here(), drawTitle(), drawPeople(), drawStatus(), fold(on), close() }.
  */
@@ -158,7 +158,8 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     mount(pop,
       h("p", { class: "plate-pop-title", text: friends > 0 ? "지금 여기" : "지금은 혼자 있어요" }),
       h("ul", { class: "plate-list" }, all.map(({ member: m, doing }) => h("li", { class: "plate-person", data: { member: m.id } }, faceOf(m), h("b", { text: m.name }),
-        h("span", { text: m.id === memberId ? "나" : doing || "같이 있어요" })))),
+        // (Mine leads to my profiles: which one I wear here.)
+        m.id === memberId ? h("button", { class: "chip", id: "people-me", type: "button", text: "프로필", onclick: () => { closePop(); calls.me(); } }) : h("span", { text: doing || "같이 있어요" })))),
       h("button", { class: "plate-all", id: "people-all", type: "button", onclick: () => { closePop(); calls.people(); } }, h("span", { text: "이 방 사람 모두 · 초대" }), h("i", { "aria-hidden": "true", text: "›" })));
   }
 

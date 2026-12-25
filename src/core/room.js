@@ -141,6 +141,12 @@ const FIELD_OK = {
   hex: (v) => v === null || (typeof v === "string" && /^#[0-9a-f]{6}$/.test(v)),
   // Whether the colour they have here is their own one (it goes along when they change that); false: this room's only.
   own: (v) => typeof v === "boolean",
+  // Which of their profiles they wear here (src/profiles.js; only its id, for their own devices), and whether the name they
+  // have here is this room's only.
+  prof: (v) => typeof v === "string" && /^[a-z0-9]{1,12}$/.test(v),
+  alias: (v) => typeof v === "boolean",
+  // How they came in the first time: by the address, by the room's code typed in, or asked in by somebody (their member id).
+  via: (v) => v === "link" || v === "code" || (typeof v === "string" && /^by:[a-z0-9]{1,24}$/.test(v)),
   // The photo in the middle of their face (core/face.js); null: their name.
   face: validFace,
   pin: (v) => v === null || validVerifier(v),
@@ -284,6 +290,9 @@ export class RoomState {
       color: fields.get("color")?.v ?? 0,
       hex: fields.get("hex")?.v ?? null,
       own: fields.get("own")?.v ?? null,
+      prof: fields.get("prof")?.v ?? null,
+      alias: fields.get("alias")?.v ?? null,
+      via: fields.get("via")?.v ?? null,
       face: fields.get("face")?.v ?? null,
       pin: fields.get("pin")?.v ?? null,
       joinedAt: fields.get("joinedAt")?.v ?? 0,
@@ -381,17 +390,18 @@ export function memberOps(clock, memberId, fields) {
 /** A colour as a person's fields: the palette's (a number), or { color, hex, own } (core/paint.js beginColor). */
 const colorFields = (c) => (typeof c === "object" && c ? { color: c.color, ...(c.hex ? { hex: c.hex } : {}), ...(typeof c.own === "boolean" ? { own: c.own } : {}) } : { color: c });
 
-export function createRoomOps(clock, { kind, name, tz, now, memberId, memberName, pin, color = 0 }) {
+/** more: further fields of whoever makes it or comes in ({ face, prof, alias }). */
+export function createRoomOps(clock, { kind, name, tz, now, memberId, memberName, pin, color = 0, more = {} }) {
   const facts = { kind, name, tz, createdAt: now, createdBy: memberId };
   return [
     ...Object.entries(facts).map(([k, v]) => ({ t: "meta", id: clock.next(), k, v })),
-    ...memberOps(clock, memberId, { name: memberName, ...colorFields(color), pin: pin ?? null, joinedAt: now }),
+    ...memberOps(clock, memberId, { name: memberName, ...colorFields(color), ...more, pin: pin ?? null, joinedAt: now }),
   ];
 }
 
 /** A newcomer's ops; `color` is the colour they begin with, else the first free one. */
-export function joinOps(clock, room, { memberId, name, pin, now, color = null }) {
-  return memberOps(clock, memberId, { name, ...colorFields(color ?? room.freeColor()), pin: pin ?? null, joinedAt: now });
+export function joinOps(clock, room, { memberId, name, pin, now, color = null, more = {} }) {
+  return memberOps(clock, memberId, { name, ...colorFields(color ?? room.freeColor()), ...more, pin: pin ?? null, joinedAt: now });
 }
 
 // 초대장 (the owner, 25 December: "누가 초대가 되어 있나"): anyone with the room's address comes in; an address made out to a friend

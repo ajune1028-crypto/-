@@ -16,12 +16,12 @@ import { textPreview, songPreview, boardPreview, drawPreview } from "../core/pre
 import { writingFacts, songFacts, boardFacts, drawFacts, animFacts } from "../core/room-facts.js";
 import { inkDocOf, PAPERS } from "../core/draw.js";
 import { drawingPicture, filmPicture, boardInkPicture, boardInkBox, smallPhotos, keepPicture, pictureOf } from "./preview-pic.js";
-import { validFace } from "../core/face.js";
 import { frameDocOf } from "../core/anim.js";
 import { RoomSession } from "../sync/session.js";
 import { getSettings, setSetting, rememberRoom, roomEntry } from "../identity.js";
 import { keepRoomWords, keepRoomPhotos, roomPhotos, setPhotoThumb } from "../houses.js";
 import { withFaces } from "../faces.js";
+import { profileOf } from "../profiles.js";
 import { mountGames } from "./game.js";
 import { roomPlate } from "./room-plate.js";
 import { roomSettings } from "./room-settings.js";
@@ -239,20 +239,25 @@ export function showRoom(app, roomId, invite = null) {
       keepPreview();
     });
     session.setPresence({ m: memberId });
-    // 내 색 goes with me too (설정 → 내 얼굴): where what I have here is still my own one, it follows when I change that, unless
-    // somebody here has it. A colour chosen in this room, or given because mine was taken, stays this room's.
-    const wearColor = () => {
+    // The profile I wear here (src/profiles.js) goes with me: what I changed of it since comes along - its photo, its name unless
+    // this room has another for me, its colour unless one was chosen here, or given because somebody here has mine.
+    const wearProfile = () => {
       const me = session.room.member(memberId);
-      const own = myOwnColor(getSettings(app.store));
-      if (!me || !own || session.transport.readOnly) return;
+      if (!me || session.transport.readOnly) return;
+      const p = profileOf(app.store, me.prof ?? "me");
+      if (!p) return;
+      const now = {};
+      if (me.prof == null) Object.assign(now, { prof: p.id, alias: !!p.name && p.name !== me.name });
+      else if (me.alias === false && p.name && p.name !== me.name) now.name = p.name;
+      if (p.face !== me.face && (p.face || me.prof != null || getSettings(app.store).face !== undefined)) now.face = p.face;
+      const own = myOwnColor(getSettings(app.store), p.color);
       const there = session.room.members().filter((m) => m.id !== memberId);
       // (From before that was noted: what the app itself had given - my glass colour's, or the very first one while I am alone.)
-      const given = myOwnColor({ accent: getSettings(app.store).accent });
-      const mine = me.own ?? (!me.hex && (me.color === given?.color || (me.color === 0 && !there.length)));
-      if (!mine || (me.color === own.color && me.hex === own.hex) || there.some((p) => alikeColors(p, own))) return;
-      session.commit("room", memberOps(session.clock, memberId, { color: own.color, hex: own.hex, own: true }));
+      const mine = me.own ?? (!me.hex && (me.color === myOwnColor(getSettings(app.store))?.color || (me.color === 0 && !there.length)));
+      if (mine && own && (me.color !== own.color || me.hex !== own.hex) && !there.some((m) => alikeColors(m, own))) Object.assign(now, { color: own.color, hex: own.hex, own: true });
+      if (Object.keys(now).length) session.commit("room", memberOps(session.clock, memberId, now));
     };
-    wearColor();
+    wearProfile();
     // Two who came in at the same moment with the same colour: the one who was here first keeps it, the other takes another.
     const partColors = () => {
       const me = session.room.member(memberId);
@@ -262,14 +267,6 @@ export function showRoom(app, roomId, invite = null) {
       const { color, hex, own } = beginColor(me, there);
       session.commit("room", memberOps(session.clock, memberId, { color, hex, own }));
     };
-    // 내 얼굴 goes with me into every room (chosen in home's settings or in any room's: core/face.js).
-    const wearFace = () => {
-      const { face } = getSettings(app.store);
-      const me = session.room.member(memberId);
-      if (face !== undefined && validFace(face) && me && me.face !== face && !session.transport.readOnly) session.commit("room", memberOps(session.clock, memberId, { face }));
-    };
-    wearFace();
-
     const banner = h("div", { class: "banner", id: "banner", role: "status", hidden: true });
     const body = h("div", { class: "room-body", id: "room-body" });
 
@@ -328,14 +325,14 @@ export function showRoom(app, roomId, invite = null) {
     const reference = getSettings(app.store).reference ? (tab = null) => openReference(app, { insert: screen.insertText || null, insertSound: screen.insertSound || null, takes: screen.takes || null, put: screen.put || null, roomId, tab: typeof tab === "string" ? tab : null }) : null;
     // 문패: who and where, and the room's own small tools under it (ui/room-plate.js).
     const settings = roomSettings({
-      app, roomId, copy, isLocal, pictureOf, session: () => session, screen: () => screen, here: () => plate.here(),
-      display: () => displaySettings(app, { withColors: true }), diag: () => diagnostics(app, session),
+      app, roomId, copy, isLocal, session: () => session, screen: () => screen, here: () => plate.here(),
+      display: () => displaySettings(app, { withColors: true }), diag: () => diagnostics(app, session), wearProfile,
     });
     offs.push(() => settings.close());
     const plate = roomPlate({
       app, session, memberId, games, kind,
       calls: {
-        home: () => app.go(""), invite: settings.invite, people: () => settings.open("people"), settings: () => settings.open(),
+        home: () => app.go(""), invite: settings.invite, people: () => settings.open("people"), me: () => settings.open("me"), settings: () => settings.open(),
         reference,
       },
     });

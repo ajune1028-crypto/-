@@ -71,26 +71,36 @@ export function storyView(hist, { me = null, now = Date.now() } = {}) {
   hist.createdAt && fact(hist.createdAt, hist.createdBy, "지음"), hist.lastAt && fact(hist.lastAt, hist.lastBy, "고침")) : null;
 
   // ---- 방명록 ----
+  /** How one came in the first time: "지은 사람", "나래 님 초대로", "링크로", "코드로"; "" when it was not noted. */
+  const howOf = (m) => {
+    if (m === hist.createdBy) return "지은 사람";
+    const via = who(m)?.via;
+    if (via?.startsWith("by:")) return who(via.slice(3)) ? `${nameOf(via.slice(3))} 님 초대로` : "초대로";
+    return via === "code" ? "코드로" : via === "link" ? "링크로" : "";
+  };
   const byPerson = new Map();
   for (const v of hist.visits) (byPerson.get(v.m) || byPerson.set(v.m, []).get(v.m)).push(v.at);
   const guest = ([m, times]) => h("li", { class: "guest", data: { member: m } },
     faceOf(who(m)),
     h("span", { class: "guest-who" }, h("span", { class: "guest-name" }, h("b", { text: nameOf(m) }), m === me && h("i", { text: "나" })),
-      h("span", { class: "guest-first", text: `처음 ${firstOf(times.at(-1))}` })),
+      h("span", { class: "guest-first" }, h("span", { text: `처음 ${firstOf(times.at(-1))}` }), howOf(m) && h("span", { class: "guest-how", text: howOf(m) }))),
     colour(h("span", { class: "stamps" }, times.slice(0, LATEST).reverse().map((at, i, all) => stamp(stampWords(at, now), wordsOf(at, now), i === all.length - 1 ? "last" : ""))), m));
   const people = () => h("ul", { class: "guests", id: "hist-people" }, [...byPerson.entries()].map(guest));
-  /** Every coming in, day by day. */
+  /** Every coming in, day by day: who, when, and at their first how. */
   const everyDay = () => {
+    const firsts = new Map([...byPerson.entries()].map(([m, times]) => [m, times.at(-1)]));
     const days = new Map();
     for (const v of hist.visits) {
       const d = new Date(v.at);
       const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
       if (!days.has(key)) days.set(key, { at: v.at, by: new Map() });
       const { by } = days.get(key);
-      (by.get(v.m) || by.set(v.m, []).get(v.m)).unshift(stampWords(v.at, now).time);
+      (by.get(v.m) || by.set(v.m, []).get(v.m)).unshift(v.at);
     }
     const all = [...days.values()].map(({ at, by }) => h("li", { class: "story-day" }, dayStamp(new Date(at)),
-      h("span", { class: "story-did" }, [...by.entries()].map(([m, times]) => h("span", { class: "story-one" }, faceOf(who(m)), h("span", { text: times.join(" · ") }))))));
+      h("span", { class: "story-did" }, [...by.entries()].map(([m, times]) => h("span", { class: "story-one came" }, faceOf(who(m)), h("b", { text: nameOf(m) }),
+        h("span", { class: "came-at", text: times.map((t) => stampWords(t, now).time).join(" · ") }),
+        times.includes(firsts.get(m)) && h("span", { class: "came-first", text: ["처음", howOf(m)].filter(Boolean).join(" · ") }))))));
     return inPages(h("ul", { class: "story-days", id: "guest-days" }), all);
   };
   const dayStamp = (d) => {

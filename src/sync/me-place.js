@@ -14,10 +14,10 @@ const DOC = "bundles";
 /** Settings that are mine wherever I am. Where a bar or panel stands, and a device's own delay fix, stay on the device. */
 export const SHARED_SETTINGS = ["theme", "accent", "textScale", "tintAmount", "colors", "mixing", "piano", "songMode", "pianoTone", "showWave", "songSpeed",
   "metronome", "snap", "grid", "countIn", "inkBrush", "inkEraser", "inkSteady", "inkShapes", "reference", "panelCycle", "games", "recentSearchMax",
-  "soundEffects", "haptics", "lineColors", "animOnion", "boardText", "roomView", "homePreview", "songTiles", "homeSplit", "face", "myColor"];
+  "soundEffects", "haptics", "lineColors", "animOnion", "boardText", "roomView", "homePreview", "songTiles", "homeSplit", "face", "profile"];
 
 /** Whether this version has a use for a thing kept under my code; what it does not know it leaves as it is. */
-export const knows = (key) => /^(room|house|star):/.test(key) || (key.startsWith("set:") && SHARED_SETTINGS.includes(key.slice(4)));
+export const knows = (key) => /^(room|house|prof|star):/.test(key) || (key.startsWith("set:") && SHARED_SETTINGS.includes(key.slice(4)));
 const ROOM_FIELDS = ["id", "kind", "name", "memberId", "at", "key"];
 /** What a later version of the app keeps of a room beside these, or null. */
 function moreOf(v) {
@@ -46,6 +46,8 @@ export function thingsOf(store) {
     const { id, put, ...all } = h;
     things.set("house:" + id, { ...all, rooms: Array.isArray(h.rooms) ? h.rooms.slice() : [], at: h.at || 0, ...(put && Object.keys(put).length ? { put: { ...put } } : {}) });
   }
+  // 내 프로필 (src/profiles.js), each a thing of its own: they are many, and a photo is long.
+  for (const p of store.get("profiles", []) || []) if (p && typeof p.id === "string") things.set("prof:" + p.id, { ...p, id: undefined });
   for (const id of store.get("homeStars", [])) if (typeof id === "string") things.set("star:" + id, true);
   const raw = store.get("settings", {}) || {};
   for (const k of SHARED_SETTINGS) if (raw[k] !== undefined) things.set("set:" + k, raw[k]);
@@ -73,6 +75,10 @@ export function putOn(store, view, { keep = false } = {}) {
   const houses = new Map((keep ? store.get("houses", []) : []).map((h) => [h.id, h]));
   for (const v of view.houses) houses.set(v.id, { ...v, rooms: v.rooms || [], at: v.at || 0 });
   store.set("houses", [...houses.values()]);
+
+  const profs = new Map((keep ? store.get("profiles", []) || [] : []).map((p) => [p.id, p]));
+  for (const v of view.profiles || []) profs.set(v.id, { ...v });
+  if (profs.size || (store.get("profiles", []) || []).length) store.set("profiles", [...profs.values()]);
 
   const stars = new Set([...(keep ? store.get("homeStars", []) : []), ...view.stars]);
   store.set("homeStars", [...stars]);

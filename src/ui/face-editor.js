@@ -33,10 +33,10 @@ function pieceOf(photo, cut) {
 
 /**
  * me(): { name, color, hex } as I am where this is shown; worn: the photo I wear now, or null (my name); photos: pictures
- * from my rooms to choose from too ([data url]); onWear(photo or null); say(words).
+ * from my rooms to choose from too ([data url]); bare: the face as it is stands beside this already; onWear(photo or null); say(words).
  * Returns { el, redraw }.
  */
-export function faceEditor({ me, worn = null, photos = [], onWear, say }) {
+export function faceEditor({ me, worn = null, photos = [], bare = false, onWear, say }) {
   let now = worn;
   let photo = null; // the chosen photo on a canvas, while it is being cut
   let cut = null;
@@ -169,7 +169,7 @@ export function faceEditor({ me, worn = null, photos = [], onWear, say }) {
     }
     const kept = photos.slice(0, 12);
     mount(el, file,
-      h("div", { class: "face-now" }, faceOf(mine, "large", { letters: 2 }), h("div", {}, h("b", { text: mine.name || "나" }), h("p", { class: "help", text: "사진이나 이름이 가운데, 내 색이 테두리예요. 내 모든 방에서 이 얼굴이에요." }))),
+      !bare && h("div", { class: "face-now" }, faceOf(mine, "large", { letters: 2 }), h("div", {}, h("b", { text: mine.name || "나" }), h("p", { class: "help", text: "사진이나 이름이 가운데, 내 색이 테두리예요. 내 모든 방에서 이 얼굴이에요." }))),
       h("div", { class: "face-acts" }, now && h("button", { class: "btn small quiet", id: "face-plain", type: "button", text: "이름으로", onclick: () => wear(null) }), pick(now ? "사진 바꾸기" : "사진 고르기")),
       kept.length > 0 && h("div", { class: "face-kept" }, h("p", { class: "help", text: "내 방의 사진에서" }),
         h("div", { class: "face-photos", id: "face-photos" }, kept.map((url, i) => h("button", { class: "face-photo", type: "button", "aria-label": `방의 사진 ${i + 1}`, style: { backgroundImage: `url("${url}")` }, onclick: () => void take(url) })))));

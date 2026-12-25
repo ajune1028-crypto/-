@@ -186,9 +186,9 @@ export function ledgerOf(items) {
   return out;
 }
 
-/** The registers read back as rooms, houses, stars and settings; a forgotten room leaves its house and its star. */
+/** The registers read back as rooms, houses, profiles, stars and settings; a forgotten room leaves its house and its star. */
 export function viewOf(items) {
-  const out = { rooms: [], houses: [], stars: [], settings: {} };
+  const out = { rooms: [], houses: [], profiles: [], stars: [], settings: {} };
   for (const it of items) {
     if (it.gone) continue;
     const cut = it.key.indexOf(":");
@@ -196,6 +196,7 @@ export function viewOf(items) {
     const id = it.key.slice(cut + 1);
     if (kind === "room") out.rooms.push({ ...it.v, id });
     else if (kind === "house") out.houses.push({ ...it.v, id });
+    else if (kind === "prof") out.profiles.push({ ...it.v, id });
     else if (kind === "star") out.stars.push(id);
     else if (kind === "set") out.settings[id] = it.v;
   }
