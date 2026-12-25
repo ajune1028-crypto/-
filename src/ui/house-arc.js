@@ -135,7 +135,7 @@ export function openHouseArc({ houses, shapeOf }) {
   let coasting = false;
   let holdAt = null; // the held room's finger, when it is near an end
   // onClose: told once when it goes, however it goes (a house picked, a press elsewhere, put away).
-  const api = { el: box, choose, follow, pick, near, close, onSpin: null, onClose: null };
+  const api = { el: box, choose, follow, pick, near, rim, close, onSpin: null, onClose: null };
   current = api;
   function frame(now, last) {
     const dt = Math.min(0.033, (now - last) / 1000);
@@ -250,8 +250,10 @@ export function openHouseArc({ houses, shapeOf }) {
    * and a third of the middle of it (at least 48 px), takes it. Only when the room is already near (less
    * than twice that), the nearest grows a touch on the way, so where it will go is seen before it is let
    * go; further off nothing swells (the owner, 27 November: "너무 안 가까이 갔는데 집이 막 엄청 커지거나
-   * 그러지 말고").
+   * 그러지 말고"). The one that has it keeps it while the finger trembles: it lets go a little further out
+   * than it took, and gives way to another only once that one is clearly nearer.
    */
+  let taker = null;
   function pick(x, y) {
     if (closed) return null;
     if (!near(x, y)) {
@@ -262,22 +264,31 @@ export function openHouseArc({ houses, shapeOf }) {
     const take = Math.max(48, size * 1.3);
     let best = null;
     let far = Infinity;
+    let had = Infinity;
     for (const { tile, slot } of slots) {
       if (tile.classList.contains("far")) continue;
       const a = slotAngle(g, slot, turn);
       const p = spotAt(g, a);
       // The middle of the house standing up out of the ground there.
       const d = Math.hypot(x - (p.x + Math.sin(a) * size * 0.5), y - (p.y - Math.cos(a) * size * 0.5));
+      if (tile === taker) had = d;
       if (d < far) {
         far = d;
         best = tile;
       }
     }
+    if (had <= take * 1.2 && had <= far + 10) best = taker;
+    else taker = far <= take ? best : null;
     for (const { tile } of slots) {
       if (tile !== best) tile.style.removeProperty("--near");
     }
-    if (best) best.style.setProperty("--near", Math.max(0, Math.min(1, 2 - far / take)).toFixed(3));
-    return far <= take ? best : null;
+    if (best) best.style.setProperty("--near", taker ? "1" : Math.max(0, Math.min(1, 2 - far / take)).toFixed(3));
+    return taker;
+  }
+  /** How far down the screen is free above the planet at `x` (its rim there; the screen's bottom beside it). */
+  function rim(x) {
+    const dx = x - g.cx;
+    return Math.abs(dx) < g.r ? Math.min(hgt, g.cy - Math.sqrt(g.r * g.r - dx * dx)) : hgt;
   }
   /** Whether (x, y) is over the planet or among its houses: a room brought there is for the planet. */
   function near(x, y) {
@@ -285,6 +296,7 @@ export function openHouseArc({ houses, shapeOf }) {
   }
   /** The room let go or taken away: the houses stand at their own size again. */
   function unpick() {
+    taker = null;
     for (const { tile } of slots) tile.style.removeProperty("--near");
   }
   api.unpick = unpick;

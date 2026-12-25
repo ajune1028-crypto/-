@@ -9518,7 +9518,7 @@ scenario("home 보드: rooms stand where I put them on a board of cells - held a
 // 보이게끔 해 줘, 완전 다 가릴 때는", "그 모든 방향에서 꾹 누르면 우선 그 크기 바꿀 수 있게", "작은 거를 아래로 크게
 // 하였을 때… 그렇게 인식만 되고 그런 모양으로 안 바뀜".
 scenario("home 보드: a big room laid on a small one stands there and the small one shows in front (pressed, it opens); eight handles draw any side, left and up too; one column drawn down becomes a tall card, its name on top and its look below", async ({ open, out }) => {
-  const page = await open({ width: 390, height: 844 });
+  const page = await open({ width: 390, height: 1000 });
   await page.eval(`(() => { const now = Date.now(); const s = window.__app.store;
     s.set("rooms", [
       { id: "smallsmallsm", kind: "daily-text", name: "작은 방", memberId: "m1", at: now - 1000, local: true },
@@ -9796,26 +9796,36 @@ scenario("browser zoom never on home: two fingers spread on a room, the list, a 
     const scale = await page.eval(`visualViewport.scale`);
     assert.ok(Math.abs(scale - 1) < 0.01, "two fingers spread on " + sel + " zoomed home: " + scale);
   }
-  // Held still and drawn a row down, the room is carried (the list never slides under it) and put there.
-  const from = await homeSpot(page, "home2zzzzzzz");
+  // Held still and drawn a row down, the room is carried (the list never slides under it) and put there. (Well above
+  // the planet: held at the list's end, the list goes on of its own, another check's business.)
+  const from = await homeSpot(page, "home0zzzzzzz");
   const row = await page.eval(`(() => { const s = getComputedStyle(document.querySelector(".half.daily .home-board")); return parseFloat(s.gridAutoRows) + parseFloat(s.rowGap); })()`);
   await page.front();
   await page.touch("start", [[from.cx, from.cy]]);
   await pause(650);
   for (let i = 1; i <= 10; i++) {
-    await page.touch("move", [[from.cx, from.cy + (row * 2.2 * i) / 10]]);
+    await page.touch("move", [[from.cx, from.cy + (row * 1.2 * i) / 10]]);
     await pause(16);
   }
   await page.waitFor(q(".half.daily .board-spot"), 1500);
   assert.equal(await page.eval(`${DAILY_SCROLL}.scrollTop`), 0, "the list stays still under a carried room");
   await page.touch("end");
-  await page.waitFor(`document.querySelector('.room-cell[data-room="home2zzzzzzz"]')?.dataset.y === "${from.y + 2}"`, 2000);
+  await page.waitFor(`document.querySelector('.room-cell[data-room="home0zzzzzzz"]')?.dataset.y === "${from.y + 1}"`, 2000);
   // In the trial the app is a frame inside the Claude app: two fingers on home there leave the host whole.
   const ns = await page.eval(`new URL(location.href).searchParams.get("ns")`);
   const origin = await page.eval(`location.origin`);
   await page.goto(`${origin}/__mock/frame.html?src=${encodeURIComponent(`/index.html?ns=${ns}&dev=a`)}`);
   const inFrame = (expr) => `(() => { const w = document.getElementById("app-frame").contentWindow; const d = w.document; return (${expr}); })()`;
   await page.waitFor(inFrame(`!!(w.__app && w.__app.booted && d.querySelector(".half.daily .room-cell"))`), 8000);
+  // (Right after a new page, this browser may hold on to touches for a second or two before it hands them to a frame:
+  // a tap on 일상's title until the frame hears one.)
+  await page.eval(inFrame(`(w.addEventListener("touchstart", () => { w.__heard = true; }, true), true)`));
+  for (let i = 0; i < 24 && !(await page.eval(inFrame(`!!w.__heard`))); i++) {
+    await page.touch("start", [[60, 56 + 60]]);
+    await page.touch("end");
+    await pause(150);
+  }
+  assert.ok(await page.eval(inFrame(`!!w.__heard`)), "the frame hears touches");
   const [fx, fy] = await page.eval(`(() => { const f = document.getElementById("app-frame"); const r = f.contentDocument.querySelector(".half.daily .room-cell").getBoundingClientRect(); const fr = f.getBoundingClientRect(); return [fr.left + r.left + r.width / 2, fr.top + r.top + r.height / 2]; })()`);
   await page.pinch([[fx - 8, fy - 8], [fx + 8, fy + 8]], [[fx - 100, fy - 140], [fx + 100, fy + 140]]);
   await pause(300);
@@ -9832,7 +9842,7 @@ scenario("browser zoom never on home: two fingers spread on a room, the list, a 
 scenario("home 보드 scrolled down: sizing a room, putting one elsewhere or starring one leaves the list where it was (never back to the top)", async ({ open }) => {
   const page = await open({ width: 390, height: 844 });
   await homeWith(page, 14, { board: true });
-  await page.eval(`(() => { ${DAILY_SCROLL}.scrollTop = 700; return 1; })()`);
+  await page.eval(`(() => { ${DAILY_SCROLL}.scrollTop = 620; return 1; })()`);
   await pause(200);
   const top0 = await page.eval(`${DAILY_SCROLL}.scrollTop`);
   assert.ok(top0 > 600, "scrolled down for the test: " + top0);
@@ -9871,7 +9881,7 @@ scenario("home 보드 scrolled down: sizing a room, putting one elsewhere or sta
   await page.waitFor(`document.querySelector('.room-cell[data-room="${two}"]')?.dataset.y !== "${n.y}"`, 2000);
   await stays("put a row lower");
   // 3. Starred by its star.
-  const card = await page.eval(`(() => { const c = [...document.querySelectorAll(".half.daily .home-board > .tile-card")].find((el) => { const r = el.getBoundingClientRect(); return r.top > 150 && r.bottom < 600; }); return c && c.dataset.room; })()`);
+  const card = await page.eval(`(() => { const c = [...document.querySelectorAll(".half.daily .home-board > .tile-card")].find((el) => { const r = el.getBoundingClientRect(); return r.top > 150 && r.bottom < 730; }); return c && c.dataset.room; })()`);
   assert.ok(card, "a card in view");
   await click(page, `.room-cell[data-room="${card}"] .room-star`);
   await page.waitFor(`document.querySelector('.room-cell[data-room="${card}"] .room-star')?.getAttribute("aria-pressed") === "true"`, 1500);
@@ -9942,58 +9952,63 @@ scenario("home 보드 with many rooms: a room carried down to just above the pla
   await page.waitFor(`+document.querySelector('.room-cell[data-room="${low2.id}"]')?.dataset.h > ${low2.h}`, 2000);
 });
 
-// The owner (5 December): "크기줄이면… 그 아래에 는 이름이 뜨고 위에는 집과 별이 뜨게 하면 좋을것 같기도 하고",
-// and of the handles "옮기는거 우리색 내가 지정한 색깔로… 지금 회색이여서".
-scenario("home 보드 1칸: a one-cell room shows its icon with its star and its house on its top corners and its whole name below, all inside its cell; its handles are my colour even at rest", async ({ open, out }) => {
-  const page = await open({ width: 390, height: 844 });
-  await homeWith(page, 4, { board: true, setup: `
-    s.set("houses", [{ id: "h0", name: "가족", color: "coral", icon: "home", rooms: [rooms[0].id], at: 0 }]);
-    s.set("homeStars", [rooms[0].id]);
-    rooms[0].name = "우리 가족 일기장";
-    s.set("rooms", rooms);
-    s.set("homeBoard", { [rooms[0].id]: [0, 0, 1, 1], [rooms[1].id]: [1, 0, 1, 1] });` });
-  const look = await page.eval(`(() => {
-    const c = document.querySelector('.room-cell[data-room="home0zzzzzzz"]');
-    const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return cs.display === "none" || cs.visibility === "hidden" || !r.width ? null : { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
-    const name = c.querySelector(".room-name");
-    return { look: c.dataset.look, cell: box(c), icon: box(c.querySelector(".room-thumb")), name: box(name), lines: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)), full: name.scrollHeight <= name.clientHeight + 1, star: box(c.querySelector(".room-star")), house: box(c.querySelector(".room-house")), other: box(document.querySelector('.room-cell[data-room="home1zzzzzzz"] .room-name')) };
-  })()`);
-  assert.equal(look.look, "icon");
-  assert.ok(look.star && look.house, "its star and its house show: " + JSON.stringify(look));
-  const inside = (b) => b.l >= look.cell.l - 1 && b.r <= look.cell.r + 1 && b.t >= look.cell.t - 1 && b.b <= look.cell.b + 1;
-  for (const k of ["icon", "name", "star", "house"]) assert.ok(inside(look[k]), k + " inside its cell: " + JSON.stringify(look));
-  const overlap = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
-  assert.ok(look.star.b <= look.icon.t + (look.icon.b - look.icon.t) / 2 && look.house.b <= look.icon.t + (look.icon.b - look.icon.t) / 2, "star and house on the icon's top: " + JSON.stringify(look));
-  assert.ok(look.star.r <= look.house.l, "the star left, the house right");
-  assert.ok(!overlap(look.star, look.name) && !overlap(look.house, look.name), "neither lies on the name");
-  assert.ok(look.name.t >= look.icon.b - 1, "the name under the icon");
-  assert.ok(look.full, "the whole name shows (two lines at most): " + JSON.stringify(look));
-  await page.shot(out("home-board-icon.png"));
-  // Its handles at rest: my colour, faint.
-  const accent = await page.eval(`(() => { const p = document.createElement("span"); p.style.color = "var(--accent-ink)"; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
-  const s = await homeSpot(page, "home0zzzzzzz");
-  await page.front();
-  await page.touch("start", [[s.cx, s.cy]]);
-  await pause(650);
-  await page.touch("end");
-  await page.waitFor(`document.querySelectorAll(".tile-frame .tile-grip").length === 8`, 1500);
-  await pause(300);
-  const rgb = (c) => { const n = c.match(/[\d.]+/g).map(Number); return c.startsWith("color(") ? n.slice(0, 3).map((v) => v * 255) : n.slice(0, 3); };
-  const grips = await page.eval(`(() => { const f = document.querySelector(".tile-frame"); const css = (p) => getComputedStyle(f.querySelector('[data-pull="' + p + '"]'), "::before"); return { corner: css("br").borderBottomColor, side: css("r").backgroundColor }; })()`);
-  for (const [k, c] of Object.entries(grips)) {
-    const [a, b] = [rgb(c), rgb(accent)];
-    assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 8), k + " handle in my colour, not grey: " + JSON.stringify({ c, accent }));
+// The owner (5 December): "크기줄이면… 그 아래에 는 이름이 뜨고 위에는 집과 별이 뜨게 하면 좋을것 같기도 하고", then (8
+// December) "보드모드에는 별표시가 필요가 없잖아", and (12 December, two photos) "그 작은거는 빛을 없애도 뭐 이상한거 나옴…
+// 이게 무슨 다른 쪽으로 가면… 드럽고". Of the handles: "옮기는거 우리색 내가 지정한 색깔로… 지금 회색이여서".
+scenario("home 보드 1칸: a one-cell room is one square with its kind's mark, its house on the square's top corner and its whole name below, no star and no stray light, in 밝게 and 어둡게; on another room only its square and its name's slip are solid, no plate behind; its handles are my colour even at rest", async ({ open, out }) => {
+  for (const dark of [false, true]) {
+    const page = await open({ width: 390, height: 844, dark, scale: 2 });
+    await homeWith(page, 5, { board: true, setup: `
+      s.set("houses", [{ id: "h0", name: "가족", color: "coral", icon: "home", rooms: [rooms[0].id, rooms[3].id], at: 0 }]);
+      s.set("homeStars", [rooms[0].id]);
+      rooms[0].name = "우리 가족 일기장"; rooms[3].name = "ㄹ"; rooms[3].kind = "daily-text";
+      s.set("settings", { ...(s.get("settings", {}) || {}), theme: ${dark} ? "dark" : "light", accent: "#1aa3a8" });
+      s.set("rooms", rooms);
+      s.set("homeBoard", { [rooms[0].id]: [0, 0, 1, 1], [rooms[1].id]: [1, 0, 1, 1], [rooms[2].id]: [0, 2, 2, 2, 1], [rooms[3].id]: [0, 3, 1, 1, 2] });` });
+    const look = await page.eval(`(() => {
+      const of = (id) => {
+        const c = document.querySelector('.room-cell[data-room="' + id + '"]');
+        const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return cs.display === "none" || cs.visibility === "hidden" || !r.width ? null : { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+        const name = c.querySelector(".room-name"), css = (sel) => getComputedStyle(c.querySelector(sel));
+        return { look: c.dataset.look, piled: c.classList.contains("piled"), cell: box(c), icon: box(c.querySelector(".room-thumb")), name: box(name), full: name.scrollHeight <= name.clientHeight + 1, star: box(c.querySelector(".room-star")), house: box(c.querySelector(".room-house")),
+          disc: css(".room-logo").backgroundColor, plate: css(".room-row").backgroundColor, rowShadow: css(".room-row").boxShadow, shadow: css(".room-thumb").boxShadow, square: css(".room-thumb").backgroundColor, slip: css(".room-name").backgroundColor };
+      };
+      return { alone: of("home0zzzzzzz"), laid: of("home3zzzzzzz") };
+    })()`);
+    const clear = (c) => c === "transparent" || /[,/] ?0\)$/.test(c);
+    for (const [where, l] of Object.entries(look)) {
+      const say = where + (dark ? ", 어둡게" : ", 밝게") + ": " + JSON.stringify(l);
+      assert.equal(l.look, "icon");
+      assert.equal(l.piled, where === "laid", say);
+      assert.ok(!l.star && l.house, "its house shows, no star: " + say);
+      const inside = (b) => b.l >= l.cell.l - 1 && b.r <= l.cell.r + 1 && b.t >= l.cell.t - 1 && b.b <= l.cell.b + 1;
+      for (const k of ["icon", "name", "house"]) assert.ok(inside(l[k]), k + " inside its cell: " + say);
+      assert.ok(l.house.b <= l.icon.t + (l.icon.b - l.icon.t) / 2 && l.house.r > l.icon.r - 6, "the house on the square's top right: " + say);
+      assert.ok(l.name.t >= l.icon.b - 1 && l.full, "the whole name under it, two lines at most: " + say);
+      assert.ok(clear(l.disc) && clear(l.plate) && l.rowShadow === "none", "one square: no disc in it, no plate behind it: " + say);
+      // No light in my colour round it: every shadow outside it is grey or black.
+      for (const one of l.shadow.split(/,(?![^(]*\))/).filter((x) => !/inset/.test(x))) { const n = (one.match(/[\d.]+/g) || []).map(Number).slice(0, 3); assert.ok(Math.max(...n) - Math.min(...n) <= (/color\(/.test(one) ? 0.16 : 40), "no coloured light round it: " + one); }
+      if (where === "laid") assert.ok(!clear(l.square) && !clear(l.slip), "solid on another room: " + say);
+    }
+    await page.shot(out("home-board-icon" + (dark ? "-dark" : "") + ".png"));
+    if (dark) break;
+    // Its handles at rest: my colour, faint.
+    const accent = await page.eval(`(() => { const p = document.createElement("span"); p.style.color = "var(--accent-ink)"; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
+    const s = await homeSpot(page, "home0zzzzzzz");
+    await page.front();
+    await page.touch("start", [[s.cx, s.cy]]);
+    await pause(650);
+    await page.touch("end");
+    await page.waitFor(`document.querySelectorAll(".tile-frame .tile-grip").length === 8`, 1500);
+    await pause(300);
+    const rgb = (c) => { const n = c.match(/[\d.]+/g).map(Number); return c.startsWith("color(") ? n.slice(0, 3).map((v) => v * 255) : n.slice(0, 3); };
+    const grips = await page.eval(`(() => { const f = document.querySelector(".tile-frame"); const css = (p) => getComputedStyle(f.querySelector('[data-pull="' + p + '"]'), "::before"); return { corner: css("br").borderBottomColor, side: css("r").backgroundColor }; })()`);
+    for (const [k, c] of Object.entries(grips)) {
+      const [a, b] = [rgb(c), rgb(accent)];
+      assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 8), k + " handle in my colour, not grey: " + JSON.stringify({ c, accent }));
+    }
+    await page.shot(out("home-board-icon-handles.png"));
   }
-  await page.shot(out("home-board-icon-handles.png"));
-  // A tap elsewhere puts them away; a tap on its star opens the room as the rest of it does (there it is a
-  // mark, not a switch: starring is in the room's menu).
-  await page.touch("start", [[300, 140]]);
-  await page.touch("end");
-  await page.waitFor(`!document.querySelector(".tile-frame") && !document.getElementById("house-dock")`, 1500);
-  const star = await page.eval(`(() => { const r = document.querySelector('.room-cell[data-room="home0zzzzzzz"] .room-star').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-  await page.tap(star[0], star[1]);
-  await page.waitFor(`location.hash === "#r-home0zzzzzzz"`, 3000);
-  assert.ok(await page.eval(`window.__app.store.get("homeStars", []).includes("home0zzzzzzz")`), "the tap left the star as it was");
 });
 
 // The owner's motion references (22 November: "모드 바꿀 때 사람 말이 아닌 것 같은 느낌을 아주 조금", "절대로
@@ -11633,6 +11648,9 @@ scenario("행성 houses answer at once and hold still: no light behind a house (
   await go([20, half[1] + 10], 20);
   await pause(600);
   assert.ok(await page.eval(`!!document.querySelector(".room-row.lifted") && !!document.querySelector(".room-ghost")`), "carried to the other side, still in hand");
+  // (It turns on toward its end while the finger is held there: until it stands still.)
+  await page.eval(`(window.__plus = null, 1)`);
+  await page.waitFor(`(() => { const x = document.querySelector('#house-dock [data-house="new"] .dock-body').getBoundingClientRect().left; const same = window.__plus && Math.abs(window.__plus.x - x) < 0.3; if (!same) window.__plus = { x, at: performance.now() }; return same && performance.now() - window.__plus.at > 200; })()`, 5000);
   const moves = await page.eval(`window.__moves`);
   assert.ok(moves.all > 20 && moves.free === 0, "every move while it is held is kept from the browser: " + JSON.stringify(moves));
   // Let go on a house: it goes in and the planet goes.

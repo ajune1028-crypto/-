@@ -8,6 +8,7 @@ import { rememberRoom, forgetRoom } from "../identity.js";
 import { validPreview } from "../core/preview.js";
 import { josa } from "../core/josa.js";
 import { boardLayout, moveSpot, resizeSpot, pullEdges, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
+import { edgeSpeed } from "../core/edge-scroll.js";
 import { inkColor } from "./ink.js";
 import { RoomSession } from "../sync/session.js";
 import { newRoomId, newMemberId, makeVerifier, validPin, createRoomOps } from "../core/room.js";
@@ -167,6 +168,11 @@ function previewOf(room, pic = null, piano = false) {
   return svg;
 }
 
+// Where each half's list stands. Home is drawn again after every change, and left and come back to: its lists were
+// made anew at their top each time (the owner, 5 and 12 December: "홈 화면에서 뭐 어디로 옮기거나 뭐 하고서 화면 맨 위로
+// 올라가는 거 없애라").
+const listAt = { daily: 0, creative: 0 };
+
 export function showHome(app) {
   const root = app.root;
   let alive = true;
@@ -323,6 +329,7 @@ export function showHome(app) {
     };
     const endLift = ({ keep = false } = {}) => {
       lastLift = { id: room.id, at: Date.now() };
+      lift?.run?.stop();
       row.classList.remove("lifted", "carried");
       lift?.unwatch?.();
       lift?.ghost?.remove();
@@ -431,7 +438,26 @@ export function showHome(app) {
       lift.ghost.style.translate = `${x}px ${y}px`;
       lift.at = [x, y];
       overAt(x, y);
-      if (aimsBoard()) boardAim(x, y);
+      if (aimsBoard()) {
+        boardAim(x, y);
+        // Held at the end of the list (just above the planet, which covers the bottom), the list goes on under it,
+        // so a room can be put far below (the owner, 5 December: "방을 꾹 눌러서 아래로… 그 아래다가 놓을 수 있게끔").
+        lift.run ||= (() => {
+          const list = row.closest(".half-scroll");
+          const foot = root.querySelector(".home-foot");
+          return list && runList(list, {
+            spanOf: () => {
+              if (!lift?.at || lift.over) return null;
+              const r = list.getBoundingClientRect();
+              const [px] = lift.at;
+              if (px < r.left || px > r.right) return null;
+              return { top: r.top, bottom: Math.min(r.bottom, lift.dock ? lift.dock.rim(px) : foot?.getBoundingClientRect().top || r.bottom) };
+            },
+            moved: () => { if (lift?.at) { overAt(...lift.at); boardAim(...lift.at); } },
+          });
+        })();
+        lift.run?.to(y);
+      }
       // Near either end of the planet, it turns to bring the houses further along.
       lift.dock?.follow(x, y);
     };
@@ -465,14 +491,20 @@ export function showHome(app) {
         return;
       }
       if (!lift.grab) {
-        // Taken from a list (not yet on the board), it stands with its first cell under the finger.
+        // Where in it the finger has it. (Taken from a list, not yet on the board, by the middle of its first cell.)
         const r = spot ? lift.grabAt || cell.getBoundingClientRect() : null;
-        lift.grab = r ? { x: Math.max(0, Math.floor((start.x - r.left) / (c.colW + c.gap))), y: Math.max(0, Math.floor((start.y - r.top) / (c.rowH + c.rowGap))) } : { x: 0, y: 0 };
+        lift.grab = r ? { x: start.x - r.left, y: start.y - r.top } : { x: c.colW / 2, y: c.rowH / 2 };
       }
-      const to = { x: Math.max(0, Math.min(board.cols - me.w, c.x - lift.grab.x)), y: Math.max(0, c.y - lift.grab.y) };
+      // The cells nearest to where the carried room itself is (not to the finger: held by its lower edge, it went a row
+      // too far).
+      const cx = Math.round((x - lift.grab.x - c.r.left) / (c.colW + c.gap));
+      const cy = Math.round((y - lift.grab.y - c.r.top) / (c.rowH + c.rowGap));
+      // No further down than a few rows under the last room (its list grows with it as it is carried on).
+      const end = 3 + Math.max(0, ...[...board.layout].filter(([id]) => id !== room.id).map(([, s]) => s.y + s.h));
+      const to = { x: Math.max(0, Math.min(board.cols - me.w, cx)), y: Math.max(0, Math.min(end, cy)) };
       if (lift.boardTo && lift.boardTo.x === to.x && lift.boardTo.y === to.y) return;
       lift.boardTo = to;
-      lift.spotMark ||= h("div", { class: "board-spot", "aria-hidden": "true" });
+      lift.spotMark ||= h("div", { class: "board-spot", "aria-hidden": "true", data: { look: tileLook(me) } });
       // From cell to cell it glides, as the room would.
       const was = lift.spotMark.isConnected ? lift.spotMark.getBoundingClientRect() : null;
       lift.spotGlide?.cancel();
@@ -644,7 +676,10 @@ export function showHome(app) {
     // Above everything (the planet waiting for a house catches every other press), round the room.
     const frame = h("div", { class: "tile-frame", data: { room: cell.dataset.room } },
       PULLS.map((pull) => h("span", { class: "tile-grip", role: "separator", data: { pull }, "aria-label": "크기 바꾸기 (끌어서)" })));
+    const scroller = cell.closest(".half-scroll");
+    let listTop = 0; // where the list stood when the frame was last placed
     const at = () => {
+      listTop = scroller?.scrollTop || 0;
       const r = cell.getBoundingClientRect();
       const margin = 0.8 * remPx();
       const w = r.width + 2 * margin;
@@ -658,9 +693,35 @@ export function showHome(app) {
     at();
     document.body.append(frame);
     cell.classList.add("sizing-ready");
-    const scroller = cell.closest(".half-scroll");
     let drag = null;
     let gone = false;
+    // A handle drawn to the end of the list takes it along, as far as the room's other side stays in view.
+    const run = scroller && runList(scroller, {
+      spanOf: () => {
+        if (!drag || !(drag.edges.t || drag.edges.b)) return null;
+        const r = scroller.getBoundingClientRect();
+        const c = cell.getBoundingClientRect();
+        const bottom = Math.min(r.bottom, root.querySelector(".home-foot")?.getBoundingClientRect().top || r.bottom);
+        if (drag.at[1] > (r.top + bottom) / 2 ? c.top <= r.top + 8 : c.bottom >= bottom - 8) return null;
+        return { top: r.top, bottom };
+      },
+      moved: () => {
+        if (!drag) return;
+        goAlong();
+        pullTo(...drag.at);
+      },
+    });
+    /** The frame goes along with the list at once (from cell to cell it glides). */
+    const goAlong = () => {
+      const by = scroller.scrollTop - listTop;
+      if (!by) return;
+      listTop = scroller.scrollTop;
+      frame.style.transition = "none";
+      frame.style.top = parseFloat(frame.style.top) - by + "px";
+      void frame.offsetWidth;
+      frame.style.transition = "";
+    };
+    const slid = () => { if (drag) goAlong(); else done(); };
     const away = (e) => {
       if (drag || frame.contains(e.target)) return;
       done();
@@ -671,7 +732,8 @@ export function showHome(app) {
       if (sizingDone === done) sizingDone = null;
       drawWaiting();
       document.removeEventListener("pointerdown", away, true);
-      scroller?.removeEventListener("scroll", done);
+      scroller?.removeEventListener("scroll", slid);
+      run?.stop();
       cell.classList.remove("sizing-ready", "sizing");
       // It sinks back into the room (at once with 동작 줄이기).
       if (!frame.isConnected || matchMedia("(prefers-reduced-motion: reduce)").matches) return void frame.remove();
@@ -682,7 +744,7 @@ export function showHome(app) {
     sizingDone?.();
     sizingDone = done;
     setTimeout(() => document.addEventListener("pointerdown", away, true), 0);
-    scroller?.addEventListener("scroll", done);
+    scroller?.addEventListener("scroll", slid);
     frame.addEventListener("pointerdown", (e) => {
       const grip = e.target.closest?.(".tile-grip");
       if (!grip || drag) return;
@@ -690,7 +752,7 @@ export function showHome(app) {
       e.preventDefault();
       try { grip.setPointerCapture(e.pointerId); } catch { /* fine */ }
       const pull = grip.dataset.pull;
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, edges: { l: pull.includes("l"), r: pull.includes("r"), t: pull.includes("t"), b: pull.includes("b") }, to: { x: spot.x, y: spot.y, w: spot.w, h: spot.h } };
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, at: [e.clientX, e.clientY], top: scroller?.scrollTop || 0, edges: { l: pull.includes("l"), r: pull.includes("r"), t: pull.includes("t"), b: pull.includes("b") }, to: { x: spot.x, y: spot.y, w: spot.w, h: spot.h } };
       frame.dataset.pulling = pull;
       cell.classList.add("sizing");
       // Above the others while it is drawn, so its whole size shows.
@@ -699,8 +761,15 @@ export function showHome(app) {
     });
     frame.addEventListener("pointermove", (e) => {
       if (!drag || e.pointerId !== drag.id) return;
+      pullTo(e.clientX, e.clientY);
+      run?.to(e.clientY);
+    });
+    /** The drawn sides at the finger (x, y), the list's own way under it since then counted in. */
+    function pullTo(x, y) {
+      drag.at = [x, y];
       const m = boardMetrics(board);
-      const to = pullEdges(spot, drag.edges, (e.clientX - drag.x) / (m.colW + m.gap), (e.clientY - drag.y) / (m.rowH + m.rowGap), board.cols);
+      const down = y - drag.y + (scroller?.scrollTop || 0) - drag.top;
+      const to = pullEdges(spot, drag.edges, (x - drag.x) / (m.colW + m.gap), down / (m.rowH + m.rowGap), board.cols);
       if (to.x === drag.to.x && to.y === drag.to.y && to.w === drag.to.w && to.h === drag.to.h) return;
       drag.to = to;
       // Cell by cell it grows or shrinks there smoothly, the handles going ahead with the finger.
@@ -710,12 +779,13 @@ export function showHome(app) {
       at();
       drag.glide = glide(cell, was, { ms: 170 });
       buzz(app, 4);
-    });
+    }
     const lift = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       const to = drag.to;
       drag.glide?.finish();
       drag = null;
+      run?.stop();
       // A handle let go without a pull is a tap, and the tap would land on the room under it once the
       // frame has gone (opening it): eaten.
       if (e.type === "pointerup") eatTap();
@@ -1093,6 +1163,59 @@ export function showHome(app) {
           h("button", { class: "pill rec-pill", id: "home-record", type: "button", "aria-label": "녹음 (모아 두고 방으로 보내기)", onclick: () => openRef({ tab: "sounds" }) },
             h("span", { class: "dot-rec", "aria-hidden": "true" }), "녹음", refSounds(app.store).length > 0 && h("span", { class: "rec-count", text: String(refSounds(app.store).length) })),
           h("button", { class: "pill", id: "by-code", type: "button", text: "코드로 들어가기", onclick: openCode }))));
+    for (const list of root.querySelectorAll(".half-scroll")) {
+      const side = list.closest(".half").dataset.side;
+      list.scrollTop = listAt[side];
+      // (As far as it goes now: rooms from other devices may still be coming. Only a finger's own scroll is kept.)
+      let put = list.scrollTop;
+      list.addEventListener("scroll", () => {
+        if (list.scrollTop === put) return;
+        put = -1;
+        listAt[side] = list.scrollTop;
+      }, { passive: true });
+    }
+  }
+
+  /**
+   * A list runs on while a finger is held at its end (core/edge-scroll.js). spanOf() is what is seen of it now,
+   * { top, bottom }, or null when it should stand still; moved() is told after each step (under a still finger
+   * lies another place by then). Returns { to(y), stop() }.
+   */
+  function runList(list, { spanOf, moved }) {
+    let y = null;
+    let since = 0;
+    let last = 0;
+    let rest = 0;
+    let raf = 0;
+    const step = (now) => {
+      raf = 0;
+      const span = y == null ? null : spanOf();
+      const v = span ? edgeSpeed(y, span, { since: since ? now - since : 0 }) : 0;
+      if (!v) {
+        since = last = rest = 0;
+        return;
+      }
+      since ||= now;
+      rest += (v * (last ? Math.min(50, now - last) : 16)) / 1000;
+      last = now;
+      const px = Math.trunc(rest);
+      rest -= px;
+      const was = list.scrollTop;
+      if (px) list.scrollTop += px;
+      if (list.scrollTop !== was) moved();
+      raf = requestAnimationFrame(step);
+    };
+    return {
+      to(at) {
+        y = at;
+        raf ||= requestAnimationFrame(step);
+      },
+      stop() {
+        y = null;
+        cancelAnimationFrame(raf);
+        raf = 0;
+      },
+    };
   }
 
   /** How wide 일상 is against 창작 (a share of the width, 0.5 = halves). */

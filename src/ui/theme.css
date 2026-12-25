@@ -177,11 +177,12 @@
    with no way back (the owner, 3 December: "그 방은 망했어… 걍 이미지 확대축소같이"). Panning stays (each
    scroller keeps its own); pinch-zoom and double-tap zoom go. The whole page says it while a room is open
    (html.in-room, room-shell.js), for what floats over the room outside it (a brush window, a sheet, a
-   menu) zoomed the page too (the owner, 5 December: "또이럼"). (Home is left as it was: on the root there
-   Chrome sent home's touches uncancelable after a while, and a room held on home slid the list.) If the
-   page is zoomed anyway (zoomed on home, then a room), theme.js guardZoom says so (browser-zoomed): then
-   two fingers anywhere zoom it back out, and one finger stays the room's (it draws and presses). */
-.room, html.in-room { touch-action: pan-x pan-y; }
+   menu) zoomed the page too (the owner, 5 December: "또이럼"). Home says it on what it shows itself, not on the root
+   (there Chrome sent home's touches uncancelable after a while, and a room held on home slid the list): "줌하면
+   이렇게 되는데 이것도 막아주공". If the page is zoomed anyway, theme.js guardZoom says so (browser-zoomed): then
+   two fingers anywhere zoom it back out, and one finger stays the app's (it draws and presses). */
+.room, html.in-room, .home-wrap, .home-panel, .house-arc, .scrim, .float { touch-action: pan-x pan-y; }
+html.browser-zoomed :is(.home-wrap, .home-panel, .scrim, .float), html.browser-zoomed :is(.home-wrap, .home-panel, .scrim, .float) * { touch-action: pinch-zoom !important; }
 html.in-room.browser-zoomed, html.in-room.browser-zoomed .room, html.in-room.browser-zoomed .room * { touch-action: pinch-zoom !important; }
 
 html {
@@ -1981,14 +1982,18 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-line .room-thumb .room-preview, .home-board .tile-line .room-meta { display: none; }
 .home-board .tile-line .room-logo { left: 50%; top: 50%; translate: -50% -50%; }
 .home-board .tile-line .room-name { flex: 1; min-width: 0; font-size: 0.84rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* An icon: the room's look in a small rounded square (its kind's logo on it), its name under it. */
-.home-board .tile-icon .room-row { align-items: center; justify-content: flex-start; gap: 0.25rem; padding: 0.15rem 0 0; border: 0; background: none; box-shadow: none; }
-.home-board .tile-icon .room-thumb { order: -1; flex: none; width: min(100%, 3.1rem); height: auto; aspect-ratio: 1; border-radius: 0.95rem; box-shadow: var(--glass-shine), 0 4px 12px color-mix(in srgb, var(--tint) 22%, transparent); }
-/* No picture in an icon: squeezed into its small square it stood as an odd strip at the right (the owner, 3
-   December, with a photo: "크기 줄이면 무슨 이상한 색깔 같은 게"). Only its kind's logo on the glass. */
-.home-board .tile-icon .room-thumb .room-preview, .home-board .tile-icon .room-thumb > :not(.room-logo) { display: none; }
-.home-board .tile-icon .room-logo { left: 50%; top: 50%; translate: -50% -50%; width: 1.9rem; height: 1.9rem; }
-.home-board .tile-icon .room-name { width: 100%; padding: 0; text-align: center; font-size: 0.7rem; font-weight: 600; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* One cell: a room as a phone's home screen has an app. One square of glass with its kind's mark on it (no disc in
+   the square, no picture squeezed in, no coloured light round it: on black that read as a stray glow), the house it
+   is in sitting on the square's top right corner, its name under it in two lines at most (the owner, 5 to 24
+   December: "그 아래에는 이름이 뜨고 위에는 집", "보드모드에는 별표시가 필요가 없잖아", "그 작은 거는 빛을 없애도 뭐 이상한 거 나옴"). */
+.home-board .tile-icon .room-row { align-items: center; justify-content: flex-start; gap: 0.14rem; padding: 0.2rem 0 0; border: 0; border-radius: 0.9rem; background: none; box-shadow: none; overflow: visible; }
+.home-board .tile-icon .room-thumb { order: -1; flex: none; width: 2.7rem; height: 2.7rem; border-radius: 0.86rem; background: var(--card-bg); box-shadow: inset 0 0 0 1px var(--glass-edge), var(--glass-shine), 0 2px 5px rgb(0 0 0 / 0.1); }
+.home-board .tile-icon .room-thumb > :not(.room-logo) { display: none; }
+.home-board .tile-icon .room-logo { inset: 0; width: 100%; height: 100%; border-radius: inherit; color: var(--ink); background: none; box-shadow: none; }
+.home-board .tile-icon .room-logo svg { width: 1.3rem; height: 1.3rem; }
+.home-board .tile-icon .room-house { position: absolute; z-index: 1; top: 0; left: calc(50% + 0.62rem); width: 1.15rem; height: 1.15rem; margin: 0; }
+.home-board .tile-icon .room-house .house-shape { filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.28)); }
+.home-board .tile-icon .room-name { max-width: 100%; padding: 0; text-align: center; font-size: 0.68rem; font-weight: 650; line-height: 1.18; word-break: keep-all; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .home-board .tile-icon .room-meta, .home-board .tile-icon .room-star { display: none; }
 .home-board .tile-icon.room-cell .room-name { padding-right: 0; }
 /* One column grown down (the owner, 3 December: "작은 거를 아래로 크게 하였을 때… 그런 모양으로 안 바뀜"): a tall
@@ -2002,14 +2007,19 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-tall .room-name { padding: 0 0.1rem; text-align: center; font-size: 0.74rem; font-weight: 700; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .home-board .tile-tall .room-meta, .home-board .tile-tall .room-star { display: none; }
 .home-board .tile-tall.room-cell .room-name { padding-right: 0.1rem; }
-/* A room lying on another is solid, so nothing underneath shows through its glass. */
+/* A room lying on another is a sheet of paper laid on a sheet: solid, a clear edge, and a plain soft shadow under it
+   that says which is on top (a shadow in my colour is a glow on black). */
+.home-board { --laid: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent), 0 6px 16px rgb(20 30 50 / 0.2); }
 .home-board .room-cell.piled > .room-row { background-color: var(--paper); }
-/* An icon lying on a bigger room stands on a little plate of its own, so its name never sits on the other's
-   words (no ghost of them through it either). */
-.home-board .room-cell.piled.tile-icon > .room-row { border-radius: 1rem; background-color: var(--paper); box-shadow: 0 0 0 1px var(--glass-edge), 0 6px 16px color-mix(in srgb, var(--tint) 20%, transparent); }
-.home-board .room-cell.piled.tile-icon .room-thumb { background-color: var(--paper); }
-/* Where a held room would stand if let go. */
+.home-board .room-cell.piled:not(.tile-icon) > .room-row { box-shadow: var(--glass-shine), var(--laid); }
+/* An icon lying on a bigger room lies there like a magnet: only its square is solid, its name on a small slip of its
+   own, so it never sits on the other's words; no plate behind the two (the owner, 24 December: "다른 쪽으로 가면… 드럽고"). */
+.home-board .room-cell.piled.tile-icon > .room-row { background: none; }
+.home-board .room-cell.piled.tile-icon .room-thumb { background: var(--card-bg), var(--paper); box-shadow: var(--glass-shine), var(--laid); }
+.home-board .room-cell.piled.tile-icon .room-name { padding: 0.02rem 0.34rem 0.06rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--paper) 90%, transparent); }
+/* Where a held room would stand if let go: a groove in the board of its own shape. */
 .board-spot { border-radius: 1.1rem; background: color-mix(in srgb, var(--tint) 13%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 42%, transparent), inset 0 3px 10px color-mix(in srgb, var(--tint) 26%, transparent); pointer-events: none; animation: spot-in 0.2s var(--ease); }
+.board-spot[data-look="icon"] { justify-self: center; width: 2.7rem; height: 2.7rem; margin-top: 0.2rem; border-radius: 0.86rem; }
 @keyframes spot-in { from { opacity: 0; scale: 0.94; } }
 /* Held still and let go: handles round it (four corners, four sides), drawn as 햇살's window draws its own
    (the owner, 5 December: "더 좋은 ui 디자인… 심플하면서도… 질감도"; a photo of thick green brackets): at each
@@ -2020,8 +2030,8 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    its middle is the room's own. It grows out of the room and sinks back into it. */
 .home-board .sizing-ready .room-row { box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent), 0 8px 26px color-mix(in srgb, var(--tint) 30%, transparent); }
 .home-board .sizing-ready.tile-icon .room-row { box-shadow: none; }
-.home-board .sizing-ready.tile-icon .room-thumb { box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent), 0 8px 22px color-mix(in srgb, var(--tint) 30%, transparent); }
-.tile-frame { --m: 0.8rem; --a: 1.9rem; --b: 1.9rem; --g: 0.3rem; --w: 0.22rem; --rr: 1.1rem; --arm: 0.85rem; --reach: calc(var(--rr) + var(--g) + var(--w) + var(--arm)); --line: color-mix(in srgb, var(--ink) 40%, transparent);
+.home-board .sizing-ready.tile-icon .room-thumb { box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent); }
+.tile-frame { --m: 0.8rem; --a: 1.9rem; --b: 1.9rem; --g: 0.3rem; --w: 0.22rem; --rr: 1.1rem; --arm: 0.85rem; --reach: calc(var(--rr) + var(--g) + var(--w) + var(--arm)); --line: color-mix(in srgb, var(--accent-ink) 46%, transparent);
   position: fixed; z-index: 81; display: grid; grid-template-columns: var(--a) 1fr var(--a); grid-template-rows: var(--b) 1fr var(--b); pointer-events: none;
   transition: left 0.17s var(--ease), top 0.17s var(--ease), width 0.17s var(--ease), height 0.17s var(--ease); animation: frame-in 0.24s cubic-bezier(0.3, 1.3, 0.5, 1); }
 /* An icon's frame follows its rounder, smaller square. */
@@ -2059,7 +2069,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
   -webkit-mask-image: radial-gradient(circle var(--reach) at 0 100%, #000 55%, transparent 100%); mask-image: radial-gradient(circle var(--reach) at 0 100%, #000 55%, transparent 100%); }
 .tile-grip[data-pull="br"]::before { right: calc(var(--m) - var(--g) - var(--w)); bottom: calc(var(--m) - var(--g) - var(--w)); border-right-width: var(--w); border-bottom-width: var(--w); border-bottom-right-radius: calc(var(--rr) + var(--g) + var(--w));
   -webkit-mask-image: radial-gradient(circle var(--reach) at 100% 100%, #000 55%, transparent 100%); mask-image: radial-gradient(circle var(--reach) at 100% 100%, #000 55%, transparent 100%); }
-@media (hover: hover) { .tile-grip:hover { --line: color-mix(in srgb, var(--ink) 60%, transparent); } }
+@media (hover: hover) { .tile-grip:hover { --line: color-mix(in srgb, var(--accent-ink) 74%, transparent); } }
 /* The one held turns my colour; the others fade. */
 .tile-frame[data-pulling] .tile-grip::before { opacity: 0.45; }
 .tile-frame[data-pulling="tl"] [data-pull="tl"], .tile-frame[data-pulling="t"] [data-pull="t"], .tile-frame[data-pulling="tr"] [data-pull="tr"], .tile-frame[data-pulling="l"] [data-pull="l"],
@@ -2214,9 +2224,9 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    it is sized). */
 .room-row.lifted { scale: 1.035; box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent), 0 18px 38px color-mix(in srgb, var(--tint) 32%, transparent); transition: scale 0.18s var(--ease), box-shadow 0.18s var(--ease), opacity 0.18s var(--ease); }
 .home-board .tile-icon .room-row.lifted { box-shadow: none; }
-.home-board .tile-icon .room-row.lifted .room-thumb { box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent), 0 12px 26px color-mix(in srgb, var(--tint) 32%, transparent); }
+.home-board .tile-icon .room-row.lifted .room-thumb { box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent); }
 /* Carried (the owner, 5 December: "그 옮길 때 더 좋은 ui 디자인으로… 너무 이상해"): the room goes with the finger
-   as a small glass icon, as an icon on the board looks (its kind's round logo on a rounded square of
+   as a small glass icon, as an icon on the board looks (its kind's mark on a rounded square of
    glass, a little sand in it), its name under it, above the finger so the finger never hides it; a light
    passes over it now and then and it breathes a little in the hand (3 December: "나와 같이 가고 있는 작은 그
    방 아이콘은 반짝이고"). The room it came from stays where it was, faint. Let go where it was, the room
@@ -2226,10 +2236,10 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .room-ghost { position: fixed; left: 0; top: 0; z-index: 85; width: 0; height: 0; pointer-events: none; transform-origin: 0 0; animation: ghost-shimmer 2.4s ease-in-out infinite; }
 @keyframes ghost-shimmer { 50% { scale: 1.035; } }
 .ghost-icon { position: absolute; left: -1.6rem; bottom: 2.95rem; display: grid; place-items: center; width: 3.2rem; height: 3.2rem; overflow: hidden; border-radius: 1rem; color: var(--ink); border: 1px solid var(--glass-edge);
-  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--tint) 30%, var(--paper)) 0 0.98rem, transparent 1.02rem), var(--sand) left top / 80px 100% repeat-x, var(--glass-bg), color-mix(in srgb, var(--paper) 74%, transparent);
-  box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent), 0 14px 28px color-mix(in srgb, var(--tint) 32%, transparent);
+  background: var(--sand) left top / 80px 100% repeat-x, var(--glass-bg), color-mix(in srgb, var(--paper) 80%, transparent);
+  box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent), 0 12px 24px rgb(10 16 30 / 0.24);
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); animation: ghost-in 0.22s cubic-bezier(0.3, 1.3, 0.5, 1); }
-.ghost-icon svg { position: relative; width: 1.05rem; height: 1.05rem; }
+.ghost-icon svg { position: relative; width: 1.45rem; height: 1.45rem; }
 .ghost-icon::after { content: ""; position: absolute; inset: -30%; background: linear-gradient(115deg, transparent 38%, rgb(255 255 255 / 0.62) 50%, transparent 62%); translate: -110% 0; animation: ghost-glint 2.4s ease-in-out 0.3s infinite; pointer-events: none; }
 @keyframes ghost-glint { 0%, 40% { translate: -110% 0; } 75%, 100% { translate: 110% 0; } }
 .ghost-name { position: absolute; left: 0; bottom: 1.25rem; translate: -50% 0; max-width: 9rem; padding: 0.14rem 0.55rem; overflow: hidden; border-radius: 999px; font-size: 0.72rem; font-weight: 700; line-height: 1.3; color: var(--ink); white-space: nowrap; text-overflow: ellipsis;
@@ -2239,6 +2249,12 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .room-row.back-home { animation: back-home 0.62s cubic-bezier(0.3, 0.7, 0.3, 1); }
 @keyframes back-home { 0% { rotate: 0deg; box-shadow: var(--glass-shine), 0 0 0 1.5px var(--accent-ink), 0 0 1.2rem color-mix(in srgb, var(--accent-ink) 60%, transparent); } 20% { rotate: -2.2deg; } 40% { rotate: 1.8deg; } 60% { rotate: -1deg; } 80% { rotate: 0.4deg; } 100% { rotate: 0deg; } }
 .room-row.put-glow { animation: put-glow 1s ease-out; }
+/* An icon shines on its square, not round the square and its name together. */
+.home-board .tile-icon .room-row.put-glow { animation: none; }
+.home-board .tile-icon .room-row.put-glow .room-thumb, .home-board .tile-icon .room-row.back-home .room-thumb { animation: icon-glow 0.9s ease-out; }
+.home-board .tile-icon .room-row.back-home { animation-name: icon-shake; }
+@keyframes icon-glow { 0% { box-shadow: var(--glass-shine), 0 0 0 2px var(--accent-ink), 0 0 0.7rem color-mix(in srgb, var(--accent-ink) 55%, transparent); } 100% { box-shadow: var(--glass-shine), 0 0 0 0 transparent, 0 0 0 0 transparent; } }
+@keyframes icon-shake { 0% { rotate: 0deg; } 20% { rotate: -3deg; } 40% { rotate: 2.4deg; } 60% { rotate: -1.4deg; } 80% { rotate: 0.6deg; } 100% { rotate: 0deg; } }
 @keyframes put-glow { 0% { box-shadow: var(--glass-shine), 0 0 0 2px var(--accent-ink), 0 0 1.5rem color-mix(in srgb, var(--accent-ink) 70%, transparent); } 100% { box-shadow: var(--glass-shine), 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .room-ghost, .ghost-icon, .ghost-name, .ghost-icon::after { animation: none; } .ghost-icon::after { display: none; } .room-row.back-home { animation: put-glow 0.62s ease-out; } }
 .in-houses { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.35rem; margin-top: 0.8rem; padding: 0.45rem 0.8rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; color: var(--soft); background: color-mix(in srgb, var(--ink) 6%, transparent); }
@@ -2277,13 +2293,17 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    finger (a .dock-house's own easing made them trail behind and drift on after a finger stopped it). */
 .house-arc .dock-house.over { filter: none; }
 .house-arc .dock-house.far { pointer-events: none; }
-.house-arc .dock-body { position: absolute; left: 0; bottom: -0.15rem; display: block; width: var(--hw); translate: -50% 0; scale: calc(var(--s) * (1 + 0.06 * var(--near, 0))); transform-origin: 50% 100%; transition: scale 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), translate 0.24s var(--ease), filter 0.24s var(--ease); }
+.house-arc .dock-body { position: absolute; left: 0; bottom: -0.15rem; display: block; width: var(--hw); translate: -50% 0; scale: calc(var(--s) * (1 + 0.06 * var(--near, 0))); transform-origin: 50% 100%; transition: scale 0.11s ease-out, translate 0.11s ease-out; }
 .house-arc .dock-body .house-shape { filter: drop-shadow(0 3px 5px color-mix(in srgb, var(--house, #888) 30%, transparent)); }
 .house-arc .dock-body .house-plan { aspect-ratio: 1; border-radius: 0.9rem 0.9rem 0.35rem 0.35rem; background: color-mix(in srgb, var(--paper) 40%, transparent); }
 .house-arc .dock-name { position: absolute; left: 0; top: 0.3rem; max-width: none; width: calc(var(--hw) * var(--s) + 0.8rem); translate: -50% 0; text-align: center; font-size: 0.64rem; font-weight: 750; color: var(--ink); opacity: 0.78; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; transition: opacity 0.2s var(--ease); }
-/* The house a room would go into lights up in my own colour (설정의 포인트 색; the owner, 28 November:
-   "지금 터치하고… 그 자기가 선택한 색깔로"), as everything that answers a finger does. */
-.house-arc .dock-house.over .dock-body { scale: calc(var(--s) * 1.14); translate: -50% -0.2rem; filter: drop-shadow(0 0 0.15rem var(--accent-ink)) drop-shadow(0 0 0.7rem color-mix(in srgb, var(--accent-ink) 70%, transparent)); }
+/* The house a room would go into answers at once, in my own colour (설정의 포인트 색; the owner, 28 November: "그 자기가
+   선택한 색깔로"): it stands up a little bigger, a clean line of my colour round it and its name on a slip of it. No light
+   behind it (10 December, of brown: "집 뒤가 빛나는데 더러움"). */
+.house-arc .dock-house.over .dock-body { scale: calc(var(--s) * 1.16); translate: -50% -0.2rem; }
+.house-arc .dock-house.over .house-body { stroke: var(--accent-ink); stroke-width: 5; }
+.house-arc .dock-house.over .house-plan { border: 2px solid var(--accent-ink); color: var(--accent-ink); }
+.house-arc .dock-house.over .dock-name { width: max-content; max-width: 7rem; padding: 0.06rem 0.45rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); }
 .house-arc .dock-house.over .dock-name { opacity: 1; }
 .arc-air { fill: none; stroke: color-mix(in srgb, var(--tint) 50%, transparent); stroke-width: 10; opacity: 0.32; filter: blur(6px); }
 .arc-ground circle { fill: color-mix(in srgb, var(--tint) 50%, var(--ink)); opacity: 0.16; }
@@ -2299,7 +2319,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .house-arc .arc-glass { pointer-events: auto; touch-action: none; cursor: grab; }
 .house-arc .dock-house { touch-action: none; }
 .dock-house { flex: none; display: grid; justify-items: center; gap: 0.15rem; width: 4rem; pointer-events: auto; transition: transform 0.2s var(--ease); }
-.dock-house.over { transform: translateY(-6px) scale(1.16); filter: drop-shadow(0 0 0.5rem color-mix(in srgb, var(--accent-ink) 65%, transparent)); }
+.dock-house.over { transform: translateY(-6px) scale(1.16); }
 .dock-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.7rem; font-weight: 700; }
 
 /* ⋮ 찾기와 집: out of the edge it was thrown to. */
