@@ -29,16 +29,18 @@ export function boardPieces({ store, room, top, hand, redraw, moved, setUp }) {
   };
   const inTop = homeIn("plate", top);
   const inHand = homeIn("hand", hand.mid);
-  const build = (el) => (stack, parts, hidden) => {
+  /** `on`: what the tab sticks out of (the bar at the foot itself: its middle scrolls, and would cut it off). */
+  const build = (el, on = el) => (stack, parts, hidden) => {
     const shown = fillStack(el, stack, parts, hidden);
-    if (!el.querySelector(":scope > .ink-tab")) el.append(glassTab());
+    if (!on.querySelector(":scope > .ink-tab")) on.append(glassTab());
     el.classList.toggle("empty", !shown);
+    on.classList.toggle("tabbed", !!shown);
   };
   const pieces = new GlassPieces({
     set: BOARD_SET,
     homes: [
       { el: inTop, glass: top, side: "bottom", build: build(inTop) },
-      { el: inHand, glass: hand.el, side: "top", build: build(inHand) },
+      { el: hand.el, glass: hand.el, side: "top", build: build(inHand, hand.el) },
     ],
     // (Bars put at an edge before they were pieces stand there still.)
     read: () => readLayout(store, KEY, BOARD_SET) || wholeLayout(fromOldBars(getSettings(store)), BOARD_SET),
@@ -53,7 +55,13 @@ export function boardPieces({ store, room, top, hand, redraw, moved, setUp }) {
     holds: true,
     words: "조각을 끌어 어디든 · 양옆에서는 세워져요 · 제자리에 가까이 두면 돌아가요",
     buttons: (done) => [h("button", { class: "chip", type: "button", id: "bar-setup", text: "모드 꾸미기", onclick: () => { done(); setUp(); } })],
-    barTop: () => Math.round((top.parentElement || top).getBoundingClientRect().bottom) + 10,
+    // The line of words stands under the title, or over the bar at the foot where a piece stands up there.
+    barTop: (h) => {
+      const under = Math.round((top.parentElement || top).getBoundingClientRect().bottom) + 10;
+      const over = Math.round(hand.el.getBoundingClientRect().top) - h - 18;
+      const lies = (y) => pieces.floats.filter((g) => !g.classList.contains("empty")).reduce((n, g) => { const r = g.getBoundingClientRect(); return n + Math.max(0, Math.min(r.bottom, y + h) - Math.max(r.top, y)); }, 0);
+      return lies(over) < lies(under) ? over : under;
+    },
     // A home left empty is shown again while something is in the hand, so there is a place to come back to.
     carrying: (on) => room()?.classList.toggle("piece-carried", on),
     placed: () => {
@@ -63,8 +71,8 @@ export function boardPieces({ store, room, top, hand, redraw, moved, setUp }) {
   });
   /** Where a piece is: "home", or the side it stands at, or "" (lying somewhere on the board). */
   const at = (piece) => {
-    const glass = pieces.glasses().find((g) => g.querySelector(`.ink-piece[data-piece="${piece}"]`));
-    return !glass || !pieces.floats.includes(glass) ? "home" : glass.dataset.at || "";
+    const glass = pieces.floats.find((g) => g.querySelector(`.ink-piece[data-piece="${piece}"]`));
+    return glass ? glass.dataset.at || "" : "home";
   };
   /** How much of the board's left and right edges pieces standing there take (px). */
   const taken = () => {

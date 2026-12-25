@@ -14,8 +14,9 @@
 // a drag inside it moves it with its cards, its chip drags just the loop, ✕ takes it
 // off, and it closes itself the shortest way when the end does not reach the start.
 
-import { h, icon, iconButton, setIcon, setChildren, segmented, openSheet, toast, closeOnOutside, swallowPress, flashHint, mount } from "./dom.js";
+import { h, icon, iconButton, setIcon, setChildren, segmented, openSheet, toast, closeOnOutside, flashHint, mount } from "./dom.js";
 import { roomHand, toolsIn } from "./room-hand.js";
+import { boardPieces, slideModes } from "./board-pieces.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { Plane } from "./plane.js";
@@ -161,112 +162,44 @@ export function mountBoardRoom(body, app, session, frame) {
 
   // The big modes on top: the owner's 전체·이동·글쓰기·잇기·노래, and 올가미 beside 노래. Each mode's
   // small tools stand on the right. Zoom is two fingers or the wheel, and 이동's tools.
-  // The bar can stand on any edge (a long press lifts it; let go near an edge), and is set up as one
-  // likes: order, which modes show, size, words or icons; the tools on the right move with it (the
-  // owner: "꾹 누르고서… 위 아래 오른쪽 왼쪽 어디든", "커스텀 기능"). All of it per device.
+  // The modes and the small tools of each are two pieces of glass (ui/board-pieces.js): at home the modes are the room's own line
+  // under the title and the tools the bar at the foot; drawn off by their tab they stand where one likes. Which modes show, in
+  // what order, how large, words or signs: 모드 꾸미기. All of it per device.
   const MODE_LIST = [["all", "전체", "mode-all", "board"], ["move", "이동", "mode-move", "fit"], ["write", "글쓰기", "mode-write", "textSize"], ["link", "잇기", "mode-link", "lines"], ["song", "노래", "mode-song", "note"], ["lasso", "올가미", "mode-lasso", "lasso"]];
   const barLook = () => {
     const s = settings();
     const order = Array.isArray(s.boardModesOrder) ? s.boardModesOrder.filter((k) => MODE_LIST.some(([m]) => m === k)) : [];
     for (const [m] of MODE_LIST) if (!order.includes(m)) order.push(m);
     const hidden = new Set((Array.isArray(s.boardModesHidden) ? s.boardModesHidden : []).filter((k) => k !== "all"));
-    const frac = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : null);
-    return { order, hidden, at: ["top", "bottom", "left", "right"].includes(s.boardModesAt) ? s.boardModesAt : "top", size: [1, 2, 3].includes(s.boardBarSize) ? s.boardBarSize : 2, icons: !!s.boardModesIcons,
-      rail: ["auto", "left", "right", "top", "bottom"].includes(s.boardRailAt) ? s.boardRailAt : "auto",
-      // Where along its edge each stands (0 one end, 1 the other; null: the usual place). The owner:
-      // "끝부분에서 그 끝부분 위치도… 꾹 눌러서 옮기면 거기에".
-      along: frac(s.boardModesAlong), railAlong: frac(s.boardRailAlong) };
+    return { order, hidden, size: [1, 2, 3].includes(s.boardBarSize) ? s.boardBarSize : 2, icons: !!s.boardModesIcons };
   };
-  const boardTop = h("div", { class: "board-top" });
-  // A phone, held either way: nothing stands beside the board there.
-  const narrow = matchMedia("(max-width: 699px), (max-height: 499px)");
-  const turned = () => { if (alive) { buildModes(); measureInsets(); draw(); } };
-  narrow.addEventListener("change", turned);
   let modes = null;
+  let pieces = null;
   function buildModes() {
     const look = barLook();
     const list = look.order.filter((k) => !look.hidden.has(k)).map((k) => MODE_LIST.find(([m]) => m === k));
     modes = segmented(list.map(([m, name, id]) => [m, name, id]), mode, (m) => setMode(m), "boardMode");
     modes.classList.add("board-modes");
-    if (look.icons) for (const b of modes.querySelectorAll("button")) {
-      const [, name, , iconName] = MODE_LIST.find(([m]) => m === b.dataset.value);
-      b.replaceChildren(icon(iconName));
+    // Each its sign and its name: which of them is seen is the piece's (lying down the name, standing up the sign over it).
+    for (const b of modes.querySelectorAll("button")) {
+      const [, name, , sign] = MODE_LIST.find(([m]) => m === b.dataset.value);
+      b.replaceChildren(h("span", { class: "seg-sign", "aria-hidden": "true" }, icon(sign)), h("span", { class: "seg-name", text: name }));
       b.setAttribute("aria-label", name);
       b.title = name;
     }
-    wireBarMove(modes);
-    boardTop.replaceChildren(modes);
+    slideModes(modes, { pick: (b) => b.click(), tick: () => buzz(5) });
     const room = body.closest(".room") || roomShell();
     if (room) {
-      room.dataset.modesAt = look.at;
       room.dataset.barSize = String(look.size);
       room.dataset.modesIcons = String(look.icons);
-      // The mode's tools: in the bar at the foot where there is no room beside the board (and wherever one chose 아래), else at a side.
-      const joined = look.rail === "bottom" || (look.rail === "auto" && narrow.matches);
-      room.dataset.railAt = joined ? "hand" : look.rail === "auto" ? (look.at === "right" ? "left" : "right") : look.rail;
-      if (joined && rail.parentElement !== hand.mid) hand.mid.append(rail);
-      else if (!joined && rail.parentElement !== body) surface.after(rail);
     }
-    requestAnimationFrame(() => placeChrome());
+    placePieces();
   }
-
-  /** Where the finger is along an edge of the visible board, 0..1. */
-  function alongEdge(edge, x, y) {
-    const b = body.getBoundingClientRect();
-    return edge === "top" || edge === "bottom"
-      ? Math.max(0, Math.min(1, (x - b.left) / Math.max(1, b.width)))
-      : Math.max(0, Math.min(1, (y - b.top) / Math.max(1, b.height)));
-  }
-
-  /**
-   * The bar and the tools stand where they were let go along their edges: centred on that spot as far
-   * as they fit. With no spot chosen they keep their usual places (the bar centred on top, the tools
-   * from the top of their side).
-   */
-  function placeChrome() {
-    if (!alive) return;
-    const look = barLook();
-    const room = roomEl || body.closest(".room");
-    if (!room || !modes) return;
-    // The bar.
-    modes.style.marginLeft = "";
-    boardTop.style.removeProperty("--bar-shift");
-    if (look.along !== null) {
-      if (look.at === "top" || look.at === "bottom") {
-        const span = boardTop.clientWidth;
-        const w = modes.offsetWidth;
-        boardTop.style.justifyContent = "flex-start";
-        modes.style.marginLeft = Math.max(0, Math.min(span - w, look.along * span - w / 2)) + "px";
-      } else {
-        boardTop.style.justifyContent = "";
-        const b = body.getBoundingClientRect();
-        const h = modes.offsetHeight;
-        const span = b.height - 16;
-        boardTop.style.setProperty("--bar-shift", Math.max(0, Math.min(span - h, look.along * span - h / 2)) + "px");
-      }
-    } else boardTop.style.justifyContent = "";
-    // The tools.
-    for (const k of ["top", "bottom", "left", "right", "maxHeight", "maxWidth"]) rail.style[k] = "";
-    const side = room.dataset.railAt;
-    if (look.railAlong === null || side === "hand") return;
-    if (side === "left" || side === "right") {
-      const top = 8;
-      const span = body.clientHeight - top - 10;
-      rail.style.bottom = "auto";
-      rail.style.maxHeight = span + "px";
-      const h = rail.offsetHeight;
-      rail.style.top = top + Math.max(0, Math.min(span - h, look.railAlong * span - h / 2)) + "px";
-    } else {
-      const left = 10;
-      const span = body.clientWidth - left * 2;
-      rail.style.maxWidth = span + "px";
-      const w = rail.offsetWidth;
-      rail.style.left = left + Math.max(0, Math.min(span - w, look.railAlong * span - w / 2)) + "px";
-      rail.style.right = "auto";
-    }
+  /** The two pieces where they are kept; a mode without tools of its own has no glass standing for them. */
+  function placePieces() {
+    pieces?.place({ modes: [modes], tools: [rail] }, new Set(rail.childElementCount ? [] : ["tools"]));
   }
   const roomShell = () => frame.top.closest?.(".room");
-  frame.top.append(boardTop);
 
   const playButton = iconButton("board-play", "play", "전체 재생 (왼쪽부터, 잇기 순서대로)", () => togglePlay(), "재생");
   const penButton = iconButton("board-pen", "pen", "그리기", () => setPen(pen.tool ? null : "pen"), "그리기");
@@ -289,6 +222,10 @@ export function mountBoardRoom(body, app, session, frame) {
   });
   const toolbar = hand.el;
   body.after(toolbar);
+  pieces = boardPieces({
+    store: app.store, room: () => body.closest(".room"), top: frame.top, hand,
+    redraw: () => placePieces(), moved: () => measureInsets(), setUp: () => openBarSettings(),
+  });
 
   // The board runs under the bars to every edge of the screen (the owner: "엄청 크게… 무한적으로");
   // the bars float over it. The room body stays the part in view: new cards, 모두 보기, menus,
@@ -297,9 +234,6 @@ export function mountBoardRoom(body, app, session, frame) {
   let insets = { top: 0, bottom: 0 };
   function measureInsets() {
     if (!alive || !roomEl) return;
-    // A bar docked at the bottom stands over the board: what sits at the board's foot (the hint)
-    // goes above it.
-    roomEl.style.setProperty("--modes-h", (barLook().at === "bottom" ? boardTop.offsetHeight : 0) + "px");
     const room = roomEl.getBoundingClientRect();
     const b = body.getBoundingClientRect();
     const next = { top: Math.max(0, Math.round(b.top - room.top)), bottom: Math.max(0, Math.round(room.bottom - b.bottom)) };
@@ -311,12 +245,17 @@ export function mountBoardRoom(body, app, session, frame) {
     roomEl.style.setProperty("--bottom-inset", next.bottom + "px");
     place();
   }
-  const insetWatch = new ResizeObserver(() => { measureInsets(); placeChrome(); });
+  /** The part of the board one sees between its bars and beside a piece standing at a side (on screen). */
+  function inView() {
+    const r = body.getBoundingClientRect();
+    const side = pieces?.taken() || { left: 0, right: 0 };
+    return { left: r.left + side.left, right: r.right - side.right, top: r.top, bottom: r.bottom, width: r.width - side.left - side.right, height: r.height };
+  }
+  const insetWatch = new ResizeObserver(() => { measureInsets(); pieces.stand(); });
   insetWatch.observe(body);
   if (roomEl) insetWatch.observe(roomEl);
-  // A row of tools along the bottom: the hint and the 올가미's line stand above it.
-  // (Its width changes with the mode, too: it stays centred on the spot it was put at.)
-  const railWatch = new ResizeObserver(() => { roomEl?.style.setProperty("--rail-h", rail.offsetHeight + "px"); placeChrome(); });
+  // Its tools change with the mode: a piece standing by itself keeps its place as it grows or shrinks.
+  const railWatch = new ResizeObserver(() => pieces.stand());
   railWatch.observe(rail);
 
   // ---- 그리기 (the owner: "브러쉬도 있고 필기도 가능하고"; 전체 is "다 할 수 있는" mode) ------
@@ -822,25 +761,19 @@ export function mountBoardRoom(body, app, session, frame) {
     closeExtra = close;
   }
 
-  /** Puts a little window beside a tool, on the side the board is (the tools stand on any edge). */
+  /** Puts a little window beside a tool, where the board is: beside a glass standing at a side, else over it (or under, where that is nearer). */
   function besideRail(box, anchor) {
     const area = body.getBoundingClientRect();
     const r = (anchor || rail).getBoundingClientRect();
-    const all = rail.getBoundingClientRect();
-    const at = roomEl?.dataset.railAt || "right";
-    // (What the 올가미 holds stands in a line above a bottom row of tools: the window opens above that too.)
+    const all = (rail.closest(".board-glass") || toolbar).getBoundingClientRect();
+    // (What the 올가미 holds stands in a line over the bar at the foot: the window opens over that too.)
     const line = loopBar.hidden ? null : loopBar.getBoundingClientRect();
-    const foot = line ? Math.min(all.top, line.top) : all.top;
-    const over = [r.left - area.left + r.width / 2 - box.offsetWidth / 2, (line ? line.top - area.top : area.height) - box.offsetHeight - 6];
-    const put = {
-      hand: over,
-      top: [r.left - area.left + r.width / 2 - box.offsetWidth / 2, all.bottom - area.top + 8],
-      bottom: [r.left - area.left + r.width / 2 - box.offsetWidth / 2, foot - area.top - box.offsetHeight - 8],
-      left: [all.right - area.left + 8, r.top - area.top],
-      right: [r.left - area.left - box.offsetWidth - 8, r.top - area.top],
-    }[at] || [6, r.top - area.top];
-    box.style.left = Math.max(6, Math.min(area.width - box.offsetWidth - 6, put[0])) + "px";
-    box.style.top = Math.max(4, Math.min(area.height - box.offsetHeight - 4, put[1])) + "px";
+    const mid = r.left + r.width / 2 - box.offsetWidth / 2;
+    const standing = all.height > all.width;
+    const put = standing ? [all.left < innerWidth / 2 ? all.right + 8 : all.left - box.offsetWidth - 8, r.top]
+      : all.top > innerHeight / 2 ? [mid, Math.min(all.top, line ? line.top : all.top) - box.offsetHeight - 8] : [mid, all.bottom + 8];
+    box.style.left = Math.max(6, Math.min(area.width - box.offsetWidth - 6, put[0] - area.left)) + "px";
+    box.style.top = Math.max(4, Math.min(area.height - box.offsetHeight - 4, put[1] - area.top)) + "px";
   }
 
   /** Many board changes as one undo step. */
@@ -1144,8 +1077,10 @@ export function mountBoardRoom(body, app, session, frame) {
       ],
       lasso: loopTools(),
     }[mode];
+    const had = rail.childElementCount;
     setChildren(rail, tools.filter(Boolean));
     rail.hidden = !rail.childElementCount;
+    if (!had !== !rail.childElementCount) placePieces();
     hand.fit();
     // Choosing a colour or size keeps the words being written in focus (and the keyboard up).
     for (const b of rail.querySelectorAll("#write-color, #write-size")) b.addEventListener("pointerdown", (e) => e.preventDefault());
@@ -1311,7 +1246,7 @@ export function mountBoardRoom(body, app, session, frame) {
     const els = [...content.querySelectorAll(".card")];
     if (!els.length) return;
     const r = surface.getBoundingClientRect();
-    const v = body.getBoundingClientRect(); // the part in view
+    const v = inView();
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const el of els) {
       const x = parseFloat(el.style.left), y = parseFloat(el.style.top);
@@ -1328,9 +1263,9 @@ export function mountBoardRoom(body, app, session, frame) {
   function reveal(id) {
     const el = content.querySelector(`.card[data-id="${id}"]`);
     if (!el) return;
-    const r = body.getBoundingClientRect(); // the part in view
+    const r = inView();
     const c = el.getBoundingClientRect();
-    const right = r.right - (roomEl?.dataset.railAt === "right" ? rail.offsetWidth : 0) - 24;
+    const right = r.right - 24;
     if (c.right > right) panX -= Math.min(c.right - right, c.left - r.left - 16);
     else if (c.left < r.left + 16) panX += r.left + 16 - c.left;
     if (c.bottom > r.bottom - 48) panY -= Math.min(c.bottom - (r.bottom - 48), c.top - r.top - 16);
@@ -1954,9 +1889,9 @@ export function mountBoardRoom(body, app, session, frame) {
    * rightmost card.
    */
   function spotFor(kind, data) {
-    const r = body.getBoundingClientRect(); // the part in view
+    const r = inView();
     const from = toBoard(r.left + 16, r.top + 16);
-    const to = toBoard(r.right - (roomEl?.dataset.railAt === "right" ? rail.offsetWidth : 0) - 28, r.bottom - 56);
+    const to = toBoard(r.right - 28, r.bottom - 56);
     const w = kind === "song" ? songWidth(data.dur) : 200 / sx;
     const tall = kind === "song" ? 100 : kind === "photo" ? Math.round((200 * data.h) / data.w) + 16 : 84;
     const boxes = [...content.querySelectorAll(".card")].map((el) => {
@@ -2378,8 +2313,7 @@ export function mountBoardRoom(body, app, session, frame) {
     };
     paint();
     body.append(menu);
-    if (anchor && roomEl?.dataset.railAt === "hand") besideRail(menu, anchor);
-    else menu.style.top = Math.max(8, anchor ? anchor.getBoundingClientRect().top - body.getBoundingClientRect().top : 8) + "px";
+    besideRail(menu, anchor);
     let stopGuard = () => {};
     setTimeout(() => { if (open) stopGuard = closeOnOutside((t) => menu.contains(t) || t === anchor || !!anchor?.contains(t), () => close(), menu); }, 0);
     let open = true;
@@ -2393,98 +2327,12 @@ export function mountBoardRoom(body, app, session, frame) {
     closeExtra = close;
   }
 
-  // ---- the mode bar: moved by a long press, set up as one likes ------------------------------
+  // ---- the modes, set up as one likes ------------------------------------------------------
 
-  /** A long press lifts el (a buzz); dragged, it follows the finger and is put down where it is let
-   *  go (onDrop gets that point); held still and let go, onHold. A short tap stays a tap, and a
-   *  second finger before the lift is a pinch, not a lift. */
-  function wireLift(el, { onDrop, onHold }) {
-    let hold = null;
-    const reset = () => { el.classList.remove("lifting"); el.style.transform = ""; };
-    el.addEventListener("pointerdown", (e) => {
-      if (e.button > 0) return;
-      if (hold) {
-        if (!hold.lifted) { clearTimeout(hold.timer); hold = null; }
-        return;
-      }
-      const start = { x: e.clientX, y: e.clientY, id: e.pointerId };
-      hold = { start, lifted: false, moved: false, timer: setTimeout(() => {
-        if (!hold) return;
-        hold.lifted = true;
-        el.classList.add("lifting");
-        try { el.setPointerCapture?.(start.id); } catch {}
-        buzz();
-      }, 450) };
-    });
-    el.addEventListener("pointermove", (e) => {
-      if (!hold || e.pointerId !== hold.start.id) return;
-      const dx = e.clientX - hold.start.x;
-      const dy = e.clientY - hold.start.y;
-      if (!hold.lifted) {
-        if (Math.hypot(dx, dy) > 8) { clearTimeout(hold.timer); hold = null; }
-        return;
-      }
-      if (Math.hypot(dx, dy) > 8) hold.moved = true;
-      el.style.transform = `translate(${dx}px, ${dy}px)`;
-    });
-    el.addEventListener("pointerup", (e) => {
-      if (!hold || e.pointerId !== hold.start.id) return;
-      clearTimeout(hold.timer);
-      const was = hold;
-      hold = null;
-      if (!was.lifted) return;
-      reset();
-      // A long press is not a tap on what it lifted.
-      swallowPress(e);
-      if (!was.moved) return void onHold();
-      onDrop(e.clientX, e.clientY);
-      buzz();
-    });
-    el.addEventListener("pointercancel", (e) => {
-      if (!hold || e.pointerId !== hold.start.id) return;
-      clearTimeout(hold.timer);
-      hold = null;
-      reset();
-    });
-  }
-
-  /** The mode bar goes to the edge nearest where it is let go. */
-  function wireBarMove(bar) {
-    wireLift(bar, {
-      onHold: () => openBarSettings(),
-      onDrop: (x, y) => {
-        const room = body.closest(".room").getBoundingClientRect();
-        const d = { top: y - room.top, bottom: room.bottom - y, left: x - room.left, right: room.right - x };
-        const edge = Object.entries(d).sort((p, q) => p[1] - q[1])[0][0];
-        setSetting(app.store, "boardModesAt", edge);
-        setSetting(app.store, "boardModesAlong", alongEdge(edge, x, y));
-        buildModes();
-        measureInsets();
-      },
-    });
-  }
-
-  // The tools move too (the owner: "오른쪽 도구도 직접 옮기기", then "모드 안에 있는 작은 UI들도 자기
-  // 원하는 곳에"): held and let go, they stand at the nearest edge of the board, at that spot along it
-  // (top and bottom: in a row).
-  wireLift(rail, {
-    onHold: () => openBarSettings(),
-    onDrop: (x, y) => {
-      const b = body.getBoundingClientRect();
-      const d = { left: x - b.left, right: b.right - x, top: y - b.top, bottom: b.bottom - y };
-      const edge = Object.entries(d).sort((p, q) => p[1] - q[1])[0][0];
-      setSetting(app.store, "boardRailAt", edge);
-      setSetting(app.store, "boardRailAlong", alongEdge(edge, x, y));
-      buildModes();
-      measureInsets();
-      draw();
-    },
-  });
-
-  /** 막대 꾸미기: where the bar stands, its size, words or icons, the order and which modes show. */
+  /** 모드 꾸미기: how large the modes are, words or signs, their order and which show (where they stand: by hand, ui/board-pieces.js). */
   function openBarSettings() {
     closeExtra?.();
-    openSheet(root, "막대 꾸미기", (panel) => {
+    openSheet(root, "모드 꾸미기", (panel) => {
       const set = (key, value) => { setSetting(app.store, key, value); buildModes(); measureInsets(); paint(); draw(); };
       const list = h("div", { class: "bar-order", id: "bar-order" });
       const paint = () => {
@@ -2515,17 +2363,13 @@ export function mountBoardRoom(body, app, session, frame) {
       };
       const look = barLook();
       panel.append(h("div", { class: "form", id: "bar-settings" },
-        h("div", { class: "row" }, h("span", { class: "label", text: "자리 (막대를 꾹 눌러 끌어도 돼요)" }),
-          segmented([["top", "위", "bar-at-top"], ["bottom", "아래", "bar-at-bottom"], ["left", "왼쪽", "bar-at-left"], ["right", "오른쪽", "bar-at-right"]], look.at, (v) => { setSetting(app.store, "boardModesAlong", undefined); set("boardModesAt", v); }, "barAt")),
         h("div", { class: "row" }, h("span", { class: "label", text: "크기" }),
           segmented([["1", "작게", "bar-size-1"], ["2", "보통", "bar-size-2"], ["3", "크게", "bar-size-3"]], String(look.size), (v) => set("boardBarSize", Number(v)), "barSize")),
         h("div", { class: "row" }, h("span", { class: "label", text: "보기" }),
           segmented([["words", "글자", "bar-words"], ["icons", "아이콘만", "bar-icons"]], look.icons ? "icons" : "words", (v) => set("boardModesIcons", v === "icons"), "barLook")),
-        h("div", { class: "row" }, h("span", { class: "label", text: "모드 도구 자리 (꾹 눌러 끌어도 돼요)" }),
-          segmented([["auto", "자동", "rail-auto"], ["left", "왼쪽", "rail-left"], ["right", "오른쪽", "rail-right"], ["top", "위", "rail-top"], ["bottom", "아래", "rail-bottom"]], look.rail, (v) => { setSetting(app.store, "boardRailAlong", undefined); set("boardRailAt", v); }, "railAt")),
         h("div", { class: "row" }, h("span", { class: "label", text: "순서와 보이기" }), list),
         h("button", { type: "button", class: "btn quiet", id: "bar-reset", text: "처음대로", onclick: () => {
-          for (const key of ["boardModesAt", "boardBarSize", "boardModesIcons", "boardRailAt", "boardModesOrder", "boardModesHidden", "boardModesAlong", "boardRailAlong"]) setSetting(app.store, key, undefined);
+          for (const key of ["boardBarSize", "boardModesIcons", "boardModesOrder", "boardModesHidden"]) setSetting(app.store, key, undefined);
           buildModes();
           measureInsets();
           paint();
@@ -3252,7 +3096,7 @@ export function mountBoardRoom(body, app, session, frame) {
       closeExtra?.();
       menu?.stopGuard?.();
       hand.close();
-      narrow.removeEventListener("change", turned);
+      pieces.close();
       editor?.close();
       stopPickers();
       stopPhotoWatch();

@@ -1757,9 +1757,6 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
    own bars: beside the mode column when that stands at the left, and on the other side from the
    helper rail when that was put at the left (as the helper rail itself steps beside the modes). */
 .room[data-kind="creative-board"] > .ink-tools.rail { position: fixed; z-index: 30; }
-.room[data-kind="creative-board"][data-modes-at="left"] > .ink-tools.rail { left: 5.6rem; }
-.room[data-kind="creative-board"][data-rail-at="left"] > .ink-tools.rail { left: auto; right: max(0.45rem, env(safe-area-inset-right)); }
-.room[data-kind="creative-board"][data-rail-at="left"][data-modes-at="right"] > .ink-tools.rail { right: 5.6rem; }
 /* 그리기 on the whiteboard: a screen-sized canvas beneath the cards, drawn in the board's own frame;
    while the pen is on, the cards let every touch through to it. */
 .board > canvas.ink { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -1845,8 +1842,6 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card-cursor { position: absolute; top: -0.35rem; bottom: -0.35rem; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); pointer-events: none; }
 .card-cursor-time { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 0.1rem; padding: 0.05rem 0.3rem; border-radius: 0.35rem; background: var(--ink); color: var(--paper); font: 800 0.62rem var(--font); white-space: nowrap; }
 .board-content.far .badge { pointer-events: none; }
-.board-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.board-modes { width: 100%; max-width: 27rem; }
 .board-modes button { padding: 0 0.1rem; letter-spacing: -0.02em; }
 /* Words written in place on the board: over their own words, in their size and colour. */
 .board-typing { position: absolute; z-index: 3; margin: 0; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; transform-origin: 0 0; font-family: inherit; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; caret-color: var(--accent); }
@@ -1860,10 +1855,6 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .line-swatch { flex: none; position: relative; width: 1.7rem; height: 0.45rem; border-radius: 999px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08); }
 .line-swatch.own { width: 0.95rem; height: 0.95rem; margin: 0 0.375rem; box-shadow: none; background: conic-gradient(from 0deg, #ff4d4d, #ffb33b, #f4e04d, #45d36b, #3bc1ff, #4d6bff, #b44dff, #ff4d4d); }
 .line-swatch.own::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--well, var(--paper)); }
-/* The mode's own tools: small glass icons standing at the board's right edge. */
-/* A grid that fills downwards and, on a short screen (landscape), opens another column to the left. No scrolling. */
-.board-rail { position: absolute; top: 0.5rem; right: 1rem; bottom: 0.6rem; z-index: 3; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fill, 2.9rem); gap: 0.35rem; align-content: start; direction: rtl; pointer-events: none; }
-.board-rail > * { direction: ltr; pointer-events: auto; }
 .rail-btn { display: grid; place-items: center; align-content: center; gap: 0.05rem; width: 2.9rem; height: 2.9rem; border: 1px solid var(--glass-edge); border-radius: 0.95rem; background: var(--glass-bg); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); color: var(--ink); }
 .rail-btn svg { width: 1.15rem; height: 1.15rem; }
 .rail-text { font-size: 0.82rem; font-weight: 800; line-height: 1; }
@@ -2050,7 +2041,6 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .clip-menu .menu-act { padding: 0.3rem 0.55rem; font-size: 0.7rem; }
 .board-hint { left: 50%; right: auto; width: max-content; max-width: min(80%, 21rem); transform: translateX(-50%); padding: 0.25rem 0.75rem; border: 1px solid var(--glass-edge); background: color-mix(in srgb, var(--paper) 72%, transparent); color: var(--soft); font-size: 0.68rem; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); animation: hint-fade 8s ease-in forwards; }
 @keyframes hint-fade { 0%, 82% { opacity: 1; } 100% { opacity: 0; } }
-.board-rail { grid-template-rows: repeat(auto-fill, 2.5rem); gap: 0.28rem; right: 0.9rem; }
 .rail-btn { width: 2.5rem; height: 2.5rem; border-radius: 0.8rem; background: color-mix(in srgb, var(--paper) 62%, transparent); }
 .rail-btn svg { width: 1rem; height: 1rem; }
 .rail-text { font-size: 0.74rem; }
@@ -2140,8 +2130,6 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    that "sprays" past the glass under the title was distracting there), and the board reaches the
    very top edge, so no strip of the room's background shows above the bars in the dark. */
 .room[data-kind="creative-board"] .plate-title,
-.room[data-kind="creative-board"] > .board-top .board-modes,
-.room[data-kind="creative-board"] .rail-btn,
 .room[data-kind="creative-board"] > .toolbar,
 .room[data-kind="creative-board"] .ink-tools { box-shadow: var(--glass-shine), 0 1px 2px rgb(0 0 0 / 0.14); }
 /* Over the whiteboard the glass is frosted in itself, not by blurring what moves behind it: every bar and every small
@@ -2149,13 +2137,10 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    work of putting a frame together (measured 25 December; the owner: "놓친 이유는 없는지 또 분석좀"). A sheet or a
    window still blurs: nothing moves under one. */
 .room[data-kind="creative-board"] .plate-title,
-.room[data-kind="creative-board"] .rail-btn,
 .room[data-kind="creative-board"] > .toolbar,
 .room[data-kind="creative-board"] .ink-tools,
 .room[data-kind="creative-board"] .loop-bar,
 .room[data-kind="creative-board"] .board-hint { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--glass-grad), color-mix(in srgb, var(--paper) 88%, transparent); }
-.room[data-kind="creative-board"] .rail-btn[aria-pressed="true"] { background: var(--switch-on); }
-.room[data-kind="creative-board"] .rail-btn.main { background: var(--btn-bg); }
 .room.has-bg[data-kind="creative-board"] .board { -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* Clear glass (투명): no colour of its own; frosted, so words on it still read. */
@@ -2231,30 +2216,14 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 
 /* The whiteboard's mode bar on any edge, its size and look; the tools on the other side. */
 .room { position: relative; }
-.board-modes.lifting { position: relative; z-index: 20; transform-origin: center; box-shadow: 0 16px 36px color-mix(in srgb, var(--tint) 30%, transparent); scale: 1.04; transition: scale 0.18s var(--ease); }
-.board-rail.lifting { z-index: 20; scale: 1.04; transition: scale 0.18s var(--ease); }
-.board-rail.lifting .rail-btn { box-shadow: var(--glass-shine), 0 14px 30px color-mix(in srgb, var(--tint) 30%, transparent); }
 /* Docked away from the top, the bar stands over the room itself. (The top strip it lives in is a
    positioned box of its own: measured from that strip, a bar sent to the bottom hung above the
    screen and was gone for good.) Its place keeps clear of the bars above and the tools below. */
-.room[data-kind="creative-board"]:is([data-modes-at="bottom"], [data-modes-at="left"], [data-modes-at="right"]) > .room-top { position: static; }
-.room[data-modes-at="bottom"] .board-top { position: absolute; left: 0.6rem; right: 0.6rem; bottom: calc(var(--bottom-inset, 5rem) + 0.5rem); z-index: 3; display: flex; justify-content: center; }
-.room[data-modes-at="left"] .board-top, .room[data-modes-at="right"] .board-top { position: absolute; top: calc(var(--top-inset, 4rem) + 0.6rem); z-index: 3; }
-.room[data-modes-at="bottom"] .board-hint { bottom: calc(var(--modes-h, 3.2rem) + 1.2rem); }
-.room[data-modes-at="left"] .board-top { left: 0.6rem; }
-.room[data-modes-at="right"] .board-top { right: 0.6rem; }
-.room[data-modes-at="left"] .board-modes, .room[data-modes-at="right"] .board-modes { flex-direction: column; width: auto; max-width: none; border-radius: 1.4rem; }
-.room[data-modes-at="left"] .board-modes button, .room[data-modes-at="right"] .board-modes button { padding: 0.55rem 0.7rem; }
-.room[data-rail-at="left"] .board-rail { right: auto; left: 1rem; direction: ltr; }
-.room[data-modes-at="left"][data-rail-at="left"] .board-rail { left: 5.6rem; }
-.room[data-modes-at="right"][data-rail-at="right"] .board-rail { right: 5.6rem; }
 .room[data-bar-size="1"] .board-modes button { min-height: 2rem; font-size: 0.78rem; }
 .room[data-bar-size="3"] .board-modes button { min-height: 3.2rem; font-size: 1.05rem; }
-.room[data-modes-icons="true"] .board-modes button svg { width: 1.2rem; height: 1.2rem; }
-.room[data-modes-icons="true"] .board-modes { width: auto; }
 /* Four fingers tapped (Procreate's 전체 화면): the tools step out of the way until four fingers again. */
-.room > .plate, .room .toolbar, .room .board-top, .room .board-rail, .room .ink-tools, .room .anim-strip { transition: opacity 0.25s var(--ease); }
-.room.bare > .plate, .room.bare .toolbar, .room.bare .board-top, .room.bare .board-rail, .room.bare .ink-tools, .room.bare .anim-strip { opacity: 0; pointer-events: none; }
+.room > .plate, .room .toolbar, .room .board-glass, .room .ink-tools, .room .anim-strip { transition: opacity 0.25s var(--ease); }
+.room.bare > .plate, .room.bare .toolbar, .room.bare .board-glass, .room.bare .ink-tools, .room.bare .anim-strip { opacity: 0; pointer-events: none; }
 /* A song card's own recording (원본), the notes over it in 같이: as the song room shows it. */
 .card-wave { display: block; width: 100%; height: 2.2rem; margin-top: 0.25rem; overflow: visible; }
 .card-wave path { fill: color-mix(in srgb, var(--c, var(--accent)) 55%, var(--ink)); opacity: 0.75; }
@@ -2815,7 +2784,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .bar-order-row { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 0.3rem; }
 .bar-order-name { font-weight: 700; }
 /* The bar is held and dragged by a finger: the browser must not take that as a scroll. */
-.board-modes, .board-rail > * { touch-action: none; }
+.board-rail > * { touch-action: none; }
 
 /* 줄 머리 (the owner chose it, "개러지밴드처럼"): who is on each row, 음소거 and 혼자 듣기, at the left
    edge while the time scrolls under it; time starts right of it, so nothing is covered at the start. */
@@ -3194,14 +3163,8 @@ body .link-box, body .code { -webkit-user-select: all; user-select: all; }
 body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 
 /* The bar and the tools where they were let go along their edges (board-room.js placeChrome). */
-.room[data-modes-at="left"] .board-top, .room[data-modes-at="right"] .board-top { translate: 0 var(--bar-shift, 0px); }
 /* Along the top or the bottom the tools are one row: on a narrow phone each gives a little of its width, so none
    is left alone on a second line. */
-.room[data-rail-at="top"] .board-rail, .room[data-rail-at="bottom"] .board-rail { display: flex; align-content: flex-start; gap: clamp(0.2rem, 1.3vw, 0.35rem); left: 0.6rem; right: 0.6rem; width: fit-content; margin-inline: auto; direction: ltr; max-width: calc(100% - 1.2rem); }
-.room[data-rail-at="top"] .board-rail { top: 0.5rem; bottom: auto; }
-.room[data-rail-at="bottom"] .board-rail { top: auto; bottom: 0.6rem; }
-.room[data-modes-at="bottom"][data-rail-at="bottom"] .board-rail { bottom: calc(var(--modes-h, 3.2rem) + 1.2rem); }
-.room[data-rail-at="top"] .board-rail > *, .room[data-rail-at="bottom"] .board-rail > * { flex: 0 1 2.5rem; min-width: 1.9rem; }
 
 /* ---- 그림 방 ------------------------------------------------------------------------------- */
 .draw-body { position: relative; overflow: hidden; }
@@ -3594,7 +3557,7 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .ink-tools.pieced { overflow: visible; }
 .ink-tools.pieced > .ink-stack { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; max-height: calc(var(--rail-max, calc(100dvh - 8rem)) - 0.8rem); overflow-y: auto; scrollbar-width: none; }
 .ink-tools.pieced > .ink-stack::-webkit-scrollbar { display: none; }
-.ink-tools.floating > .ink-stack { max-height: var(--float-max, calc(100dvh - 2rem)); }
+:is(.ink-tools, .board-glass).floating > .ink-stack { max-height: var(--float-max, calc(100dvh - 2rem)); }
 .ink-piece { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
 .ink-piece[hidden] { display: none; }
 .ink-tools.pieced.empty { display: none; }
@@ -3605,47 +3568,100 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 /* The tab sticking out of a stack's end: held, the pieces come loose; while they are, a tap turns a float. */
 .ink-tab { position: absolute; left: 50%; top: 100%; z-index: 1; display: grid; place-items: center; width: 2.4rem; height: 1.05rem; margin: -0.15rem 0 0 -1.2rem; padding: 0; border: 0; background: none; touch-action: none; cursor: grab; -webkit-touch-callout: none; user-select: none; }
 .ink-tab-grip { display: grid; place-items: center; width: 1.6rem; height: 0.5rem; border-radius: 0 0 0.7rem 0.7rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 72%, transparent); box-shadow: 0 0 0 1px var(--glass-edge), 0 2px 4px rgb(0 0 0 / 0.12); }
-.ink-tools[data-turn="180"] > .ink-tab { top: auto; bottom: 100%; margin: 0 0 -0.15rem -1.2rem; }
-.ink-tools[data-turn="180"] .ink-tab-grip { border-radius: 0.7rem 0.7rem 0 0; }
-.ink-tools[data-turn="90"] > .ink-tab { left: auto; right: 100%; top: 50%; width: 1.05rem; height: 2.4rem; margin: -1.2rem -0.15rem 0 0; }
-.ink-tools[data-turn="270"] > .ink-tab { left: 100%; top: 50%; width: 1.05rem; height: 2.4rem; margin: -1.2rem 0 0 -0.15rem; }
-.ink-tools[data-turn="90"] .ink-tab-grip { width: 0.5rem; height: 1.6rem; border-radius: 0.7rem 0 0 0.7rem; }
-.ink-tools[data-turn="270"] .ink-tab-grip { width: 0.5rem; height: 1.6rem; border-radius: 0 0.7rem 0.7rem 0; }
+:is(.ink-tools, .board-glass)[data-turn="180"] > .ink-tab { top: auto; bottom: 100%; margin: 0 0 -0.15rem -1.2rem; }
+:is(.ink-tools, .board-glass)[data-turn="180"] .ink-tab-grip { border-radius: 0.7rem 0.7rem 0 0; }
+:is(.ink-tools, .board-glass)[data-turn="90"] > .ink-tab { left: auto; right: 100%; top: 50%; width: 1.05rem; height: 2.4rem; margin: -1.2rem -0.15rem 0 0; }
+:is(.ink-tools, .board-glass)[data-turn="270"] > .ink-tab { left: 100%; top: 50%; width: 1.05rem; height: 2.4rem; margin: -1.2rem 0 0 -0.15rem; }
+:is(.ink-tools, .board-glass)[data-turn="90"] .ink-tab-grip { width: 0.5rem; height: 1.6rem; border-radius: 0.7rem 0 0 0.7rem; }
+:is(.ink-tools, .board-glass)[data-turn="270"] .ink-tab-grip { width: 0.5rem; height: 1.6rem; border-radius: 0 0.7rem 0.7rem 0; }
 /* Turned: the order turns with it, the icons stay upright; a quarter turned, it lies along. */
-.ink-tools[data-turn="180"] > .ink-stack, .ink-tools[data-turn="180"] .ink-piece, .ink-tools[data-turn="180"] .ink-widths { flex-direction: column-reverse; }
-.ink-tools[data-turn="90"] > .ink-stack, .ink-tools[data-turn="90"] .ink-piece, .ink-tools[data-turn="90"] .ink-widths { flex-direction: row-reverse; }
-.ink-tools[data-turn="270"] > .ink-stack, .ink-tools[data-turn="270"] .ink-piece, .ink-tools[data-turn="270"] .ink-widths { flex-direction: row; }
-.ink-tools:is([data-turn="90"], [data-turn="270"]) > .ink-stack { max-height: none; max-width: calc(100vw - 2rem); overflow: auto hidden; }
-.ink-tools:is([data-turn="90"], [data-turn="270"]) .ink-sep { width: 1px; height: 1.4rem; margin: 0 0.1rem; }
-.ink-tools:is([data-turn="90"], [data-turn="270"]) .size-rail { width: clamp(4.5rem, 24dvw, 9rem); height: 1.35rem; margin: auto 0.1rem; cursor: ew-resize; }
-.ink-tools:is([data-turn="90"], [data-turn="270"]) .size-track { left: 0.7rem; right: 0.7rem; top: 0.3rem; bottom: 0.3rem; }
-.ink-tools[data-turn="90"] .size-track { clip-path: polygon(0 44%, 100% 0, 100% 100%, 0 56%); }
-.ink-tools[data-turn="270"] .size-track { clip-path: polygon(0 0, 100% 44%, 100% 56%, 0 100%); }
-.ink-tools[data-turn="180"] .size-track { clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); }
-.ink-tools[data-turn="90"] .size-thumb { top: 50%; bottom: auto; left: calc(0.7rem + var(--t, 0.5) * (100% - 1.4rem)); margin: -0.575rem 0 0 -0.575rem; }
-.ink-tools[data-turn="270"] .size-thumb { top: 50%; bottom: auto; left: auto; right: calc(0.7rem + var(--t, 0.5) * (100% - 1.4rem)); margin: -0.575rem -0.575rem 0 0; }
-.ink-tools[data-turn="180"] .size-thumb { top: calc(0.7rem + var(--t, 0.5) * (100% - 1.4rem)); bottom: auto; margin: -0.575rem 0 0 -0.575rem; }
+:is(.ink-tools, .board-glass)[data-turn="180"] > .ink-stack, :is(.ink-tools, .board-glass)[data-turn="180"] .ink-piece, :is(.ink-tools, .board-glass)[data-turn="180"] .ink-widths { flex-direction: column-reverse; }
+:is(.ink-tools, .board-glass)[data-turn="90"] > .ink-stack, :is(.ink-tools, .board-glass)[data-turn="90"] .ink-piece, :is(.ink-tools, .board-glass)[data-turn="90"] .ink-widths { flex-direction: row-reverse; }
+:is(.ink-tools, .board-glass)[data-turn="270"] > .ink-stack, :is(.ink-tools, .board-glass)[data-turn="270"] .ink-piece, :is(.ink-tools, .board-glass)[data-turn="270"] .ink-widths { flex-direction: row; }
+:is(.ink-tools, .board-glass):is([data-turn="90"], [data-turn="270"]) > .ink-stack { max-height: none; max-width: calc(100vw - 2rem); overflow: auto hidden; }
+:is(.ink-tools, .board-glass):is([data-turn="90"], [data-turn="270"]) .ink-sep { width: 1px; height: 1.4rem; margin: 0 0.1rem; }
+:is(.ink-tools, .board-glass):is([data-turn="90"], [data-turn="270"]) .size-rail { width: clamp(4.5rem, 24dvw, 9rem); height: 1.35rem; margin: auto 0.1rem; cursor: ew-resize; }
+:is(.ink-tools, .board-glass):is([data-turn="90"], [data-turn="270"]) .size-track { left: 0.7rem; right: 0.7rem; top: 0.3rem; bottom: 0.3rem; }
+:is(.ink-tools, .board-glass)[data-turn="90"] .size-track { clip-path: polygon(0 44%, 100% 0, 100% 100%, 0 56%); }
+:is(.ink-tools, .board-glass)[data-turn="270"] .size-track { clip-path: polygon(0 0, 100% 44%, 100% 56%, 0 100%); }
+:is(.ink-tools, .board-glass)[data-turn="180"] .size-track { clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); }
+:is(.ink-tools, .board-glass)[data-turn="90"] .size-thumb { top: 50%; bottom: auto; left: calc(0.7rem + var(--t, 0.5) * (100% - 1.4rem)); margin: -0.575rem 0 0 -0.575rem; }
+:is(.ink-tools, .board-glass)[data-turn="270"] .size-thumb { top: 50%; bottom: auto; left: auto; right: calc(0.7rem + var(--t, 0.5) * (100% - 1.4rem)); margin: -0.575rem -0.575rem 0 0; }
+:is(.ink-tools, .board-glass)[data-turn="180"] .size-thumb { top: calc(0.7rem + var(--t, 0.5) * (100% - 1.4rem)); bottom: auto; margin: -0.575rem 0 0 -0.575rem; }
 /* Coming apart: the pieces part a little, each its own outline, swaying (still when motion is turned down). */
-.ink-tools.pieced.arranging, .ink-tools.pieced.arranging > .ink-stack { touch-action: none; }
-.ink-tools.pieced.arranging > .ink-stack { gap: 0.6rem; padding: 0.15rem; }
-.ink-tools.pieced.arranging .ink-piece { padding: 0.2rem; border-radius: 0.85rem; background: color-mix(in srgb, var(--tint) 9%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--tint) 50%, transparent); animation: piece-sway 0.5s ease-in-out infinite alternate; cursor: grab; }
-.ink-tools.pieced.arranging .ink-piece:nth-child(4n+3) { animation-delay: -0.25s; }
-.ink-tools.pieced.arranging .ink-sep { display: none; }
+:is(.ink-tools, .board-glass, .piece-home).arranging, :is(.ink-tools, .board-glass, .piece-home).arranging > .ink-stack { touch-action: none; }
+:is(.ink-tools, .board-glass, .piece-home).arranging > .ink-stack { gap: 0.6rem; padding: 0.15rem; }
+:is(.ink-tools, .board-glass, .piece-home).arranging .ink-piece { padding: 0.2rem; border-radius: 0.85rem; background: color-mix(in srgb, var(--tint) 9%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--tint) 50%, transparent); animation: piece-sway 0.5s ease-in-out infinite alternate; cursor: grab; }
+:is(.ink-tools, .board-glass, .piece-home).arranging .ink-piece:nth-child(4n+3) { animation-delay: -0.25s; }
+:is(.ink-tools, .board-glass, .piece-home).arranging .ink-sep { display: none; }
 @keyframes piece-sway { from { rotate: -1.5deg; } to { rotate: 1.5deg; } }
-@media (prefers-reduced-motion: reduce) { .ink-tools.pieced.arranging .ink-piece { animation: none; } }
-.ink-tools.floating.arranging > .ink-tab { width: 2.1rem; height: 2.1rem; margin-left: -1.05rem; }
-.ink-tools.floating.arranging[data-turn="90"] > .ink-tab, .ink-tools.floating.arranging[data-turn="270"] > .ink-tab { margin-top: -1.05rem; }
-.ink-tools.floating.arranging .ink-tab-grip { width: 1.65rem; height: 1.65rem; border-radius: 50%; background: color-mix(in srgb, var(--tint) 30%, var(--paper)); }
-.ink-tools.floating.arranging .ink-tab-grip::after { content: "↻"; font: 800 0.95rem/1 var(--font); color: var(--ink); }
-.ink-tools.lifted { z-index: 95; scale: 1.05; box-shadow: var(--glass-shine), 0 16px 36px rgb(0 0 0 / 0.28); }
+@media (prefers-reduced-motion: reduce) { :is(.ink-tools, .board-glass, .piece-home).arranging .ink-piece { animation: none; } }
+:is(.ink-tools, .board-glass).floating.arranging > .ink-tab { width: 2.1rem; height: 2.1rem; margin-left: -1.05rem; }
+:is(.ink-tools, .board-glass).floating.arranging[data-turn="90"] > .ink-tab, :is(.ink-tools, .board-glass).floating.arranging[data-turn="270"] > .ink-tab { margin-top: -1.05rem; }
+:is(.ink-tools, .board-glass).floating.arranging .ink-tab-grip { width: 1.65rem; height: 1.65rem; border-radius: 50%; background: color-mix(in srgb, var(--tint) 30%, var(--paper)); }
+:is(.ink-tools, .board-glass).floating.arranging .ink-tab-grip::after { content: "↻"; font: 800 0.95rem/1 var(--font); color: var(--ink); }
+:is(.ink-tools, .board-glass).lifted { z-index: 95; scale: 1.05; box-shadow: var(--glass-shine), 0 16px 36px rgb(0 0 0 / 0.28); }
 .ink-ghost { z-index: 95; pointer-events: none; }
 /* Where a piece brought near will join: that end lights up in my colour. */
-.ink-tools.snap::after { content: ""; position: absolute; border-radius: 999px; background: var(--tint); box-shadow: 0 0 12px var(--tint); pointer-events: none; }
-.ink-tools.snap[data-snap="top"]::after { left: 12%; right: 12%; top: -6px; height: 3px; }
-.ink-tools.snap[data-snap="bottom"]::after { left: 12%; right: 12%; bottom: -6px; height: 3px; }
-.ink-tools.snap[data-snap="left"]::after { top: 12%; bottom: 12%; left: -6px; width: 3px; }
-.ink-tools.snap[data-snap="right"]::after { top: 12%; bottom: 12%; right: -6px; width: 3px; }
+:is(.ink-tools, .board-glass, .room-top, .hand).snap::after { content: ""; position: absolute; border-radius: 999px; background: var(--tint); box-shadow: 0 0 12px var(--tint); pointer-events: none; }
+:is(.ink-tools, .board-glass, .room-top, .hand).snap[data-snap="top"]::after { left: 12%; right: 12%; top: -6px; height: 3px; }
+:is(.ink-tools, .board-glass, .room-top, .hand).snap[data-snap="bottom"]::after { left: 12%; right: 12%; bottom: -6px; height: 3px; }
+:is(.ink-tools, .board-glass, .room-top, .hand).snap[data-snap="left"]::after { top: 12%; bottom: 12%; left: -6px; width: 3px; }
+:is(.ink-tools, .board-glass, .room-top, .hand).snap[data-snap="right"]::after { top: 12%; bottom: 12%; right: -6px; width: 3px; }
 /* What can be done while the pieces are loose, at the top; 처음대로, 다 됐어요. */
+/* ---- 화이트보드 조각 (ui/board-pieces.js): 모드, and the tools of each, on a glass as clear as can be: the board is seen through it. ---- */
+.board-rail { display: flex; align-items: center; }
+.board-rail[hidden] { display: none; }
+.piece-home { position: relative; display: flex; align-items: center; min-width: 0; }
+.room-top > .piece-home { flex: 1; }
+.piece-home > .ink-stack, .piece-home .ink-piece:not([hidden]) { flex: 1; display: flex; flex-direction: row; align-items: center; min-width: 0; }
+.piece-home.empty { display: none; }
+.room-top.vacant { display: none; }
+/* Something in the hand: the place it came from is seen, to be put back into. */
+.room.piece-carried .room-top.vacant { display: flex; position: absolute; left: 0; right: 0; top: 100%; }
+.room.piece-carried .piece-home.empty { display: flex; min-width: 6rem; min-height: 2.2rem; border: 1.5px dashed color-mix(in srgb, var(--accent-ink) 46%, transparent); border-radius: 1rem; }
+/* The tab: on the room's line out of its end, on the bar at the foot out of its top edge, over the tools. */
+.room-top > .piece-home > .ink-tab { left: calc(100% + 0.24rem); top: 50%; width: 1.3rem; height: 2.4rem; margin: -1.2rem 0 0 -0.02rem; justify-items: start; }
+.room-top > .piece-home .ink-tab-grip { width: 0.44rem; height: 1.35rem; border-radius: 0 0.7rem 0.7rem 0; }
+.hand > .ink-tab { left: 50%; top: auto; bottom: 100%; width: 2.8rem; height: 1.15rem; margin: 0 0 -0.02rem -1.4rem; align-items: end; }
+.hand > .ink-tab .ink-tab-grip { width: 1.6rem; height: 0.44rem; border-radius: 0.7rem 0.7rem 0 0; }
+.hand:not(.tabbed) > .ink-tab, .hand.holding > .ink-tab, .hand:has(> .hand-say:not([hidden])) > .ink-tab { display: none; }
+.board-glass { position: absolute; z-index: 6; top: 0; left: 0; box-sizing: border-box; width: max-content; max-width: calc(100vw - 1rem); padding: 0.26rem; border: 1px solid var(--glass-edge); border-radius: 1.3rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 54%, transparent); box-shadow: var(--glass-shine), 0 8px 22px color-mix(in srgb, var(--tint) 17%, transparent), 0 1px 3px rgb(20 40 90 / 0.08); }
+.board-glass.empty { display: none; }
+.board-glass > .ink-stack { display: flex; flex-direction: column; align-items: center; gap: 0.16rem; overflow: hidden auto; scrollbar-width: none; }
+.board-glass > .ink-stack::-webkit-scrollbar { display: none; }
+.board-glass:is([data-turn="90"], [data-turn="270"]) > .ink-stack { overflow: auto hidden; }
+.board-glass:is([data-turn="90"], [data-turn="270"]) .ink-sep { width: 1px; height: 1.4rem; margin: 0 0.1rem; }
+.board-glass .board-rail { gap: 0.05rem; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .board-rail { flex-direction: column; }
+/* 모드: lying down their names, standing up each its sign over its small name; the names keep a breath of paper round them, so what lies under never eats them. */
+.board-modes { max-width: 27rem; touch-action: none; }
+.board-modes .seg-sign { display: none; }
+.board-modes .seg-sign svg { display: block; width: 1.22rem; height: 1.22rem; }
+.board-modes .seg-name { white-space: nowrap; }
+.board-modes button.aim { color: var(--accent-ink); }
+.board-modes button.aim::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: color-mix(in srgb, var(--accent-ink) 13%, transparent); }
+.room-top .board-modes { flex: 1; }
+.room[data-modes-icons="true"] .board-modes .seg-sign { display: block; }
+.room[data-modes-icons="true"] .board-modes .seg-name { display: none; }
+.board-glass .board-modes { padding: 0; background: none; }
+.board-glass :is(.board-modes button, .rail-btn) { color: var(--ink); }
+.board-glass :is(.seg-name, .rail-cap) { text-shadow: 0 0 2px var(--paper), 0 0 4px var(--paper), 0 0 7px var(--paper); }
+.board-glass :is(.seg-sign, .rail-btn) svg { filter: drop-shadow(0 0 1.5px var(--paper)); }
+.board-glass:is([data-turn="90"], [data-turn="270"]) .board-modes button { flex: none; height: 2.25rem; padding: 0 0.72rem; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes { flex-direction: column; gap: 0.04rem; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes button { flex: none; display: grid; justify-items: center; align-content: center; gap: 0.16rem; width: 3rem; height: 3rem; padding: 0; border-radius: 1rem; font-size: 0.62rem; font-weight: 700; line-height: 1.1; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes .seg-sign { display: block; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes .seg-pill { border-radius: 1rem; }
+.board-glass .seg-pill { background: color-mix(in srgb, var(--accent-ink) 12%, color-mix(in srgb, var(--paper) 62%, transparent)); box-shadow: var(--glass-shine), inset 0 0 0 1px color-mix(in srgb, var(--accent-ink) 22%, transparent); }
+.board-glass .board-modes button[aria-pressed="true"] { color: var(--accent-ink); }
+.room[data-bar-size="1"] .board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes button { width: 2.6rem; height: 2.55rem; font-size: 0.56rem; }
+.room[data-bar-size="3"] .board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes button { width: 3.5rem; height: 3.5rem; font-size: 0.7rem; }
+.board-glass .rail-btn { flex: none; display: grid; grid-template-rows: 1.45rem auto; align-content: center; justify-items: center; align-items: center; gap: 0.1rem; width: 3rem; height: 3rem; padding: 0; border: 0; border-radius: 1rem; background: none; box-shadow: none; }
+.board-glass .rail-btn svg { width: 1.22rem; height: 1.22rem; }
+.board-glass .rail-btn .rail-cap { font-size: 0.62rem; font-weight: 700; line-height: 1.1; }
+.board-glass .rail-btn[aria-pressed="true"] { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 11%, transparent); }
+.board-glass.ink-ghost { position: fixed; }
 .ink-arrange { position: fixed; left: 50%; top: max(0.6rem, env(safe-area-inset-top)); z-index: 96; translate: -50% 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.35rem 0.6rem; width: max-content; max-width: calc(100vw - 1rem); padding: 0.45rem 0.65rem; border: 1px solid var(--glass-edge); border-radius: 1.1rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 88%, transparent); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); font-size: 0.78rem; font-weight: 700; color: var(--ink); word-break: keep-all; text-align: center; animation: pop-in 0.18s var(--ease); }
 .ink-arrange-buttons { display: flex; gap: 0.35rem; }
 .ink-arrange .chip { height: 1.9rem; padding: 0 0.75rem; }
@@ -3689,12 +3705,8 @@ canvas.fill-preview { position: absolute; z-index: 0; pointer-events: none; }
 .loop-free::before { content: ""; display: inline-block; width: 1px; height: 0.9rem; margin-right: 0.8rem; background: var(--line); vertical-align: -0.12rem; }
 .loop-bar.fresh { animation: loop-up 0.42s var(--ease) both; }
 @keyframes loop-up { from { opacity: 0; translate: 0 0.8rem; scale: 0.94; } }
-.room[data-rail-at="bottom"] .board-hint, .room[data-rail-at="bottom"] .loop-bar { bottom: calc(var(--rail-h, 0px) + 1.1rem); }
-.room[data-modes-at="bottom"] .loop-bar { bottom: calc(var(--modes-h, 3.2rem) + 1.2rem); }
-.room[data-modes-at="bottom"][data-rail-at="bottom"] .board-hint, .room[data-modes-at="bottom"][data-rail-at="bottom"] .loop-bar { bottom: calc(var(--modes-h, 3.2rem) + var(--rail-h, 0px) + 1.7rem); }
 /* Standing at a side, the tools keep clear of that line at the foot. */
 .board-body.gathered .board-rail { bottom: 3.9rem; }
-.room[data-rail-at="bottom"] .board-body.gathered .board-rail { bottom: 0.6rem; }
 @media (prefers-reduced-motion: reduce) { .loop-bar.fresh { animation: none; } }
 
 /* ---- the top of home: the names stay, and what comes up comes into the row under them (ui/sky.js) ------------- */

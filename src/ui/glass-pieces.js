@@ -57,7 +57,8 @@ export function glassTab() {
  * band(): { top, foot } it keeps between. clear(): rects it keeps off.
  * stands: true when a glass stands up at the sides and lies down elsewhere by itself.
  * holds: true when a piece held is taken too, not only its tab. carrying(on): something is in the hand, or no longer.
- * redraw(): builds the tools again. words, buttons: the line while arranging, and the caller's own buttons in it.
+ * redraw(): builds the tools again. words, buttons: the line while arranging, and the caller's own buttons in it;
+ * barTop(height): where that line stands (px from the top).
  */
 export class GlassPieces {
   constructor(kit) {
@@ -181,9 +182,9 @@ export class GlassPieces {
             this.kit.redraw();
           } }),
           h("button", { class: "chip primary", type: "button", id: "ink-arrange-done", text: "다 됐어요", onclick: () => this.arrange(false) })));
-      const under = this.kit.barTop?.();
-      if (under) this.bar.style.top = under + "px";
       document.body.append(this.bar);
+      const under = this.kit.barTop?.(this.bar.offsetHeight);
+      if (under) this.bar.style.top = under + "px";
       const inside = (t) => !!t?.closest?.(".ink-arrange, .ink-ghost") || this.glasses().some((g) => g.contains(t));
       setTimeout(() => { if (this.arranging) this.stopOutside = closeOnOutside(inside, () => this.arrange(false), this.bar); }, 0);
     } else {
@@ -223,6 +224,8 @@ export class GlassPieces {
 
   onDown(el, e) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    // (A glass drawn about ends in no click: what was to be swallowed is over with the next press.)
+    this.swallow = false;
     const tab = e.target.closest?.(".ink-tab");
     const piece = tab ? null : e.target.closest?.(".ink-piece")?.dataset.piece || null;
     if (!this.arranging && !tab && !(this.kit.holds && piece)) return;
