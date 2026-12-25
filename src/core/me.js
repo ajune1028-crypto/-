@@ -144,24 +144,34 @@ export function mergeBundles(list) {
   return { items: [...best.values()].sort(keyOrder) };
 }
 
+/** A value as text, the same whatever the order its fields were written in. */
+export const inOrder = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+const sameValue = (h, v) => h === JSON.stringify(v) || (typeof h === "string" && inOrder(JSON.parse(h)) === inOrder(v));
+
 /**
  * This device's things now, as registers. `things` maps a key to its value as it stands; `ledger`
  * is what was written before ({ key: { at, h, gone } }). A changed value is written `now`, an
- * unchanged one keeps its time, one no longer there is written gone `now`. Returns the registers
- * and the ledger to keep.
+ * unchanged one keeps its time, one no longer there is written gone `now`; a thing of a kind this
+ * version does not know (`knows(key)` false: a later version put it there) stays as it is. Returns
+ * the registers and the ledger to keep.
  */
-export function itemsNow(things, ledger = {}, now = Date.now()) {
+export function itemsNow(things, ledger = {}, now = Date.now(), knows = () => true) {
   const items = [];
   const next = {};
   for (const [key, v] of things) {
     const h = JSON.stringify(v);
     const was = ledger[key];
-    const at = was && !was.gone && was.h === h ? was.at : now;
+    const at = was && !was.gone && sameValue(was.h, v) ? was.at : now;
     next[key] = { at, h };
     items.push({ key, at, v });
   }
   for (const [key, was] of Object.entries(ledger)) {
     if (next[key]) continue;
+    if (!was.gone && !knows(key) && typeof was.h === "string") {
+      next[key] = was;
+      items.push({ key, at: was.at, v: JSON.parse(was.h) });
+      continue;
+    }
     const at = was.gone ? was.at : now;
     next[key] = { at, gone: true };
     items.push({ key, at, gone: true });

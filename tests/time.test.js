@@ -26,3 +26,19 @@ test("hourLabel uses 오전 and 오후 with a 12-hour number", () => {
   assert.equal(hourLabel(at("2026-11-10T00:59:00Z"), "Asia/Seoul"), "오전 9시");
 });
 
+
+test("a card says the day first: today, yesterday, then the date with its weekday, then its year", async () => {
+  const { dayWords } = await import("../src/core/time.js");
+  const now = new Date(2026, 11, 25, 18, 0).getTime(); // Friday, 25 December
+  const at = (...a) => new Date(...a).getTime();
+  assert.deepEqual(dayWords(at(2026, 11, 25, 7, 16), now), { day: "오늘", tail: "아침", clock: "7:16", fresh: true });
+  assert.deepEqual(dayWords(at(2026, 11, 25, 12, 5), now), { day: "오늘", tail: "낮", clock: "12:05", fresh: true });
+  assert.deepEqual(dayWords(now - 20000, now), { day: "방금", tail: "", clock: "", fresh: true });
+  assert.deepEqual(dayWords(at(2026, 11, 24, 21, 40), now), { day: "어젯밤", tail: "", clock: "9:40", fresh: false });
+  assert.deepEqual(dayWords(at(2026, 11, 24, 18, 5), now), { day: "어제", tail: "저녁", clock: "6:05", fresh: false });
+  assert.deepEqual(dayWords(at(2026, 11, 25, 0, 30), now), { day: "오늘", tail: "새벽", clock: "12:30", fresh: true });
+  assert.deepEqual(dayWords(at(2026, 11, 23, 9, 0), now), { day: "12월 23일", short: "12. 23.", tail: "수", clock: "", fresh: false });
+  assert.deepEqual(dayWords(at(2025, 2, 1, 9, 0), now), { day: "2025. 3. 1.", short: "25. 3. 1.", tail: "토", clock: "", fresh: false });
+  assert.equal(dayWords(0, now), null);
+  assert.equal(dayWords(undefined, now), null);
+});

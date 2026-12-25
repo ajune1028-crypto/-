@@ -16,21 +16,14 @@
 // spread from the top to both sides like a fan, and the houses grow up on them. They turn with the planet, so its
 // turning is seen. No words stand on it but the houses' names ("집 가까이 놓으면 들어가요 그거 없애줘, 텍스트 뭐라고 한 거
 // 없애주고"): which house takes the room is seen on the house. The sky over it is quiet, so nothing of the rooms behind
-// shows between the houses; the new house is a house, empty and white.
+// shows between the houses. The houses are the very ones of 햇살's window (ui/house.js), + the same dashed plot.
 // Where things stand is ui/house-arc-geometry.js.
 
-import { h, swallowPress } from "./dom.js";
+import { h, icon, swallowPress } from "./dom.js";
+import { houseShape, housePlan } from "./house.js";
 import { planet, slotAngle, snapTurn, spotAt, seen, shownAt } from "./house-arc-geometry.js";
 
 const NS = "http://www.w3.org/2000/svg";
-
-/** The place for a new house: a house like the others, empty and white, a + where its mark would be. */
-function newHouse(shapeOf) {
-  const shape = shapeOf({ color: null, icon: "plus" });
-  shape.classList.add("house-new");
-  shape.style.setProperty("--house", "#5b6270"); // (its shade: no colour of its own yet)
-  return shape;
-}
 
 // Only one planet is ever out: a new one puts away the one before (the owner, 8 December, two photos:
 // a planet stayed for good over home and then over a room, "행성이 지속돼… 방 들어가도 안 사라지고").
@@ -41,14 +34,14 @@ export function closeHouseArc() {
 }
 
 /**
- * houses: [{ id, name }], shapeOf(house) → its house element. Returns { el, choose(onPick), follow(x, y),
+ * houses: [{ id, name, color, icon }], holds: the ids of those the held room is in already. Returns { el, choose(onPick), follow(x, y),
  * pick(x, y), among(x, y), eaves(x), onSpin, close() }: choose() keeps it open for a tap (onPick(id), id "new" for
  * +); follow() is the held room's finger (near an end, the planet turns; onSpin() then runs so the house under it is
  * read again); pick() is the house that takes the room there (null for none); among() says whether a finger is where
  * the houses stand, eaves() how far down the screen is clear of them; wait(on): the room is out of the hand (true) or
  * in it again; close() sinks it away.
  */
-export function openHouseArc({ houses, shapeOf }) {
+export function openHouseArc({ houses, holds = new Set() }) {
   current?.close();
   const w = innerWidth;
   const hgt = innerHeight;
@@ -100,9 +93,10 @@ export function openHouseArc({ houses, shapeOf }) {
   box.style.setProperty("--step", (g.step * g.r).toFixed(1) + "px");
   // Slot 0 is +, right beside house 1; slot k is house k.
   const slots = [null, ...houses].map((house, slot) => {
-    const tile = h("button", { class: "dock-house" + (house ? "" : " dock-new"), type: "button", data: { house: house ? house.id : "new" },
-      "aria-label": house ? `'${house.name}'에 넣기` : "새 집을 지어 넣기" },
-    h("span", { class: "dock-body" }, house ? shapeOf(house) : newHouse(shapeOf)),
+    const has = !!house && holds.has(house.id);
+    const tile = h("button", { class: "dock-house" + (house ? "" : " dock-new") + (has ? " has" : ""), type: "button", data: { house: house ? house.id : "new" },
+      "aria-label": !house ? "새 집을 지어 넣기" : has ? `'${house.name}'에서 빼기` : `'${house.name}'에 넣기` },
+    h("span", { class: "dock-body" }, house ? houseShape(house) : housePlan(), has && h("span", { class: "house-count dock-in", "aria-hidden": "true" }, icon("check"), icon("minus"))),
     h("span", { class: "dock-name", text: house ? house.name : "새 집" }));
     box.append(tile);
     return { tile, slot };

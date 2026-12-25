@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseRows, counts, pick, reminder, endOf, lineOf, tidyGroups } from "../tools/rows.mjs";
+import { parseRows, counts, pick, reminder, endOf, purposeOf, lineOf, tidyGroups } from "../tools/rows.mjs";
 
 const SAMPLE = `# 하신 말 전부
 - 옛 목록(\`owner-all.txt\`, 231개, M001~M232, 옛 목록 끝 M232)
@@ -53,6 +53,14 @@ test("the reminder names the table, the undone count and how far the reading has
   assert.match(text, /버그 1/);
   assert.match(text, /M078/, "the last message read so far");
   assert.match(text, /node tools\/rows\.mjs/);
+});
+
+test("the reminder says what all of it is for, as the table's top has it, so every message begins there", () => {
+  const top = SAMPLE.replace("## 1. 첫", "## 0. 할 일 차례\n\n### 우리의 목적 (녹음 다섯)\n\n0. **우리의 목적: 같이 생각하고 같이 하는 앱** · 3줄 ⬜3  \n   줄: FD54\n\n## 1. 첫");
+  assert.equal(purposeOf(top), "같이 생각하고 같이 하는 앱");
+  assert.equal(purposeOf(SAMPLE), null);
+  assert.match(reminder(parseRows(top), "docs/x.md", null, purposeOf(top)), /\[우리의 목적\] 같이 생각하고 같이 하는 앱/);
+  assert.ok(!reminder(parseRows(SAMPLE), "docs/x.md").includes("우리의 목적"));
 });
 
 test("the reminder reads how far against the old list's end, and how far the messages sent during work go", () => {

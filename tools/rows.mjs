@@ -98,7 +98,12 @@ export function endOf(text = "") {
   return /옛 목록 끝 (M\d+)/.exec(text)?.[1] ?? null;
 }
 
-export function reminder(rows, path = TABLE, end = null) {
+/** What the app is for, in the owner's words as the table's top has them ("0. **우리의 목적: …**"), or null. */
+export function purposeOf(text = "") {
+  return /^0\. \*\*우리의 목적: ([^*]+)\*\*/m.exec(text)?.[1].trim() ?? null;
+}
+
+export function reminder(rows, path = TABLE, end = null, purpose = null) {
   if (!rows) {
     return [
       `[하신 말 표] 이 컨테이너에 없어요: ${path} (공개 저장소라 올리지 않는 파일).`,
@@ -111,6 +116,7 @@ export function reminder(rows, path = TABLE, end = null) {
   const read = lastOf(rows, "M");
   const work = lastOf(rows, "W");
   return [
+    ...(purpose ? [`[우리의 목적] ${purpose}. 무엇을 만들든 여기에 먼저 잰다. 녹음으로 하신 말 전부: docs/superpowers/source/2026-12-25-recordings.md`] : []),
     `[하신 말 표] ${path}: 주인의 원문을 한 줄씩, 지금 상태와 함께.`,
     [
       tally,
@@ -166,7 +172,7 @@ function main(argv) {
   const rows = text ? parseRows(text) : null;
   const words = argv.filter((a) => !a.startsWith("--"));
   if (argv.includes("--hook") || argv.length === 0) {
-    console.log(reminder(rows, TABLE, text && endOf(text)));
+    console.log(reminder(rows, TABLE, text && endOf(text), text && purposeOf(text)));
     return;
   }
   if (!rows) { console.log(reminder(null)); return; }

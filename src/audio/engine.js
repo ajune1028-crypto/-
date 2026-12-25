@@ -59,7 +59,7 @@ export async function audioContext({ wake = true } = {}) {
 let recordingNow = false;
 let silentLoop = null;
 
-const isApple = () => {
+export const isApple = () => {
   const n = globalThis.navigator;
   return !!n && (/iP(hone|ad|od)/.test(n.userAgent || "") || (n.platform === "MacIntel" && n.maxTouchPoints > 1));
 };

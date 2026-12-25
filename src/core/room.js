@@ -204,6 +204,13 @@ export class RoomState {
     this.log = this.log.filter((e) => e.t !== "seen" || e.m !== m || keep.has(e));
   }
 
+  /** The newest making here (written, sung, drawn…; coming in is not one): { at, m }, or null while nothing was made. */
+  lastWork() {
+    let last = null;
+    for (const e of this.log) if (e.t === "did" && Number.isFinite(e.at) && (!last || e.at > last.at)) last = e;
+    return last && { at: last.at, m: last.m };
+  }
+
   /** Over the bound, the oldest makings go first; everyone's comings in (four each at most) stay. */
   trimLog() {
     const over = () => this.log.length - MAX_LOG;

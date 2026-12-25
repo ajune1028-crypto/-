@@ -1,8 +1,11 @@
-// What home shows of a room at a glance (the UI review's 홈 미리보기, which the owner chose): the
-// last line written, the song's notes as small bars, the board as a tiny map of its cards. It is
-// worked out when one leaves the room and kept with the room on this device; a few hundred bytes.
+// What home shows of a room at a glance (the UI review's 홈 미리보기, which the owner chose): the window in its door.
+// What is seen through it is the room's own face, not a drawing about it (the owner, 25 December: "방에 뭐가 있는지"): the
+// words written last in their writers' colours, the voices as their waves in their singers', the board's cards as what
+// they are. It is worked out when one leaves the room and kept with the room on this device; a few hundred bytes.
 
-import { clipSpan } from "./song.js";
+import { fromBase64 } from "./b64.js";
+import { emWidth } from "./page-fit.js";
+import { clipSpan, PEAK_MS } from "./song.js";
 import { songWidth } from "./board.js";
 import { widthOf, brushOf } from "./ink.js";
 
@@ -11,27 +14,79 @@ const SHOWN_MS = 24000; // a long song shows how it begins
 const MAX_NOTES = 48;
 const MAX_CLIPS = 24;
 const MAX_CARDS = 24;
+const MAX_BARS = 44;
 const MAP_W = 100;
 const MAP_H = 60;
-const MAP_SCALE = 0.15; // one card is never drawn bigger than this share of its board size
+const MAP_SCALE = 0.26; // one card is never drawn bigger than this share of its board size
 
-/** The last line written on the latest sheet that has words. `texts`: the sheets, oldest first. */
-export function textPreview(texts) {
+/** At most this much of what was written, in as many whole lines. */
+const MAX_WORDS = 160;
+const MAX_WORD_LINES = 6;
+
+/**
+ * What was written last, on the latest sheet that has words. `texts`: the sheets, oldest first, each as its text or as
+ * its characters ({ v, by }). Given whose colour is whose (`toneOf`: member → an index into the people's colours, or
+ * "#rrggbb"), also the last lines as they stand there, in stretches of one writer's: [words, tone].
+ */
+export function textPreview(texts, { toneOf = null } = {}) {
   for (let i = texts.length - 1; i >= 0; i--) {
-    const lines = String(texts[i] || "").split("\n").map((l) => l.trim()).filter(Boolean);
-    if (!lines.length) continue;
-    const line = lines[lines.length - 1];
-    return { t: "text", line: line.length > MAX_LINE ? line.slice(0, MAX_LINE - 1) + "…" : line };
+    const chars = typeof texts[i] === "string" || !texts[i] ? [...String(texts[i] || "")].map((v) => ({ v })) : texts[i];
+    const lines = [[]];
+    for (const c of chars) (c.v === "\n" ? lines.push([]) : lines.at(-1).push(c));
+    const written = lines.map(trimmed).filter((l) => l.length);
+    if (!written.length) continue;
+    const line = written.at(-1).map((c) => c.v).join("");
+    const out = { t: "text", line: line.length > MAX_LINE ? line.slice(0, MAX_LINE - 1) + "…" : line };
+    if (!toneOf) return out;
+    // Whole lines from the end back, while they fit; a long one alone, from its beginning.
+    let from = written.length - 1;
+    let long = written[from].length;
+    while (from > 0 && written.length - from < MAX_WORD_LINES && long + 1 + written[from - 1].length <= MAX_WORDS) long += 1 + written[--from].length;
+    out.runs = [];
+    for (const c of written.slice(from).flatMap((l, k) => (k ? [{ v: "\n", by: l[0].by, nl: true }, ...l] : l)).slice(0, MAX_WORDS)) {
+      const last = out.runs.at(-1);
+      // (A new line goes with whoever wrote before it.)
+      const tone = c.nl ? last[1] : toneOf(c.by);
+      if (last && last[1] === tone) last[0] += c.v;
+      else out.runs.push([c.v, tone]);
+    }
+    return out;
   }
   return null;
+}
+
+function trimmed(line) {
+  let a = 0;
+  let b = line.length;
+  while (a < b && !line[a].v.trim()) a++;
+  while (b > a && !line[b - 1].v.trim()) b--;
+  return line.slice(a, b);
+}
+
+/**
+ * A stretch of a recording's shape as `n` digits, 0 (still) to 9 (the loudest): what a card on home draws its wave from.
+ * bytes: the loudness kept with the sound (√level × 255, one for every 40 ms).
+ */
+export function waveDigits(bytes, fromMs, toMs, n) {
+  const a = fromMs / PEAK_MS;
+  const step = Math.max(0, (Math.min(bytes.length, toMs / PEAK_MS) - a) / n);
+  let out = "";
+  for (let i = 0; i < n; i++) {
+    let top = 0;
+    const first = Math.floor(a + i * step + 1e-6);
+    for (let k = first; k < Math.max(first + 1, a + (i + 1) * step - 1e-6); k++) top = Math.max(top, bytes[k] || 0);
+    out += Math.round((top / 255) * 9);
+  }
+  return out;
 }
 
 /**
  * The song's notes as bars, [x, width, y]: x and width in thousandths of the part shown (the
  * first 24 seconds at most), y from 0 (the highest note) to 100 (the lowest). Muted clips sound
- * no notes. `clips` gives every clip as [x, width, row], for a song with few or no notes.
+ * no notes. `clips` gives every clip as [x, width, row], for a song with few or no notes; with `toneOf`, `waves` says of
+ * each what it looks like in the room: [tone (its own colour, else its singer's), its wave, 1 when it is muted].
  */
-export function songPreview(song) {
+export function songPreview(song, { toneOf = null } = {}) {
   const end = song.end();
   if (!end) return null;
   const shown = Math.min(end, SHOWN_MS);
@@ -49,8 +104,17 @@ export function songPreview(song) {
     const x = at(c.start);
     return [x, span(x, clipSpan(c)), c.lane];
   });
-  return { t: "song", notes, clips };
+  if (!toneOf) return { t: "song", notes, clips };
+  const waves = song.layout().filter((c) => c.start < shown).slice(0, MAX_CLIPS).map((c, i) => {
+    const src = song.source(c.src);
+    const heard = Math.min(c.length, (shown - c.start) * (c.speed || 1)); // what of it lies within the part shown
+    return [c.tint ?? toneOf(src?.by || c.by), waveDigits(fromBase64(src?.peaks || ""), c.offset, c.offset + heard, barsOf(clips[i][1], 1000)), c.muted ? 1 : 0];
+  });
+  return { t: "song", notes, clips, waves };
 }
+
+/** How many bars a wave gets on so much of a card's width. */
+const barsOf = (w, whole) => Math.max(3, Math.min(MAX_BARS, Math.round((w / whole) * MAX_BARS)));
 
 /** About how big a card stands on the board (the screen knows exactly; this is for a tiny map). */
 function cardSize(item) {
@@ -62,17 +126,21 @@ function cardSize(item) {
   }
   const text = String(item.text ?? d.text ?? "");
   const lines = Math.min(6, Math.max(1, text.split("\n").length));
-  const longest = Math.max(...text.split("\n").map((l) => l.length), 1);
-  return [item.w || Math.min(260, Math.max(60, longest * 14 + 24)), 36 * lines];
+  const px = WORDS_PX[item.size] || WORDS_PX[2];
+  return [item.w || Math.min(320, Math.max(40, Math.round(Math.max(...text.split("\n").map(emWidth)) * px))), Math.round(px * 1.45 * lines)];
 }
+/** Words on the board by their size (작게 · 보통 · 크게), in px as ui/theme.css has them. */
+const WORDS_PX = { 1: 13, 2: 16, 3: 22 };
 
 /**
  * The board's cards as a small map, [x, y, width, height, kind (s song, n words, p photo)], within
  * 100 × 60. `ink`: the box what is drawn on the board takes, in board px ([x0, y0, x1, y1]); the map
  * takes it in, and `map` ([x0, y0, scale, ox, oy]) says where it lies, for home to paint the drawing
- * under the cards (the owner, 27 November: what was drawn on a board never showed on home).
+ * under the cards (the owner, 27 November: what was drawn on a board never showed on home). With `toneOf`, `looks` says
+ * of each card what it is: a recording [tone, its wave], words [tone, the first of them, their size, how large on the map], a photo 0 (its
+ * small picture is kept beside: ui/preview-pic.js).
  */
-export function boardPreview(board, ink = null) {
+export function boardPreview(board, ink = null, { toneOf = null } = {}) {
   const items = board.items().slice(0, MAX_CARDS);
   if (!items.length && !ink) return null;
   const boxes = items.map((it) => {
@@ -93,7 +161,19 @@ export function boardPreview(board, ink = null) {
     const h = Math.max(2, Math.min(MAP_H, Math.round(b.h * scale)));
     return [Math.min(MAP_W - w, Math.round(ox + (b.x - x0) * scale)), Math.min(MAP_H - h, Math.round(oy + (b.y - y0) * scale)), w, h, b.k];
   });
-  return ink ? { t: "board", cards, map: [x0, y0, scale, ox, oy].map((v) => Math.round(v * 1e4) / 1e4) } : { t: "board", cards };
+  const out = { t: "board", cards };
+  if (ink) out.map = [x0, y0, scale, ox, oy].map((v) => Math.round(v * 1e4) / 1e4);
+  if (toneOf) {
+    out.looks = items.map((it, i) => {
+      const d = it.data || {};
+      const tone = it.tint ?? toneOf(it.by);
+      if (it.kind === "song") return [tone, waveDigits(fromBase64(d.peaks || ""), d.offset || 0, (d.offset || 0) + (d.dur || 0), barsOf(cards[i][2], MAP_W))];
+      if (it.kind === "photo") return 0;
+      // (Last: how large they stand on the map.)
+      return [tone, String(it.text ?? d.text ?? "").trim().split("\n").slice(0, 4).map((l) => l.slice(0, 24)).join("\n"), it.size || 2, Math.round((WORDS_PX[it.size] || WORDS_PX[2]) * scale * 10) / 10];
+    });
+  }
+  return out;
 }
 
 const MAX_LINES = 40;
@@ -186,9 +266,15 @@ export function boxMap(box, maxScale = DRAW_SCALE, pad = 4) {
 /**
  * A flipbook on home plays (the owner, 27 November: drawing on any page changed nothing there): the
  * frames it shows, at most `max`, spread evenly from the first to the last, and how long one pass
- * takes at its speed (its holds counted), between 0.4 and 6 seconds.
+ * takes at its speed (its holds counted), between 0.4 and 6 seconds. drawn(id): whether anything is drawn on a frame;
+ * empty ones before the first drawn and after the last are left out.
  */
-export function filmPlan(frames, fps, max = 12) {
+export function filmPlan(frames, fps, max = 12, drawn = null) {
+  if (drawn && frames?.length) {
+    // (The page just added at the end, still empty, would make the film blink.)
+    const on = frames.map((f) => !!drawn(f.id));
+    frames = frames.slice(on.indexOf(true) < 0 ? frames.length : on.indexOf(true), on.lastIndexOf(true) + 1);
+  }
   if (!frames?.length) return null;
   const n = Math.min(max, frames.length);
   const ids = Array.from({ length: n }, (_, i) => frames[Math.round((i * (frames.length - 1)) / Math.max(1, n - 1))].id);
@@ -196,15 +282,23 @@ export function filmPlan(frames, fps, max = 12) {
   return { ids, ms: Math.round(Math.max(400, Math.min(6000, (ticks / Math.max(1, fps)) * 1000))) };
 }
 
+/** A colour in a preview: an index into the people's colours, or one of a person's own. */
+const isTone = (c) => (Number.isInteger(c) && c >= 0 && c < 64) || (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c));
+const isWave = (w) => typeof w === "string" && /^[0-9]{1,64}$/.test(w);
+
 const nums = (a, n) => Array.isArray(a) && a.length === n && a.every((v) => Number.isFinite(v));
 
 /** True for a preview home may draw (what is kept on the device is read back with care). */
 export function validPreview(p) {
   if (!p || typeof p !== "object") return false;
-  if (p.t === "text") return typeof p.line === "string" && p.line.length <= 80;
+  if (p.t === "text") {
+    return typeof p.line === "string" && p.line.length <= 80 &&
+      (p.runs === undefined || (Array.isArray(p.runs) && p.runs.length <= MAX_WORDS && p.runs.every((r) => Array.isArray(r) && typeof r[0] === "string" && r[0].length <= MAX_WORDS * 4 && isTone(r[1]))));
+  }
   if (p.t === "song") {
     return Array.isArray(p.notes) && p.notes.length <= 64 && p.notes.every((n) => nums(n, 3)) &&
-      (p.clips === undefined || (Array.isArray(p.clips) && p.clips.length <= 32 && p.clips.every((c) => nums(c, 3))));
+      (p.clips === undefined || (Array.isArray(p.clips) && p.clips.length <= 32 && p.clips.every((c) => nums(c, 3)))) &&
+      (p.waves === undefined || (Array.isArray(p.waves) && p.waves.length === p.clips?.length && p.waves.every((w) => Array.isArray(w) && isTone(w[0]) && isWave(w[1]))));
   }
   if (p.t === "draw") {
     return Array.isArray(p.lines) && p.lines.length <= 48 && p.lines.every((l) => Array.isArray(l) && l.length >= 5 && l.length <= 3 + 2 * 16 &&
@@ -212,7 +306,9 @@ export function validPreview(p) {
   }
   if (p.t === "board") {
     return Array.isArray(p.cards) && p.cards.length <= 32 && (p.map === undefined || nums(p.map, 5)) &&
-      p.cards.every((c) => Array.isArray(c) && c.length === 5 && nums(c.slice(0, 4), 4) && ["s", "n", "p"].includes(c[4]));
+      p.cards.every((c) => Array.isArray(c) && c.length === 5 && nums(c.slice(0, 4), 4) && ["s", "n", "p"].includes(c[4])) &&
+      (p.looks === undefined || (Array.isArray(p.looks) && p.looks.length === p.cards.length && p.looks.every((l, i) => (p.cards[i][4] === "p" ? l === 0
+        : Array.isArray(l) && isTone(l[0]) && (p.cards[i][4] === "s" ? isWave(l[1]) : typeof l[1] === "string" && l[1].length <= 120)))));
   }
   return false;
 }

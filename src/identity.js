@@ -3,6 +3,7 @@
 // the browser refuses storage.
 
 import { validPreview } from "./core/preview.js";
+import { validFacts } from "./core/room-facts.js";
 import { newMyCode, normalizeCode, validCode, formatCode } from "./core/me.js";
 
 export const DEFAULT_SETTINGS = {
@@ -113,7 +114,7 @@ export function setSetting(store, key, value) {
  * Puts a room on this device's list. `people` are the colours of who is in it (home shows
  * them: the door says who is behind it); told without them, the entry keeps the ones it had.
  */
-export function rememberRoom(store, { id, kind, name, memberId, local, people, preview, key }, now = Date.now()) {
+export function rememberRoom(store, { id, kind, name, memberId, local, people, who, made, worked, facts, preview, key }, now = Date.now()) {
   const rooms = store.get("rooms", []);
   const entry = { id, kind, name, memberId, at: now };
   const i = rooms.findIndex((r) => r.id === id);
@@ -123,6 +124,18 @@ export function rememberRoom(store, { id, kind, name, memberId, local, people, p
   if (local || (i >= 0 && rooms[i].local)) entry.local = true;
   const known = Array.isArray(people) ? people : i >= 0 ? rooms[i].people : null;
   if (known?.length) entry.people = known.slice(0, 6);
+  // Who is in it with me, by name (ui/room-window.js roomFaces), when it was made, and what it holds in numbers
+  // (core/room-facts.js): told when one is in the room, else what was known stays.
+  const had = i >= 0 ? rooms[i] : {};
+  const friends = Array.isArray(who) ? who : had.who;
+  if (Array.isArray(friends)) entry.who = friends.slice(0, 12);
+  if (Number.isFinite(made ?? had.made)) entry.made = made ?? had.made;
+  // When something was last made in it (core/room.js lastWork): the day its card says, not the day I looked in.
+  if (Number.isFinite(worked ?? had.worked)) entry.worked = worked ?? had.worked;
+  const holds = validFacts(facts ?? had.facts);
+  if (holds) entry.facts = holds;
+  // What a later version of the app keeps of it (sync/me-place.js) is not this one's to drop.
+  if (had.more) entry.more = had.more;
   // What home shows of it (core/preview.js): given when the room is left; otherwise the last one stays.
   const seen = preview !== undefined ? preview : i >= 0 ? rooms[i].preview : null;
   if (validPreview(seen)) entry.preview = seen;
@@ -137,6 +150,12 @@ export function roomEntry(store, id) {
 
 export function forgetRoom(store, id) {
   store.remove?.("pv:" + id);
+  store.remove?.("door:" + id);
+  const looks = store.get("homeLooks", null);
+  if (looks && looks[id]) {
+    const { [id]: gone, ...rest } = looks;
+    store.set("homeLooks", rest);
+  }
   store.set("rooms", store.get("rooms", []).filter((r) => r.id !== id));
 }
 

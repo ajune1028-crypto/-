@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { starred, toggleStar, houses, addHouse, updateHouse, removeHouse, putInHouse, takeOutOfHouse, houseOf, recentSearches, rememberSearch, forgetSearches, HOUSE_COLORS, HOUSE_ICONS } from "../src/houses.js";
+import { starred, toggleStar, houses, addHouse, updateHouse, removeHouse, putInHouse, takeOutOfHouse, housesOf, recentSearches, rememberSearch, forgetSearches, HOUSE_COLORS, HOUSE_ICONS } from "../src/houses.js";
 
 const memoryStore = () => {
   const data = new Map();
@@ -28,19 +28,57 @@ test("집: made with a name, a colour and an icon, kept in the order they were m
   assert.deepEqual(houses(store).map((x) => x.id), [b.id]);
 });
 
-test("a room lives in one house at a time; taken out it is on its own again; a house taken down lets its rooms go", () => {
+// The owner, 25 December: "집 중복으로 넣을 수 있게 만들어주고… 처음에 넣은 게 1번… 나중에 넣은 게 2번".
+test("a room can be in several houses, kept in the order it was put into them; put in again it stays where it was", () => {
   const store = memoryStore();
   const a = addHouse(store, { name: "가", color: "green", icon: "home" });
   const b = addHouse(store, { name: "나", color: "blue", icon: "note" });
-  putInHouse(store, "r1", a.id);
-  putInHouse(store, "r2", a.id);
-  putInHouse(store, "r1", b.id);
-  assert.equal(houseOf(store, "r1")?.id, b.id, "moved, not copied");
-  assert.deepEqual(houses(store).find((x) => x.id === a.id).rooms, ["r2"]);
-  takeOutOfHouse(store, "r2");
-  assert.equal(houseOf(store, "r2"), null);
+  const c = addHouse(store, { name: "다", color: "pink", icon: "note" });
+  assert.deepEqual(housesOf(store, "r1"), []);
+  putInHouse(store, "r1", c.id, 100);
+  putInHouse(store, "r1", a.id, 200);
+  putInHouse(store, "r2", a.id, 250);
+  putInHouse(store, "r1", b.id, 300);
+  assert.deepEqual(housesOf(store, "r1").map((x) => x.name), ["다", "가", "나"], "in the order it was put, not the order they were built");
+  putInHouse(store, "r1", c.id, 400);
+  assert.deepEqual(housesOf(store, "r1").map((x) => x.name), ["다", "가", "나"]);
+  assert.deepEqual(houses(store).find((x) => x.id === a.id).rooms, ["r1", "r2"], "a house holds a room once");
+});
+
+test("taken out of one house a room stays in the others; taken out of all it is on its own; a house taken down lets its rooms go", () => {
+  const store = memoryStore();
+  const a = addHouse(store, { name: "가", color: "green", icon: "home" });
+  const b = addHouse(store, { name: "나", color: "blue", icon: "note" });
+  putInHouse(store, "r1", a.id, 100);
+  putInHouse(store, "r1", b.id, 200);
+  takeOutOfHouse(store, "r1", a.id);
+  assert.deepEqual(housesOf(store, "r1").map((x) => x.name), ["나"]);
+  putInHouse(store, "r1", a.id, 300);
+  assert.deepEqual(housesOf(store, "r1").map((x) => x.name), ["나", "가"], "put back, it is the latest");
+  // (되돌리기: put back where it was among them.)
+  takeOutOfHouse(store, "r1", b.id);
+  putInHouse(store, "r1", b.id, 200);
+  assert.deepEqual(housesOf(store, "r1").map((x) => x.name), ["나", "가"]);
+  takeOutOfHouse(store, "r1");
+  assert.deepEqual(housesOf(store, "r1"), []);
+  putInHouse(store, "r1", b.id, 500);
   removeHouse(store, b.id);
-  assert.equal(houseOf(store, "r1"), null);
+  assert.deepEqual(housesOf(store, "r1"), []);
+});
+
+test("houses kept before a room could be in several (no times): the order they were built", () => {
+  const store = memoryStore();
+  store.set("houses", [{ id: "h1", name: "가", color: "green", icon: "home", rooms: ["r1"], at: 1 }, { id: "h2", name: "나", color: "blue", icon: "home", rooms: [], at: 2 }]);
+  putInHouse(store, "r1", "h2", 50);
+  assert.deepEqual(housesOf(store, "r1").map((x) => x.id), ["h1", "h2"]);
+});
+
+test("a house's colour can be any colour, written as #rrggbb; anything else is not a colour", () => {
+  const store = memoryStore();
+  const a = addHouse(store, { name: "가", color: "#12ab9f", icon: "home" });
+  assert.equal(houses(store)[0].color, "#12ab9f");
+  updateHouse(store, a.id, { color: "url(x)" });
+  assert.equal(houses(store)[0].color, "#12ab9f");
 });
 
 test("recent searches: newest first, no repeats, as many as the setting keeps; forgotten at once", () => {

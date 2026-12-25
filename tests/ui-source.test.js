@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFile } from "node:child_process";
 
 const ui = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "ui");
 
@@ -97,4 +98,20 @@ test("no file uses a name of another file it has not brought in (an unused impor
     }
   }
   assert.deepEqual(lost, []);
+});
+
+test("every source file can be read by the browser at all (a name declared twice stops the whole app)", async () => {
+  const src = join(ui, "..");
+  const files = readdirSync(src, { recursive: true }).map(String).filter((f) => f.endsWith(".js"));
+  const wrong = [];
+  const next = async () => {
+    for (let f = files.pop(); f; f = files.pop()) {
+      await new Promise((done) => execFile(process.execPath, ["--check", join(src, f)], (error, _out, err) => {
+        if (error) wrong.push(f + ": " + (err.match(/SyntaxError.*/) || [err.slice(0, 120)])[0]);
+        done();
+      }));
+    }
+  };
+  await Promise.all([next(), next(), next(), next()]);
+  assert.deepEqual(wrong, []);
 });

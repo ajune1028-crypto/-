@@ -244,3 +244,15 @@ test("a member's own colour (hex) is kept beside the palette colour, put back to
   const bad = memberOps(clock, "m1", { hex: "red" });
   for (const op of bad) assert.equal(room.apply(op), "unknown");
 });
+
+test("a room knows when something was last made in it, and by whom: coming in is not making", async () => {
+  const { RoomState, createRoomOps, joinOps, seenOps, didOps } = await import("../src/core/room.js");
+  const { Clock } = await import("../src/core/crdt.js");
+  const c = new Clock("a");
+  const room = new RoomState();
+  for (const op of createRoomOps(c, { kind: "daily-text", name: "일기", tz: "UTC", now: 1000, memberId: "m1", memberName: "가", pin: null })) room.apply(op);
+  assert.equal(room.lastWork(), null);
+  const later = [...didOps(c, "m2", { 글: 4 }, 9000), ...didOps(c, "m1", { 사진: 1 }, 5000), ...seenOps(c, "m1", 20000)];
+  for (const op of later) room.apply(op);
+  assert.deepEqual(room.lastWork(), { at: 9000, m: "m2" });
+});

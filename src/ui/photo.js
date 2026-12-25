@@ -156,6 +156,10 @@ export async function thumbOf(data, side = 160) {
   }
 }
 
+/** A picture (a data: URL) no larger than `side` px, for a room's door on home; null when it cannot be read. */
+export const DOOR_SIDE = 520;
+export const pictureTo = (data, side) => thumbOf(data, side);
+
 /** The type a picture's data: URL is in ("image/png"…), or null. */
 export function typeOfData(data) {
   const m = /^data:(image\/(?:jpeg|png|webp));base64,/.exec(String(data || ""));

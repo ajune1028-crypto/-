@@ -10,10 +10,13 @@ import { paintLayers, fixedInk } from "./ink.js";
 import { inkBox, boxMap, filmPlan } from "../core/preview.js";
 import { BOARD_INK_UNIT } from "../core/ink.js";
 
-const W = 240; // one picture, 5 : 3 like home's 100 × 60 map
-const H = 144;
-const FILM_W = 160; // one frame of a flipbook's
-const FILM_H = 96;
+const W = 480; // one picture, 5 : 3 like home's 100 × 60 map (sharp on a page as wide as a phone's half)
+const H = 288;
+const FILM_W = 240; // one frame of a flipbook's
+const FILM_H = 144;
+// A board's photo, its longer side in px: sharp on a card where there are a few, smaller where there are many.
+const photoSide = (many) => (many <= 2 ? 360 : many <= 5 ? 220 : 130);
+const MAX_PHOTOS = 12;
 const MAX_CHARS = 90000; // one picture, at most (a smaller film is made when it is larger)
 const BUDGET = 900000; // all of them together
 const MAX_KEPT = 30;
@@ -45,12 +48,16 @@ const placing = (m, w, unit = 1) => {
   return [s, 0, 0, s, (m.ox - m.x0 * m.scale) * k, (m.oy - m.y0 * m.scale) * k];
 };
 
+/** Where in its picture (100 × 60) what is drawn lies, for a page of any shape to be filled with it (core/page-fit.js). */
+const inkIn = (box, m) => [m.ox, m.oy, m.ox + (box[2] - box[0]) * m.scale, m.oy + (box[3] - box[1]) * m.scale].map((v) => Math.round(v * 10) / 10);
+
 /**
  * One drawing (its layers, bottom first: { strokes, visible, opacity, mode, clip }) as home's picture,
  * on its paper (null: see-through). Null when nothing is drawn.
  */
 export function drawingPicture(layers, paper) {
-  const m = boxMap(inkBox(layers.filter((l) => l.visible !== false).map((l) => l.strokes)));
+  const box = inkBox(layers.filter((l) => l.visible !== false).map((l) => l.strokes));
+  const m = boxMap(box);
   if (!m) return null;
   const c = canvasOf(W, H);
   const g = c.getContext("2d");
@@ -60,7 +67,7 @@ export function drawingPicture(layers, paper) {
     g.fillRect(0, 0, W, H);
   }
   paintLayers(g, layers, W, H, placing(m, W), fixedInk);
-  return { img: encode(c), n: 1 };
+  return { img: encode(c), n: 1, box: inkIn(box, m), ...(paper ? { paper } : {}) };
 }
 
 /**
@@ -69,11 +76,14 @@ export function drawingPicture(layers, paper) {
  * under it). Null when nothing is drawn.
  */
 export function filmPicture(frames, fps, layersOf, paper) {
+  const own = (id) => (layersOf(id).at(-1)?.strokes.length || 0) > 0;
+  const drawn = frames.some((f) => own(f.id)) ? own : null; // (else what lies under them all, if anything)
   for (const most of [12, 6, 3, 1]) {
-    const plan = filmPlan(frames, fps, most);
+    const plan = filmPlan(frames, fps, most, drawn);
     if (!plan) return null;
     const each = plan.ids.map((id) => layersOf(id));
-    const m = boxMap(inkBox(each.flatMap((layers) => layers.filter((l) => l.visible !== false).map((l) => l.strokes))));
+    const box = inkBox(each.flatMap((layers) => layers.filter((l) => l.visible !== false).map((l) => l.strokes)));
+    const m = boxMap(box);
     if (!m) return null;
     const n = each.length;
     const c = canvasOf(FILM_W * n, FILM_H);
@@ -91,7 +101,7 @@ export function filmPicture(frames, fps, layersOf, paper) {
       g.drawImage(one, i * FILM_W, 0);
     });
     const img = encode(c);
-    if (img.length <= MAX_CHARS || most === 1) return { img, n, ms: plan.ms };
+    if (img.length <= MAX_CHARS || most === 1) return { img, n, ms: plan.ms, box: inkIn(box, m), ...(paper ? { paper } : {}) };
   }
   return null;
 }
@@ -111,6 +121,20 @@ export function boardInkPicture(strokes, map) {
   return { img: encode(c), n: 1, ink: true };
 }
 
+/** A board's photos small, from the pictures standing on it (null where one has not come yet: home draws a plain card). */
+export function smallPhotos(imgs) {
+  return imgs.slice(0, MAX_PHOTOS).map((img) => {
+    if (!img?.complete || !img.naturalWidth) return null;
+    const k = Math.min(1, photoSide(imgs.length) / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = canvasOf(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)));
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return encode(c);
+  });
+}
+
 /** Where the board's drawing lies, in board px ([x0, y0, x1, y1]), or null. */
 export function boardInkBox(strokes) {
   const box = inkBox([strokes]);
@@ -120,12 +144,13 @@ export function boardInkBox(strokes) {
 /** Keeps a room's picture (null takes it away), within the budget: the oldest rooms' go first. */
 export function keepPicture(store, roomId, pic) {
   const index = (store.get(INDEX, []) || []).filter((e) => e && e.id !== roomId);
-  if (!pic || typeof pic.img !== "string" || pic.img.length > MAX_CHARS * 1.5) {
+  const size = (pic?.img?.length || 0) + (pic?.photos || []).reduce((n, p) => n + (p?.length || 0), 0);
+  if (!pic || typeof pic.img !== "string" || !size || size > MAX_CHARS * 1.5) {
     store.remove?.(keyOf(roomId));
     store.set(INDEX, index);
     return false;
   }
-  const entry = { id: roomId, size: pic.img.length, at: Date.now() };
+  const entry = { id: roomId, size, at: Date.now() };
   index.push(entry);
   index.sort((a, b) => b.at - a.at);
   let total = 0;
@@ -141,8 +166,28 @@ export function keepPicture(store, roomId, pic) {
   return fits;
 }
 
+/** The photo hung on a room's door on home (ui/room-dress.js), on this device: { img, from: the room's photo it is, or null }; null takes it away. */
+export function hangDoor(store, roomId, door) {
+  const key = "door:" + roomId;
+  if (!door) {
+    store.remove?.(key);
+    return true;
+  }
+  return store.trySet ? store.trySet(key, door) : (store.set(key, door), true);
+}
+export function doorOf(store, roomId) {
+  const d = store.get("door:" + roomId, null);
+  return d && typeof d.img === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d.img) ? d : null;
+}
+
 /** A room's kept picture, or null. */
 export function pictureOf(store, roomId) {
   const p = store.get(keyOf(roomId), null);
-  return p && typeof p.img === "string" && p.img.startsWith("data:image/") && Number.isInteger(p.n) && p.n >= 1 && p.n <= 12 ? p : null;
+  const isPicture = (v) => typeof v === "string" && v.startsWith("data:image/");
+  if (!p || !Number.isInteger(p.n) || p.n < 1 || p.n > 12) return null;
+  const photos = Array.isArray(p.photos) ? p.photos.map((v) => (isPicture(v) ? v : null)) : null;
+  // (A board may keep its photos alone, with nothing drawn on it.)
+  const box = Array.isArray(p.box) && p.box.length === 4 && p.box.every(Number.isFinite) ? p.box : null;
+  const paper = typeof p.paper === "string" && /^#[0-9a-f]{3,8}$/i.test(p.paper) ? p.paper : null;
+  return isPicture(p.img) || (p.ink && photos?.some(Boolean)) ? { ...p, photos, box, paper } : null;
 }

@@ -26,8 +26,11 @@ const ICONS = {
   leaf: '<path d="M5.2 18.8C5 10.6 10 5.6 19.2 4.8 19.4 13.6 14.4 18.8 5.2 18.8z"/><path d="M5.2 18.8c3-4.2 6.2-7 10-9"/>',
   people: '<circle cx="9" cy="8.4" r="3"/><path d="M3.4 19a5.6 5.6 0 0111.2 0"/><circle cx="16.6" cy="9.4" r="2.4"/><path d="M15.4 14.1A4.6 4.6 0 0120.6 19"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/>',
+  // 방 꾸미기: a door with a heart hung on it.
+  dress: '<rect x="4" y="4" width="16" height="16" rx="4.8"/><path d="M12 16.3s-4-2.45-4-5.35a2.25 2.25 0 014-1.4 2.25 2.25 0 014 1.4c0 2.9-4 5.35-4 5.35z" fill="currentColor" stroke="none"/>',
   palette: '<circle cx="9" cy="10" r="5"/><circle cx="15" cy="14" r="5"/>',
   invite: '<circle cx="10" cy="8" r="3.6"/><path d="M3.5 19.5c.7-3.6 3.3-5.5 6.5-5.5 1.3 0 2.5.3 3.5.9"/><path d="M18 13.5v6M15 16.5h6"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>',

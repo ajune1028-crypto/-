@@ -47,7 +47,7 @@ export function houses(store) {
   return Array.isArray(list) ? list : [];
 }
 
-const colorOk = (c) => HOUSE_COLORS.some(([k]) => k === c);
+const colorOk = (c) => HOUSE_COLORS.some(([k]) => k === c) || /^#[0-9a-f]{6}$/i.test(c || "");
 const iconOk = (i) => HOUSE_ICONS.includes(i);
 const cleanName = (name) => String(name || "").trim().slice(0, 30);
 
@@ -78,21 +78,33 @@ export function removeHouse(store, id) {
   store.set(HOUSES, houses(store).filter((h) => h.id !== id));
 }
 
-/** Puts a room into a house (out of any other first). */
-export function putInHouse(store, roomId, houseId) {
+/**
+ * Puts a room into a house too: a room can be in several (the owner, 5 and 25 December: "여러 개의 집에 넣을 수도 있게",
+ * "집 중복으로 넣을 수 있게"). It is one room, with a door in each of them. `now`: when it was put, kept with the house
+ * (`put`), since a room shows its houses in the order it was put into them ("처음에 넣은 게 1번").
+ */
+export function putInHouse(store, roomId, houseId, now = Date.now()) {
+  store.set(HOUSES, houses(store).map((h) => (h.id !== houseId || (h.rooms || []).includes(roomId) ? h
+    : { ...h, rooms: [...(h.rooms || []), roomId], put: { ...h.put, [roomId]: now } })));
+}
+
+/** Takes a room out of one house (it stays in its others), or with no house named, out of all of them. */
+export function takeOutOfHouse(store, roomId, houseId = null) {
   store.set(HOUSES, houses(store).map((h) => {
-    const rooms = (h.rooms || []).filter((r) => r !== roomId);
-    if (h.id === houseId) rooms.push(roomId);
-    return { ...h, rooms };
+    if ((houseId && h.id !== houseId) || !(h.rooms || []).includes(roomId)) return h;
+    const put = { ...h.put };
+    delete put[roomId];
+    return { ...h, rooms: h.rooms.filter((r) => r !== roomId), put };
   }));
 }
 
-export function takeOutOfHouse(store, roomId) {
-  store.set(HOUSES, houses(store).map((h) => ({ ...h, rooms: (h.rooms || []).filter((r) => r !== roomId) })));
-}
+/** When a room was put into a house (0 for one put in before that was kept). */
+export const putAt = (house, roomId) => Number(house?.put?.[roomId]) || 0;
 
-export function houseOf(store, roomId) {
-  return houses(store).find((h) => (h.rooms || []).includes(roomId)) || null;
+/** The houses a room is in, in the order it was put into them. */
+export function housesOf(store, roomId) {
+  return houses(store).map((h, i) => ({ h, i })).filter(({ h }) => (h.rooms || []).includes(roomId))
+    .sort((a, b) => putAt(a.h, roomId) - putAt(b.h, roomId) || a.i - b.i).map(({ h }) => h);
 }
 
 /** The last searches, newest first, as many as `max`. */

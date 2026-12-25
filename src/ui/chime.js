@@ -2,7 +2,7 @@
 // Each can be turned off in the settings (효과음, 진동). Sound only after a tap (browsers allow
 // sound from a tap); the vibration only where the phone can.
 
-import { audioContext } from "../audio/engine.js";
+import { audioContext, isApple } from "../audio/engine.js";
 import { getSettings } from "../identity.js";
 
 /** "띠리링": three quick bright bells going up, softly, with a little shimmer. */
@@ -33,6 +33,31 @@ export async function chime(app) {
     }
   });
   setTimeout(() => out.disconnect(), 1500);
+}
+
+/**
+ * "뿅": one small round drop going up (two things came together), or down (they came apart). Quiet, a tenth of a second.
+ * On an iPhone it is heard only when the app is making sound already: waking the sound there would stop the music or the
+ * video someone has on while they tidy their home.
+ */
+export async function pop(app, { up = true } = {}) {
+  if (getSettings(app.store).soundEffects === false) return;
+  const ctx = await audioContext({ wake: !isApple() });
+  if (!ctx || ctx.state !== "running") return;
+  const at = ctx.currentTime + 0.005;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(up ? 430 : 880, at);
+  osc.frequency.exponentialRampToValueAtTime(up ? 1180 : 460, at + 0.06);
+  g.gain.setValueAtTime(0, at);
+  g.gain.linearRampToValueAtTime(up ? 0.13 : 0.09, at + 0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + 0.12);
+  osc.connect(g);
+  g.connect(ctx.destination);
+  osc.start(at);
+  osc.stop(at + 0.14);
+  osc.onended = () => g.disconnect();
 }
 
 /** A short buzz (a thing lifted or put in its place), where the phone can. */

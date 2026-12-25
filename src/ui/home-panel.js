@@ -13,13 +13,14 @@ import { buzz } from "./chime.js";
 import { VelocityTracker, gripThrow } from "../core/fling.js";
 import { segmented } from "./dom.js";
 import { kindInfo } from "./kinds.js";
+import { houseShape, housePlan } from "./house.js";
 import { getSettings } from "../identity.js";
 import { rankByName, snippet, findMatch } from "../core/search.js";
 import { particle } from "../core/josa.js";
 import { personColor } from "../core/paint.js";
 import { monthDay } from "../core/time.js";
 import { currentTheme } from "./theme.js";
-import { houses, addHouse, updateHouse, removeHouse, putInHouse, takeOutOfHouse, houseOf, recentSearches, rememberSearch, forgetSearches, roomWords, roomPhotos, HOUSE_COLORS, HOUSE_ICONS } from "../houses.js";
+import { houses, addHouse, updateHouse, removeHouse, putInHouse, takeOutOfHouse, housesOf, recentSearches, rememberSearch, forgetSearches, roomWords, roomPhotos, HOUSE_COLORS, HOUSE_ICONS } from "../houses.js";
 
 const PANEL_EDGE = "homePanelEdge";
 const EDGES = ["left", "right", "top", "bottom"];
@@ -44,24 +45,6 @@ export function lastPanelEdge(store) {
 
 export function rememberPanelEdge(store, { edge, at }) {
   if (EDGES.includes(edge)) store.set(PANEL_EDGE, { edge, at: Number.isFinite(at) ? Math.max(0, Math.min(1, at)) : 0.5 });
-}
-
-export function houseColor(key) {
-  return (HOUSE_COLORS.find(([k]) => k === key) || HOUSE_COLORS[0])[1];
-}
-
-/** A house: one colour of deep glass, a ㅅ roof and a small chimney, a white icon inside. */
-export function houseShape(house) {
-  const wrap = h("span", { class: "house-shape", "aria-hidden": "true" });
-  wrap.style.setProperty("--house", houseColor(house.color));
-  wrap.innerHTML = '<svg viewBox="0 0 100 100"><rect class="house-chimney" x="67" y="15" width="11" height="24" rx="2.5"/>' +
-    '<path class="house-body" d="M50 14 L84 43 V85 Q84 91 78 91 H22 Q16 91 16 85 V43 Z"/>' +
-    '<path class="house-shine" d="M50 21 L78 45 V56 Q50 47 22 58 V45 Z"/>' +
-    '<path class="house-roof" d="M9 46 L50 12 L91 46"/></svg>';
-  const mark = icon(house.icon || "home");
-  mark.classList.add("house-mark");
-  wrap.append(mark);
-  return wrap;
 }
 
 /** The parts of a name around a match, the match marked. */
@@ -732,10 +715,10 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
     }
     function hit(room, name, extra = null) {
       const kind = kindInfo(room.kind);
-      const home = houseOf(store, room.id);
+      const at = housesOf(store, room.id).map((x) => x.name).join(", ");
       return h("button", { class: "search-hit", type: "button", data: { room: room.id }, onclick: () => goRoom(room.id) },
         h("span", { class: "hit-name" }, ...(Array.isArray(name) ? name : [name])),
-        h("span", { class: "hit-meta" }, icon(kind?.icon || "lines"), kind?.name || "방", home && h("span", { class: "hit-house", text: "· " + home.name })),
+        h("span", { class: "hit-meta" }, icon(kind?.icon || "lines"), kind?.name || "방", at && h("span", { class: "hit-house", text: "· " + at })),
         extra);
     }
     const list = houses(store);
@@ -752,7 +735,7 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
               h("span", { class: "house-name", text: house.name }),
               house.rooms.length > 0 && h("span", { class: "house-count", text: String(house.rooms.length) }))),
             h("button", { class: "house-tile house-new", id: "house-new", type: "button", "aria-label": "집 짓기", onclick: () => { view = { name: "build" }; draw(); } },
-              h("span", { class: "house-shape house-plan", "aria-hidden": "true" }, icon("plus")),
+              housePlan(),
               h("span", { class: "house-name", text: "집 짓기" })))));
     fill();
   }
@@ -788,7 +771,7 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
               h("button", { class: "search-hit", type: "button", onclick: () => goRoom(r.id) },
                 h("span", { class: "hit-name", text: r.name || "방" }),
                 h("span", { class: "hit-meta" }, icon(kind?.icon || "lines"), kind?.name || "방")),
-              h("button", { class: "chip", type: "button", data: { takeOut: r.id }, text: "꺼내기", onclick: () => { takeOutOfHouse(store, r.id); changed(); draw(); toast(root, `'${r.name || "방"}'${particle(r.name || "방", "을", "를")} 홈으로 꺼냈어요`); } }));
+              h("button", { class: "chip", type: "button", data: { takeOut: r.id }, text: "꺼내기", onclick: () => { takeOutOfHouse(store, r.id, house.id); changed(); draw(); toast(root, `'${r.name || "방"}'${particle(r.name || "방", "을", "를")} 꺼냈어요`); } }));
           }))
           : h("p", { class: "help", id: "house-empty", text: "아직 빈 집이에요. 홈에서 방을 꾹 눌러 끌어다 넣어요." }),
         actions);

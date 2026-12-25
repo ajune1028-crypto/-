@@ -3,7 +3,8 @@
 // 거", "맨 위에, 정말 맨 위에… 그 방만 움직이고 그런 게 아니라 그냥 그런 모드를 할 수 있게끔", "둘 다 가능하게"):
 // one over the room, about that room only - its first line says which it is (its whole name, when it last changed, who
 // is in it); one at the very top of the screen, about every room. While sizes are changed each has the five shapes to
-// choose at a tap. The chosen way is in my colour. What each does is home's (ui/home.js pickRoom).
+// choose at a tap. The one over the room also has 꾸미기 (ui/room-dress.js). The chosen way is in my colour. What each does
+// is home's (ui/home.js pickRoom).
 
 import { h, icon } from "./dom.js";
 import { bloomLabel } from "./motion.js";
@@ -45,23 +46,25 @@ function leave(el, ms) {
  * mode }] (`mode`: it stays chosen); shapes: [{ id }] and onShape(id) for the sizes. Returns { el, choose(mode),
  * shape(id), place(room, { floor, ceiling }), away(on), close() }.
  */
-export function openRoomBar({ name, when = "", dots = [], items, shapes = [], onShape = () => {} }) {
+export function openRoomBar({ name, when = "", dots = [], items, shapes = [], onShape = () => {}, dress = null }) {
   const facts = h("div", { class: "room-bar-facts" },
     h("b", { text: name }),
     when && h("span", { class: "room-bar-when", text: when }),
     dots.length > 1 && h("span", { class: "room-people", role: "img", "aria-label": `${dots.length}명이 있는 방` }, dots.slice(0, 5).map((c) => h("span", { class: "dot", style: { background: c } }))));
   const sizes = shapeRow(shapes, onShape);
+  if (dress) dress.hidden = true;
   const buttons = h("div", { class: "room-bar-items" },
     items.map((it) => h("button", { type: "button", id: "room-bar-" + it.id, class: "room-bar-item", ...(it.mode ? { "aria-pressed": "false", data: { mode: it.id } } : {}), onclick: it.onPick }, icon(it.icon), h("span", { text: it.name }))));
-  const el = h("div", { class: "room-bar", id: "room-bar", role: "toolbar", "aria-label": `'${name}'` }, facts, sizes.el, buttons);
+  const el = h("div", { class: "room-bar", id: "room-bar", role: "toolbar", "aria-label": `'${name}'` }, facts, sizes.el, dress, buttons);
   document.body.append(el);
   return {
     el,
-    /** The chosen way of handling it: "move", "size" or null (none: only what the room is). */
+    /** The chosen way of handling it: "move", "size", "dress" or null (none: only what the room is). */
     choose(mode) {
       light(buttons, mode);
       sizes.el.hidden = mode !== "size";
-      facts.hidden = mode === "size";
+      if (dress) dress.hidden = mode !== "dress";
+      facts.hidden = mode === "size" || mode === "dress";
     },
     /** Which of the shapes it is now (none when it is a size of its own). */
     shape: sizes.mark,

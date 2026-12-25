@@ -64,6 +64,17 @@ export async function roomHistory(app, entry) {
   }
 }
 
+/** A photo hidden in a writing room's words, whole (its data: URL), or null: the room is opened quietly for it. */
+export async function hiddenPhoto(app, entry, { id, day }) {
+  const session = await openRoom(app, entry.id);
+  try {
+    const sheet = await session.load("s:" + day);
+    return sheet.attachments().find((a) => a.id === id && a.kind === "photo")?.data || null;
+  } finally {
+    session.close();
+  }
+}
+
 async function sent(session) {
   for (let i = 0; i < 100 && session.pending; i++) await sleep(100);
 }

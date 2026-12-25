@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { Clock } from "../src/core/crdt.js";
 import { SongDoc, sourceOp, addClipOps, setClipOps } from "../src/core/song.js";
 import { BoardDoc, addItemOps, songCardData } from "../src/core/board.js";
-import { textPreview, songPreview, boardPreview, validPreview } from "../src/core/preview.js";
+import { textPreview, songPreview, boardPreview, validPreview, waveDigits } from "../src/core/preview.js";
+import { toBase64 } from "../src/core/b64.js";
 
 test("a text room shows the last line written on the latest sheet that has words", () => {
   assert.deepEqual(textPreview(["옛날 글", "첫 줄\n\n  둘째 줄  \n", ""]), { t: "text", line: "둘째 줄" });
@@ -173,3 +174,72 @@ test("a flipbook's picture on home plays its frames: at most twelve, spread even
   assert.equal(film.ids[11], "f29");
   assert.equal(film.ms, Math.round((32 / 8) * 1000), "32 ticks at 8 a second");
 });
+
+test("empty pages before the first drawn one and after the last are no part of a film; one between is", async () => {
+  const { filmPlan } = await import("../src/core/preview.js");
+  const frames = ["a", "b", "c", "d", "e"].map((id) => ({ id, hold: 1 }));
+  const drawn = (...ids) => (id) => ids.includes(id);
+  assert.deepEqual(filmPlan(frames, 4, 12, drawn("b", "d")), { ids: ["b", "c", "d"], ms: 750 });
+  assert.deepEqual(filmPlan(frames, 4, 12, drawn("a", "e")).ids, ["a", "b", "c", "d", "e"]);
+  assert.equal(filmPlan(frames, 4, 12, drawn()), null, "nothing drawn: no film");
+});
+
+// 25 December: "방에 뭐가 있는지". The window of a card shows the room's own face: who wrote which words, whose voice.
+const said = (text, by) => [...text].map((v) => ({ v, by }));
+const toneOf = (by) => ({ m1: 0, m2: 3, m3: "#a0522d" })[by] ?? 0;
+
+test("words come with whose they are: the last lines of the latest day, each stretch in its writer's colour", () => {
+  const day = [...said("어제 쓴 것\n", "m1"), ...said("오늘 바다 ", "m1"), ...said("또 가자!", "m2"), ...said("\n\n", "m1"), ...said("좋아", "m3")];
+  const p = textPreview([said("옛날", "m1"), day, said("  \n", "m1")], { toneOf });
+  assert.equal(p.line, "좋아");
+  assert.deepEqual(p.runs, [["어제 쓴 것\n오늘 바다 ", 0], ["또 가자!\n", 3], ["좋아", "#a0522d"]], "empty lines are left out, the rest as written");
+  assert.ok(validPreview(p));
+  const long = textPreview([[...said("첫 줄은 길다 ".repeat(20) + "\n", "m1"), ...said("끝".repeat(300), "m2")]], { toneOf });
+  assert.equal(long.runs.map((r) => r[0]).join("").length, 160, "a long line from its beginning, not from its middle");
+  assert.ok(long.runs.every((r) => r[1] === 3), "and no room for the line before it");
+  assert.ok(validPreview(long));
+  assert.equal(textPreview([said(" \n", "m1")], { toneOf }), null);
+});
+
+test("a recording is its own wave: as many bars as it is wide, each 0 to 9", () => {
+  assert.equal(waveDigits(Uint8Array.from([0, 255, 0, 128]), 0, 160, 4), "0905");
+  assert.equal(waveDigits(Uint8Array.from([0, 255, 0, 128]), 80, 160, 1), "5", "only the part asked for");
+  assert.equal(waveDigits(new Uint8Array(0), 0, 1000, 4), "0000", "nothing is known of it");
+  const doc = new SongDoc();
+  const clock = new Clock("a");
+  const src = sourceOp(clock, doc, { duration: 2, notes: [], peaks: toBase64(Uint8Array.from({ length: 50 }, (_, i) => (i < 25 ? 255 : 0))), by: "m2", at: 1 });
+  doc.apply(src);
+  const a = addClipOps(clock, doc, { src: src.id, row: 0, start: 0, length: 2000, by: "m2", at: 2 });
+  for (const op of a.ops) doc.apply(op);
+  for (const op of addClipOps(clock, doc, { src: src.id, row: 1, start: 2000, offset: 1000, length: 1000, by: "m2", at: 3 }).ops) doc.apply(op);
+  for (const op of setClipOps(clock, doc, a.id, { tint: 5, muted: true }).ops) doc.apply(op);
+  const p = songPreview(doc, { toneOf });
+  assert.equal(p.waves.length, 2);
+  const [first, second] = p.waves;
+  assert.deepEqual([first[0], first[2]], [5, 1], "in the colour it was given, and silent");
+  assert.ok(/^9+0+$/.test(first[1]) && first[1].length > second[1].length, "loud, then still; the longer has more bars: " + first[1] + " / " + second[1]);
+  assert.deepEqual([second[0], second[2]], [3, 0], "in its singer's colour");
+  assert.ok(/^0+$/.test(second[1]), "a cut one shows its own part: " + second[1]);
+  assert.ok(validPreview(p));
+  assert.ok(!validPreview({ ...p, waves: [["x".repeat(3), "09", 0], second] }) && !validPreview({ ...p, waves: [first] }) && !validPreview({ ...p, waves: [[0, "09<b>", 0], second] }));
+});
+
+test("a board's cards keep what they are: a recording its wave, words their first words and size, both in their colour", () => {
+  const board = new BoardDoc();
+  const clock = new Clock("a");
+  const commit = (o) => { for (const op of o.ops || o) board.apply(op); };
+  commit(addItemOps(clock, board, { kind: "note", x: 0, y: 0, data: { text: "비행기 3일 오전\n숙소" }, by: "m2", at: 1 }));
+  commit(addItemOps(clock, board, { kind: "song", x: 0, y: 200, data: { ...songCardData({ notes: [], duration: 2, peaks: toBase64(Uint8Array.from({ length: 50 }, () => 255)), name: "밤", blob: "b1" }) }, by: "m1", at: 2 }));
+  commit(addItemOps(clock, board, { kind: "photo", x: 300, y: 0, data: { src: "data:image/png;base64,AA", w: 4, h: 3 }, by: "m1", at: 3 }));
+  const p = boardPreview(board, null, { toneOf });
+  assert.equal(p.looks.length, p.cards.length);
+  const by = Object.fromEntries(p.cards.map((c, i) => [c[4], p.looks[i]]));
+  assert.deepEqual(by.n.slice(0, 3), [3, "비행기 3일 오전\n숙소", 2]);
+  assert.ok(by.n[3] > 2 && by.n[3] < 6, "how large they stand on the map: " + by.n[3]);
+  assert.equal(by.s[0], 0);
+  assert.ok(/^9+$/.test(by.s[1]), by.s[1]);
+  assert.equal(by.p, 0);
+  assert.ok(validPreview(p));
+  assert.ok(!validPreview({ ...p, looks: p.looks.slice(1) }));
+});
+

@@ -424,7 +424,8 @@ let saying = 0;
  */
 export function skySay(root, el, ms, side = "daily") {
   const wrap = root.querySelector(":scope > .home-wrap");
-  if (!wrap) return false;
+  // (Over a sheet that covers home the notice comes where it always does there.)
+  if (!wrap || root.querySelector(":scope > .scrim:not(.sky-sheet, .closing)")) return false;
   clearTimeout(saying);
   document.querySelectorAll(".sky.sky-said").forEach((n) => n.remove());
   root.classList.remove("sky-saying");

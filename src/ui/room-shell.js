@@ -15,8 +15,9 @@ import { kindInfo, sideOf } from "./kinds.js";
 import { openReference } from "./reference.js";
 import { watchContrast } from "./contrast.js";
 import { textPreview, songPreview, boardPreview, drawPreview } from "../core/preview.js";
+import { writingFacts, songFacts, boardFacts, drawFacts, animFacts } from "../core/room-facts.js";
 import { inkDocOf, PAPERS } from "../core/draw.js";
-import { drawingPicture, filmPicture, boardInkPicture, boardInkBox, keepPicture } from "./preview-pic.js";
+import { drawingPicture, filmPicture, boardInkPicture, boardInkBox, smallPhotos, keepPicture } from "./preview-pic.js";
 import { frameDocOf } from "../core/anim.js";
 import { RoomSession } from "../sync/session.js";
 import { getSettings, setSetting, rememberRoom, roomEntry, forgetRoom } from "../identity.js";
@@ -190,9 +191,14 @@ export function showRoom(app, roomId) {
     session.noteVisit();
     // preview: also what home shows of the room (its last line, its notes, its cards), worked out
     // when the room is left or the app goes to the background (undefined keeps the one it had).
-    const remember = (preview = undefined) => rememberRoom(app.store, {
+    const remember = (preview = undefined, facts = undefined) => rememberRoom(app.store, {
       id: roomId, kind: session.room.meta("kind") || "daily-text", name: session.room.meta("name") || "방", memberId,
       people: session.room.members().map((m) => m.color), ...(newKey ? { key: newKey } : {}),
+      // Who is in it with me, by name, and since when it is there.
+      who: session.room.members().filter((m) => m.id !== memberId).map((m) => ({ n: m.name.slice(0, 12), c: m.color, ...(m.hex ? { h: m.hex } : {}) })),
+      made: session.room.meta("createdAt") ?? undefined, facts,
+      // The day something was last made here (what I just made is not in the room's 역사 yet).
+      worked: Object.keys(session.work || {}).length ? Date.now() : session.room.lastWork()?.at,
       ...(preview !== undefined ? { preview } : {}),
     });
     remember();
@@ -200,7 +206,7 @@ export function showRoom(app, roomId) {
     const keepPreview = () => {
       if (!roomEntry(app.store, roomId)) return;
       const preview = previewNow();
-      remember(preview);
+      remember(preview, factsNow());
       // What is drawn here, painted as the room paints it, for home (ui/preview-pic.js).
       try {
         const pic = pictureNow(preview);
@@ -438,6 +444,37 @@ export function showRoom(app, roomId) {
     }
   }
 
+  /** Whose colour is whose in what home keeps: an index into the people's colours, or one of their own (core/preview.js). */
+  const toneOf = (by) => { const m = session.room.member(by); return m?.hex || m?.color || 0; };
+
+  /** What this room holds in numbers (core/room-facts.js), for home's 목록; undefined while it is not all read. */
+  function factsNow() {
+    try {
+      const kind = session.room.meta("kind") || "daily-text";
+      const read = (...docs) => docs.every((d) => session.isLoaded(d));
+      if (kind === "daily-text") {
+        const days = session.days();
+        if (!read(...days.map((d) => "s:" + d))) return undefined;
+        return writingFacts(days.map((day) => {
+          const sheet = session.sheet(day);
+          const hidden = sheet.attachments().filter((a) => sheet.spanOf(a));
+          return { text: sheet.text(), photos: hidden.filter((a) => a.kind === "photo").length, sounds: hidden.filter((a) => a.kind !== "photo").length };
+        }));
+      }
+      if (kind === "creative-song") return read("song") ? songFacts(session.doc("song")) : undefined;
+      if (kind === "creative-board") return read("board", "k:board") ? boardFacts(session.doc("board"), session.doc("k:board").strokes().length) : undefined;
+      if (kind === "creative-draw") {
+        if (!read("draw")) return undefined;
+        const layers = session.doc("draw").layers();
+        return read(...layers.map((l) => inkDocOf(l.id))) ? drawFacts(layers.length, layers.reduce((n, l) => n + session.doc(inkDocOf(l.id)).strokes().length, 0)) : undefined;
+      }
+      if (kind === "creative-anim") return read("anim") ? animFacts(session.doc("anim").frames().length, session.doc("anim").settings().fps) : undefined;
+    } catch (err) {
+      console.warn(err);
+    }
+    return undefined;
+  }
+
   /** What home shows of this room now; undefined keeps the one kept before (e.g. nothing read yet). */
   function previewNow() {
     try {
@@ -445,12 +482,12 @@ export function showRoom(app, roomId) {
       if (kind === "daily-text") {
         const days = session.days();
         const read = days.filter((day) => session.isLoaded("s:" + day));
-        const seen = textPreview(read.map((day) => session.sheet(day).text()));
+        const seen = textPreview(read.map((day) => session.sheet(day).chars()), { toneOf });
         return seen || (read.length < days.length ? undefined : null);
       }
-      if (kind === "creative-song") return session.isLoaded("song") ? songPreview(session.doc("song")) : undefined;
+      if (kind === "creative-song") return session.isLoaded("song") ? songPreview(session.doc("song"), { toneOf }) : undefined;
       // A board's map takes in what is drawn on it too (its picture lies under the cards on home).
-      if (kind === "creative-board") return session.isLoaded("board") ? boardPreview(session.doc("board"), session.isLoaded("k:board") ? boardInkBox(session.doc("k:board").strokes()) : null) : undefined;
+      if (kind === "creative-board") return session.isLoaded("board") ? boardPreview(session.doc("board"), session.isLoaded("k:board") ? boardInkBox(session.doc("k:board").strokes()) : null, { toneOf }) : undefined;
       // 그림 방: its layers as they show; 애니메이션 방: its first page over its background (the owner,
       // 21 November: "그림 모드나 애니 모드도 미리보기도 나오게").
       if (kind === "creative-draw") {
@@ -498,7 +535,11 @@ export function showRoom(app, roomId) {
     }
     if (kind === "creative-board") {
       if (preview === undefined || !session.isLoaded("k:board")) return undefined;
-      return preview?.map ? boardInkPicture(session.doc("k:board").strokes(), preview.map) : null;
+      // Its photos small, as they stand on the board now (in the order home's map has them).
+      const photos = (preview?.cards || []).some((c) => c[4] === "p")
+        ? smallPhotos(session.doc("board").items().filter((i) => i.kind === "photo").map((i) => root.querySelector(`.card[data-id="${CSS.escape(i.id)}"] img.card-photo`))) : null;
+      const ink = preview?.map ? boardInkPicture(session.doc("k:board").strokes(), preview.map) : null;
+      return ink || photos ? { ...(ink || { img: "", n: 1, ink: true }), ...(photos ? { photos } : {}) } : null;
     }
     return undefined;
   }

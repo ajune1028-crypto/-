@@ -7,14 +7,23 @@
 // Where nothing is shared (the public address before its server), there is no place: everything stays
 // on this device and 설정 says so.
 
-import { placeOf, sealFor, openFor, mergeBundles, itemsNow, ledgerOf, viewOf } from "../core/me.js";
+import { placeOf, sealFor, openFor, mergeBundles, itemsNow, ledgerOf, viewOf, inOrder } from "../core/me.js";
 import { myCodeOf } from "../identity.js";
 
 const DOC = "bundles";
 /** Settings that are mine wherever I am. Where a bar or panel stands, and a device's own delay fix, stay on the device. */
 export const SHARED_SETTINGS = ["theme", "accent", "textScale", "tintAmount", "colors", "mixing", "piano", "songMode", "pianoTone", "showWave", "songSpeed",
   "metronome", "snap", "grid", "countIn", "inkBrush", "inkEraser", "inkSteady", "inkShapes", "reference", "panelCycle", "games", "recentSearchMax",
-  "soundEffects", "haptics", "lineColors", "animOnion", "boardText", "roomView", "songTiles", "homeSplit"];
+  "soundEffects", "haptics", "lineColors", "animOnion", "boardText", "roomView", "homePreview", "songTiles", "homeSplit"];
+
+/** Whether this version has a use for a thing kept under my code; what it does not know it leaves as it is. */
+export const knows = (key) => /^(room|house|star):/.test(key) || (key.startsWith("set:") && SHARED_SETTINGS.includes(key.slice(4)));
+const ROOM_FIELDS = ["id", "kind", "name", "memberId", "at", "key"];
+/** What a later version of the app keeps of a room beside these, or null. */
+function moreOf(v) {
+  const rest = Object.entries(v).filter(([k]) => !ROOM_FIELDS.includes(k));
+  return rest.length ? Object.fromEntries(rest) : null;
+}
 
 function deviceOf(store) {
   let id = store.get("meDevice", null);
@@ -29,10 +38,13 @@ function deviceOf(store) {
 export function thingsOf(store) {
   const things = new Map();
   for (const r of store.get("rooms", [])) {
-    if (r && typeof r.id === "string" && !r.local) things.set("room:" + r.id, { kind: r.kind || null, name: r.name || "", memberId: r.memberId || null, at: r.at || 0, ...(r.key ? { key: r.key } : {}) });
+    if (r && typeof r.id === "string" && !r.local) things.set("room:" + r.id, { kind: r.kind || null, name: r.name || "", memberId: r.memberId || null, at: r.at || 0, ...(r.key ? { key: r.key } : {}), ...(r.more || {}) });
   }
   for (const h of store.get("houses", [])) {
-    if (h && typeof h.id === "string") things.set("house:" + h.id, { name: h.name, color: h.color, icon: h.icon, rooms: Array.isArray(h.rooms) ? h.rooms.slice() : [], at: h.at || 0 });
+    if (!h || typeof h.id !== "string") continue;
+    // The whole house as it is, whatever a later version of the app put into it.
+    const { id, put, ...all } = h;
+    things.set("house:" + id, { ...all, rooms: Array.isArray(h.rooms) ? h.rooms.slice() : [], at: h.at || 0, ...(put && Object.keys(put).length ? { put: { ...put } } : {}) });
   }
   for (const id of store.get("homeStars", [])) if (typeof id === "string") things.set("star:" + id, true);
   const raw = store.get("settings", {}) || {};
@@ -52,14 +64,14 @@ export function putOn(store, view, { keep = false } = {}) {
   const rooms = [];
   for (const r of had) {
     const v = there.has(r.id) ? view.rooms.find((x) => x.id === r.id) : null;
-    if (v) rooms.push({ ...r, kind: v.kind ?? r.kind, name: v.name ?? r.name, memberId: v.memberId ?? r.memberId, at: Math.max(r.at || 0, v.at || 0), ...(v.key || r.key ? { key: v.key || r.key } : {}) });
+    if (v) rooms.push({ ...r, kind: v.kind ?? r.kind, name: v.name ?? r.name, memberId: v.memberId ?? r.memberId, at: Math.max(r.at || 0, v.at || 0), ...(v.key || r.key ? { key: v.key || r.key } : {}), ...(moreOf(v) ? { more: moreOf(v) } : {}) });
     else if (r.local || keep) rooms.push(r);
   }
-  for (const v of view.rooms) if (!byId.has(v.id)) rooms.push({ id: v.id, kind: v.kind, name: v.name, memberId: v.memberId, at: v.at || Date.now(), ...(v.key ? { key: v.key } : {}) });
+  for (const v of view.rooms) if (!byId.has(v.id)) rooms.push({ id: v.id, kind: v.kind, name: v.name, memberId: v.memberId, at: v.at || Date.now(), ...(v.key ? { key: v.key } : {}), ...(moreOf(v) ? { more: moreOf(v) } : {}) });
   store.set("rooms", rooms);
 
   const houses = new Map((keep ? store.get("houses", []) : []).map((h) => [h.id, h]));
-  for (const v of view.houses) houses.set(v.id, { id: v.id, name: v.name, color: v.color, icon: v.icon, rooms: v.rooms || [], at: v.at || 0 });
+  for (const v of view.houses) houses.set(v.id, { ...v, rooms: v.rooms || [], at: v.at || 0 });
   store.set("houses", [...houses.values()]);
 
   const stars = new Set([...(keep ? store.get("homeStars", []) : []), ...view.stars]);
@@ -149,7 +161,9 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
       if (mine !== run) return;
       let ledger = store.get("meLedger", null);
       const changed = new Set();
-      const seen = () => JSON.stringify([store.get("rooms", []), store.get("houses", []), store.get("homeStars", [])]);
+      // (Whether anything came of it: a house written back with its fields in another order is the same house. Said to be
+      // new, home drew itself again a second after I had put a room into a house, under the finger already on the next.)
+      const seen = () => inOrder([...thingsOf(store)]);
       const before = seen();
       if (!ledger) {
         // The first meeting with this universe: what it already holds wins over what this device has
@@ -159,10 +173,10 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
         for (const k of putOn(store, viewOf(there.items), { keep: true })) changed.add(k);
         ledger = ledgerOf(there.items);
       }
-      const now = itemsNow(thingsOf(store), ledger, Date.now());
+      const now = itemsNow(thingsOf(store), ledger, Date.now(), knows);
       const all = mergeBundles([...theirs, { items: now.items }]);
       for (const k of putOn(store, viewOf(all.items))) changed.add(k);
-      const settled = itemsNow(thingsOf(store), ledgerOf(all.items), Date.now());
+      const settled = itemsNow(thingsOf(store), ledgerOf(all.items), Date.now(), knows);
       store.set("meLedger", settled.ledger);
       lastThings = JSON.stringify([...thingsOf(store)]);
       const bundle = { items: settled.items };
