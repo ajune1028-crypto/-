@@ -1,0 +1,60 @@
+// What lies on a board, held as one picture that the graphics card moves by itself.
+//
+// Cards used to be painted again at every step of a pinch (each step is another size): on a phone a board of
+// recordings stopped again and again as it was made wide (the owner, 24 December: "화이트보드 화면을 넓게 할 때
+// 렉이 엄청 걸려. 갑자기 끊겨 계속", "애초에 녹음 넣은 것도 화이트보드에서 축소하면 렉 개걸림"). Three boxes, one in another:
+//
+//   shell   where the board is: pan and zoom, as ever (everything that measures the board reads this one)
+//   sheet   the one picture (will-change: transform keeps it on the graphics card)
+//   things  what is painted on it, at the zoom the board last rested at
+//
+// While fingers push or pinch only the shell changes and nothing is painted; when they rest, the things are
+// painted once more at the zoom they are at now, sharp. In the middle of a long pinch that happens each time the
+// picture has become twice as large or half as small, so it is never coarse and never far bigger than the screen.
+
+import { h } from "./dom.js";
+
+const REST_MS = 160;
+const FAR = 2;
+
+export class Plane {
+  constructor(shell, things) {
+    this.shell = shell;
+    this.things = things;
+    this.sheet = h("div", { class: "plane-sheet" }, things);
+    shell.append(this.sheet);
+    this.x = 0; // where the board stands, on whole dots of the screen (its drawings go by the same)
+    this.y = 0;
+    this.zoom = 1;
+    this.painted = 1; // the zoom the things are painted at
+    this.timer = 0;
+    this.restMs = REST_MS;
+    shell.plane = this; // (as a drawing's canvas holds its inkLayer: the checks look at it)
+  }
+
+  /** The board at (x, y), this large. */
+  place(x, y, zoom) {
+    const dots = window.devicePixelRatio || 1;
+    this.x = Math.round(x * dots) / dots; // on whole dots of the screen its words stay crisp
+    this.y = Math.round(y * dots) / dots;
+    this.shell.style.transform = `translate(${this.x}px, ${this.y}px) scale(${zoom})`;
+    this.zoom = zoom;
+    clearTimeout(this.timer);
+    const by = zoom / this.painted;
+    if (Math.abs(by - 1) < 1e-4) return;
+    if (by >= FAR || by <= 1 / FAR) this.paint();
+    else this.timer = setTimeout(() => this.paint(), this.restMs);
+  }
+
+  /** Painted again at the zoom it is at now. */
+  paint() {
+    clearTimeout(this.timer);
+    this.painted = this.zoom;
+    this.things.style.transform = `scale(${this.zoom})`;
+    this.sheet.style.transform = `scale(${1 / this.zoom})`;
+  }
+
+  destroy() {
+    clearTimeout(this.timer);
+  }
+}

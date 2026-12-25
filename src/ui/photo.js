@@ -116,6 +116,28 @@ export async function photoFile(file, { previewChars, fullChars = FULL_CHARS } =
 }
 
 /**
+ * The photo out of focus, for behind a see-through board: drawn very small and up again in steps, so it is soft
+ * once and for all and nothing has to blur it while the board moves. A small picture file, or null.
+ */
+export function softPhoto(file) {
+  return withImage(file, async (img) => {
+    let from = drawn(img, 40).canvas;
+    for (const side of [120, 480]) {
+      const k = side / Math.max(from.width, from.height);
+      const to = document.createElement("canvas");
+      to.width = Math.max(1, Math.round(from.width * k));
+      to.height = Math.max(1, Math.round(from.height * k));
+      const g = to.getContext("2d");
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = "high";
+      g.drawImage(from, 0, 0, to.width, to.height);
+      from = to;
+    }
+    return new Promise((done) => from.toBlob(done, "image/webp", 0.8));
+  });
+}
+
+/**
  * A small picture of a photo hidden in words (data: URL), for 햇살's 사진: its long side `side` px; a
  * see-through one stays see-through. Null when it cannot be read.
  */

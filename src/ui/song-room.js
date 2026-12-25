@@ -13,13 +13,13 @@
 import { h, icon, iconButton, setIcon, segmented, toggle, openSheet, toast, closeOnOutside, mount, menuTop } from "./dom.js";
 import { pianoChoice } from "./piano-choice.js";
 import { currentTheme, onThemeChange } from "./theme.js";
-import { Timeline, timeText, arrivalLine, NO_ORIGINAL } from "./song-view.js";
+import { Timeline, timeText, arrivalLine, NO_ORIGINAL, PUT_AGAIN } from "./song-view.js";
 import { openNoteEditor } from "./note-editor.js";
 import { UndoStack } from "../core/undo.js";
 import { josa } from "../core/josa.js";
 import { memberColor, personColor, INK, PALETTE } from "../core/paint.js";
 import {
-  MAX_ROWS, MAX_TAKE_MS, SongDoc, sourceOp, addClipOps, setClipOps, removeClipOps, splitClipOps, invertSongOps, tempoOps, CLIP_SPEEDS, clipSpan,
+  MAX_ROWS, foundNotesOp, MAX_TAKE_MS, SongDoc, sourceOp, addClipOps, setClipOps, removeClipOps, splitClipOps, invertSongOps, tempoOps, CLIP_SPEEDS, clipSpan,
   joinClipOps, joinWithSourceOps, combinedSource,
   packMs, noteInSeconds, missingOriginal,
 } from "../core/song.js";
@@ -27,19 +27,20 @@ import { getSettings, setSetting, roomEntry, songModeOf } from "../identity.js";
 import { stepMs, beatMs, barMs, barBeat, snapMs, estimateTempo, tapTempo, countIn, METERS, GRIDS, MIN_BPM, MAX_BPM } from "../core/beat.js";
 import { copyItem, clipboardItem, newestOf } from "../clipboard.js";
 import { audioContext, SongPlayer } from "../audio/engine.js";
-import { Analyzer, analyzeSamples } from "../audio/analyze.js";
+import { Analyzer, ShapeFollower, soundShape } from "../audio/analyze.js";
+import { NoteFinder, findingWords } from "./find-notes.js";
 import { MicRecorder, micSupport, micProblem } from "../audio/recorder.js";
 import { decodeAudioFile, bufferFromSamples } from "../audio/decode.js";
 import { encodeWav } from "../audio/wav.js";
 import { resample, louder } from "../audio/dsp.js";
-import { toBase64, scalePeaks } from "../audio/peaks.js";
+import { toBase64 } from "../audio/peaks.js";
 import { newBlobId } from "../sync/blobs.js";
 import { keepTake, takeWhere } from "./keep-take.js";
 import { soundTitle } from "./names.js";
 import { buzz } from "./chime.js";
-import { shareTake, takeSound, holdSound } from "./share-take.js";
+import { holdOpen, shareTake, takeSound, holdSound } from "./share-take.js";
 import { Originals } from "./originals.js";
-import { FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
+import { sayInside, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
 import { reachableRooms, meIn, sendOriginals } from "./room-actions.js";
 import { KEEP_RATE, RECORDING_TYPES, soundPickers, waysIn as soundWays, pickerHelp as noChooserHelp, micRefused, micReason, importLabel, importHelp, isApple } from "./sound-in.js";
 import { shareInHint } from "./share-in.js";
@@ -332,6 +333,7 @@ export function mountSongRoom(body, app, session, frame) {
       selected, selectedRow, peers: peerSelections(), rows: Math.max(song.rowCount(), rec ? rec.row + 1 : 1, ...[...peerRecs.values()].map((r) => r.row + 1)),
       end: Math.max(song.end(), rec ? rec.start + rec.ms : 0), hasAudio: (id) => !originals.missing(keyOf(id)),
       arrival: (id) => arrivalOf(id),
+      finding: (id) => findingWords(finder.state(keyOf(id))),
       sending: (id) => originals.sending(keyOf(id)),
       recording: rec && { row: rec.row, start: rec.start, ms: rec.ms, notes: rec.notes, color: colorOf(session.memberId), peaks: songMode() === "original" ? rec.analyzer.peaks?.values : null },
       others: [...peerRecs.values()].map((r) => ({ row: r.row, start: r.at, ms: performance.now() - r.since, name: r.name, color: r.color })),
@@ -403,12 +405,13 @@ export function mountSongRoom(body, app, session, frame) {
     lookAgainAt(wakeAt);
     placeGroupMenu();
     const showStart = loaded && !song.layout().length && !rec && !readOnly();
-    if (showStart && !start.childNodes.length) start.append(h("p", { class: "start-title", text: "내 안의 소리를 꺼내 보자" }), h("p", { class: "help", text: "흥얼거린 음과 길이 그대로 피아노 음이 돼요. 같이 부른 것도, 반주가 있는 것도." }), ...waysIn("start-"));
+    if (showStart && !start.childNodes.length) start.append(h("p", { class: "start-title", text: "내 안의 소리를 꺼내 보자" }), h("p", { class: "help", text: settings().piano ? "흥얼거린 음과 길이 그대로 피아노 음이 돼요. 같이 부른 것도, 반주가 있는 것도." : "흥얼거려도 좋아요. 넣은 녹음은 이 방 친구도 바로 들어요." }), ...waysIn("start-"));
     start.hidden = !showStart;
     drawButtons();
     placeMenu();
     drawSide();
     editor?.refresh();
+    finder.look();
   }
 
   function drawButtons() {
@@ -466,6 +469,19 @@ export function mountSongRoom(body, app, session, frame) {
   let roomFiles = null;
   const originals = new Originals({ app, session, files: () => roomFiles, changed: () => drawSoon() });
   const keyOf = (srcId) => song.source(srcId)?.blob || null;
+  // Where the piano is on, the notes of what has none yet: the chosen clip's recording first (find-notes.js).
+  const finder = new NoteFinder({
+    todo: () => (settings().piano && !readOnly() ? unread([selected && song.clip(selected)?.src, ...song.layout().map((c) => c.src)]) : []),
+    sound: async (key) => takeSound(app, roomFiles, key, await audioContext({ wake: false })),
+    sign: (key) => originals.whereabouts(key),
+    found: (id, result) => {
+      const op = foundNotesOp(session.clock, song, id, result);
+      if (op) session.commit("song", [op]);
+    },
+    changed: () => drawSoon(),
+  });
+  /** Of these sounds, the ones that came without notes. */
+  const unread = (ids) => [...new Set(ids)].filter((id) => id && song.source(id)?.blob && !song.source(id).notes.length).map((id) => ({ id, key: keyOf(id) }));
   /** What a player asks for a sound at every tick: its recording, or null now while it is read. */
   const audioFor = (srcId) => originals.ask(keyOf(srcId));
 
@@ -584,6 +600,13 @@ export function mountSongRoom(body, app, session, frame) {
     return missing;
   }
 
+  /** Said inside the clip itself (or, too small to read, in a notice above the tools). */
+  function sayWhy(clip) {
+    const el = body.querySelector(`.clip[data-id="${clip.id}"]`);
+    const why = whyNot(clip.src);
+    if (!el || !sayInside(el, why)) toast(root, why, 3400);
+  }
+
   /** Why a recording is not heard: still on its way, or nowhere. */
   function whyNot(srcId) {
     const src = song.source(srcId);
@@ -620,7 +643,7 @@ export function mountSongRoom(body, app, session, frame) {
     if (playhead >= all.end() && all.end() > 0) playhead = 0;
     if (!audible(all, playhead)) {
       const first = all.layout().find((c) => !c.muted && c.start + clipSpan(c) > playhead);
-      return void toast(root, whyNot(first.src), 4200);
+      return void sayWhy(first);
     }
     const from = playhead;
     await readFirst(all, from, all.layout().filter((c) => c.start < from + FIRST_MS && c.start + clipSpan(c) > from).map((c) => c.id), true, START_WAIT_MS);
@@ -733,13 +756,13 @@ export function mountSongRoom(body, app, session, frame) {
     if (!ctx || mine !== turn || !clips.length) return;
     const { part, from } = songOf(clips);
     const ids = clips.map((c) => c.id);
-    if (!audible(part, 0)) return void toast(root, whyNot(clips.find((c) => clips.length === 1 || !c.muted)?.src ?? clips[0].src), 4200);
+    if (!audible(part, 0)) return void sayWhy(clips.find((c) => clips.length === 1 || !c.muted) ?? clips[0]);
     starting = null;
     const missing = await readFirst(part, 0, ids, false, ALONE_WAIT_MS);
     if (mine !== turn || !alive) return;
     if (clips.length === 1 && missing.length && !settings().piano) {
       showSounding();
-      return void toast(root, whyNot(clips[0].src), 4200);
+      return void sayWhy(clips[0]);
     }
     const one = new SongPlayer(ctx, { song: () => part, audioFor: (id) => originals.ask(part.source(id)?.blob), onEnd: () => {
       if (group && groupRepeat && alive) return void one.play(0);
@@ -884,7 +907,8 @@ export function mountSongRoom(body, app, session, frame) {
     const row = song.freeRow(playhead, 1, selectedRow);
     if (row === null) return void toast(root, "이 자리에는 줄이 더 없어요. 다른 시간에서 녹음해 주세요");
     const recorder = new MicRecorder(ctx);
-    const analyzer = new Analyzer(ctx.sampleRate);
+    // The notes of a take being sung are followed (and shown as they come) only where the piano is on.
+    const analyzer = settings().piano ? new Analyzer(ctx.sampleRate) : new ShapeFollower(ctx.sampleRate);
     let counting = false;
     busy = "mic";
     drawButtons();
@@ -991,21 +1015,14 @@ export function mountSongRoom(body, app, session, frame) {
     player?.stop();
     stopFrames();
     const take = await r.recorder.stop();
-    session.setPresence(presence());
-    // One voice is known already (it was followed while singing); the look for more voices or a
-    // guitar under it takes a moment more.
-    busy = "import";
-    drawButtons();
-    showStatus(settings().piano ? "음을 찾는 중…" : "소리를 넣는 중…");
-    let result;
-    try {
-      result = await r.analyzer.finishAll({ onProgress: (p) => showStatus(`${settings().piano ? "음을 찾는 중" : "소리를 넣는 중"}… ${Math.round(p * 100)}%`) });
-    } finally {
-      busy = null;
-      showStatus(null);
-    }
-    if (!alive) return;
+    if (alive) session.setPresence(presence());
+    await putTake(r, take);
+  }
+
+  /** A take just sung goes in where it was sung, at once (its notes, where the piano is on, come after: find-notes.js). */
+  async function putTake(r, take) {
     if (take.samples.length < (take.rate * MIN_TAKE_MS) / 1000) {
+      if (!alive) return;
       toast(root, "녹음이 너무 짧아요");
       return void draw();
     }
@@ -1013,10 +1030,11 @@ export function mountSongRoom(body, app, session, frame) {
     // page late again: move the take back by that much.
     const shift = r.overdub ? r.recorder.latency() * 1000 + Number(settings().syncMs || 0) : 0;
     const begin = Math.max(0, Math.round(r.start - shift));
-    // A take sung softly (the phone far away) is made loud enough to hear; its waveform follows.
-    const up = louder(take.samples);
-    result.peaks = scalePeaks(result.peaks, up.gain);
-    await addTake({ samples: up.samples, rate: take.rate, result, start: begin, row: r.row, name: null });
+    // A take sung softly (the phone far away) is made loud enough to hear.
+    const { samples } = louder(take.samples);
+    const result = soundShape(samples, take.rate);
+    await addTake({ samples, rate: take.rate, result, start: begin, row: r.row, name: null });
+    if (!alive) return;
     playhead = begin + Math.round(result.duration * 1000);
     draw();
   }
@@ -1050,11 +1068,10 @@ export function mountSongRoom(body, app, session, frame) {
         toast(root, "이 녹음의 원본이 들어왔어요 · 이제 모두 원본으로 들어요", 3600);
         return;
       }
-      const result = await analyzeSamples(samples, rate, { onProgress: (p) => showStatus(`${settings().piano ? "음을 찾는 중" : "소리를 넣는 중"}… ${Math.round(p * 100)}%`) });
+      const result = soundShape(samples, rate);
       const row = song.freeRow(playhead, Math.max(1, Math.round(result.duration * 1000)), selectedRow);
       if (row === null) throw Object.assign(new Error("no room"), { reason: "rows" });
       await addTake({ samples, rate, result, start: playhead, row, name: file.name, file: whole });
-      if (!result.notes.length && settings().piano) toast(root, "음을 찾지 못했어요. 원본으로 들을 수 있어요", 3600);
     } catch (err) {
       console.warn(err);
       toast(root, err?.reason === "rows" ? "이 자리에는 줄이 더 없어요" : "이 파일은 읽을 수 없어요", 3600);
@@ -1120,10 +1137,12 @@ export function mountSongRoom(body, app, session, frame) {
     const clip = addClipOps(session.clock, song, { src: src.id, row: place, start: at, length, by, at: Date.now() });
     session.commit("song", [src, ...clip.ops]);
     record(clip.atoms);
-    selectedRow = place;
-    select(clip.id);
-    // A take or a file lands where it may be off the screen (a row below, later in time): shown.
-    timeline.revealClip(clip.id);
+    if (alive) {
+      selectedRow = place;
+      select(clip.id);
+      // A take or a file lands where it may be off the screen (a row below, later in time): shown.
+      timeline.revealClip(clip.id);
+    }
     keepTake(app, { name, result, blob, where: takeWhere(app, session.roomId) });
   }
 
@@ -1461,7 +1480,7 @@ export function mountSongRoom(body, app, session, frame) {
     if (a.locked || b.locked) return void toast(root, "잠긴 클립은 이을 수 없어요");
     // Joined without one of its originals it would be silent there for good: it says which, instead.
     const without = settings().piano ? null : [a, b].find((c) => originals.missing(keyOf(c.src)));
-    if (without) return void toast(root, whyNot(without.src), 4200);
+    if (without) return void sayWhy(without);
     busy = "join";
     showStatus("잇는 중…");
     try {
@@ -1470,7 +1489,7 @@ export function mountSongRoom(body, app, session, frame) {
       let blob = null;
       let pcm = null;
       const [one, two] = await Promise.all([samplesOf(a.src), samplesOf(b.src)]);
-      if (!(one && two) && !settings().piano) return void toast(root, whyNot((one ? b : a).src), 4200);
+      if (!(one && two) && !settings().piano) return void sayWhy(one ? b : a);
       if (one && two) {
         const at = (ms) => Math.round((ms / 1000) * KEEP_RATE);
         pcm = new Float32Array(at(b.start + b.length - a.start));
@@ -1572,6 +1591,7 @@ export function mountSongRoom(body, app, session, frame) {
     } else menu.replaceChildren(...[
       // What it is: its name, what it came from, who put it in.
       h("p", { class: "menu-info", id: "clip-info", text: [named.title, named.long, named.who && josa(named.who, "이", "가") + " 넣었어요"].filter(Boolean).join(" · ") }),
+      !settings().piano && !readOnly() && originals.missing(keyOf(clip.src)) && whyNot(clip.src) === NO_ORIGINAL && h("p", { class: "menu-info", id: "clip-arrival", text: NO_ORIGINAL + PUT_AGAIN }),
       item("clip-play", playsAlone(clip.id) ? "■ 멈춤" : "▶ 듣기", () => playClip(clip.id), !rec, playsAlone(clip.id) ? "stop" : "play"),
       item("clip-split", "분할", () => splitClip(clip.id), !locked && insideClip(clip.id), "scissors"),
       item("clip-copy", "복사", () => copyClip(clip.id), true, "copy"),
@@ -1858,7 +1878,18 @@ export function mountSongRoom(body, app, session, frame) {
         const bpm = tapTempo(taps.slice(-8));
         if (bpm) setBpm(bpm);
       };
-      const guess = () => {
+      const guess = async (e) => {
+        const button = e.currentTarget;
+        // Beats are heard in the notes: what came in without them is listened to now.
+        const quiet = unread(song.layout().filter((c) => !c.muted).map((c) => c.src));
+        if (quiet.length) {
+          button.disabled = true;
+          button.textContent = "노래를 듣는 중…";
+          await finder.need(quiet);
+          button.disabled = false;
+          button.textContent = "노래에서 찾기";
+          if (!alive || !button.isConnected) return;
+        }
         const bpm = estimateTempo(noteStarts());
         if (bpm) setBpm(bpm);
         else toast(root, "음이 네 개는 있어야 빠르기를 찾을 수 있어요");
@@ -2022,8 +2053,14 @@ export function mountSongRoom(body, app, session, frame) {
       stopFrames();
       clearTimeout(presenceTimer);
       clearInterval(friendTimer);
-      if (rec) rec.recorder.stop();
+      // Left in the middle of a take: what was sung so far goes in all the same (and into 비서), nothing is lost.
+      if (rec) {
+        const r = rec;
+        holdOpen(session, r.recorder.stop().then((take) => putTake(r, take)));
+        toast(app.root, "부르던 녹음을 방과 비서에 넣어 두었어요", 3600);
+      }
       rec = null;
+      finder.close();
       stopAlone();
       player?.close();
       originals.close();

@@ -69,3 +69,32 @@ test("no line is drawn as dots of a part of a pixel (each is worked out one by o
     .filter(([, v]) => { const parts = v.trim().split(/[\s,]+/).map(parseFloat); return parts.reduce((a, b) => a + b, 0) < 1; });
   assert.deepEqual(tiny.map((m) => m[0]), []);
 });
+
+test("no file uses a name of another file it has not brought in (an unused import taken out by mistake broke six screens)", () => {
+  const src = join(ui, "..");
+  const files = [];
+  (function walk(dir) {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(join(dir, e.name));
+      else if (e.name.endsWith(".js")) files.push(join(dir, e.name));
+    }
+  })(src);
+  const plain = (s) => s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1 ");
+  const text = new Map(files.map((f) => [f, plain(readFileSync(f, "utf8"))]));
+  const exported = new Set();
+  for (const s of text.values()) for (const m of s.matchAll(/export (?:async )?(?:function|class|const|let) ([\w$]+)/g)) exported.add(m[1]);
+  const lost = [];
+  for (const [f, s] of text) {
+    const mine = new Set();
+    for (const m of s.matchAll(/import \{([^}]*)\}/g)) for (const n of m[1].split(",")) mine.add(n.split(" as ").at(-1).trim());
+    const body = s.replace(/import \{[^}]*\} from "[^"]+";/g, " ").replaceAll("...", " ");
+    for (const n of exported) {
+      if (mine.has(n)) continue;
+      const word = n.replaceAll("$", "\\$");
+      const used = new RegExp(`(?<![\\w$.])${word}(?=\\()`).test(body) || (/^[A-Z][A-Z0-9_]+$/.test(n) && new RegExp(`(?<![\\w$.])${word}(?![\\w$:])`).test(body));
+      const declared = used && new RegExp(`(?:function|class|const|let|var|async)\\s+${word}\\b|(?:const|let)\\s*[\\[{][^;=]*\\b${word}\\b|[(,{]\\s*${word}\\s*(?:=[^=>]|[,)}])|^\\s*(?:async\\s+)?${word}\\([^)]*\\)\\s*\\{|\\b${word}\\s*=>`, "m").test(body);
+      if (used && !declared) lost.push(`${f.slice(src.length + 1)}: ${n}`);
+    }
+  }
+  assert.deepEqual(lost, []);
+});

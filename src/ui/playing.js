@@ -8,6 +8,7 @@
 
 import { h, icon } from "./dom.js";
 import { PEAKS_PER_SECOND } from "../audio/peaks.js";
+import { playTone } from "../core/paint.js";
 
 /** A bar every this many px. */
 export const BAR_PX = 4.5;
@@ -70,6 +71,21 @@ const path = (d) => {
   return el;
 };
 
+/** A recording's colour on its rectangle (--c). */
+export function wearColor(el, hex, theme) {
+  if (el.worn?.hex === hex && el.worn.theme === theme) return;
+  el.worn = { hex, theme };
+  el.style.setProperty("--c", hex);
+  if (el.lit) lightUp(el);
+}
+
+/** The same colour lit up (--play), worked out when it first sounds. */
+export function lightUp(el) {
+  if (!el.worn || el.lit === el.worn) return;
+  el.lit = el.worn;
+  el.style.setProperty("--play", playTone(el.worn.hex, el.worn.theme));
+}
+
 /** A recording's waveform across its box. `heard(p)` on it fills in what has been heard so far (0..1). */
 export function waveView(bars, cls = "") {
   const el = h("span", { class: "rec-wave rec-track" + (cls ? " " + cls : ""), "aria-hidden": "true" });
@@ -121,13 +137,14 @@ export function lengthLabel(ms, cls = "") {
 /**
  * How far its original has gone up to the room ("올리는 중 40%", then "저장됨" for a moment; null: it is not
  * going), beside its length in `head`. Told in place: the rest of the rectangle is never made again for it, so
- * a finger resting there keeps its touch (a touch stays with the element it began on).
+ * a finger resting there keeps its touch (a touch stays with the element it began on). `instead`: what stands
+ * there when nothing goes up (its notes being looked for).
  */
-export function showSending(head, up) {
+export function showSending(head, up, instead = "") {
   let el = head?.querySelector(".rec-sending");
-  if (!head || up === null || up === undefined) return void el?.remove();
+  const said = up === "saved" ? "저장됨" : typeof up === "number" ? `올리는 중 ${Math.round(up * 100)}%` : instead;
+  if (!head || !said) return void el?.remove();
   if (!el) head.insertBefore(el = h("span", { class: "rec-sending" }), head.querySelector(".rec-len"));
-  const said = up === "saved" ? "저장됨" : `올리는 중 ${Math.round(up * 100)}%`;
   if (el.textContent === said) return;
   el.textContent = said;
   el.classList.toggle("saved", up === "saved");
@@ -139,6 +156,7 @@ export function showSending(head, up) {
  */
 export function showPlaying(el, { at, of, line = true, stop = true }) {
   const p = Math.max(0, Math.min(1, of > 0 ? at / of : 0));
+  lightUp(el);
   el.classList.add("playing");
   el.classList.remove("reading");
   setButton(el, stop ? "stop" : "play");
@@ -155,10 +173,32 @@ export function showPlaying(el, { at, of, line = true, stop = true }) {
 
 /** Its recording is being read, a moment before it sounds. */
 export function showReading(el) {
+  lightUp(el);
   el.classList.add("reading");
   setButton(el, "wait");
   const len = el.querySelector(".rec-len");
   if (len) len.textContent = "읽는 중…";
+}
+
+/**
+ * Why a recording does not sound, said inside its own rectangle for a moment: nothing floats over the tools, and
+ * there is nothing to press (the owner, 25 December, of a notice with a button by it: "걍 없애"). Where the
+ * rectangle says it already, that line nods. False when it is too small on the screen to be read.
+ */
+export function sayInside(el, text, ms = 3400) {
+  const wide = el.getBoundingClientRect().width;
+  if (wide < 110 || wide / (el.offsetWidth || 1) < 0.7) return false;
+  let line = el.querySelector(".clip-note");
+  if (line?.textContent !== text) {
+    el.querySelector(".rec-why")?.remove();
+    line = h("span", { class: "rec-why", role: "status", text });
+    (el.querySelector(".rec-track") || el).append(line);
+    setTimeout(() => line.remove(), ms);
+  }
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    line.animate([{ translate: "0" }, { translate: "-5px" }, { translate: "4px" }, { translate: "-2px" }, { translate: "0" }], { duration: 340, easing: "ease-out" });
+  }
+  return true;
 }
 
 /** It has stopped: as it was. */

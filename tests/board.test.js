@@ -626,3 +626,15 @@ test("a sound kept in 비서 becomes a card, and a clip, and comes back the same
   const whole = clipFromSound({ name: "", dur: 1, notes: [], peaks: "", blob: null });
   assert.deepEqual([whole.offset, whole.length, whole.source.blob, whole.source.name], [0, 1000, undefined, undefined]);
 });
+
+test("a short word drawn round is gathered (by its words, not by the wide card they stand on); a long one by its middle", async () => {
+  const { itemsInLoop, lassoOps } = await import("../src/core/board.js");
+  const { board, clock, commit, note } = setup();
+  const word = note(220, 190, "후렴");
+  const long = note(0, 400, "가사를 아주 길게 써 놓은 줄은 여러 줄이 된다 그래서 가운데가 아래로 간다");
+  // Tight round the word: its card reaches far past the line, the word does not.
+  const near = commit(lassoOps(clock, board, [212, 184, 270, 184, 270, 222, 212, 222], "m1"));
+  assert.deepEqual(itemsInLoop(board, near.id).map((i) => i.id), [word.id]);
+  const other = commit(lassoOps(clock, board, [-10, 390, 210, 390, 210, 500, -10, 500], "m1"));
+  assert.deepEqual(itemsInLoop(board, other.id).map((i) => i.id), [long.id]);
+});

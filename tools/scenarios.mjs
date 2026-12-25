@@ -1923,7 +1923,11 @@ async function toOriginal(page) {
 async function importSound(page, file, clips = 1) {
   await page.setFiles("#song-file", [file]);
   await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === ${clips} && ${q("#song-status")}.hidden`, 20000);
+  await notesFound(page);
 }
+
+/** With the piano on, every recording in the song has had its notes looked for (a clip goes in at once, they come after). */
+const notesFound = (page) => page.waitFor(`!window.__app.store.get("settings", {})?.piano || [...document.querySelectorAll(".clip[data-id]")].every((c) => c.querySelector(".note") || c.querySelector(".clip-note")?.textContent === "음을 찾지 못했어요" || c.classList.contains("rec"))`, 30000);
 
 /** Makes sure a clip is the chosen one (a tap on a chosen clip would put its menu away). */
 async function choose(page, sel) {
@@ -1935,7 +1939,10 @@ async function choose(page, sel) {
   await page.waitFor(`${q(sel)}.classList.contains("selected") && ${q("#clip-menu")}`);
 }
 
-const noteNames = (page, sel = ".clip[data-id]") => page.eval(`[...document.querySelectorAll(${JSON.stringify(sel + " .note")})].map((n) => n.textContent)`);
+const noteNames = async (page, sel = ".clip[data-id]") => {
+  if (sel === ".clip[data-id]") await notesFound(page); // a clip goes in at once, its notes come after
+  return page.eval(`[...document.querySelectorAll(${JSON.stringify(sel + " .note")})].map((n) => n.textContent)`);
+};
 const songClips = (page) => page.eval(`window.__app.session.doc("song").layout().map((c) => ({ id: c.id, start: c.start, length: c.length, lane: c.lane, muted: c.muted, offset: c.offset }))`);
 
 /** Taps the time bar at a time (ms). */
@@ -2018,6 +2025,7 @@ scenario("song: the microphone records a take, notes appear while singing, and t
   await page.waitFor(`document.getElementById("song-clock").textContent >= "0:03.0"`, 8000);
   await click(page, "#record");
   await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`, 8000);
+  await notesFound(page);
   const notes = await page.eval(`[...window.__app.session.doc("song").sources.values()][0].notes.map((n) => n.p)`);
   assert.deepEqual(notes, [67, 64, 64, 65, 62, 62], "the notes sung into the microphone");
   const blob = await page.eval(`(async () => { const src = [...window.__app.session.doc("song").sources.values()][0]; const kept = await window.__app.blobs.get(src.blob); return kept ? new Uint8Array(kept.data).length : 0; })()`);
@@ -4005,7 +4013,7 @@ scenario("whiteboard zoom: zoomed far in, cards stay beneath the bars; far out (
 
 // The owner: "곡, 텍스트, 그림, 전체… 순서 정리… 붙여넣기… 처음 부분과 끝부분이 엄청 미세하게 가깝다거나… 다른 손가락으로
 // 한 번 터치… 왼쪽 딸깍을 누르고 있다가 오른쪽 딸깍… 빛나면서 네온 같이… 노래 모드에서 그 올가미 선택한 부분만".
-scenario("whiteboard 올가미 closing and kinds: drawn, its line is neon and what it goes round lights up; brought back to its start it closes before the lift as the plain loop; a second finger's tap and a right click close it too; 곡·글·그림·전체 decide what 지우기 and a drag take (drawings move with it); 붙여넣기 puts what was copied inside; in 노래 only its part plays", async ({ open, out, fixtures }) => {
+scenario("whiteboard 올가미 closing and kinds: drawn, its line is neon and what it goes round lights up; brought back to its start it closes before the lift as the plain loop; a second finger's tap and a right click close it too; 곡·글·그림·전체 decide what 지우기 and, in 이동, a drag take (drawings move with it); 붙이기 puts what was copied inside; in 노래 only its part plays", async ({ open, out, fixtures }) => {
   const page = await open({ width: 600, height: 800 });
   await songThenBoard(page, fixtures);
   await click(page, "#mode-song");
@@ -4045,19 +4053,16 @@ scenario("whiteboard 올가미 closing and kinds: drawn, its line is neon and wh
   const closed = await page.eval(`(() => { const p = document.querySelector(".board-loops path[data-lasso]"); return { drawing: !!document.querySelector(".board-loops path.drawing"), dash: getComputedStyle(p).strokeDasharray, glowing: document.querySelectorAll(".card.lasso-glow").length }; })()`);
   assert.ok(!closed.drawing && closed.dash !== "none" && closed.glowing === 0, "closed: the plain dashed loop, nothing glowing: " + JSON.stringify(closed));
   await page.touch("end");
-  const loop = await page.eval(`${board}.lassos()[0].id`);
-  assert.equal(await text(page, `[id="lasso-kind-${loop}"]`), "전체 3", "전체: the song, the text and the drawing");
-  // 글 only: 지우기 takes the text and nothing else.
-  await click(page, `[id="lasso-kind-${loop}"]`);
-  await click(page, '#lasso-kinds [data-loop-kind="note"]');
-  await page.waitFor(`${q(`[id="lasso-kind-${loop}"]`)}.textContent === "글 1"`);
-  assert.ok(await page.eval(`${q(`[id="lasso-play-${loop}"]`)}.hidden`), "no ▶ while it takes text only");
-  await click(page, `[id="lasso-more-${loop}"]`);
-  await click(page, "#lasso-delete");
+  await page.waitFor(`${q('#loop-kinds [data-loop-kind="all"]')}?.textContent === "전체 3"`); // the song, the text and the drawing
+  // 글 only: 지우기 (the one that always stands at the foot) takes the text and nothing else.
+  await click(page, '#loop-kinds [data-loop-kind="note"]');
+  await page.waitFor(`${q('#loop-kinds [data-loop-kind="note"]')}.getAttribute("aria-pressed") === "true"`);
+  assert.ok(!(await page.eval(`!!${q("#lasso-play")}`)), "no ▶ while it takes text only");
+  await click(page, "#board-delete");
   await page.waitFor(`${board}.items().length === 1 && window.__app.session.doc("k:board").strokes().length === 1`);
-  // 그림 only: a drag inside moves the drawing, not the song card.
-  await click(page, `[id="lasso-kind-${loop}"]`);
-  await click(page, '#lasso-kinds [data-loop-kind="draw"]');
+  // 그림 only: in 이동 a drag inside moves the drawing, not the song card.
+  await click(page, '#loop-kinds [data-loop-kind="draw"]');
+  await click(page, "#mode-move");
   const songY = await page.eval(`${board}.items()[0].y`);
   const x0 = await page.eval(`window.__app.session.doc("k:board").strokes()[0].pts[0]`);
   const inside = [box.l + 30, box.b - 10];
@@ -4066,17 +4071,13 @@ scenario("whiteboard 올가미 closing and kinds: drawn, its line is neon and wh
   await page.touch("end");
   await page.waitFor(`window.__app.session.doc("k:board").strokes()[0].pts[0] !== ${x0}`);
   assert.equal(await page.eval(`${board}.items()[0].y`), songY, "the song card stayed");
-  // 붙여넣기: a copied song goes inside the loop, and the loop goes round it.
-  await click(page, `[id="lasso-kind-${loop}"]`);
-  await click(page, '#lasso-kinds [data-loop-kind="song"]');
-  const lid = await page.eval(`${board}.lassos()[0].id`);
-  await click(page, `[id="lasso-more-${lid}"]`);
+  // 붙이기: a copied song goes inside the loop, and the loop goes round it.
+  await click(page, "#mode-lasso");
+  await click(page, '#loop-kinds [data-loop-kind="song"]');
   await click(page, "#lasso-copy");
-  await click(page, `[id="lasso-more-${lid}"]`);
   await click(page, "#lasso-paste");
   await page.waitFor(`${board}.items().filter((i) => i.kind === "song").length === 2 && ${board}.lassos().length === 1`);
-  const now = await page.eval(`${board}.lassos()[0].id`);
-  await page.waitFor(`document.querySelector('[id="lasso-play-${now}"]')?.textContent.startsWith("▶ 2곡")`);
+  await page.waitFor(`${q('#loop-kinds [data-loop-kind="song"]')}?.textContent === "곡 2"`);
   // In 노래, the loop's part only: what is outside dims.
   await click(page, "#mode-song");
   await page.waitFor(`document.getElementById("board-content").classList.contains("focus")`);
@@ -4156,7 +4157,7 @@ scenario("whiteboard song card: the first tap shows its menu (▶ first); a seco
 });
 
 // The owner: "올가미 기능에서 색깔 바꾸기… 막 여러가지… 올가미기능은 많은걸 할 수 있게".
-scenario("whiteboard 올가미 more: a card's own 색; ⋯ 색 first asks what (곡·글·그림·전체), then colours those and the loop, never a person's colour; one 올가미 at a time; 순서 정리 lays them in one row inside a new loop; 잇기 joins the songs from the left; 음소거 and 소리 켜기; 반복 marks its ▶; undo", async ({ open, out, fixtures }) => {
+scenario("whiteboard 올가미 more: a card's own 색; 색 colours the kind chosen in the loop's line (곡·글·그림·전체) and the loop, never a person's colour; one 올가미 at a time; 정리 lays them in one row inside a new loop; 잇기 joins the songs from the left; 음소거 and 소리 켜기; 반복 marks its ▶; undo", async ({ open, out, fixtures }) => {
   const page = await open({ width: 600, height: 800 });
   await songThenBoard(page, fixtures);
   await click(page, "#mode-song");
@@ -4189,36 +4190,31 @@ scenario("whiteboard 올가미 more: a card's own 색; ⋯ 색 first asks what (
   // "내 고유색을 바꾸는게 아니라 그냥 거기 색깔을"): first what, then the colour.
   const myDot = () => page.eval(`getComputedStyle(document.querySelector("#people .dot")).backgroundColor`);
   const mine = await myDot();
-  await click(page, `[id="lasso-more-${first}"]`);
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll("#loop-kinds button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])`),
+    [["전체 3", "true"], ["곡 2", "false"], ["글 1", "false"]]);
+  await click(page, '#loop-kinds [data-loop-kind="song"]');
+  await page.waitFor(`${q('#loop-kinds [data-loop-kind="song"]')}?.getAttribute("aria-pressed") === "true"`);
   await click(page, "#lasso-tint");
-  await page.waitFor(q("#lasso-tint-kinds"));
-  assert.deepEqual(await page.eval(`[...document.querySelectorAll("#lasso-tint-kinds button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])`),
-    [["곡 2", "false"], ["글 1", "false"], ["그림 0", "false"], ["전체 3", "true"]]);
-  await click(page, '#lasso-tint-kinds [data-tint-kind="song"]');
-  await page.waitFor(`${q('#lasso-tint-kinds [data-tint-kind="song"]')}?.getAttribute("aria-pressed") === "true"`);
-  await click(page, '#lasso-menu [data-tint="5"]');
+  await page.waitFor(q("#lasso-colors"));
+  await click(page, '#lasso-colors [data-tint="5"]');
   await page.waitFor(`${board}.lassos()[0].tint === 5 && ${board}.items().filter((i) => i.kind === "song").every((i) => i.tint === 5)`);
   assert.equal(await page.eval(`${board}.items().find((i) => i.kind === "note").tint ?? null`), null, "the words were not chosen: they keep theirs");
   assert.ok(await page.eval(`document.querySelector('.board-loops path[data-lasso="${first}"]').getAttribute("style")?.includes("--lc")`), "the loop is drawn in its colour");
-  // Now the words: 글, then a colour.
-  await click(page, `[id="lasso-more-${first}"]`);
+  // Now the words: the colours out first, then 글 in the loop's line (it stays in reach), then a colour.
   await click(page, "#lasso-tint");
-  await click(page, '#lasso-tint-kinds [data-tint-kind="note"]');
-  await page.waitFor(`${q('#lasso-tint-kinds [data-tint-kind="note"]')}?.getAttribute("aria-pressed") === "true"`);
-  await click(page, '#lasso-menu [data-tint="3"]');
+  await page.waitFor(q("#lasso-colors"));
+  await click(page, '#loop-kinds [data-loop-kind="note"]');
+  await page.waitFor(`${q('#loop-kinds [data-loop-kind="note"]')}?.getAttribute("aria-pressed") === "true" && !!${q("#lasso-colors")}`);
+  await click(page, '#lasso-colors [data-tint="3"]');
   await page.waitFor(`${board}.items().find((i) => i.kind === "note").tint === 3`);
   assert.deepEqual(await page.eval(`${board}.items().filter((i) => i.kind === "song").map((i) => i.tint)`), [5, 5], "the songs keep the colour they took");
   assert.equal(await myDot(), mine, "my own colour never changed");
   await click(page, "#board-undo");
   await page.waitFor(`(${board}.items().find((i) => i.kind === "note").tint ?? null) === null`);
   // Back to 전체 for what follows.
-  await click(page, `[id="lasso-more-${first}"]`);
-  await click(page, "#lasso-tint");
-  await click(page, '#lasso-tint-kinds [data-tint-kind="all"]');
-  await page.key("Escape").catch(() => {});
-  await click(page, "#mode-lasso");
+  await click(page, '#loop-kinds [data-loop-kind="all"]');
+  await page.waitFor(`${q('#loop-kinds [data-loop-kind="all"]')}?.getAttribute("aria-pressed") === "true"`);
   // 정리: one row, tops even, 24 apart, inside a new loop of the same colour.
-  await click(page, `[id="lasso-more-${first}"]`);
   await click(page, "#lasso-tidy");
   await page.waitFor(`${board}.lassos().length === 1 && ${board}.lassos()[0].id !== ${JSON.stringify(first)}`);
   await frames(page);
@@ -4227,35 +4223,24 @@ scenario("whiteboard 올가미 more: a card's own 색; ⋯ 색 first asks what (
   for (let i = 1; i < row.length; i++) assert.ok(Math.abs(row[i][1] - row[i - 1][2] - 24) < 2.5, "24 apart: " + JSON.stringify(row));
   const loop = await page.eval(`${board}.lassos()[0]`);
   assert.equal(loop.tint, 5, "the new loop keeps the colour");
-  await page.waitFor(`document.querySelector('[id="lasso-play-${loop.id}"]')?.textContent.startsWith("▶ 2곡")`);
+  await page.waitFor(`${q('#loop-kinds [data-loop-kind="song"]')}?.textContent === "곡 2"`);
   // 잇기: the two songs, from the left.
-  const more = `[id="lasso-more-${loop.id}"]`;
-  await click(page, more);
   await click(page, "#lasso-chain");
   await page.waitFor(`${board}.links().length === 1`);
-  await click(page, more);
-  await page.waitFor(q("#lasso-tidy"));
   await page.front();
   await page.shot(out("board-lasso-more.png"));
-  await click(page, "#mode-lasso"); // the bars still work while the menu is open; this one closes it
   // 음소거, then 소리 켜기.
-  await click(page, more);
   await click(page, "#lasso-mute");
-  await page.waitFor(`${board}.items().filter((i) => i.kind === "song").every((i) => i.muted)`);
-  await click(page, more);
-  assert.equal(await text(page, "#lasso-mute"), "소리 켜기");
+  await page.waitFor(`${board}.items().filter((i) => i.kind === "song").every((i) => i.muted) && ${q("#lasso-mute")}.textContent === "소리 켜기"`);
   await click(page, "#lasso-mute");
   await page.waitFor(`${board}.items().filter((i) => i.kind === "song").every((i) => !i.muted)`);
-  // 반복: its ▶ goes round again (it plays now) and says so; a tap on ▶ stops it, the mark stays.
-  await click(page, more);
+  // 반복: it plays now and goes round again, its button lit; a tap on ■ stops it, 반복 stays on till it is put off.
   await click(page, "#lasso-repeat");
-  await page.waitFor(`document.querySelector('[id="lasso-play-${loop.id}"]').textContent === "■ 멈춤 ↻"`);
-  await click(page, `[id="lasso-play-${loop.id}"]`);
-  await page.waitFor(`document.querySelector('[id="lasso-play-${loop.id}"]').textContent === "▶ 2곡 ↻"`);
-  await click(page, more);
-  assert.equal(await text(page, "#lasso-repeat"), "반복 끄기");
+  await page.waitFor(`${q("#lasso-play")}.textContent === "멈춤" && ${q("#lasso-repeat")}.getAttribute("aria-pressed") === "true"`);
+  await click(page, "#lasso-play");
+  await page.waitFor(`${q("#lasso-play")}.textContent === "듣기" && ${q("#lasso-repeat")}.getAttribute("aria-pressed") === "true"`);
   await click(page, "#lasso-repeat");
-  await page.waitFor(`document.querySelector('[id="lasso-play-${loop.id}"]').textContent === "▶ 2곡"`);
+  await page.waitFor(`${q("#lasso-repeat")}.getAttribute("aria-pressed") === "false"`);
   // Undo takes back one step at a time: 소리 켜기 first.
   await click(page, "#board-undo");
   await page.waitFor(`${board}.items().filter((i) => i.kind === "song").every((i) => i.muted)`);
@@ -4547,7 +4532,7 @@ scenario("whiteboard 노래 모드: cut a card where it is tapped, mute it, edit
   await click(page, "#board-add-sound");
   await page.waitFor(q("#board-add-file"));
   await page.setFiles("#board-file", [fixtures.doremi]);
-  await page.waitFor(`${board}.items().length === 2`, 20000);
+  await page.waitFor(`${board}.items().length === 2 && ${board}.items()[1].data.notes.length > 0`, 20000);
   const fresh = await page.eval(`${board}.items()[1]`);
   assert.equal(fresh.kind, "song");
   assert.deepEqual(fresh.data.notes.map((n) => n[2]), [60, 62, 64, 65, 67], "its notes were found");
@@ -4590,7 +4575,7 @@ scenario("playing made simple: tap a card and its menu is by it; ▶ 듣기 play
   await page.waitFor(`!document.querySelector(".clip.playing")`);
 });
 
-scenario("whiteboard 올가미: a loop drawn round one card with a finger closes itself; its ▶ plays only that card; dragged over the other it plays that one; ✕ takes it off; undo; a second finger draws nothing", async ({ open, out, fixtures }) => {
+scenario("whiteboard 올가미: a loop drawn round one card with a finger closes itself; its ▶ plays only that card; drawn round the other it plays that one; 풀기 takes it off; undo; a second finger draws nothing", async ({ open, out, fixtures }) => {
   const page = await open();
   await songThenBoard(page, fixtures);
   await click(page, "#mode-song");
@@ -4623,50 +4608,45 @@ scenario("whiteboard 올가미: a loop drawn round one card with a finger closes
   await page.touch("end");
   await page.waitFor(`${board}.lassos().length === 1`);
   const loopId = await page.eval(`${board}.lassos()[0].id`);
-  const play = `[id="lasso-play-${loopId}"]`;
-  await page.waitFor(`${q(play)}?.textContent === "▶ 1곡"`);
+  const play = "#lasso-play";
+  await page.waitFor(`${q(play)}?.textContent === "듣기" && ${q('#loop-kinds [data-loop-kind="song"]')}?.textContent === "곡 1"`);
   assert.deepEqual(await page.eval(`${board}.items().map((i) => [i.x, i.y])`), placed, "drawing over a card did not move it");
   assert.ok(!(await page.eval(q("#card-menu"))), "nor choose it");
   await settled(page);
   await page.shot(out("board-lasso.png"));
-  // ▶ on the loop: the first card sounds, the second never does.
+  // ▶ of the loop: the first card sounds, the second never does.
   await page.eval(`(() => { window.__played = []; new MutationObserver(() => { for (const c of document.querySelectorAll(".card.song.playing")) if (!window.__played.includes(c.dataset.id)) window.__played.push(c.dataset.id); }).observe(document.getElementById("board-content"), { subtree: true, attributes: true, attributeFilter: ["class"] }); return true; })()`);
   await click(page, play);
-  await page.waitFor(`${q(play)}.textContent === "■ 멈춤" && document.querySelector(".card.song.playing")`, 4000);
-  await page.waitFor(`${q(play)}.textContent === "▶ 1곡"`, 15000);
+  await page.waitFor(`${q(play)}.textContent === "멈춤" && document.querySelector(".card.song.playing")`, 4000);
+  await page.waitFor(`${q(play)}.textContent === "듣기"`, 15000);
   assert.deepEqual(await page.eval(`window.__played`), [first.id], "only the card inside played");
-  // Dragged by its chip over the second card, the loop holds that one instead.
-  const chip = await page.eval(`(() => { const r = ${q(play)}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const dx = second.cx - first.cx;
-  const dy = second.cy - first.cy;
-  await page.touch("start", [[chip.x, chip.y]]);
-  for (let i = 1; i <= 8; i++) await page.touch("move", [[chip.x + (dx * i) / 8, chip.y + (dy * i) / 8]]);
+  // Drawn round the second card, the loop holds that one instead; undo brings the first loop back.
+  const round = ring(second, 14, 0.86);
+  await page.touch("start", [round[0]]);
+  for (const pt of round.slice(1)) await page.touch("move", [pt]);
   await page.touch("end");
-  await page.waitFor(`${board}.lassos()[0].x !== 0 || ${board}.lassos()[0].y !== 0`);
-  const holds = (c) => page.eval(`(() => { const r = document.querySelector('.board-loops path[data-lasso]').getBoundingClientRect(); return r.left < ${c.cx} && r.right > ${c.cx} && r.top < ${c.cy} && r.bottom > ${c.cy}; })()`);
-  assert.ok(await holds(second) && !(await holds(first)), "the loop moved over the second card");
-  await page.waitFor(`${q(play)}.textContent === "▶ 1곡"`);
+  await page.waitFor(`${board}.lassos().length === 1 && ${board}.lassos()[0].id !== ${JSON.stringify(loopId)}`);
+  await page.waitFor(`${q(play)}?.textContent === "듣기"`);
   await page.eval(`(window.__played = [], true)`);
   await click(page, play);
   await page.waitFor(`document.querySelector(".card.song.playing")`, 4000);
   await click(page, play);
   assert.deepEqual(await page.eval(`window.__played`), [second.id], "now the second card plays");
-  // Undo puts the loop back; ✕ takes it off; undo brings it again.
   await click(page, "#board-undo");
-  await page.waitFor(`${board}.lassos()[0].x === 0 && ${board}.lassos()[0].y === 0`);
-  await click(page, `[id="lasso-remove-${loopId}"]`);
-  await page.waitFor(`${board}.lassos().length === 0 && !document.querySelector(".lasso-chip")`);
+  await page.waitFor(`${board}.lassos()[0].id === ${JSON.stringify(loopId)}`);
+  // 풀기 takes it off; undo brings it again.
+  await click(page, "#lasso-free");
+  await page.waitFor(`${board}.lassos().length === 0 && ${q("#loop-bar")}.hidden`);
   await click(page, "#board-undo");
-  await page.waitFor(`${board}.lassos().length === 1 && document.querySelector(".lasso-chip")`);
+  await page.waitFor(`${board}.lassos().length === 1 && !${q("#loop-bar")}.hidden`);
   // One 올가미 at a time (the owner: "올가미 툴은 하나만"): a new one takes the old one's place; undo brings the old one back.
-  // (Drawn on an empty part of the board, away from the loop: a drag that starts inside a loop moves it.)
   const spot = await page.eval(`(() => { const r = document.getElementById("room-body").getBoundingClientRect(); return { cx: r.left + r.width * 0.4, cy: r.bottom - 170, w: 90, h: 70 }; })()`);
   const again = ring(spot, 14, 0.86);
   await page.touch("start", [again[0]]);
   for (const pt of again.slice(1)) await page.touch("move", [pt]);
   await page.touch("end");
   await page.waitFor(`${board}.lassos().length === 1 && ${board}.lassos()[0].id !== ${JSON.stringify(loopId)}`);
-  assert.equal(await page.eval(`document.querySelectorAll(".lasso-chip").length`), 1);
+  assert.equal(await page.eval(`document.querySelectorAll(".board-loops path[data-lasso]").length`), 1);
   await click(page, "#board-undo");
   await page.waitFor(`${board}.lassos().length === 1 && ${board}.lassos()[0].id === ${JSON.stringify(loopId)}`);
   // A second finger while drawing means zoom: no loop is made.
@@ -4687,7 +4667,8 @@ scenario("whiteboard 올가미: a loop drawn round one card with a finger closes
   await page.touch("start", [tapAt]);
   await page.touch("end");
   await page.waitFor(q("#card-menu #card-play"));
-  // A drag inside the loop moves the loop and the card in it together (one undo step).
+  // In 이동 a drag inside the loop moves the loop and the card in it together (one undo step).
+  await click(page, "#mode-move");
   const inside = await page.eval(`(() => { const c = document.querySelector('.card[data-id="${first.id}"]').getBoundingClientRect(); return [c.left + c.width / 2, c.top + c.height * 0.7]; })()`);
   const before = await page.eval(`[${board}.item(${JSON.stringify(first.id)}).y, ${board}.lassos()[0].y]`);
   await page.touch("start", [inside]);
@@ -4830,19 +4811,14 @@ scenario("whiteboard: text is plain text with a colour and a size; the 올가미
   for (let k = 1; k < pts.length; k++) for (let i = 1; i <= 6; i++) await page.touch("move", [[pts[k - 1][0] + ((pts[k][0] - pts[k - 1][0]) * i) / 6, pts[k - 1][1] + ((pts[k][1] - pts[k - 1][1]) * i) / 6]]);
   await page.touch("end");
   await page.waitFor(`${board}.lassos().length === 1`);
-  const loopId = await page.eval(`${board}.lassos()[0].id`);
-  const more = `[id="lasso-more-${loopId}"]`;
-  await click(page, more);
+  // 복사 puts the two into 비서's 바구니 as one thing, and says so (there is no second button for that).
   await click(page, "#lasso-copy");
+  await page.waitFor(toastSays("비서 바구니에도 있어요"));
   assert.equal(await page.eval(`window.__app.store.get("basket", [])[0]?.item?.items?.length`), 2, "the copy is the newest in 비서's 바구니");
-  await click(page, more);
-  await click(page, "#lasso-ref");
-  // 비서에게 넣기: the two as one thing in the 바구니 (the same as the copy: one entry), the song also among the recordings.
+  await click(page, "#lasso-copy");
   assert.equal(await page.eval(`window.__app.store.get("basket", []).filter((e) => e.item.kind === "board-items").length`), 1, "the same thing is in the basket once");
   assert.ok(await page.eval(`JSON.stringify(window.__app.store.get("basket", [])[0].item).includes("가사 첫 줄")`), "the text card is in it");
-  assert.equal(await page.eval(`window.__app.store.get("reference-sounds", []).length`), 1, "the song is a 비서 recording");
-  await click(page, more);
-  await click(page, "#lasso-delete");
+  await click(page, "#board-delete");
   await page.waitFor(`${board}.items().length === 0`);
   await click(page, "#board-undo");
   await page.waitFor(`${board}.items().length === 2`);
@@ -5149,7 +5125,7 @@ scenario("레퍼런스 녹음: a file and an in-app take are kept on this device
   await page.setFiles("#ref-file", [fixtures.doremi]);
   await page.waitFor(`document.querySelectorAll(".ref-sound").length === 2`, 20000);
   assert.equal(await text(page, ".ref-sound .pick-name"), "doremi.wav");
-  assert.equal(await page.eval(`document.querySelectorAll(".ref-sound")[0].querySelectorAll(".note").length`), 5, "its notes were found");
+  assert.ok(await page.eval(`!!document.querySelector(".ref-sound .pick-wave path")?.getAttribute("d")`), "shown by its own shape, as in the rooms");
   // Recorded in the app (the test browser has a microphone).
   await click(page, "#ref-record");
   await page.waitFor(q("#ref-stop"));
@@ -5184,7 +5160,7 @@ scenario("레퍼런스 녹음: a file and an in-app take are kept on this device
 
 // The owner: "처음에 홈화면 UI에 녹음 기능… 녹음하고서 어떤 방에 보낼 수 있게… 쌓아 두거나 모아 둘 수… 레퍼런스에서도 보기가 가능"
 // and "너가 예시로 한번 아티팩트에 녹음 있는 걸 넣어 볼래".
-scenario("home 녹음: the button opens the kept recordings with an example take to try (heard, seven notes); 보내기 puts a take into a song room as a clip and onto a whiteboard as a card; the book button opens and closes 레퍼런스", async ({ open, out }) => {
+scenario("home 녹음: the button opens the kept recordings with an example take to try (heard); 보내기 puts a take into a song room as a clip (its seven notes found there) and onto a whiteboard as a card; the book button opens and closes 레퍼런스", async ({ open, out }) => {
   const page = await open();
   await pianoOn(page);
   await createSongRoom(page, { room: "보낼 노래 방" });
@@ -5195,7 +5171,7 @@ scenario("home 녹음: the button opens the kept recordings with an example take
   await click(page, "#home-record");
   await page.waitFor(`document.getElementById("reference") && !document.getElementById("ref-sounds-part").hidden`);
   await page.waitFor(`[...document.querySelectorAll(".ref-sound .pick-name")].some((n) => n.textContent.startsWith("예시 녹음"))`, 20000);
-  assert.equal(await page.eval(`document.querySelector(".ref-sound").querySelectorAll(".note").length`), 7, "the example sings seven notes");
+  assert.ok(await page.eval(`!!document.querySelector(".ref-sound .pick-wave path")?.getAttribute("d")`), "the example shows its own shape");
   await page.front();
   await page.shot(out("home-record.png"));
   const id = await page.eval(`document.querySelector(".ref-sound").dataset.id`);
@@ -5522,6 +5498,7 @@ scenario("whiteboard 화음: a voice over piano put straight onto the board is a
   await page.setFiles("#board-file", [fixtures.duet]);
   await page.waitFor(`document.querySelectorAll(".card.song").length === 1`, 20000);
   const board = `window.__app.session.doc("board")`;
+  await page.waitFor(`${board}.items()[0].data.notes.length > 0`, 20000);
   const harmony = await page.eval(`${board}.items()[0].data.notes.filter((n) => n[4] === 1).length`);
   assert.ok(harmony >= 2, "the card keeps which notes are harmony: " + harmony);
   await page.waitFor(`document.querySelectorAll(".card.song .note.harmony").length === ${harmony}`);
@@ -10349,7 +10326,7 @@ scenario("엑스레이 inside a shape: a shape drawn before in the painted colou
 // address the app goes on the home screen; then the phone's recorder app's '공유' lists it, and a sound
 // sent that way is posted to ./share. The service worker keeps it and opens the app, which puts it in
 // 비서's 녹음, ready for '보내기'. (The worker and the manifest are made with the bundle: --dist only.)
-scenario("공유로 받기: a sound shared from the phone's recorder app (posted to ./share as Android does) comes into 비서's 녹음 with its notes; the manifest lists the app for sounds", async ({ open, fixtures, dist }) => {
+scenario("공유로 받기: a sound shared from the phone's recorder app (posted to ./share as Android does) comes into 비서's 녹음; the manifest lists the app for sounds", async ({ open, fixtures, dist }) => {
   if (!dist) return;
   const page = await open({ query: "sw=1" });
   await page.waitFor(`!!document.querySelector('link[rel="manifest"]')`, 3000);
@@ -10367,9 +10344,9 @@ scenario("공유로 받기: a sound shared from the phone's recorder app (posted
     await page.eval(`(setTimeout(() => document.getElementById("share-post").submit(), 30), true)`);
     await pause(400);
     await page.waitFor(`document.readyState === "complete" && window.__app && window.__app.booted`, 8000);
-    // In 비서's 녹음, named after the file, with the notes it holds; the address is plain again.
+    // In 비서's 녹음, named after the file; the address is plain again.
     await page.waitFor(`!!document.getElementById("reference")`, 5000);
-    await page.waitFor(`(window.__app.store.get("reference-sounds", []) || []).some((s) => /doremi/.test(s.name || "") && (s.notes || []).length >= 5)`, 20000);
+    await page.waitFor(`(window.__app.store.get("reference-sounds", []) || []).some((s) => /doremi/.test(s.name || "") && s.blob && s.dur > 2)`, 20000);
     assert.ok(!/shared=/.test(await page.eval(`location.search`)), "the address no longer carries the share");
     await page.waitFor(`caches.open("hamkke-share").then((c) => c.keys()).then((k) => k.length === 0)`, 3000);
     await page.waitFor(`/녹음 앱에서 받았어요/.test(document.querySelector(".toast")?.textContent || "")`, 6000);
@@ -11366,16 +11343,19 @@ scenario("whiteboard lines while the board moves: what lies beyond the screen co
   assert.equal(n, 181);
   await page.waitFor(`window.__app.session.doc("k:board").strokes().length === 181`);
   await pause(1500);
-  // Ink under a strip of the screen (the board's own canvas, beneath the cards).
+  // Ink under a strip of the screen: the board's own canvas beneath the cards, and past its edges while it slides
+  // with the board the small picture of all of it.
   const inkIn = (x0, x1, y0, y1) => page.eval(`(() => {
-    const c = document.querySelector("#board canvas.ink");
-    const r = c.getBoundingClientRect();
-    const sx = c.width / r.width, sy = c.height / r.height;
-    const g = c.getContext("2d");
-    const d = g.getImageData(Math.round((${x0} - r.left) * sx), Math.round((${y0} - r.top) * sy), Math.round((${x1} - ${x0}) * sx), Math.round((${y1} - ${y0}) * sy)).data;
     let n = 0;
-    for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++;
-    return n;
+    for (const c of document.querySelectorAll("#board canvas.ink, #board canvas.ink-under")) {
+      if (getComputedStyle(c).visibility === "hidden") continue;
+      const r = c.getBoundingClientRect();
+      const sx = c.width / r.width, sy = c.height / r.height;
+      const g = c.getContext("2d");
+      const d = g.getImageData(Math.round((${x0} - r.left) * sx), Math.round((${y0} - r.top) * sy), Math.max(1, Math.round((${x1} - ${x0}) * sx)), Math.max(1, Math.round((${y1} - ${y0}) * sy))).data;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n += 1 / (sx * sy);
+    }
+    return Math.round(n);
   })()`);
   const where = await page.eval(`(() => { const r = document.querySelector("#board").getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
   // The long line is there across the screen before anything moves.
@@ -11402,7 +11382,9 @@ scenario("whiteboard lines while the board moves: what lies beyond the screen co
   for (let i = 1; i < frames.length; i++) longest = Math.max(longest, frames[i] - frames[i - 1]);
   console.log("  seen while moving:", JSON.stringify(seen), "longest frame gap:", Math.round(longest), "ms over", frames.length, "frames");
   assert.ok(seen.every((v) => v > 50), "the line beyond the old edge came in while the board moved: " + JSON.stringify(seen));
-  assert.ok(longest < 120, "the page never stood still to draw the lines again: " + Math.round(longest) + " ms");
+  // (Alone about 45 ms here; it was 250 when every line was painted in the one frame that showed them. Other checks
+  // run beside this one, so there is room for their share.)
+  assert.ok(longest < 180, "the page never stood still to draw the lines again: " + Math.round(longest) + " ms");
   // At rest it is all there, sharp.
   const after = await inkIn(100, 380, where.top + 420 - 30, where.top + 420 + 30);
   assert.ok(after > 200, "the line is whole at rest: " + after);
@@ -11735,6 +11717,7 @@ scenario("trial runtime, two screens: a sound put in on one reaches the friend's
   const id = await page.eval(inScreen("a", `w.location.hash.slice(3)`));
   await page.setFilesIn(inScreen("a", `d.querySelector("#song-file")`), [fixtures.doremi]);
   await screenWait(page, "a", `d.querySelectorAll(".clip[data-id]").length === 1 && d.querySelector("#song-status").hidden`, 20000);
+  await screenWait(page, "a", `d.querySelectorAll(".clip[data-id] .note").length >= 3`, 20000);
   const notesA = await page.eval(inScreen("a", `[...d.querySelectorAll(".clip[data-id] .note")].map((n) => n.textContent)`));
   assert.ok(notesA.length >= 3, "the notes were found: " + notesA);
   // 나래 opens the room's link on screen b, another device.
@@ -11793,6 +11776,7 @@ scenario("trial runtime, two screens, whiteboard: a sound put on the board on on
   await page.setFilesIn(inScreen("a", `d.querySelector("#board-file")`), [fixtures.doremi]);
   await screenWait(page, "a", `d.querySelectorAll(".card.song").length === 1`, 20000);
   const card = (f) => page.eval(inScreen(f, `(() => { const it = w.__app.session.doc("board").items().find((i) => i.kind === "song"); return it ? { blob: it.data.blob, notes: (it.data.notes || []).length } : null; })()`));
+  await screenWait(page, "a", `w.__app.session.doc("board").items().some((i) => i.kind === "song" && i.data.notes.length >= 3)`, 20000);
   const mine = await card("a");
   assert.ok(mine && mine.blob && mine.notes >= 3, "the card holds its notes and its file: " + JSON.stringify(mine));
   await screenWait(page, "a", `w.__app.session.doc("files").namedProgress(${JSON.stringify(mine.blob)}) === 1`, 20000);
@@ -12489,7 +12473,7 @@ scenario("화이트보드 폰: a card's menu stands by its card (not at the far 
   await page.tap(card.cx, card.cy);
   await page.waitFor(q("#card-menu"));
   // Put in by me and in none of my rooms: said at once to be missing, not "받는 중 0%" for a minute.
-  await page.waitFor(`${q("#card-menu #card-arrival")}?.textContent === "원본이 이 방에 없어요"`, 8000);
+  await page.waitFor(`${q("#card-menu #card-arrival")}?.textContent.startsWith("원본이 이 방에 없어요")`, 8000);
   await frames(page);
   const spot = await page.eval(`(() => { const m = document.getElementById("card-menu").getBoundingClientRect(); const c = document.querySelector(".card.song").getBoundingClientRect(); const room = document.getElementById("room-body").getBoundingClientRect();
     return { left: m.left, right: m.right, top: m.top, bottom: m.bottom, cardLeft: c.left, cardRight: c.right, cardMid: (c.left + c.right) / 2, width: innerWidth, roomLeft: room.left }; })()`);
@@ -12497,12 +12481,10 @@ scenario("화이트보드 폰: a card's menu stands by its card (not at the far 
   assert.ok(spot.right <= spot.width - 4 && spot.left >= 4, `and inside the screen: ${JSON.stringify(spot)}`);
   assert.ok(Math.abs((spot.left + spot.right) / 2 - spot.cardMid) < 60 || spot.left < 12 || spot.right > spot.width - 12, `centred on its card unless the screen's edge stops it: ${JSON.stringify(spot)}`);
   await page.shot(out("phone-card-menu.png"));
-  // ▶ on a card whose original is nowhere says so in a notice, above the tool rows.
+  // ▶ on a card whose original is nowhere says so inside the card, and nothing lies over the tool rows.
   await click(page, "#card-play");
-  await page.waitFor(q(".toast"), 9000);
-  await pause(400); // it rises into place first
-  const notice = await page.eval(`(() => { const t = document.querySelector(".toast").getBoundingClientRect(); return { bottom: t.bottom, top: t.top, bars: ["#board-tools", "#board-rail"].map((id) => { const e = document.querySelector(id); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(); return r.width ? { id, top: r.top, left: r.left, right: r.right } : null; }).filter(Boolean) }; })()`);
-  for (const b of notice.bars) assert.ok(notice.bottom <= b.top + 1, `the notice stands above ${b.id}: ${JSON.stringify(notice)}`);
+  await page.waitFor(q(".card .rec-why"), 9000);
+  assert.ok(!(await page.eval(`!!${q(".toast")}`)), "no notice over the tools");
   await page.shot(out("phone-notice.png"));
 });
 
@@ -12612,7 +12594,7 @@ scenario("녹음 직사각형, 노래 방: a clip whose original is nowhere says
   await page.eval(`(document.querySelectorAll(".toast").forEach((t) => t.remove()), true)`);
   const none = await pressAndHear(page, `.clip[data-id="${lost.clip}"] .rec-play`, 1500);
   assert.equal(none, null, "nothing sounds");
-  const said = await page.eval(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ")`);
+  const said = await page.eval(`document.querySelector('.clip[data-id="${lost.clip}"]').querySelector(".rec-why, .clip-note")?.textContent || ""`);
   assert.ok(said.includes("원본이 이 방에 없어요"), "and it says why: " + JSON.stringify([said, await insideLook(page, `.clip[data-id="${lost.clip}"]`)]));
   assert.ok(!(await page.eval(`!!${q(".clip.playing")}`)), "nothing pretends to play");
 });
@@ -12741,7 +12723,7 @@ scenario("녹음을 어디로 옮겨도 소리가 따라간다: a cut clip sent 
   const ids = await c.eval(`${song}.layout().sort((x, y) => x.start - y.start).map((x) => x.id)`);
   await choose(c, `.clip[data-id="${ids[0]}"]`);
   await click(c, "#clip-join");
-  await c.waitFor(toastSays("원본이 이 방에 없어요"), 6000);
+  await c.waitFor(`[...document.querySelectorAll(".clip .rec-why, .clip .clip-note")].some((e) => e.textContent === "원본이 이 방에 없어요")`, 6000);
   assert.equal(await c.eval(`${song}.layout().length`), 2, "still two clips");
 });
 
@@ -12818,4 +12800,362 @@ scenario("누름은 사라지지 않는다: a button pressed while the room draw
   const card = `(() => { const s = window.__app.session; const d = s.doc("board"); s.clock.atLeast(d.maxN); s.commit("board", [{ t: "item", id: s.clock.next(), kind: "note", x: 40 + d.items().length * 30, y: 60, data: { text: "친구가 쓴 글" }, by: s.memberId, at: Date.now() }]); return 1; })()`;
   await pressThrough("#board-pen", card);
   await page.waitFor(`${q("#board-pen")}.getAttribute("aria-pressed") === "true"`, 3000);
+});
+
+// The owner, 24 December: "녹음이 진짜 기기에 있는건지. … 녹음이 저장은 되어있는지". A recording of 40 seconds stood
+// in the room only after its notes had been looked for (81 s at a phone's speed), for a piano that is turned off;
+// leaving the room meanwhile lost it. Now it goes in at once and is kept at once; its notes are found afterwards,
+// and only where the piano is on.
+scenario("녹음을 넣으면 바로 들어가고 저장된다: a 40-second file stands in the song room, on the whiteboard and in 비서 within a moment at a phone's speed, and its original is kept the moment it shows", async ({ open, fixtures }) => {
+  const page = await open({ width: 384, height: 700, mobile: true });
+  await createSongRoom(page, { room: "바로 들어가는 방" });
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  const wait = async (what, file, sel, shown) => {
+    const t0 = Date.now();
+    await page.setFiles(sel, [file]);
+    await page.waitFor(shown, 15000);
+    const ms = Date.now() - t0;
+    console.log(`  ${what}: ${ms} ms`);
+    assert.ok(ms < 6000, `${what} shows within a moment: ${ms} ms`);
+  };
+  await wait("song room", fixtures.long, "#song-file", `document.querySelectorAll(".clip[data-id]").length === 1`);
+  const key = await page.eval(`[...window.__app.session.doc("song").sources.values()][0].blob`);
+  await page.waitFor(`window.__app.blobs.has(${JSON.stringify(key)}).then((yes) => (window.__kept = yes), () => 0) && window.__kept`, 3000);
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  await click(page, "#back");
+  await createBoard(page, { room: "바로 놓는 보드" });
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  await wait("whiteboard", fixtures.long, "#board-file", `document.querySelectorAll(".card.song").length === 1`);
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+});
+
+// With the piano on the notes come a little later, by themselves, to everyone: the clip and the card say so meanwhile
+// and sound as recorded; a recording put in before the piano was turned on gets its notes then.
+scenario("음은 뒤에서 찾는다: with the piano on a clip goes in at once and its notes come after, for a friend too; what was put in without the piano gets its notes when it is turned on, a cut card its own part of them", async ({ open, fixtures }) => {
+  const a = await open({ dev: "a", width: 390, height: 844 });
+  const id = await createSongRoom(a, { room: "음 찾는 방" });
+  await a.setFiles("#song-file", [fixtures.doremi]);
+  await a.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1 && ${q("#song-status")}.hidden`, 8000);
+  assert.equal(await a.eval(`[...window.__app.session.doc("song").sources.values()][0].notes.length`), 0, "no notes are looked for without the piano");
+  const b = await open({ dev: "b", width: 390, height: 844, hash: "r-" + id });
+  await joinNew(b, { name: "나래" });
+  await b.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`, 8000);
+  await click(a, "#room-settings");
+  await a.waitFor(q("#set-piano"));
+  await click(a, 'label[for="set-piano"]');
+  await a.waitFor(`[...window.__app.session.doc("song").sources.values()][0].notes.length >= 5`, 20000);
+  await b.waitFor(`[...window.__app.session.doc("song").sources.values()][0].notes.length >= 5`, 8000);
+  assert.deepEqual(await a.eval(`(() => { const s = window.__app.session.doc("song"); return s.notesOf([...s.sources.keys()][0]).map((n) => ["도","","레","","미","파","","솔","","라","","시"][n.p % 12]); })()`), ["도", "레", "미", "파", "솔"]);
+});
+
+/** A board with two songs, words and a drawing standing together in the middle of a phone's screen (placed as ops: where they stand is what is tried). */
+async function gatheredBoard(page, fixtures) {
+  await createBoard(page, { room: "모으는 보드" });
+  await page.setFiles("#board-file", [fixtures.doremi]);
+  await page.waitFor(`document.querySelectorAll(".card.song").length === 1`, 20000);
+  await page.eval(`(() => { const s = window.__app.session; const b = s.doc("board"); const it = b.items()[0]; const by = s.memberId; const at = Date.now();
+    s.commit("board", [{ t: "iset", id: s.clock.next(), i: it.id, f: { x: 40, y: 90 } }]);
+    s.commit("board", [{ t: "item", id: s.clock.next(), kind: "song", x: 40, y: 230, by, at, data: { ...it.data } }]);
+    s.commit("board", [{ t: "item", id: s.clock.next(), kind: "note", x: 220, y: 190, by, at, data: { text: "후렴" } }]);
+    const pts = []; for (let i = 0; i <= 30; i++) pts.push(Math.round((205 + i * 2) * 6.25), Math.round((250 + Math.sin(i / 3) * 8) * 6.25), 60);
+    s.commit("k:board", [{ t: "stroke", id: s.clock.next(), pts, c: "blue", w: 2, by, at }]);
+    return true; })()`);
+  await page.waitFor(`document.querySelectorAll(".card").length === 3 && window.__app.session.doc("k:board").strokes().length === 1`);
+  // A tap on the empty board puts away what a card just placed had open.
+  const bare = await page.eval(`(() => { const r = document.getElementById("room-body").getBoundingClientRect(); return [r.right - 30, r.top + 70]; })()`);
+  await page.tap(bare[0], bare[1]);
+  await page.waitFor(`!${q("#card-menu")}`);
+}
+/** Where board points are on the screen now: [[x, y], …]. */
+const onScreen = (page, pts) => page.eval(`(() => { const c = document.getElementById("board-content"); const o = c.getBoundingClientRect(); const z = new DOMMatrix(getComputedStyle(c).transform).a; return ${JSON.stringify(pts)}.map(([x, y]) => [o.left + x * z, o.top + y * z]); })()`);
+/** One finger along these screen points. */
+async function strokeOf(page, pts, { hold = 0 } = {}) {
+  await page.touch("start", [pts[0]]);
+  if (hold) await pause(hold);
+  for (const p of pts.slice(1)) await page.touch("move", [p]);
+  await page.touch("end");
+}
+const roundBoard = (page, [x0, y0, x1, y1], n = 40) => onScreen(page, Array.from({ length: n }, (_, i) => { const a = -Math.PI / 2 + (i / n) * Math.PI * 1.94; return [(x0 + x1) / 2 + Math.cos(a) * ((x1 - x0) / 2) * 1.3, (y0 + y1) / 2 + Math.sin(a) * ((y1 - y0) / 2) * 1.3]; }));
+
+// The owner (24 December), with a photo of a board seen from far away and the 올가미's little chip ringed in red:
+// "그거 개선좀 해줘 무슨 안보이고. 저거의 본질인 왜생겼는지를 다시 생각해보고 판단은 알아서", "올가미 모드들어가면 아래에
+// 버튼 나오는데.. 근데??", "올가미 모드에서는 올가미 친거에서 뭘 스크롤 하면 이동되는기능은 없애주고 이동 전체 그런거에서
+// 하고 노래나 그런거에서는 하지말고".
+scenario("올가미 다시: only its line lies on the board; what it holds and what can be done with it stand with the mode's tools at a finger's size however far the board, none over another; an empty one says so; in 올가미 a drag inside it draws anew and moves nothing, in 이동 it carries the bundle at once, in 전체 when held (a swipe moves the board), in 노래, 잇기 and 글쓰기 never", async ({ open, out, fixtures }) => {
+  const page = await open({ width: 384, height: 720, mobile: true, scale: 2 });
+  await page.eval(`(() => { const s = window.__app.store; s.set("settings", { ...(s.get("settings", {}) || {}), boardRailAt: "bottom" }); return true; })()`);
+  await gatheredBoard(page, fixtures);
+  const board = `window.__app.session.doc("board")`;
+  const stand = () => page.eval(`({ cards: ${board}.items().map((i) => [i.x, i.y]), ink: window.__app.session.doc("k:board").strokes().map((s) => s.pts.slice(0, 2)), loop: ${board}.lassos().map((l) => [l.pts[0], l.pts[1]]), id: ${board}.lassos()[0]?.id, view: document.getElementById("board-content").style.transform })`);
+  /** Every thing at the foot of the screen that is seen, and whether any two lie over each other. */
+  const foot = () => page.eval(`(() => { const seen = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden" && +getComputedStyle(e).opacity > 0.05; const at = (e) => { const r = e.getBoundingClientRect(); return { is: e.id || e.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+    const things = [...document.querySelectorAll("#board-rail > *, #loop-bar, #board-hint, #board-tools")].filter((e) => !e.hidden && seen(e)).map(at);
+    const over = []; for (let i = 0; i < things.length; i++) for (let j = i + 1; j < things.length; j++) { const a = things[i], b = things[j]; if (Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1) over.push(a.is + " / " + b.is); }
+    return { over, out: things.filter((t) => t.l < 0 || t.r > innerWidth || t.b > innerHeight).map((t) => t.is), small: things.filter((t) => t.h < 36).map((t) => t.is) }; })()`);
+  // No loop yet: a word on what to do, over none of the tools.
+  await click(page, "#mode-lasso");
+  await settled(page);
+  assert.deepEqual((await foot()).over, [], "the hint and the tools stand apart");
+  // Drawn round everything.
+  await strokeOf(page, await roundBoard(page, [40, 90, 270, 330]));
+  await page.waitFor(`${board}.lassos().length === 1 && ${q("#loop-bar")} && !${q("#loop-bar")}.hidden`);
+  await settled(page);
+  assert.equal(await page.eval(`document.querySelectorAll("#board-content button:not(.card-play)").length`), 0, "no buttons lie on the board, only the loop's line");
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll("#loop-kinds button")].map((b) => b.textContent)`), ["전체 4", "곡 2", "글 1", "그림 1"]);
+  const near = await foot();
+  assert.deepEqual(near, { over: [], out: [], small: [] });
+  assert.ok(await page.eval(`["lasso-play", "lasso-copy", "lasso-tint", "lasso-tidy", "lasso-chain", "lasso-mute", "lasso-repeat"].every((id) => document.getElementById(id)?.closest("#board-rail"))`), "its work stands where every mode's tools stand");
+  assert.ok(await page.eval(`!${q("#board-delete")}.disabled && !document.getElementById("lasso-delete")`), "지우기 is the one at the foot, ready");
+  assert.equal(await page.eval(`new Set([...document.querySelectorAll("#board-rail > *")].map((b) => Math.round(b.getBoundingClientRect().top))).size`), 1, "one row of tools, none left alone on a second");
+  assert.ok(!(await page.eval(`${q("#board-rail #board-fit")} || ${q("#board-rail #board-speed")}`)), "nothing there that is not the loop's (모두 보기 is 이동's, 빠르기 노래's)");
+  await page.shot(out("loop-near.png"));
+  // Its colours open over neither its line nor its tools.
+  await click(page, "#lasso-tint");
+  await page.waitFor(q("#lasso-colors"));
+  await settled(page);
+  assert.ok(await page.eval(`(() => { const c = ${q("#lasso-colors")}.getBoundingClientRect(); return c.bottom <= ${q("#loop-bar")}.getBoundingClientRect().top && c.bottom <= ${q("#board-rail")}.getBoundingClientRect().top && c.left >= 0 && c.right <= innerWidth; })()`), "clear of both");
+  await page.shot(out("loop-colors.png"));
+  await click(page, "#lasso-tint");
+  await page.waitFor(`!${q("#lasso-colors")}`);
+  // From far away the same: its tools are as big as before.
+  const size = () => page.eval(`(() => { const r = document.getElementById("lasso-play").getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()`);
+  const s0 = await size();
+  await click(page, "#mode-move");
+  const m = await page.eval(`(() => { const r = document.getElementById("room-body").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2 - 30]; })()`);
+  await page.pinch([[m[0] - 90, m[1] - 90], [m[0] + 90, m[1] + 90]], [[m[0] - 22, m[1] - 22], [m[0] + 22, m[1] + 22]]);
+  await page.waitFor(`new DOMMatrix(getComputedStyle(document.getElementById("board-content")).transform).a < 0.45`);
+  assert.ok(await page.eval(`${q("#loop-bar")}.hidden && !document.querySelector("#board-rail #lasso-play")`), "in another mode only its line is there");
+  await click(page, "#mode-lasso");
+  await page.waitFor(`!!${q("#lasso-play")} && !${q("#loop-bar")}.hidden`);
+  await settled(page);
+  assert.deepEqual(await size(), s0, "as big from far away");
+  await page.shot(out("loop-far.png"));
+  // ▶ plays what it holds.
+  await click(page, "#lasso-play");
+  await page.waitFor(`document.querySelector(".card.song.playing") && ${q("#lasso-play")}.textContent.includes("멈춤")`, 6000);
+  await click(page, "#lasso-play");
+  await page.waitFor(`!document.querySelector(".card.song.playing")`);
+  // 올가미: a drag that begins inside draws anew; nothing it holds moves.
+  const before = await stand();
+  const small = await roundBoard(page, [215, 180, 265, 262], 24);
+  await strokeOf(page, small);
+  await page.waitFor(`${board}.lassos().length === 1 && ${board}.lassos()[0].id !== ${JSON.stringify(before.id)}`);
+  assert.deepEqual([(await stand()).cards, (await stand()).ink], [before.cards, before.ink], "nothing moved");
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll("#loop-kinds button")].map((b) => b.textContent)`), ["전체 2", "글 1", "그림 1"], "only what is in it is offered");
+  assert.ok(!(await page.eval(`!!${q("#lasso-play")} || !!${q("#lasso-mute")}`)), "no ▶ where there is no song");
+  await click(page, "#board-undo");
+  await page.waitFor(`${board}.lassos()[0].id === ${JSON.stringify(before.id)}`);
+  // 이동: a drag inside carries the cards, the drawing and the line together; one step back.
+  await click(page, "#mode-move");
+  const inside = (await onScreen(page, [[205, 160]]))[0];
+  const down = Array.from({ length: 7 }, (_, i) => [inside[0], inside[1] + i * 8]);
+  const s1 = await stand();
+  await strokeOf(page, down);
+  await page.waitFor(`${board}.items()[0].y !== ${s1.cards[0][1]}`);
+  const s2 = await stand();
+  const by = s2.cards[0][1] - s1.cards[0][1];
+  assert.ok(by > 20 && s2.cards.every((c, i) => Math.abs(c[1] - s1.cards[i][1] - by) <= 1) && Math.abs((s2.ink[0][1] - s1.ink[0][1]) / 6.25 - by) <= 1 && Math.abs(s2.loop[0][1] - s1.loop[0][1] - by) <= 1, "all by the same: " + JSON.stringify({ s1, s2 }));
+  assert.equal(s2.view, s1.view, "the board itself stayed");
+  await click(page, "#board-undo");
+  await page.waitFor(`${board}.items()[0].y === ${s1.cards[0][1]}`);
+  assert.deepEqual([(await stand()).cards, (await stand()).loop], [s1.cards, s1.loop], "one step back");
+  // 전체: a swipe there moves the board; held, the bundle comes along.
+  await click(page, "#mode-all");
+  await strokeOf(page, down);
+  const s3 = await stand();
+  assert.deepEqual(s3.cards, s1.cards, "a swipe moved no card");
+  assert.notEqual(s3.view, s1.view, "it moved the board");
+  const again = (await onScreen(page, [[205, 160]]))[0];
+  await strokeOf(page, Array.from({ length: 7 }, (_, i) => [again[0], again[1] - i * 8]), { hold: 520 });
+  await page.waitFor(`${board}.items()[0].y < ${s1.cards[0][1]} - 20`);
+  const s4 = await stand();
+  const up = s4.cards[0][1] - s1.cards[0][1];
+  assert.ok(s4.cards.every((c, i) => Math.abs(c[1] - s1.cards[i][1] - up) <= 1) && Math.abs(s4.loop[0][1] - s1.loop[0][1] - up) <= 1 && s4.view === s3.view, "held, the bundle moved: " + JSON.stringify(s4));
+  // 노래, 잇기, 글쓰기: neither a drag nor a hold on the empty part inside moves the bundle.
+  for (const mode of ["song", "link", "write"]) {
+    await click(page, "#mode-" + mode);
+    await frames(page);
+    const at = (await onScreen(page, [[205, 130 + up]]))[0];
+    await strokeOf(page, Array.from({ length: 5 }, (_, i) => [at[0], at[1] + i * 7]), { hold: 520 });
+    await frames(page);
+    const s5 = await stand();
+    assert.deepEqual([s5.cards, s5.loop], [s4.cards, s4.loop], mode + ": nothing it holds moved");
+    await page.key("Escape");
+  }
+  // An empty one says so, and offers nothing it cannot do.
+  await click(page, "#mode-lasso");
+  const bare = await page.eval(`(() => { const r = document.getElementById("room-body").getBoundingClientRect(); return [r.left + 40, r.top + 60]; })()`);
+  await strokeOf(page, Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * Math.PI * 1.9; return [bare[0] + 26 + Math.cos(a) * 24, bare[1] + 20 + Math.sin(a) * 22]; }));
+  await page.waitFor(`${q("#loop-bar")}?.textContent.includes("비어 있어요")`);
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll("#board-rail button")].map((b) => b.id)`), [], "nothing to do with nothing");
+  // 풀기: the line goes; undo brings it back.
+  await click(page, "#lasso-free");
+  await page.waitFor(`${board}.lassos().length === 0 && ${q("#loop-bar")}.hidden`);
+});
+
+// The owner, 25 December, a photo with the notice ringed over the tools (글 · 붙이기 · 사진 · 내 노래): "이거두번째꺼는
+// 곂치고"; and of a bubble by the recording with a button to put the file in again: "걍 없애".
+scenario("소리가 없는 녹음: ▶ says so inside its own rectangle for a moment, and nothing floats over the tools or asks to be pressed; its menu says what would mend it; the same file put in again makes it whole, with no second one", async ({ open, out, fixtures }) => {
+  const page = await open({ width: 384, height: 720, mobile: true, scale: 2, init: LISTEN });
+  await page.eval(`(() => { const s = window.__app.store; s.set("settings", { ...(s.get("settings", {}) || {}), boardRailAt: "bottom" }); return true; })()`);
+  /** What is said inside a rectangle, and everything that floats beside it. */
+  const said = (sel) => page.eval(`(() => { const c = document.querySelector(${JSON.stringify(sel)}); const w = c.querySelector(".rec-why, .clip-note"); const r = w?.getBoundingClientRect(), b = c.getBoundingClientRect(); return { text: w?.textContent || null, inside: !!r && r.left >= b.left - 6 && r.right <= b.right + 6 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1, floats: [...document.querySelectorAll(".toast, #say-by")].map((e) => e.textContent), playing: c.matches(".playing, .reading") }; })()`);
+  await createSongRoom(page, { room: "소리 없는 방" });
+  const lost = await lostSound(page, { name: "doremi.wav", ms: wavMs(fixtures.doremi) });
+  await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
+  await settled(page);
+  const clip = `.clip[data-id="${lost.clip}"]`;
+  await click(page, clip + " .rec-play");
+  await page.waitFor(`document.querySelector(${JSON.stringify(clip)}).querySelector(".rec-why, .clip-note")?.textContent === "원본이 이 방에 없어요"`, 5000);
+  await pause(500);
+  assert.deepEqual(await said(clip), { text: "원본이 이 방에 없어요", inside: true, floats: [], playing: false });
+  await page.shot(out("no-sound-song.png"));
+  await choose(page, clip);
+  assert.equal(await text(page, "#clip-arrival"), "원본이 이 방에 없어요 · 같은 파일을 다시 넣으면 들려요");
+  await click(page, "#back");
+  await page.waitFor(q("#home"), 6000).catch(() => {});
+  // The whiteboard, in 전체 (where that notice lay over the tools).
+  await createBoard(page, { room: "소리 없는 보드" });
+  const key = await page.eval(`(() => { const s = window.__app.session, b = s.doc("board"); s.clock.atLeast(b.maxN); const id = s.clock.next(); s.commit("board", [{ t: "item", id, kind: "song", x: 30, y: 40, data: { dur: ${Math.round(wavMs(fixtures.doremi))}, offset: 0, notes: [], blob: "blost" + Math.random().toString(36).slice(2, 10), peaks: "", name: "doremi.wav" }, by: s.memberId, at: Date.now() - 86400000 }]); return id; })()`);
+  const card = `.card[data-id="${key}"]`;
+  await page.waitFor(q(card));
+  await click(page, "#mode-all");
+  await settled(page);
+  await click(page, card + " .rec-play");
+  await page.waitFor(q(card + " .rec-why"), 5000);
+  await pause(500);
+  assert.deepEqual(await said(card), { text: "원본이 이 방에 없어요", inside: true, floats: [], playing: false });
+  await page.shot(out("no-sound-board.png"));
+  await page.waitFor(`!${q(card + " .rec-why")}`, 6000); // for a moment only
+  // Too small on the screen to be read inside: a notice, above the tools.
+  await click(page, "#mode-move");
+  await click(page, "#board-zoom-out"); await click(page, "#board-zoom-out"); await click(page, "#board-zoom-out");
+  await click(page, "#mode-all");
+  await page.waitFor(`document.querySelector("#board canvas.ink").inkLayer.resting()`);
+  const at = await page.eval(`(() => { const r = document.querySelector(${JSON.stringify(card)} + " .rec-play").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.tap(at[0], at[1]);
+  await page.waitFor(toastSays("원본이 이 방에 없어요"), 5000);
+  await pause(300);
+  assert.ok(await page.eval(`document.querySelector(".toast").getBoundingClientRect().bottom <= Math.min(...["#board-rail", "#board-tools"].map((s) => document.querySelector(s).getBoundingClientRect().top)) + 1`), "above the tools");
+  // The same file put in: no second card, and it sounds.
+  await page.setFiles("#board-file", [fixtures.doremi]);
+  await page.waitFor(`window.__app.session.doc("board").items().length === 1 && window.__app.session.doc("files").namedProgress(window.__app.session.doc("board").items()[0].data.blob) === 1`, 20000);
+  const heard = await pressAndHear(page, card + " .rec-play", 6000);
+  assert.ok(heard && heard.top > 0.02, "now it sounds: " + JSON.stringify(heard));
+});
+
+// The owner, 24 and 25 December: "화이트보드 화면을 넓게 할 때 렉이 엄청 걸려. 갑자기 끊겨 계속", "애초에 녹음 넣은 것도…
+// 축소하면 렉 개걸림", and of the fix: "왜 가벼워진 것이며 또 그럴 확률과 왜 그랬고 놓친 이유는 없는지". It was slow
+// because a moving board was painted again at every step. Time is not measured here (this computer is not their phone):
+// what is held to is that while the board moves nothing is painted, whatever lies on it.
+scenario("화이트보드가 움직이는 동안 아무것도 새로 칠하지 않는다: pushed and pinched, a board of recordings, words and drawings only moves what is already painted (no canvas is drawn on, the cards are painted again a few times at most, no glass blurs what goes by under it); at rest all of it is sharp and in its place", async ({ open, out, fixtures }) => {
+  const page = await open({ width: 384, height: 700, mobile: true, scale: 2 });
+  await page.eval(`(() => { const s = window.__app.store; s.set("settings", { ...(s.get("settings", {}) || {}), boardRailAt: "bottom" }); return true; })()`);
+  await gatheredBoard(page, fixtures);
+  await page.eval(`(() => { const s = window.__app.session, b = s.doc("board"), one = b.items()[0], by = s.memberId, at = Date.now();
+    s.commit("board", Array.from({ length: 10 }, (_, k) => ({ t: "item", id: s.clock.next(), kind: "song", x: 30 + (k % 3) * 260, y: 420 + Math.floor(k / 3) * 150, by, at, data: { ...one.data } })));
+    s.commit("k:board", Array.from({ length: 80 }, (_, k) => ({ t: "stroke", id: s.clock.next(), by, at, c: ["black", "red", "blue"][k % 3], w: 2, z: 60, pts: Array.from({ length: 40 }, (_, i) => [((k * 97) % 900 + i * 9) * 6.25, ((k * 53) % 1100 + Math.sin(i / 4 + k) * 24) * 6.25, 50].map(Math.round)).flat() }))); return true; })()`);
+  await page.waitFor(`document.querySelectorAll(".card.song").length === 12 && window.__app.session.doc("k:board").strokes().length === 81`);
+  await click(page, "#mode-all"); // (there a quick swipe moves the board, wherever it begins)
+  const resting = `document.querySelector("#board canvas.ink").inkLayer.resting()`;
+  await page.waitFor(resting, 8000);
+  await pause(500);
+  // Everything that draws on a canvas is counted, and every time the cards are painted at another size.
+  await page.eval(`(() => { const n = window.__painted = { canvas: 0, cards: 0 }; const p = CanvasRenderingContext2D.prototype; for (const k of ["drawImage", "fill", "stroke", "fillRect", "clearRect", "putImageData"]) { const f = p[k]; p[k] = function (...a) { n.canvas++; return f.apply(this, a); }; } const things = document.querySelector(".board-things"); new MutationObserver((l) => { n.cards += l.length; }).observe(things, { attributes: true, attributeFilter: ["style"] }); return true; })()`);
+  const counted = () => page.eval(`({ ...window.__painted })`);
+  const reset = () => page.eval(`(Object.assign(window.__painted, { canvas: 0, cards: 0 }), true)`);
+  const view = () => page.eval(`document.getElementById("board-content").style.transform`);
+  // It is moving as long as this check says so: on a busy machine two of its steps lie further apart than a rest.
+  const restAfter = (ms) => page.eval(`(() => { document.querySelector("#board canvas.ink").inkLayer.restMs = ${ms ?? 140}; document.getElementById("board-content").plane.restMs = ${ms ?? 160}; return true; })()`);
+  // A push with one finger, still going on: only the first step may copy what lies past the edges, once.
+  await restAfter(60000);
+  const v0 = await view();
+  await page.touch("start", [[190, 420]]);
+  for (let i = 1; i <= 4; i++) { await page.touch("move", [[190 - i * 8, 420 - i * 6]]); await frames(page); }
+  const first = await counted();
+  for (let i = 5; i <= 24; i++) { await page.touch("move", [[190 - i * 6, 420 - i * 5]]); await frames(page); }
+  const push = await counted();
+  assert.notEqual(await view(), v0, "the board moved");
+  assert.ok(first.canvas <= 4, "getting going costs one small copy: " + JSON.stringify(first));
+  assert.deepEqual([push.canvas - first.canvas, push.cards], [0, 0], "nothing is painted while it is pushed: " + JSON.stringify([first, push]));
+  await restAfter(null);
+  await page.touch("move", [[190 - 25 * 6, 420 - 25 * 5]]);
+  await page.touch("end");
+  await page.waitFor(resting, 8000);
+  // Made wide with two fingers, without a stop: from here to a quarter.
+  await reset();
+  await restAfter(60000);
+  const at = (d) => [[192, 380 - d / 2], [192, 380 + d / 2]];
+  await page.touch("start", at(330));
+  const z0 = await page.eval(`new DOMMatrix(getComputedStyle(document.getElementById("board-content")).transform).a`);
+  for (let i = 1; i <= 26; i++) { await page.touch("move", at(330 - i * 9.6)); await frames(page); }
+  const wide = await counted();
+  const z1 = await page.eval(`new DOMMatrix(getComputedStyle(document.getElementById("board-content")).transform).a`);
+  assert.ok(z1 < z0 * 0.35, "it is much wider: " + [z0, z1]);
+  assert.ok(wide.canvas <= 4 && wide.cards <= 2, "26 steps, nothing drawn on, the cards painted twice at most: " + JSON.stringify(wide));
+  await page.shot(out("board-moving.png"));
+  await restAfter(null);
+  await page.touch("move", at(330 - 27 * 9.6));
+  await page.touch("end");
+  // At rest: painted once more at the size it is now, everything in its place.
+  await page.waitFor(resting, 8000);
+  await pause(300);
+  const rest = await page.eval(`(() => { const things = document.querySelector(".board-things"), z = new DOMMatrix(getComputedStyle(document.getElementById("board-content")).transform).a; const c = document.querySelector("#board canvas.ink"); const s = new DOMMatrix(getComputedStyle(things).transform).a; const b = window.__app.session.doc("board").items()[0]; const card = document.querySelector('.card[data-id="' + b.id + '"]').getBoundingClientRect(); const o = document.getElementById("board-content").getBoundingClientRect(); return { sharp: Math.abs(s / z - 1) < 1e-3, back: c.style.transform, under: [...document.querySelectorAll("canvas.ink-under")].every((u) => getComputedStyle(u).visibility === "hidden"), off: Math.abs(card.left - (o.left + b.x * z)) + Math.abs(card.top - (o.top + b.y * z)) }; })()`);
+  assert.ok(rest.sharp && rest.back === "" && rest.under && rest.off < 1.5, "sharp, back in place: " + JSON.stringify(rest));
+  await page.shot(out("board-rested.png"));
+  // No glass over the board blurs what goes by under it.
+  assert.deepEqual(await page.eval(`(() => { const b = document.getElementById("board").getBoundingClientRect(); return [...document.querySelectorAll(".room *")].filter((e) => { const f = getComputedStyle(e).backdropFilter; if (!f || f === "none" || !e.getClientRects().length) return false; const r = e.getBoundingClientRect(); return r.right > b.left && r.left < b.right && r.bottom > b.top && r.top < b.bottom; }).map((e) => e.id || String(e.className)); })()`), [], "no live blur over it");
+});
+
+// Made in pieces, a board's picture must be the very picture it is made of whole: no seam, no line cut at a piece's
+// edge, no mark twice; and pushed along, what is taken from the picture before must fit what is painted new.
+scenario("화이트보드 그림을 조각으로 칠해도 통째로 칠한 것과 똑같다: every brush across the pieces' edges, at an odd zoom, after a push, after more lines and after one is taken off", async ({ open }) => {
+  const page = await open({ width: 384, height: 700, mobile: true, scale: 3 });
+  await createBoard(page, { room: "조각 보드" });
+  await page.eval(`(() => { const s = window.__app.session, by = s.memberId, at = Date.now(); const kinds = [[null, null], ["fountain", null], ["brushpen", null], ["pencil", "pencil"], ["sketch", "pencil"], ["crayon", "pencil"], ["marker", "marker"], ["airbrush", "highlighter"], ["highlighter", "highlighter"], [null, "erase"]];
+    s.commit("k:board", Array.from({ length: 60 }, (_, k) => { const [style, b] = kinds[k % kinds.length]; const pts = []; for (let i = 0; i < 60; i++) pts.push(Math.round(((k * 61) % 500 - 60 + i * 7) * 6.25), Math.round(((k * 47) % 760 - 20 + Math.sin(i / 5 + k) * 40) * 6.25), 30 + ((i * 3) % 60)); const op = { t: "stroke", id: s.clock.next(), pts, c: ["black", "red", "green", "blue", "#c06014"][k % 5], w: 2, z: 40 + (k % 4) * 45, by, at }; if (b) op.b = b; if (style && style !== b) op.s = style; if (k % 7 === 0) op.o = 60; return op; })); return true; })()`);
+  const layer = `document.querySelector("#board canvas.ink").inkLayer`;
+  const rest = async () => { await page.waitFor(`${layer}.resting() && ${layer}.face?.sharp`, 9000); await pause(120); };
+  /** The picture on the screen beside the same lines painted whole: how many dots differ, and by how much at most. */
+  const compare = () => page.eval(`(() => { const l = ${layer}, c = l.canvas, w = c.width, h = c.height; const whole = document.createElement("canvas"); whole.width = w; whole.height = h; const g = whole.getContext("2d", { willReadFrequently: true }); g.setTransform(l.face.t); for (const s of l.ink().strokes()) l.paintOne(g, s); const a = c.getContext("2d").getImageData(0, 0, w, h).data, b = g.getImageData(0, 0, w, h).data; let edge = 0, wrong = 0, ink = 0; for (let i = 0; i < a.length; i += 4) { if (b[i + 3]) ink++; const d = Math.max(Math.abs(a[i + 3] - b[i + 3]), a[i + 3] > 40 ? Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) : 0); if (d > 110) wrong++; else if (d > 3) edge++; } return { edge, wrong, ink }; })()`);
+  // (A browser smooths a line's edge a shade differently when the canvas ends elsewhere: a few edge dots in a hundred
+  // may be a little lighter or darker. A seam, a cut or a mark laid twice would be plain wrong.)
+  const same = async (what) => { await rest(); const r = await compare(); assert.ok(r.ink > 20000 && r.wrong <= 3 && r.edge <= r.ink * 0.012, what + ": " + JSON.stringify(r)); };
+  await same("first made");
+  await click(page, "#mode-move");
+  await click(page, "#board-zoom-in");
+  await same("at an odd zoom");
+  await page.touch("start", [[330, 560]]);
+  for (let i = 1; i <= 8; i++) await page.touch("move", [[330 - i * 9, 560 - i * 13]]);
+  await page.touch("end");
+  await same("pushed along");
+  await page.eval(`(() => { const s = window.__app.session, by = s.memberId, at = Date.now(); s.commit("k:board", [{ t: "stroke", id: s.clock.next(), pts: Array.from({ length: 50 }, (_, i) => [Math.round(i * 8 * 6.25), Math.round((300 + (i % 5) * 9) * 6.25), 50]).flat(), c: "red", w: 2, z: 90, by, at }]); return true; })()`);
+  await same("one more line");
+  await page.eval(`(() => { const s = window.__app.session, d = s.doc("k:board"); const one = d.strokes()[20]; s.commit("k:board", [{ t: "srm", id: s.clock.next(), s: one.id, n: 1 }]); return d.strokes().length; })()`);
+  await same("one taken off");
+});
+
+// A photo behind a whiteboard was blurred again by the board's glass at every step the board moved. It is made soft
+// once instead, and nothing over the board blurs what moves under it.
+scenario("화이트보드 배경 사진: the photo is made soft once and lies behind the board; nothing over the board blurs anything while it moves", async ({ open, out, fixtures }) => {
+  const page = await open({ width: 384, height: 720, mobile: true, scale: 2 });
+  await createBoard(page, { room: "사진 배경 보드" });
+  await click(page, "#room-settings");
+  await page.waitFor(q("#bg-choices"));
+  await page.interceptChooser(true);
+  await click(page, "#bg-photo");
+  await page.setFiles("#bg-file", [fixtures.photo]);
+  await page.waitFor(`${q("#room-bg")}.style.backgroundImage.startsWith('url("blob:')`, 10000);
+  const photo = await page.eval(`new Promise((done) => { const i = new Image(); i.onload = () => done([i.naturalWidth, i.naturalHeight]); i.onerror = () => done(null); i.src = ${q("#room-bg")}.style.backgroundImage.slice(5, -2); })`);
+  assert.equal(Math.max(...photo), 480, "the softened picture, not the photo itself: " + photo);
+  // What it says lies over nothing: not the tools, not the empty board's hint.
+  await page.waitFor(toastSays("배경을 바꿨어요"), 5000);
+  const over = await page.eval(`(() => { const t = document.querySelector(".toast").getBoundingClientRect(); return [...document.querySelectorAll("#board-hint, #board-tools, #board-rail")].filter((e) => { const r = e.getBoundingClientRect(); return !e.hidden && r.width && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top; }).map((e) => e.id); })()`);
+  assert.deepEqual(over, [], "the notice lies over " + over);
+  await page.key("Escape");
+  await page.waitFor(`!document.querySelector(".scrim")`);
+  await click(page, "#mode-all");
+  const blurs = await page.eval(`[...document.querySelectorAll(".room *")].filter((e) => { const r = e.getBoundingClientRect(); const c = getComputedStyle(e); return r.width && r.height && c.visibility !== "hidden" && /blur/.test(c.backdropFilter || c.webkitBackdropFilter || ""); }).map((e) => e.id || e.className)`);
+  assert.deepEqual(blurs, [], "no live blur over the board");
+  await page.shot(out("board-photo-background.png"));
 });

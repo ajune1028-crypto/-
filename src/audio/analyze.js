@@ -4,7 +4,7 @@
 import { StreamResampler, resample, concealDropouts } from "./dsp.js";
 import { ANALYSIS_RATE, PitchTracker } from "./pitch.js";
 import { segmentNotes } from "./notes.js";
-import { PeakCollector } from "./peaks.js";
+import { PeakCollector, peaksOf } from "./peaks.js";
 import { fillPitches, frameCount, polyState, POLY_WINDOW } from "./poly.js";
 import { chordNotes, agreement, tuneWithHarmony } from "./chords.js";
 import { swiftF0Async } from "./swiftf0.js";
@@ -20,6 +20,34 @@ const WHOLE_FRAMES = 4000; // takes up to 40 s are looked through whole…
 const PROBE_FRAMES = 1000; // …longer ones first in three 10 s pieces
 const PROBES = [0.04, 0.45, 0.86];
 const STEP_FRAMES = 100; // frames worked out between two breaths of the page
+
+/**
+ * A recording as it goes in: its length and its waveform, worked out in a moment. Its notes are looked for
+ * afterwards, and only where the piano is on (ui/find-notes.js): a take of 40 seconds stood in its room only
+ * after 81 (a phone's speed) for notes nobody listened to, and was lost when the room was left meanwhile (the
+ * owner, 24 December: "녹음이 저장은 되어있는지").
+ */
+export function soundShape(samples, rate) {
+  return { notes: [], scale: null, peaks: peaksOf(samples, rate), duration: samples.length / rate };
+}
+
+/** What Analyzer is to a take being sung where the piano is off: only its waveform and its length, as it grows. */
+export class ShapeFollower {
+  constructor(rate) {
+    this.rate = rate;
+    this.peaks = new PeakCollector(rate);
+    this.count = 0;
+  }
+
+  push(samples) {
+    this.count += samples.length;
+    this.peaks.push(samples);
+  }
+
+  notes() {
+    return [];
+  }
+}
 
 /**
  * Feed it samples at the recording's own rate, as they arrive. `notes()` is

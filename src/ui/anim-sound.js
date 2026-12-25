@@ -13,16 +13,18 @@ import { audioContext, SongPlayer } from "../audio/engine.js";
 import { encodeWav } from "../audio/wav.js";
 import { resample, louder } from "../audio/dsp.js";
 import { bufferFromSamples, decodeAudioFile } from "../audio/decode.js";
-import { analyzeSamples } from "../audio/analyze.js";
+import { soundShape } from "../audio/analyze.js";
+import { NoteFinder } from "./find-notes.js";
 import { MicRecorder, micSupport } from "../audio/recorder.js";
 import { toBase64, fromBase64 } from "../audio/peaks.js";
 import { newBlobId } from "../sync/blobs.js";
 import { keepTake, takeWhere } from "./keep-take.js";
-import { shareTake, holdSound } from "./share-take.js";
+import { shareTake, takeSound, holdSound, holdOpen } from "./share-take.js";
 import { Originals } from "./originals.js";
-import { FIRST_MS, START_WAIT_MS } from "./playing.js";
+import { wearColor, lightUp, FIRST_MS, START_WAIT_MS } from "./playing.js";
+import { currentTheme } from "./theme.js";
 import { clipFromSound } from "../core/board.js";
-import { SongDoc, sourceOp, addClipOps, setClipOps, removeClipOps, packMs, MAX_TAKE_MS, clipSpan } from "../core/song.js";
+import { SongDoc, foundNotesOp, sourceOp, addClipOps, setClipOps, removeClipOps, packMs, MAX_TAKE_MS, clipSpan } from "../core/song.js";
 import { msAtTick, passMs } from "../core/anim.js";
 import { clipboardItem } from "../clipboard.js";
 import { getSettings, setSetting } from "../identity.js";
@@ -127,7 +129,7 @@ export function animSound(kit) {
       el.style.left = x0 + "px";
       el.style.width = Math.max(6, x1 - x0) + "px";
       el.style.setProperty("--row", String(c.lane));
-      el.style.setProperty("--c", colorOf(c.by));
+      wearColor(el, colorOf(c.by), currentTheme());
       // What no frame shows (the sound runs on past the last frame) is faint.
       const shown = after ? 0 : Math.max(0, Math.min(1, (endX - x0) / Math.max(1, x1 - x0)));
       el.style.setProperty("--shown", (shown * 100).toFixed(1) + "%");
@@ -143,6 +145,7 @@ export function animSound(kit) {
     for (const [id, el] of shapes) if (!keep.has(id)) { el.remove(); shapes.delete(id); }
     // The lane is as wide as the strip's content, so it scrolls with the frames.
     lane.style.width = strip.scrollWidth + "px";
+    finder.look();
   }
 
   function wave(src, clip) {
@@ -247,6 +250,16 @@ export function animSound(kit) {
   // The sounds' recordings: each read once, what is about to be heard first (originals.js).
   let roomFiles = null;
   const originals = new Originals({ app, session, files: () => roomFiles });
+  // Where the piano is on, the notes of the sounds that have none yet (find-notes.js).
+  const finder = new NoteFinder({
+    todo: () => (getSettings(app.store).piano && !readOnly() ? song().layout().map((c) => song().source(c.src)).filter((src) => src?.blob && !src.notes.length).map((src) => ({ id: src.id, key: src.blob })) : []),
+    sound: async (key) => takeSound(app, roomFiles, key, await audioContext({ wake: false })),
+    sign: (key) => originals.whereabouts(key),
+    found: (id, result) => {
+      const op = foundNotesOp(session.clock, song(), id, result);
+      if (op) session.commit("song", [op]);
+    },
+  });
   session.load("files").then((files) => { roomFiles = files; shareMine(); }, () => {});
 
   /** A player for the sounds, its first moment's recordings in hand (not waited for long: the frames go with it). */
@@ -294,6 +307,7 @@ export function animSound(kit) {
       for (const [id, el] of shapes) {
         const c = song().clip(id);
         const lit = on && !!c && (only ? id === only : at >= c.start && at < c.start + clipSpan(c));
+        if (lit) lightUp(el);
         el.classList.toggle("playing", lit);
       }
       if (on) glowing = requestAnimationFrame(tick);
@@ -387,7 +401,9 @@ export function animSound(kit) {
         time.textContent = timeText(recorder.seconds * 1000);
         if (recorder.seconds * 1000 >= MAX_TAKE_MS) closeSheet();
       }, 200);
-      onClose(async () => {
+      // (The room left in the middle of a take closes this sheet too: the take goes in all the same.)
+      onClose(() => holdOpen(session, putTake()));
+      const putTake = async () => {
         clearInterval(timer);
         kit.onStopWith?.();
         const take = await recorder.stop();
@@ -401,23 +417,22 @@ export function animSound(kit) {
         } finally {
           busy = null;
         }
-      });
+      };
     });
   }
 
   /**
-   * Notes and waveform from the sound, a clip at `at`; the sound up to the room from what is in hand
+   * A clip at `at`, at once (its notes, where the piano is on, come after); the sound up to the room from what is in hand
    * (`file`: the file it came from, sent as itself) and kept here too, without waiting for this
    * device's store.
    */
   async function place(samples, rate, name, at, file = null) {
     samples = louder(samples).samples;
-    const result = await analyzeSamples(samples, rate);
+    const result = soundShape(samples, rate);
     const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
     const blob = newBlobId();
     holdSound(blob, { samples, rate, file });
     app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
-    if (!alive()) return;
     const ctx = await audioContext({ wake: false });
     if (ctx) originals.put(blob, bufferFromSamples(ctx, samples, rate));
     put({ duration: result.duration, notes: result.notes, peaks: toBase64(result.peaks), blob, name: name || undefined, scale: result.scale }, at);
@@ -478,6 +493,7 @@ export function animSound(kit) {
       asking++;
       cancelAnimationFrame(glowing);
       originals.close();
+      finder.close();
       player?.close();
       player = null;
       pickers.stop?.();

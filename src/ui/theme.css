@@ -30,12 +30,13 @@
   --ring: #2466dc;
   --frame-a: color-mix(in srgb, var(--tint) calc(45% * var(--tint-amount, 1)), #ffffff);
   --frame-b: color-mix(in srgb, var(--accent-2) 80%, #ffffff);
-  /* A second hue for gradients, so the accent is not one flat blue. */
-  --accent-2: #5b4fd6;
+  /* The same hue a little lighter, for the frame round a big screen and the grains of sand. */
+  --accent-2: #4d86ee;
   --on-accent: #fff;
   --text-scale: 1;
-  /* The main action of a sheet: deep, blue into violet. Other actions are quieter. */
-  --btn-bg: linear-gradient(135deg, var(--accent-top) 0%, var(--accent-bottom) 62%, var(--accent-2) 130%);
+  /* The main action of a sheet: my colour, lit from above, and no other colour in it (it used to run into violet at
+     its lower right; the owner, 25 December: "아래 오른쪽에 보라색 이상하게 그라데이션 있는 거… 걍 없애"). */
+  --btn-bg: linear-gradient(180deg, var(--accent-top), var(--accent-bottom));
   --btn-edge: rgb(255 255 255 / 0.26);
   --btn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 8px 20px color-mix(in srgb, var(--accent) 30%, transparent), 0 1px 2px rgb(20 50 120 / 0.3);
   --btn2-bg: var(--btn-bg);
@@ -58,6 +59,8 @@
   --sand-light: none;
   --sand-dark: none;
   --sand: var(--sand-light);
+  /* My colour as light (glows, drawn lines): clear, never mud (core/paint.js clearTone). */
+  --clear: var(--clear-light, var(--accent));
   --glass-bg: var(--glass-grad);
   --card-bg: var(--card-grad);
   --glass-edge: rgb(255 255 255 / 0.85);
@@ -81,6 +84,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --sand: var(--sand-dark);
+    --clear: var(--clear-dark, var(--accent));
     --paper: #0b0b0e;
     --base: #020204;
     --sheet: rgb(17 17 21 / 0.92);
@@ -110,20 +114,21 @@
     --scrim: rgb(0 0 0 / 0.36);
     --grain-opacity: 0.5;
     /* Buttons are glass here. The one main action keeps a deep, glowing colour. */
-    --btn-bg: linear-gradient(135deg, color-mix(in srgb, var(--accent-top) 92%, #fff 8%) 0%, var(--accent-bottom) 55%, var(--accent-2) 120%);
+    --btn-bg: linear-gradient(180deg, color-mix(in srgb, var(--accent-top) 92%, #fff 8%), var(--accent-bottom));
     --btn-edge: rgb(255 255 255 / 0.28);
     --btn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.38), inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 30px color-mix(in srgb, var(--accent) 38%, transparent), 0 2px 6px rgb(0 0 0 / 0.5);
-    --btn2-bg: linear-gradient(135deg, color-mix(in srgb, var(--accent) 36%, transparent) 0%, color-mix(in srgb, var(--accent-2) 24%, transparent) 100%);
+    --btn2-bg: linear-gradient(180deg, color-mix(in srgb, var(--accent) 38%, transparent), color-mix(in srgb, var(--accent) 28%, transparent));
     --btn2-edge: rgb(255 255 255 / 0.22);
     --btn2-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 6px 18px rgb(0 0 0 / 0.45);
     --btn2-ink: #fff;
-    --switch-on: linear-gradient(135deg, color-mix(in srgb, var(--accent) 80%, transparent), color-mix(in srgb, var(--accent-2) 70%, transparent));
+    --switch-on: linear-gradient(180deg, color-mix(in srgb, var(--accent-top) 84%, transparent), color-mix(in srgb, var(--accent-bottom) 84%, transparent));
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
   --sand: var(--sand-dark);
+  --clear: var(--clear-dark, var(--accent));
   --paper: #0b0b0e;
   --base: #020204;
   --sheet: rgb(17 17 21 / 0.92);
@@ -153,14 +158,14 @@
   --scrim: rgb(0 0 0 / 0.36);
   --grain-opacity: 0.5;
   /* Buttons are glass here. The one main action keeps a deep, glowing colour. */
-  --btn-bg: linear-gradient(135deg, color-mix(in srgb, var(--accent-top) 92%, #fff 8%) 0%, var(--accent-bottom) 55%, var(--accent-2) 120%);
+  --btn-bg: linear-gradient(180deg, color-mix(in srgb, var(--accent-top) 92%, #fff 8%), var(--accent-bottom));
   --btn-edge: rgb(255 255 255 / 0.28);
   --btn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.38), inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 30px color-mix(in srgb, var(--accent) 38%, transparent), 0 2px 6px rgb(0 0 0 / 0.5);
-  --btn2-bg: linear-gradient(135deg, color-mix(in srgb, var(--accent) 36%, transparent) 0%, color-mix(in srgb, var(--accent-2) 24%, transparent) 100%);
+  --btn2-bg: linear-gradient(180deg, color-mix(in srgb, var(--accent) 38%, transparent), color-mix(in srgb, var(--accent) 28%, transparent));
   --btn2-edge: rgb(255 255 255 / 0.22);
   --btn2-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 6px 18px rgb(0 0 0 / 0.45);
   --btn2-ink: #fff;
-  --switch-on: linear-gradient(135deg, color-mix(in srgb, var(--accent) 80%, transparent), color-mix(in srgb, var(--accent-2) 70%, transparent));
+  --switch-on: linear-gradient(180deg, color-mix(in srgb, var(--accent-top) 84%, transparent), color-mix(in srgb, var(--accent-bottom) 84%, transparent));
   color-scheme: dark;
 }
 
@@ -1165,6 +1170,9 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
   white-space: nowrap;
 }
 /* Why there is no sound in it: its words stand on a little paper, in view however far the clip is scrolled. */
+/* Why a recording does not sound, for a moment, over its own waveform (playing.js sayInside). */
+.rec-why { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 0 0.5rem; border-radius: inherit; background: color-mix(in srgb, var(--paper) 78%, transparent); color: var(--ink); font-size: 0.74rem; font-weight: 700; line-height: 1.3; text-align: center; white-space: normal; word-break: keep-all; animation: why-in 0.2s var(--ease); }
+@keyframes why-in { from { opacity: 0; } }
 .clip-note { position: sticky; left: 3rem; z-index: 2; display: block; box-sizing: border-box; width: max-content; max-width: min(100% - 0.6rem, var(--view-w, 100%)); margin: 0.4rem 0.3rem 0; padding: 0.14rem 0.5rem; overflow: hidden; border-radius: 0.5rem; background: color-mix(in srgb, var(--paper) 82%, transparent); color: color-mix(in srgb, var(--ink) 80%, var(--c)); font-size: 0.68rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .clip.rec .clip-head { gap: 0.35rem; padding-left: 0.45rem; }
 .rec-dot { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--c); }
@@ -1418,22 +1426,32 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .room[data-kind="creative-board"][data-rail-at="left"][data-modes-at="right"] > .ink-tools.rail { right: 5.6rem; }
 /* 그리기 on the whiteboard: a screen-sized canvas beneath the cards, drawn in the board's own frame;
    while the pen is on, the cards let every touch through to it. */
-.board > canvas.ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.board > canvas.ink.on { pointer-events: auto; touch-action: none; cursor: crosshair; }
-.board > canvas.ink[data-tool^="eraser"] { cursor: cell; }
+.board > canvas.ink { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+/* While the board moves, both slide with it on the graphics card (ui/ink.js slide); the pen is felt by the pad. */
+.board > canvas.ink, .board > canvas.ink-under { transform-origin: 0 0; will-change: transform; }
+.board > canvas.ink-under { position: absolute; left: 0; top: 0; pointer-events: none; }
+.board > .ink-pad { position: absolute; inset: 0; pointer-events: none; }
+.board > .ink-pad.on { pointer-events: auto; touch-action: none; cursor: crosshair; }
+.board > .ink-pad[data-tool^="eraser"] { cursor: cell; }
 .board.inking .board-content, .board.inking .board-content * { pointer-events: none !important; }
 .board { position: absolute; inset: calc(-1 * var(--top-inset, 0px)) 0 calc(-1 * var(--bottom-inset, 0px)); overflow: hidden; background: var(--sheet); touch-action: none; cursor: grab;
   background-image: radial-gradient(color-mix(in srgb, var(--ink) 14%, transparent) 1px, transparent 1px); background-size: 22px 22px; }
-.board-content { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.board-content, .plane-sheet, .board-things { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* One picture the graphics card holds and moves by itself (ui/plane.js). */
+.plane-sheet { will-change: transform; }
 .board-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .board-lines path { fill: none; stroke-width: 3.5; stroke-linecap: round; }
 .board-lines .badge { pointer-events: auto; cursor: pointer; }
 .board-lines .badge text { fill: #fff; font: 800 13px var(--font); }
-/* 올가미: a dashed loop under the cards; its chip stays the same size at any zoom. */
+/* 올가미: a soft dotted line under the cards, in my colour as light (the loop's own, once chosen). Bright in its
+   own mode, quiet in the others; what can be done with it stands with the tools, never on the board. */
 .board-loops { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.board-loops path { fill: color-mix(in srgb, var(--lc, var(--accent)) 10%, transparent); stroke: var(--lc, var(--accent)); stroke-width: 2.5; stroke-dasharray: 8 6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.board-loops path { fill: color-mix(in srgb, var(--lc, var(--clear)) 5%, transparent); stroke: color-mix(in srgb, var(--lc, var(--clear)) 62%, transparent); stroke-width: 2; stroke-dasharray: 0.5 7; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.board-loops.at-hand path[data-lasso] { fill: color-mix(in srgb, var(--lc, var(--clear)) 9%, transparent); stroke: var(--lc, var(--clear)); stroke-width: 3; stroke-dasharray: 9 8; }
+.board-loops path[data-lasso].held { stroke: var(--lc, var(--clear)); stroke-width: 3; stroke-dasharray: 9 8; }
+.board-loops.drawing-new path[data-lasso] { opacity: 0.3; }
 /* While it is drawn, the loop is a neon line only (nothing filled); closed, it is the plain loop again. */
-.board-loops path.drawing { fill: none; stroke-dasharray: none; stroke-width: 3; filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 6px var(--accent)); }
+.board-loops path.drawing { fill: none; stroke: var(--clear); stroke-dasharray: none; stroke-width: 3; filter: drop-shadow(0 0 2px var(--clear)) drop-shadow(0 0 6px var(--clear)); }
 .board.lassoing, .board.lassoing .card { cursor: crosshair; }
 /* 잇기 by a line: the line as it is drawn, and the cards it has passed, numbered. */
 .board-loops path.chain-line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: none; }
@@ -1449,11 +1467,6 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card.photo.bare.chosen { box-shadow: none; outline: 2px dashed color-mix(in srgb, var(--ink) 45%, transparent); outline-offset: 3px; }
 /* Square corners, the frame's and the picture's. */
 .card.photo.square, .card.photo.square .card-photo { border-radius: 0; }
-.lasso-chip { position: absolute; z-index: 3; display: flex; gap: 0.2rem; padding: 0.2rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 999px; background: var(--gloss), var(--card-bg), var(--paper); box-shadow: var(--gloss-edge), 0 6px 16px rgb(30 50 100 / 0.18); transform-origin: 0 0; transform: scale(var(--unzoom, 1)); touch-action: none; cursor: grab; white-space: nowrap; }
-.lasso-chip button { min-width: 2.75rem; min-height: 2.5rem; padding: 0 0.7rem; border: 0; border-radius: 999px; background: transparent; color: var(--ink); font: 800 0.85rem var(--font); cursor: pointer; }
-.lasso-chip .lasso-play { background: var(--accent); color: var(--on-accent, #fff); }
-.lasso-chip.side { flex-direction: column; }
-.lasso-chip.side button { padding: 0 0.45rem; }
 .card { position: absolute; padding: 0.55rem 0.65rem; border: 1.5px solid color-mix(in srgb, var(--c) 55%, transparent); border-radius: 1rem; background: var(--gloss), color-mix(in srgb, var(--c) 12%, var(--paper)); box-shadow: var(--gloss-edge), 0 6px 18px color-mix(in srgb, var(--c) 18%, transparent); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 /* A finger rests on the card itself, never on a part of it: a part made again under a finger would take its
    touch along (a pinch or a drag that began there would stop). Its ▶ stays the same one, and is pressed. */
@@ -1468,21 +1481,14 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .menu-dot { width: 1.35rem; height: 1.35rem; margin: 0 0.05rem; padding: 0; border-radius: 50%; border: 2px solid var(--paper); box-shadow: 0 0 0 1px var(--line); }
 .menu-dot[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
 .menu-swatch { display: inline-block; width: 0.8rem; height: 0.8rem; margin-right: 0.25rem; border-radius: 50%; vertical-align: -0.05rem; box-shadow: 0 0 0 1px var(--line); }
-.lasso-chip .lasso-more { min-width: 2.2rem; padding: 0 0.4rem; font-size: 1.1rem; }
 .card.chosen { box-shadow: var(--gloss-edge), 0 0 0 2px var(--ink), 0 6px 18px rgb(30 50 100 / 0.2); }
 /* Held long enough to move (a quick swipe moves the board instead): it rises off the board. */
 .card.lifted { z-index: 6; cursor: grabbing; box-shadow: var(--gloss-edge), 0 0 0 2px color-mix(in oklab, var(--c, var(--accent)) 70%, white), 0 16px 34px rgb(20 40 90 / 0.32); transition: none; }
 .card.link-from { box-shadow: 0 0 0 3px var(--accent), 0 6px 18px rgb(30 50 100 / 0.2); }
-/* Playing: the card's own colour, its neighbour on the colour wheel (the owner, 12 December: "약간 내색인데…
-   재생될때, 약간 차이를", then "B색이거" on the sample shown: lighter / neighbouring hue / deeper - the neighbouring
-   hue). It is the hue turned 28 degrees in HSL, fully saturated and not darker than half light: the sample's ring
-   is that (a blue card gives (0,0,255)); the same turn in OKLCH gave a dull indigo and the owner saw it differ
-   ("원본이랑 다른데"). A view that cannot turn a hue keeps the lighter one. */
-.card, .clip { --play: color-mix(in oklab, var(--c, var(--accent)) 62%, white); }
-@supports (color: hsl(from red calc(h + 28) s l)) {
-  .card, .clip { --play: hsl(from var(--c, var(--accent)) calc(h + 28) calc(s + 11) max(l, 50)); }
-}
-.card.playing { box-shadow: var(--gloss-edge), 0 0 0 3px var(--play), 0 0 26px color-mix(in srgb, var(--play) 55%, transparent); }
+/* Playing: the card's own colour, lit up (core/paint.js playTone says why and how; playing.js lightUp puts it on).
+   The ring and its glow are the sample's the owner chose from, the same on a card and on a clip. */
+.card, .clip { --sounding: 0 0 0 3px var(--play, var(--c)), 0 0 26px color-mix(in srgb, var(--play, var(--c)) 55%, transparent); }
+.card.playing { box-shadow: var(--gloss-edge), var(--sounding); }
 .card-text { white-space: pre-wrap; font-size: 0.85rem; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 .card-head { display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 800; }
 .card-order { display: grid; place-items: center; min-width: 1.3rem; height: 1.3rem; padding: 0 0.25rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.66rem; }
@@ -1501,7 +1507,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card-notes.ticks { background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--sec) - 1px), color-mix(in srgb, var(--c) 30%, transparent) calc(var(--sec) - 1px) var(--sec)); }
 .card-cursor { position: absolute; top: -0.35rem; bottom: -0.35rem; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); pointer-events: none; }
 .card-cursor-time { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 0.1rem; padding: 0.05rem 0.3rem; border-radius: 0.35rem; background: var(--ink); color: var(--paper); font: 800 0.62rem var(--font); white-space: nowrap; }
-.board-content.far .lasso-chip, .board-content.far .badge { pointer-events: none; }
+.board-content.far .badge { pointer-events: none; }
 .board-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .board-modes { width: 100%; max-width: 27rem; }
 .board-modes button { padding: 0 0.1rem; letter-spacing: -0.02em; }
@@ -1528,10 +1534,13 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .rail-btn[aria-pressed="true"] { background: var(--switch-on); color: var(--on-accent); }
 .rail-btn[aria-pressed="true"] .rail-cap { color: inherit; }
 .rail-btn:disabled { opacity: 0.4; }
+/* The one that is why one came (올가미's 듣기): in my colour. */
+.rail-btn.main { border-color: transparent; background: var(--btn-bg); color: var(--on-accent); }
+.rail-btn.main .rail-cap { color: inherit; }
 .board-status { position: absolute; left: 50%; top: 0.9rem; z-index: 4; transform: translateX(-50%); padding: 0.35rem 0.9rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--paper); font-size: 0.75rem; white-space: nowrap; }
 .card.muted { opacity: 0.55; }
 /* What sounds: a glow, and on the board a line running through the notes. */
-.clip.playing { box-shadow: 0 0 0 2px var(--play), 0 0 18px color-mix(in srgb, var(--play) 45%, transparent); }
+.clip.playing { box-shadow: var(--sounding); }
 /* The card's recording: round bars, all of it light and the part already heard full. */
 .card-wave-box { position: relative; height: 3.4rem; margin-top: 0.35rem; padding: 0; border-radius: 0.5rem; background: color-mix(in srgb, var(--c) 8%, transparent); }
 .card-wave-box.ticks { background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--sec) - 1px), color-mix(in srgb, var(--c) 30%, transparent) calc(var(--sec) - 1px) var(--sec)); }
@@ -1568,6 +1577,9 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .pick-len { color: var(--muted); font-weight: 600; }
 .pick-notes { position: relative; height: 2.4rem; margin-top: 0.3rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .pick-notes .note { position: absolute; border-radius: 0.3rem; background: var(--accent); }
+/* A recording in a list (비서, 내 노래): its waveform as in the rooms, in my colour. */
+.pick-wave { position: relative; height: 2.2rem; margin: 0.35rem 0.1rem 0.1rem; }
+.pick-wave path { stroke: color-mix(in srgb, var(--accent-ink) 62%, transparent); stroke-width: 2.2px; }
 .ref-heading { margin: 1.2rem 0 0.4rem; font-size: 0.95rem; font-weight: 800; }
 .ref-ways { gap: 0.45rem; }
 .ref-sounds { display: grid; gap: 0.5rem; margin-top: 0.6rem; }
@@ -1711,21 +1723,15 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .rec-pill { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 800; }
 .rec-count { min-width: 1.2rem; padding: 0 0.35rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 12%, transparent); font-size: 0.72rem; text-align: center; }
 
-/* 올가미: what it takes (곡·글·그림·전체), its neon when it closes, and 노래 working on its part only. */
-.lasso-chip .lasso-kind { background: color-mix(in srgb, var(--ink) 7%, transparent); font-size: 0.78rem; }
-#lasso-kinds button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.board-loops path.drawing.near { stroke-width: 3.5; filter: drop-shadow(0 0 3px var(--accent)) drop-shadow(0 0 11px var(--accent)); }
-.card.lasso-glow { box-shadow: 0 0 0 2px var(--accent), 0 0 20px color-mix(in srgb, var(--accent) 65%, transparent); transition: box-shadow 0.3s var(--ease); }
+/* 올가미: its neon when it closes, and 노래 working on its part only. */
+.board-loops path.drawing.near { stroke-width: 3.5; filter: drop-shadow(0 0 3px var(--clear)) drop-shadow(0 0 11px var(--clear)); }
+.card.lasso-glow { box-shadow: 0 0 0 2px var(--clear), 0 0 20px color-mix(in srgb, var(--clear) 65%, transparent); transition: box-shadow 0.3s var(--ease); }
 .board-content.focus .card:not(.in-focus) { opacity: 0.3; }
 
 /* A recording's own speed, in its corner (only when it is not 1×). */
 .speed-badge { position: absolute; top: 0.2rem; right: 0.3rem; z-index: 1; padding: 0.04rem 0.32rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.62rem; font-style: normal; font-weight: 800; line-height: 1.35; font-variant-numeric: tabular-nums; pointer-events: none; }
 .card-head .speed-badge, .clip-head .speed-badge { position: static; flex: none; }
 .ref-from { margin: -0.15rem 0 0.2rem; color: var(--muted); font-size: 0.72rem; font-weight: 600; }
-/* 올가미 색: first what takes the colour (곡·글·그림·전체), then the colour. */
-.lasso-tint-kinds { display: flex; flex-basis: 100%; gap: 0.2rem; margin-bottom: 0.15rem; }
-.lasso-tint-kinds button { flex: 1; min-height: 2rem; padding: 0 0.35rem; border-radius: 999px; font-size: 0.8rem; }
-.lasso-tint-kinds button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
 /* A clip's name, small at its top-left (after its mute and lock marks). */
 .clip-name { min-width: 0; overflow: hidden; color: color-mix(in srgb, var(--ink) 78%, var(--c)); font-size: 0.66rem; font-weight: 700; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 /* What a recording is, at the head of its menu. */
@@ -1795,6 +1801,19 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .room[data-kind="creative-board"] .rail-btn,
 .room[data-kind="creative-board"] > .toolbar,
 .room[data-kind="creative-board"] .ink-tools { box-shadow: var(--glass-shine), 0 1px 2px rgb(0 0 0 / 0.14); }
+/* Over the whiteboard the glass is frosted in itself, not by blurring what moves behind it: every bar and every small
+   button had the graphics card blur the board under it again at each step of a push or a pinch, two thirds of the
+   work of putting a frame together (measured 25 December; the owner: "놓친 이유는 없는지 또 분석좀"). A sheet or a
+   window still blurs: nothing moves under one. */
+.room[data-kind="creative-board"] > .bar,
+.room[data-kind="creative-board"] .rail-btn,
+.room[data-kind="creative-board"] > .toolbar,
+.room[data-kind="creative-board"] .ink-tools,
+.room[data-kind="creative-board"] .loop-bar,
+.room[data-kind="creative-board"] .board-hint { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--glass-grad), color-mix(in srgb, var(--paper) 88%, transparent); }
+.room[data-kind="creative-board"] .rail-btn[aria-pressed="true"] { background: var(--switch-on); }
+.room[data-kind="creative-board"] .rail-btn.main { background: var(--btn-bg); }
+.room.has-bg[data-kind="creative-board"] .board { -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* Clear glass (투명): no colour of its own; frosted, so words on it still read. */
 :root[data-glass="clear"] {
@@ -2502,11 +2521,13 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 
 /* The bar and the tools where they were let go along their edges (board-room.js placeChrome). */
 .room[data-modes-at="left"] .board-top, .room[data-modes-at="right"] .board-top { translate: 0 var(--bar-shift, 0px); }
-.room[data-rail-at="top"] .board-rail, .room[data-rail-at="bottom"] .board-rail { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0.35rem; left: 0.6rem; right: auto; direction: ltr; max-width: calc(100% - 1.2rem); }
+/* Along the top or the bottom the tools are one row: on a narrow phone each gives a little of its width, so none
+   is left alone on a second line. */
+.room[data-rail-at="top"] .board-rail, .room[data-rail-at="bottom"] .board-rail { display: flex; align-content: flex-start; gap: clamp(0.2rem, 1.3vw, 0.35rem); left: 0.6rem; right: 0.6rem; width: fit-content; margin-inline: auto; direction: ltr; max-width: calc(100% - 1.2rem); }
 .room[data-rail-at="top"] .board-rail { top: 0.5rem; bottom: auto; }
 .room[data-rail-at="bottom"] .board-rail { top: auto; bottom: 0.6rem; }
 .room[data-modes-at="bottom"][data-rail-at="bottom"] .board-rail { bottom: calc(var(--modes-h, 3.2rem) + 1.2rem); }
-.room[data-rail-at="top"] .board-rail > *, .room[data-rail-at="bottom"] .board-rail > * { flex: none; }
+.room[data-rail-at="top"] .board-rail > *, .room[data-rail-at="bottom"] .board-rail > * { flex: 0 1 2.5rem; min-width: 1.9rem; }
 
 /* ---- 그림 방 ------------------------------------------------------------------------------- */
 .draw-body { position: relative; overflow: hidden; }
@@ -2637,7 +2658,7 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 /* Longer than the frames: it fades out at their end (more is there); after them all: a faint chip. */
 .anim-clip.longer { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 1.2rem), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 1.2rem), transparent); }
 .anim-clip.after { opacity: 0.55; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--c, var(--tint)) 35%, transparent) 0 3px, transparent 3px 6px); }
-.anim-clip.playing { box-shadow: 0 0 0.6rem color-mix(in srgb, var(--c, var(--tint)) 60%, transparent); }
+.anim-clip.playing { box-shadow: 0 0 0 1.5px var(--play, var(--c, var(--tint))), 0 0 0.6rem color-mix(in srgb, var(--play, var(--c, var(--tint))) 36%, transparent); }
 .anim-clip.lifting { z-index: 3; box-shadow: 0 4px 12px color-mix(in srgb, var(--c, var(--tint)) 45%, transparent); }
 .anim-wave { display: block; width: 100%; height: 100%; }
 .anim-wave path { fill: currentColor; opacity: 0.85; }
@@ -2979,3 +3000,25 @@ canvas.fill-preview { position: absolute; z-index: 0; pointer-events: none; }
    stronger than the edge's own padding, which comes later. */
 .home-panel.compact .home-panel-body.home-panel-body { padding-top: max(0.4rem, var(--sun-t, 0px)); }
 .home-panel.compact.wide .home-panel-body.home-panel-body { padding-right: max(1rem, var(--sun-r, 0px)); padding-left: max(1rem, var(--sun-l, 0px)); }
+
+/* ---- 올가미: what it holds, at the foot of the board --------------------------------------------
+   전체 4 · 곡 2 · 글 1 · 그림 1 (its tools take the one chosen) and 풀기, one line of glass at a finger's size
+   however far the board is. The hint has the same place while nothing is gathered yet; both stand above the
+   tools where those are a row along the bottom (they used to lie under them, unread). */
+.loop-bar { position: absolute; left: 50%; bottom: 0.7rem; z-index: 4; display: flex; align-items: center; gap: 0.15rem; max-width: calc(100% - 1.2rem); padding: 0.22rem; border: 1px solid var(--glass-edge); border-radius: 999px; background: var(--glass-bg); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); transform: translateX(-50%); white-space: nowrap; }
+.loop-bar[hidden] { display: none; }
+.loop-bar .seg { padding: 0; background: none; }
+.loop-bar .seg button { flex: none; height: 2.2rem; padding: 0 0.75rem; font-size: 0.82rem; font-weight: 700; }
+.loop-bar .seg button[aria-pressed="true"] { color: var(--ink); }
+.loop-empty { margin: 0; padding: 0 0.4rem 0 0.8rem; color: var(--soft); font-size: 0.8rem; font-weight: 600; }
+.loop-free { flex: none; height: 2.2rem; padding: 0 0.8rem; border: 0; border-radius: 999px; background: none; color: var(--muted); font: 700 0.82rem var(--font); cursor: pointer; }
+.loop-free::before { content: ""; display: inline-block; width: 1px; height: 0.9rem; margin-right: 0.8rem; background: var(--line); vertical-align: -0.12rem; }
+.loop-bar.fresh { animation: loop-up 0.42s var(--ease) both; }
+@keyframes loop-up { from { opacity: 0; translate: 0 0.8rem; scale: 0.94; } }
+.room[data-rail-at="bottom"] .board-hint, .room[data-rail-at="bottom"] .loop-bar { bottom: calc(var(--rail-h, 0px) + 1.1rem); }
+.room[data-modes-at="bottom"] .loop-bar { bottom: calc(var(--modes-h, 3.2rem) + 1.2rem); }
+.room[data-modes-at="bottom"][data-rail-at="bottom"] .board-hint, .room[data-modes-at="bottom"][data-rail-at="bottom"] .loop-bar { bottom: calc(var(--modes-h, 3.2rem) + var(--rail-h, 0px) + 1.7rem); }
+/* Standing at a side, the tools keep clear of that line at the foot. */
+.board-body.gathered .board-rail { bottom: 3.9rem; }
+.room[data-rail-at="bottom"] .board-body.gathered .board-rail { bottom: 0.6rem; }
+@media (prefers-reduced-motion: reduce) { .loop-bar.fresh { animation: none; } }

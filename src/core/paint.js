@@ -344,7 +344,7 @@ export function accentColors(hex) {
   const { l, c, h } = hexToOklch(hex);
   const top = oklchToHex(Math.min(0.92, l + 0.05), c, h);
   const bottom = oklchToHex(Math.max(0.2, l - 0.04), c, h);
-  const second = oklchToHex(l, c, (h + 38) % 360);
+  const second = oklchToHex(Math.min(0.9, l + 0.1), c * 0.92, h);
   let ink = hex;
   for (let i = 0, L = l; i < 40 && (contrast(ink, PAPER.light) < 3 || contrast(ink, PAPER.dark) < 3); i++) {
     L += L > 0.6 ? -0.015 : 0.015;
@@ -354,6 +354,51 @@ export function accentColors(hex) {
   const onAccent = white >= 4.5 || white >= contrast("#111216", hex) ? "#ffffff" : "#111216";
   return { "--accent": hex, "--accent-top": top, "--accent-bottom": bottom, "--accent-2": second, "--accent-ink": ink, "--ring": ink, "--on-accent": onAccent };
 }
+
+/**
+ * My colour where it is light (a glow, a drawn line, a bloom through a word), not a surface: the same hue, clear
+ * and bright. A dark colour glowing on white is no light but mud (the owner, 24 December, on brown in 밝게:
+ * "똥같다고"); brown glows coppery gold, navy a clear blue. Black, white and greys stay what they are.
+ */
+export function clearTone(hex, theme) {
+  const { l, c, h } = hexToOklch(hex);
+  if (c < 0.025) return hex;
+  const light = theme === "dark" ? Math.min(0.9, Math.max(l, 0.78)) : Math.min(0.78, Math.max(l, 0.7));
+  return oklchToHex(light, Math.max(c, 0.135), h);
+}
+
+/**
+ * What sounds glows in this: the recording's own colour, lit up. The sample first chosen ("B색이거") was blue,
+ * and what made it right was not its hue turned 28 degrees but the same blue at its most vivid; that turn made
+ * red a tomato orange and green a glaring cyan (25 December: "빨강은… 너무 오줌똥 토마토 색깔느낌", "초록색 들을때
+ * 너무 쨍하고", "파랑색깔과 비슷하게. 잘!! 통일성있게"). So every colour stays itself: the most vivid the screen gives
+ * within 9 degrees of it, between lightness .45 and .68 (어둡게 .66 and .84), a little deeper rather than brighter.
+ * The owner saw three such ranges side by side and chose this one ("밝기 45~68이 나은것 같다"). It is the sample's
+ * own rule, number for number: they notice when the app differs from what they were shown ("원본이랑 다른데").
+ */
+export function playTone(hex, theme) {
+  const key = hex + theme;
+  if (playTones.has(key)) return playTones.get(key);
+  const { l, c, h } = hexToOklch(hex);
+  let tone;
+  // Black, white and grey have no hue to light up.
+  if (c < 0.025) tone = oklchToHex(theme === "dark" ? Math.max(l, 0.8) : Math.min(l, 0.45), c, h);
+  else {
+    const [lo, hi] = theme === "dark" ? [0.66, 0.84] : [0.45, 0.68];
+    let best = null;
+    for (let L = lo; L <= hi + 1e-9; L += 0.01) {
+      for (let turn = -9; turn <= 9; turn++) {
+        const lit = oklchToHex(L, 0.4, h + turn);
+        const score = hexToOklch(lit).c - 0.12 * Math.max(0, L - 0.55) - 0.0008 * Math.abs(turn);
+        if (!best || score > best.score) best = { score, lit };
+      }
+    }
+    tone = best.lit;
+  }
+  playTones.set(key, tone);
+  return tone;
+}
+const playTones = new Map();
 
 /** How light the corners' glass colour is at least in 밝게 (OKLCH lightness). */
 export const SKY_LIGHT = 0.9;

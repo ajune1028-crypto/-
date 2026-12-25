@@ -4,7 +4,7 @@
 
 import { addRefSound } from "../reference.js";
 import { toBase64 } from "../audio/peaks.js";
-import { analyzeSamples } from "../audio/analyze.js";
+import { soundShape } from "../audio/analyze.js";
 import { resample } from "../audio/dsp.js";
 import { encodeWav } from "../audio/wav.js";
 import { newBlobId } from "../sync/blobs.js";
@@ -18,7 +18,7 @@ export function takeWhere(app, roomId) {
   return { room: roomId, name: entry?.name || "", kind: entry?.kind || "" };
 }
 
-/** A take already analysed and stored (blob): listed in 레퍼런스 too. Never throws. */
+/** A take already stored (blob; `result`: its soundShape): listed in 비서 too. Never throws. */
 export function keepTake(app, { name, result, blob, where }) {
   try {
     addRefSound(app.store, { name: name || "녹음", dur: result.duration, notes: result.notes, peaks: toBase64(result.peaks), blob, from: where, scale: result.scale });
@@ -43,14 +43,13 @@ export async function warnIfFleeting(app) {
   app.events?.emit("fleeting", {});
 }
 
-/** A take only the room has in its own form (a recording hidden in words): stored and analysed for 레퍼런스. */
+/** A take only the room has in its own form (a recording hidden in words): stored and listed in 비서 too. */
 export async function keepRawTake(app, samples, rate, { name, where }) {
   try {
     const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
     const blob = newBlobId();
     await app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
-    const result = await analyzeSamples(samples, rate);
-    keepTake(app, { name, result, blob, where });
+    keepTake(app, { name, result: soundShape(samples, rate), blob, where });
   } catch (err) {
     console.warn(err);
   }

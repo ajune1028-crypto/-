@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   PALETTE, INK, PAPER, memberColor, hexToOklch, oklchToHex, contrast, mixColors,
-  splitWords, paintFor, paintCss, hsvToHex, hexToHsv, rememberColor,
+  splitWords, paintFor, paintCss, hsvToHex, hexToHsv, rememberColor, clearTone, playTone, personColor,
 } from "../src/core/paint.js";
 
 const THEMES = ["light", "dark"];
@@ -289,3 +289,32 @@ test("recent colours: newest first, no repeats, at most eight, only #rrggbb", ()
   assert.deepEqual(rememberColor(["#abcdef"], "#ABCDEF"), ["#abcdef"], "case does not make a new one");
 });
 
+test("my colour as light: the same hue, clear on both papers; brown glows gold, never mud; black and grey stay", () => {
+  for (const hex of ["#8a5a2b", "#7a4b1f", "#1f3a93", "#e04848", "#2f9e75", "#8b5cf6", "#f0c93a"]) {
+    const was = hexToOklch(hex);
+    for (const theme of THEMES) {
+      const now = hexToOklch(clearTone(hex, theme));
+      assert.ok(hueGap(was.h, now.h) < 3, `${hex} ${theme}: hue ${was.h} -> ${now.h}`);
+      assert.ok(now.l >= (theme === "light" ? 0.69 : 0.77) && now.c >= 0.09, `${hex} ${theme}: ${JSON.stringify(now)}`);
+    }
+    assert.ok(contrast(clearTone(hex, "light"), "#ffffff") >= 1.9, "still seen as a line on white");
+  }
+  for (const hex of ["#111216", "#888888", "#ffffff"]) for (const theme of THEMES) assert.equal(clearTone(hex, theme), hex);
+});
+
+// The owner (25 December, two photos): while it played, a green recording glowed cyan ("너무 쨍하고") and a red one
+// tomato orange ("너무 오줌똥 토마토 색깔느낌"); the blue was the one they had chosen ("파랑색깔과 비슷하게… 통일성있게").
+// Shown three ranges of lightness side by side they chose the middle one: "밝기 45~68이 나은것 같다".
+test("what sounds is lit up in its own colour, exactly as in the sample that was chosen", () => {
+  const lit = (theme) => PALETTE.map((_, i) => playTone(memberColor(i, theme), theme));
+  assert.deepEqual(lit("light"), ["#ff002c", "#0100fe", "#14b800", "#9200fe", "#f36800", "#00adb5", "#fd00dd", "#aa9b00"]);
+  assert.deepEqual(lit("dark"), ["#ff4043", "#1394ff", "#19f400", "#bd59ff", "#fd6b00", "#00e6ef", "#fe00dc", "#d5d300"]);
+  // A colour of one's own follows the same rule: its own hue, never a neighbour's.
+  for (const theme of THEMES) {
+    for (const hex of ["#1d5bd0", "#c62b2f", "#2e8b57", "#8a5a2b"]) {
+      const own = personColor({ color: 0, hex }, theme);
+      assert.ok(hueGap(hexToOklch(own).h, hexToOklch(playTone(own, theme)).h) <= 10, `${theme} ${hex}`);
+    }
+    assert.ok(hexToOklch(playTone("#6b6b6b", theme)).c < 0.03, "grey stays grey");
+  }
+});

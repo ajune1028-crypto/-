@@ -37,6 +37,9 @@ const ICONS = {
   zoomIn: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="M19.6 19.6l-4.3-4.3M8.3 10.8h5M10.8 8.3v5"/>',
   zoomOut: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="M19.6 19.6l-4.3-4.3M8.3 10.8h5"/>',
   muted: '<path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>',
+  sound: '<path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z"/><path d="M15 9.4a4 4 0 010 5.2M17.7 7a7.6 7.6 0 010 10"/>',
+  // 정리: things laid in one row.
+  row: '<rect x="3.4" y="8.2" width="4.7" height="7.6" rx="1.4"/><rect x="9.7" y="8.2" width="4.7" height="7.6" rx="1.4"/><rect x="16" y="8.2" width="4.7" height="7.6" rx="1.4"/>',
   solo: '<path d="M4.5 15.5v-3a7.5 7.5 0 0115 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.6"/><rect x="16.5" y="14" width="4" height="6" rx="1.6"/>',
   side: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/>',
   lock: '<rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/>',
@@ -149,13 +152,25 @@ export function iconButton(id, name, label, onclick, cap = null) {
 }
 
 /**
+ * Makes these the children, in this order, touching only what differs: a node that stays is never taken out,
+ * so a finger on it keeps its press.
+ */
+export function setChildren(parent, nodes) {
+  const keep = new Set(nodes);
+  for (const child of [...parent.childNodes]) if (!keep.has(child)) child.remove();
+  nodes.forEach((node, i) => { if (parent.childNodes[i] !== node) parent.insertBefore(node, parent.childNodes[i] || null); });
+}
+
+/**
  * A button's icon, put in only when it is another one: a room draws itself again many times a second, and a
  * press belongs to what it began on (theme.css: the press rests on the button, never on the icon in it).
  */
 export function setIcon(button, name) {
   if (button.dataset.icon === name) return;
   button.dataset.icon = name;
-  button.replaceChildren(icon(name));
+  const had = button.querySelector(":scope > svg");
+  if (had) had.replaceWith(icon(name));
+  else button.prepend(icon(name));
 }
 
 /**
@@ -587,7 +602,7 @@ function clearOfBottom(root) {
   const area = root.getBoundingClientRect();
   if (area.height < 40) return 0;
   let top = area.bottom;
-  for (const bar of root.querySelectorAll(".toolbar, .board-rail, .sel-tools, .anim-dock, .song-tools, .ink-tools-row")) {
+  for (const bar of root.querySelectorAll(".toolbar, .board-rail, .board-modes, .board-hint, .loop-bar, .sel-tools, .anim-dock, .song-tools, .ink-tools-row")) {
     if (bar.hidden || bar.closest("[hidden]")) continue;
     const r = bar.getBoundingClientRect();
     // Only what lies along the lower part and is wide: a column of tools down a side is not in its way.

@@ -1,6 +1,6 @@
 // Light and dark, and the scale that keeps the layout at a 360-wide column.
 
-import { accentColors, nearestPeopleColor, filmImage, fieldSky } from "../core/paint.js";
+import { accentColors, clearTone, nearestPeopleColor, filmImage, fieldSky } from "../core/paint.js";
 import { zoomReader } from "./zoom-reader.js";
 
 const root = document.documentElement;
@@ -199,6 +199,9 @@ export function applyAccent(hex) {
   // 모래: a little sand of my colour in the coloured glass buttons (theme.css says which).
   root.style.setProperty("--sand-light", filmImage(colors["--accent"], colors["--accent-2"], false));
   root.style.setProperty("--sand-dark", filmImage(colors["--accent"], colors["--accent-2"], true));
+  // My colour as light: glows, the 올가미's line (theme.css --clear takes the one for the theme).
+  root.style.setProperty("--clear-light", clearTone(colors["--accent"], "light"));
+  root.style.setProperty("--clear-dark", clearTone(colors["--accent"], "dark"));
   if (!own) return;
   for (const [name, value] of Object.entries(colors)) root.style.setProperty(name, value);
 }

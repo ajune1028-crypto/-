@@ -116,9 +116,25 @@ export function shareTake(app, session, key) {
   if (!q.busy) q.done = run(app, session, q);
 }
 
-/** Resolves once this session has sent every take asked of it so far. */
-export function shareDone(session) {
-  return queues.get(session)?.done || Promise.resolve();
+/**
+ * Something is still to be put into this room (a take being sung as the room is left): shareDone waits for it
+ * too, so the room's connection stays until it is in and has gone.
+ */
+export function holdOpen(session, promise) {
+  let q = queues.get(session);
+  if (!q) queues.set(session, (q = { busy: false, waiting: [], sent: new Set(), done: Promise.resolve() }));
+  q.done = Promise.all([q.done, promise]).then(() => {}, (err) => console.warn(err));
+  return promise;
+}
+
+/** Resolves once this session has sent every take asked of it, those asked meanwhile too. */
+export async function shareDone(session) {
+  for (let last = null; ;) {
+    const done = queues.get(session)?.done;
+    if (!done || done === last) return;
+    last = done;
+    await done;
+  }
 }
 
 async function run(app, session, q) {

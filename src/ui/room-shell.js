@@ -1,6 +1,6 @@
 // The frame every room shares: top bar, who is here, settings, and the way in.
 
-import { shrinkPhoto, thumbOf, typeOfData } from "./photo.js";
+import { shrinkPhoto, softPhoto, thumbOf, typeOfData } from "./photo.js";
 import { watchPickers } from "./picker-watch.js";
 import { fileOps } from "../core/files.js";
 import { fromBase64 } from "../core/b64.js";
@@ -293,7 +293,12 @@ export function showRoom(app, roomId) {
       const files = await session.load("files");
       const file = files.file(bg.f);
       if (!file || !alive || JSON.stringify(session.room.meta("bg") || null) !== key) return;
-      show(null, URL.createObjectURL(new Blob([fromBase64(file.data)], { type: file.type })));
+      const blob = new Blob([fromBase64(file.data)], { type: file.type });
+      // A whiteboard lies over all of it, see-through: the photo itself is made soft once, instead of being
+      // blurred again behind the board at every step it moves.
+      const soft = kind === "creative-board" ? await softPhoto(blob) : null;
+      if (!alive || JSON.stringify(session.room.meta("bg") || null) !== key) return;
+      show(null, URL.createObjectURL(soft || blob));
     };
     offs.push(() => { if (bgUrl) URL.revokeObjectURL(bgUrl); });
     // 미니게임: an invitation from the top bar, a 3·2·1 together, a short game (ui/game.js).

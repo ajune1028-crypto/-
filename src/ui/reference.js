@@ -20,12 +20,13 @@ import { refSounds, addRefSound, removeRefSound, refNote, setRefNote, noteFromMe
 import { basketItems, takeFromBasket, removeFromBasket, describeItem, onBasketChange } from "../clipboard.js";
 import { MAX_TAKE_MS, noteInSeconds } from "../core/song.js";
 import { audioContext } from "../audio/engine.js";
-import { analyzeSamples } from "../audio/analyze.js";
+import { soundShape } from "../audio/analyze.js";
 import { decodeAudioFile } from "../audio/decode.js";
-import { MicRecorder, micSupport, micProblem } from "../audio/recorder.js";
+import { MicRecorder, micSupport } from "../audio/recorder.js";
 import { encodeWav, decodeWav } from "../audio/wav.js";
 import { resample, louder } from "../audio/dsp.js";
-import { toBase64 } from "../audio/peaks.js";
+import { fromBase64, toBase64 } from "../audio/peaks.js";
+import { waveBars, waveView } from "./playing.js";
 import { newBlobId } from "../sync/blobs.js";
 import { takeBytes, isExample } from "./my-sounds.js";
 import { warnIfFleeting } from "./keep-take.js";
@@ -119,8 +120,9 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       if (!basketPart.hidden) drawBasket();
     });
 
-    /** A recording's notes as small bars by pitch, named when there is room. */
+    /** A recording's own shape, as in the rooms; with the piano on, its notes as small bars by pitch, named when there is room. */
     function bars(s) {
+      if (!getSettings(app.store).piano || !s.notes?.length) return waveView(waveBars(fromBase64(s.peaks || ""), 0, s.dur * 1000, 72), "pick-wave");
       const ps = s.notes.map((n) => n.p);
       const lo = ps.length ? Math.min(...ps) : 60;
       const hi = ps.length ? Math.max(...ps) : 60;
@@ -297,12 +299,10 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       drawSounds();
     }
 
-    /** Notes found, the sound kept on this device and in my place, a line in the list. */
+    /** The sound kept on this device and in my place, a line in the list. (Its notes are found in a room, where the piano is on.) */
     async function keep(samples, rate, name, { example = false } = {}) {
       samples = louder(samples).samples;
-      const words = getSettings(app.store).piano ? "음을 찾는 중" : "녹음을 넣는 중";
-      say(words + "…");
-      const result = await analyzeSamples(samples, rate, { onProgress: (p) => say(`${words}… ${Math.round(p * 100)}%`) });
+      const result = soundShape(samples, rate);
       const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
       const blob = newBlobId();
       await app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
@@ -354,7 +354,7 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
         time.textContent = timeText(recorder.seconds * 1000);
         if (recorder.seconds * 1000 >= MAX_TAKE_MS) finish();
       }, 200);
-      recording = { recorder, timer, row };
+      recording = { recorder, finish };
       async function finish() {
         if (recording?.recorder !== recorder) return;
         clearInterval(timer);
@@ -512,11 +512,8 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       setRefNote(app.store, sheet.value);
       stopPickers();
       stopHearing();
-      if (recording) {
-        clearInterval(recording.timer);
-        recording.recorder.stop();
-        recording = null;
-      }
+      // Closed in the middle of a take: what was sung so far is kept all the same.
+      recording?.finish();
     });
   });
 }

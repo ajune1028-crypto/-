@@ -201,6 +201,22 @@ export function clipFromCard(d) {
 }
 
 /**
+ * The notes found (seconds, over the whole recording) in a song card that was put on without any: the ones of its
+ * own part. { ops } (no undo step: nothing the hand did), empty when there is nothing to give.
+ */
+export function foundCardNotesOps(clock, board, id, { notes, scale }) {
+  const item = board.item(id);
+  if (!item || item.kind !== "song" || item.data.notes.length || !notes?.length) return { ops: [] };
+  const d = item.data;
+  const part = cardFromClip({ source: { notes, peaks: "", scale }, offset: d.offset || 0, length: d.dur });
+  if (!part.notes.length) return { ops: [] };
+  const data = { ...d, notes: part.notes };
+  for (const k of ["sung", "scale"]) if (part[k]) data[k] = part[k];
+  clock.atLeast(board.maxN);
+  return { ops: [{ t: "iset", id: clock.next(), i: id, f: { data } }] };
+}
+
+/**
  * A sound as 비서 keeps one ({ name, dur and notes in seconds, peaks, blob, scale, and `offset` in ms when it
  * is a part of a recording }) as a song card's data, and as a song room takes one: { source, offset, length }.
  */
@@ -958,18 +974,33 @@ export function removeLassoOps(clock, board, lassoId) {
   return { ops: [{ t: "larm", id: clock.next(), la: lassoId, n: loop.rm + 1 }], atoms: [{ k: "lasso-del", lasso: lassoId }] };
 }
 
-/** How tall a card stands, for what is inside a loop: songs by SONG_CARD_H, text by its size, photos by their shape. */
-function cardHeight(item) {
-  if (item.kind === "song") return SONG_CARD_H;
-  if (item.kind === "photo") return Math.round((item.w * item.data.h) / item.data.w) + 10;
-  return 28 + 10 * (item.size || 2);
+/**
+ * The middle of what one sees of a card, for what is inside a loop: songs by SONG_CARD_H, photos by their
+ * shape, words by the words themselves (their card is 200 wide however short they are: a loop drawn round
+ * a short word used to miss it).
+ */
+export function cardMiddle(item) {
+  if (item.kind === "song") return [item.x + item.w / 2, item.y + SONG_CARD_H / 2];
+  if (item.kind === "photo") return [item.x + item.w / 2, item.y + (Math.round((item.w * item.data.h) / item.data.w) + 10) / 2];
+  const em = [13, 16, 22.4][(item.size || 2) - 1] || 16;
+  const room = item.w - 10;
+  let wide = 0;
+  let rows = 0;
+  for (const line of String(item.text || "빈 메모").split("\n")) {
+    // 한글 and other full letters are an em wide, the rest about half of one.
+    let w = 0;
+    for (const ch of line) w += (ch.codePointAt(0) > 0x2e7f ? 0.95 : 0.55) * em;
+    wide = Math.max(wide, Math.min(room, w));
+    rows += Math.max(1, Math.ceil(w / room));
+  }
+  return [item.x + 5 + wide / 2, item.y + 2.5 + (rows * em * 1.42) / 2];
 }
 
 /** Every card inside a loop (by its middle), of any kind, oldest first. */
 export function itemsInLoop(board, lassoId) {
   const loop = board.lassos().find((l) => l.id === lassoId);
   if (!loop) return [];
-  return board.items().filter((item) => insideLoop(loop.pts, item.x + item.w / 2, item.y + cardHeight(item) / 2));
+  return board.items().filter((item) => insideLoop(loop.pts, ...cardMiddle(item)));
 }
 
 /** The drawings inside a loop (by the middle of each stroke); strokes count in `unit`s per board pixel. */

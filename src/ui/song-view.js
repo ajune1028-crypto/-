@@ -10,7 +10,8 @@
 
 import { h, icon } from "./dom.js";
 import { watchFingers, touchesOn } from "./fingers.js";
-import { waveBars, waveView, BAR_PX, playButton, lengthLabel, showSending, showPlaying, showReading, endPlaying } from "./playing.js";
+import { wearColor, waveBars, waveView, BAR_PX, playButton, lengthLabel, showSending, showPlaying, showReading, endPlaying } from "./playing.js";
+import { currentTheme } from "./theme.js";
 import { solfege } from "../audio/notes.js";
 import { fromBase64, PEAKS_PER_SECOND } from "../audio/peaks.js";
 import { beatMs } from "../core/beat.js";
@@ -53,8 +54,10 @@ export function wavePath(bytes, fromMs, toMs) {
   return { d: top + `L${n - 1} 0 ` + bottom + "Z", n };
 }
 
-/** What ▶ says of a recording whose original is in no room, with the piano off (the line on the card is shorter). */
-export const NO_ORIGINAL = "원본이 이 방에 없어요 · 같은 파일을 '소리 넣기'로 다시 넣어 주세요";
+/** What ▶ says of a recording whose original is in no room, with the piano off (inside its own rectangle). */
+export const NO_ORIGINAL = "원본이 이 방에 없어요";
+/** And in its menu, where there is room for it, what makes it whole again for everyone. */
+export const PUT_AGAIN = " · 같은 파일을 다시 넣으면 들려요";
 
 /**
  * A clip's line about its original on a screen without it: how much has come; that it stopped on its way
@@ -307,7 +310,7 @@ export class Timeline {
       el.style.top = r.row * this.rowH + this.inset + "px";
       el.style.width = Math.max(4, (r.ms / 1000) * this.pps) + "px";
       el.style.height = this.rowH - 2 * this.inset + "px";
-      el.style.setProperty("--c", r.color);
+      wearColor(el, r.color, currentTheme());
       el.firstChild.textContent = r.name + " 녹음 중";
     });
   }
@@ -320,7 +323,7 @@ export class Timeline {
     el.style.top = clip.lane * this.rowH + this.inset + "px";
     el.style.width = Math.max(4, (clipSpan(clip) / 1000) * this.pps) + "px";
     el.style.height = this.rowH - 2 * this.inset + "px";
-    el.style.setProperty("--c", model.color(clip));
+    wearColor(el, model.color(clip), currentTheme());
     const peer = model.peers.get(clip.id);
     el.style.setProperty("--peer", peer || "transparent");
     el.classList.toggle("selected", clip.id === model.selected);
@@ -336,14 +339,16 @@ export class Timeline {
     // own sound goes up to the room as it is put in and comes here from there (the owner, 5 December: "뭔 원본
     // 넣기가 있고 길이가 다르데.. 그냥 그 방에 이게 파일이 올라가고"). What it is heard as meanwhile: the piano
     // where it is on (in 원본 too, as its stand-in), else nothing.
-    const coming = hasAudio ? "" : arrivalLine(model.arrival?.(clip.src), !!model.piano);
+    // With the piano on, a recording whose notes are still being looked for says so (it sounds as recorded meanwhile).
+    const bare = model.mode !== "original" && !!source && !notes.some((n) => n.t < clip.offset + clip.length && n.t + n.d > clip.offset);
+    const coming = (hasAudio ? "" : arrivalLine(model.arrival?.(clip.src), !!model.piano)) || (bare ? model.finding?.(clip.src) || (notes.length ? "음을 찾지 못했어요" : "") : "");
     const key = [clip.offset, clip.length, clip.speed || 1, model.mode, model.showWave, this.pps, this.rowScale, hasAudio, clip.muted, clip.locked, clip.chords !== false, model.color(clip), named?.title, named?.kind, notes.length, notes.map((n) => n.t + ":" + n.d + ":" + n.p + (n.h ? "h" : "")).join(",")].join("|");
     if (entry.key === key) return void this.tellWhere(el, clip, coming, up);
     entry.key = key;
     el.replaceChildren(...this.clipInside(clip, source, model, hasAudio, notes, el));
     this.tellWhere(el, clip, coming, up);
     this.tell(clip.id);
-    el.classList.toggle("no-notes", model.mode !== "original" && !!source && !notes.some((n) => n.t < clip.offset + clip.length && n.t + n.d > clip.offset));
+    el.classList.toggle("no-notes", bare);
   }
 
   /**
@@ -365,11 +370,10 @@ export class Timeline {
       if (!line) el.append(line = h("i", { class: "clip-up", "aria-hidden": "true" }));
       line.style.width = Math.round(up * 100) + "%";
     }
-    // (The piano's own "음을 찾지 못했어요" stays: it is not about where the recording is.)
-    let note = el.querySelector(".clip-note.coming");
-    if (!coming || el.querySelector(".notes")) note?.remove();
+    let note = el.querySelector(".clip-note");
+    if (!coming || el.querySelector(".note")) note?.remove();
     else {
-      if (!note) el.append(note = h("span", { class: "clip-note coming" }));
+      if (!note) el.append(note = h("span", { class: "clip-note" }));
       if (note.textContent !== coming) note.textContent = coming;
     }
   }
@@ -403,24 +407,24 @@ export class Timeline {
     const piano = model.mode !== "original";
     const lo = clip.offset;
     const hi = clip.offset + clip.length;
-    if (!piano || model.showWave) {
+    // (With the piano on, a recording without notes sounds as recorded: it is drawn so too.)
+    const bare = piano && !notes.some((n) => n.t < hi && n.t + n.d > lo && !(n.h && clip.chords === false));
+    if (!piano || bare || model.showWave) {
       const bars = waveBars(peaksOf(source), lo, hi, ((clipSpan(clip) / 1000) * this.pps) / BAR_PX);
       // Without its original here the shape is still drawn, lighter (what is said beside it tells why).
-      if (bars) parts.push(waveView(bars, "wave" + (piano ? " faint" : "") + (!piano && !hasAudio ? " away" : "")));
+      if (bars) parts.push(waveView(bars, "wave" + (piano && !bare ? " faint" : "") + ((!piano || bare) && !hasAudio ? " away" : "")));
     }
-    if (piano) {
+    if (piano && !bare) {
       const win = pitchWindow(notes);
       const pxPerMs = this.pps / 1000;
       const barH = this.barHeight(win.span);
       const bars = h("span", { class: "notes rec-track" });
-      let any = false;
       for (const n of notes) {
         // The harmony (화음) is drawn lighter under the tune; left out when the clip plays the tune alone.
         if (n.h && clip.chords === false) continue;
         const s = Math.max(n.t, lo);
         const e = Math.min(n.t + n.d, hi);
         if (e - s < 20 || ((s > n.t || e < n.t + n.d) && e - s < EDGE_SLIVER_MS)) continue;
-        any = true;
         const widthPx = (e - s) * pxPerMs;
         const bar = h("i", {
           class: n.h ? "note harmony" : "note",
@@ -437,7 +441,6 @@ export class Timeline {
         bars.append(bar);
       }
       parts.push(bars);
-      if (!any) parts.push(h("span", { class: "clip-note", text: "음을 찾지 못했어요" }));
     }
     return parts;
   }
@@ -462,7 +465,7 @@ export class Timeline {
     else this.follow(rec.start + rec.ms);
     el.querySelector(".rec-time").textContent = timeText(rec.ms);
     // In my colour (the owner, 12 December: "녹음할때 색깔이 굳이 빨강이 되는거 촌스러우니까").
-    if (rec.color) el.style.setProperty("--c", rec.color);
+    if (rec.color) wearColor(el, rec.color, currentTheme());
     if (rec.peaks) {
       // Without the piano the take grows as its own waveform, bar by bar.
       const n = rec.peaks.length;
