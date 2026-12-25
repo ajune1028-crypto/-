@@ -2,31 +2,47 @@
 // someone already in the room, proven with their personal code.
 
 import { h, iconButton, mount, inputRow, segmented, formBox } from "./dom.js";
-import { currentTheme, myPeopleColor } from "./theme.js";
+import { currentTheme, colorInRoom, myOwnColor } from "./theme.js";
 import { getSettings } from "../identity.js";
-import { memberColor } from "../core/paint.js";
+import { alikeColors, personColor } from "../core/paint.js";
 import { faceOf } from "./face.js";
-import { Attempts, newMemberId, makeVerifier, checkVerifier, validPin, joinOps } from "../core/room.js";
+import { Attempts, newMemberId, makeVerifier, checkVerifier, validPin, joinOps, inviteDoneOps } from "../core/room.js";
 
-export function showJoin(app, session, onDone) {
-  // The colour nearest my glass colour that nobody here has; else the first free one.
-  const myColor = () => myPeopleColor(getSettings(app.store), session.room) ?? session.room.freeColor();
+/** invite: the code of the 초대장 the address was made out with, or null. */
+export function showJoin(app, session, onDone, invite = null) {
+  // My own colour; where somebody here has it, another one drawn at random (core/paint.js beginColor), drawn again only when
+  // somebody who has that one comes in meanwhile.
+  let color = null;
+  const myColor = () => {
+    if (!color || session.room.members().some((m) => alikeColors(m, color))) color = colorInRoom(getSettings(app.store), session.room);
+    return color;
+  };
   const root = app.root;
   const attempts = new Attempts();
-  const last = app.store.get("last", {});
-  const typed = { name: last.name || "", pin: last.pin || "", backPin: "" };
+  const last = app.store.get("last", {}) || {};
+  // Asked in by name: who did, and my name is there already (the one I go by on this device first).
+  const asked = () => session.room.invites().find((i) => i.code === invite && !i.came) || null;
+  const typed = { name: last.name || asked()?.name || "", pin: last.pin || "", backPin: "" };
   let mode = "new";
   let chosen = null;
   const error = h("p", { class: "error", id: "form-error", role: "alert" });
   const body = h("div");
 
-  const dot = (color) => h("span", { class: "dot", style: { background: memberColor(color, currentTheme()) } });
+  const dot = (c) => h("span", { class: "dot", style: { background: personColor(c, currentTheme()) } });
+  /** What my words will look like here, and why when that is not my own colour. */
+  const colorLine = () => {
+    const mine = myColor();
+    const own = myOwnColor(getSettings(app.store));
+    const who = own && !mine.own ? session.room.members().find((m) => alikeColors(m, own)) : null;
+    return h("p", { class: "preview", id: "join-color" }, dot(mine),
+      who ? `${who.name} 님이 내 색을 쓰고 있어서, 이 방에서는 이 색으로 써져요. 들어온 뒤에 바꿀 수 있어요.` : "내 글은 이 색으로 써져요. 들어온 뒤에 바꿀 수 있어요.");
+  };
 
   function newForm() {
     const name = inputRow("join-name", "별명", { maxLength: 20, value: typed.name, oninput: () => { typed.name = name.input.value; } });
     const pin = inputRow("join-pin", "개인 식별 코드 (숫자 5자리, 안 정해도 돼요)", { maxLength: 5, inputMode: "numeric", value: typed.pin, oninput: () => { typed.pin = pin.input.value; } });
     return formBox(enterNew, name.row,
-      h("p", { class: "preview" }, dot(myColor()), "내 글은 이 색으로 써져요. 들어온 뒤에 바꿀 수 있어요."),
+      colorLine(),
       pin.row,
       h("p", { class: "help", text: "코드가 있으면 다른 기기에서도 같은 사람, 같은 색으로 들어올 수 있어요." }),
       error, h("button", { class: "btn", id: "enter", type: "button", text: "들어가기", onclick: enterNew }));
@@ -54,7 +70,10 @@ export function showJoin(app, session, onDone) {
     if (!name) return void (error.textContent = "별명을 적어 주세요.");
     if (pin && !validPin(pin)) return void (error.textContent = "개인 식별 코드는 숫자 5자리예요.");
     const memberId = newMemberId();
-    session.commit("room", joinOps(session.clock, session.room, { memberId, name, pin: pin ? await makeVerifier(pin) : null, now: Date.now(), color: myColor() }));
+    const verifier = pin ? await makeVerifier(pin) : null;
+    const taken = asked();
+    session.commit("room", joinOps(session.clock, session.room, { memberId, name, pin: verifier, now: Date.now(), color: myColor() }));
+    if (taken) session.commit("room", inviteDoneOps(session.clock, session.room, taken.code, memberId));
     app.store.set("last", { name, pin });
     onDone(memberId);
   }
@@ -76,11 +95,15 @@ export function showJoin(app, session, onDone) {
     error.textContent = now ? wait(now) : "코드가 맞지 않아요.";
   }
 
+  const leadWords = () => {
+    const by = asked() && session.room.member(asked().by);
+    return by ? [faceOf(by), h("span", { text: `${by.name} 님이 불렀어요` })] : ["이 기기로는 처음 들어오는 방이에요."];
+  };
   const title = h("h1", { text: session.room.meta("name") || "방" });
   mount(root, h("div", { class: "join field daily" },
     h("div", { class: "bar" }, iconButton("back", "back", "홈으로", () => app.go(""))),
     title,
-    h("p", { class: "lead", text: "이 기기로는 처음 들어오는 방이에요." }),
+    h("p", { class: "lead", id: "join-lead" }, ...leadWords()),
     segmented([["new", "처음 왔어요", "join-new"], ["back", "원래 있던 사람이에요", "join-back"]], mode, (value) => { mode = value; drawBody(); }),
     body));
   drawBody();

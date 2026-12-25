@@ -286,3 +286,31 @@ test("who is in a room with me: the one who was here last first, whether they ca
   assert.deepEqual(room.others("m1").map((p) => p.name), ["다온", "나래", "라온"]);
   assert.deepEqual(room.others("nobody").map((p) => p.name), ["가람", "다온", "나래", "라온"]);
 });
+
+test("a friend asked in by name is remembered until they come; the address says which invitation it is", async () => {
+  const { RoomState, createRoomOps, joinOps, inviteOps, inviteDoneOps, roomLink, readRoomRoute } = await import("../src/core/room.js");
+  const c = new Clock("a");
+  const room = new RoomState();
+  room.applyAll(createRoomOps(c, { kind: "daily-text", name: "방", tz: "UTC", now: 1, memberId: "me", memberName: "나래" }));
+  assert.deepEqual(room.invites(), []);
+  const first = inviteOps(c, { name: " 가람 ", by: "me", now: 10 });
+  room.applyAll(first.ops);
+  const second = inviteOps(c, { name: "마루", by: "me", now: 20 });
+  room.applyAll(second.ops);
+  assert.deepEqual(room.invites().map(({ name, at, came }) => [name, at, came]), [["마루", 20, null], ["가람", 10, null]]);
+  // The address carries it; a plain one opens the same room for anyone.
+  const id = "abcdefghijkl";
+  assert.equal(roomLink("https://x.y/z#old", id, first.code), "https://x.y/z#r-" + id + "-" + first.code);
+  assert.deepEqual(readRoomRoute("r-" + id + "-" + first.code), { room: id, invite: first.code });
+  assert.deepEqual(readRoomRoute("r-" + id), { room: id, invite: null });
+  assert.equal(readRoomRoute("r-" + id + "-toolongcode"), null);
+  assert.equal(readRoomRoute(""), null);
+  // They come in; the other one is taken back. A code nobody made does nothing.
+  room.applyAll(joinOps(c, room, { memberId: "m2", name: "가람", now: 30, color: { color: 5, hex: null, own: false } }));
+  room.applyAll(inviteDoneOps(c, room, first.code, "m2"));
+  room.applyAll(inviteDoneOps(c, room, second.code, null));
+  assert.deepEqual(inviteDoneOps(c, room, "zzzzzz", "m2"), []);
+  assert.deepEqual(room.invites().map(({ name, came }) => [name, came]), [["가람", "m2"]]);
+  assert.deepEqual([room.member("m2").color, room.member("m2").own], [5, false]);
+  assert.equal(room.unknown.length, 0);
+});

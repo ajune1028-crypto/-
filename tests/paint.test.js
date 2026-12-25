@@ -225,6 +225,34 @@ test("my people colour is the one nearest my glass colour, among those nobody ha
   assert.equal(nearestPeopleColor(null), null);
 });
 
+test("in a room I begin in my own colour; where somebody there has it, in another one drawn at random that is nobody's", async () => {
+  const { beginColor, alikeColors, personColor } = await import("../src/core/paint.js");
+  const own = { color: 1, hex: null };
+  assert.deepEqual(beginColor(own, []), { color: 1, hex: null, own: true });
+  assert.deepEqual(beginColor(own, [{ color: 3 }]), { color: 1, hex: null, own: true }, "nobody there has it");
+  // The palette's eight are never taken for one another.
+  for (let i = 0; i < PALETTE.length; i++) for (let j = i + 1; j < PALETTE.length; j++) assert.ok(!alikeColors({ color: i }, { color: j }), `${i} and ${j}`);
+  // Somebody has it: any other, a different one from time to time.
+  const seen = new Set();
+  for (let k = 0; k < 60; k++) {
+    const c = beginColor(own, [{ color: 1 }, { color: 4 }]);
+    assert.equal(c.own, false);
+    assert.ok(!alikeColors(c, { color: 1 }) && !alikeColors(c, { color: 4 }));
+    seen.add(c.color);
+  }
+  assert.ok(seen.size >= 3, "at random: " + [...seen]);
+  // A colour of one's own that is as good as the palette's blue is the same colour to whoever reads.
+  const blue = personColor({ color: 1 }, "light");
+  assert.equal(beginColor({ color: 1, hex: blue }, [{ color: 1 }]).own, false);
+  assert.deepEqual(beginColor({ color: 0, hex: "#7a5cff" }, [{ color: 4 }]), { color: 0, hex: "#7a5cff", own: true });
+  // With none of my own, any that is free; with all eight taken, one between them that is still told apart.
+  assert.equal(beginColor(null, [{ color: 0 }]).own, false);
+  const all = PALETTE.map((_, i) => ({ color: i, hex: null }));
+  const between = beginColor(own, all);
+  assert.match(between.hex, /^#[0-9a-f]{6}$/);
+  assert.ok(all.filter((p) => alikeColors(p, between)).length <= 1, "told apart from (nearly) everybody");
+});
+
 test("모래 필름: grains in my colour and its neighbour, with pale (light) or bright (dark) sand; a picture the browser can tile", async () => {
   const { filmImage } = await import("../src/core/paint.js");
   const light = filmImage("#e0559a", "#e07a55", false);

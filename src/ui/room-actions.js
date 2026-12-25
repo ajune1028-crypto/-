@@ -5,7 +5,7 @@
 import { RoomSession } from "../sync/session.js";
 import { openRoom } from "../sync/open-room.js";
 import { newRoomId, newMemberId, joinOps } from "../core/room.js";
-import { myPeopleColor } from "./theme.js";
+import { colorInRoom } from "./theme.js";
 import { addItemOps, cardFromClip, clipFromCard, cardFromSound, setItemOps, keepOf, keptFields } from "../core/board.js";
 import { shareTake, shareDone, holdFrom } from "./share-take.js";
 import { sourceOp, addClipOps, setClipOps, noteInSeconds, unpackNote } from "../core/song.js";
@@ -43,7 +43,7 @@ export function meIn(app, to, entry, me) {
   let id = same.length === 1 ? same[0].id : null;
   if (!id) {
     id = newMemberId();
-    to.commit("room", joinOps(to.clock, to.room, { memberId: id, name: me?.name || "나", pin: me?.pin ?? null, now: Date.now(), color: myPeopleColor(getSettings(app.store), to.room) }));
+    to.commit("room", joinOps(to.clock, to.room, { memberId: id, name: me?.name || "나", pin: me?.pin ?? null, now: Date.now(), color: colorInRoom(getSettings(app.store), to.room) }));
   }
   rememberRoom(app.store, { id: entry.id, kind: entry.kind || to.room.meta("kind"), name: entry.name || to.room.meta("name"), memberId: id });
   return id;

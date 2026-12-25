@@ -45,6 +45,43 @@ export function nearestPeopleColor(hex, taken = new Set()) {
   return order.find((i) => !taken.has(i)) ?? order[0];
 }
 
+// Two people's colours this near each other (OKLab, on either paper) could be taken for one another; the palette's eight are all further apart.
+const SAME = { light: 0.07, dark: 0.052 };
+const labOf = (hex) => {
+  const { l, c, h } = hexToOklch(hex);
+  return [l, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)];
+};
+/** How far apart two people's colours are as they are seen: below 1 they are as good as the same. */
+function gapOf(a, b) {
+  return Math.min(...Object.keys(SAME).map((theme) => {
+    const [p, q] = [labOf(personColor(a, theme)), labOf(personColor(b, theme))];
+    return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / SAME[theme];
+  }));
+}
+export const alikeColors = (a, b) => gapOf(a, b) < 1;
+
+/**
+ * The colour one begins with in a room (the owner, 25 December: "우선 자기 색으로… 미리 와 있던 사람이 자기 색이랑 겹치면 자기는 그 방에서 다른
+ * 색깔로 처음에는 생성돼… 색은 랜덤이야"). own: my colour ({ color, hex }), or null for none in particular; there: the people already in it.
+ * Mine, unless somebody's there is as good as the same; then any of the palette's that is nobody's, those well apart from everybody's
+ * first; with all of them somebody's, one made between them. Returns { color, hex, own (whether it is my own) }.
+ */
+export function beginColor(own, there, random = Math.random) {
+  const near = (c) => Math.min(9, ...there.map((p) => gapOf(p, c)));
+  if (own && near(own) >= 1) return { color: own.color ?? 0, hex: own.hex ?? null, own: true };
+  const any = (list) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
+  const free = PALETTE.map((_, i) => ({ color: i, hex: null })).filter((c) => near(c) >= 1);
+  const clear = free.filter((c) => near(c) >= 1.45);
+  if (free.length) return { ...any(clear.length ? clear : free), own: false };
+  let best = null;
+  for (let i = 0; i < 40 && !(best?.far >= 1); i++) {
+    const hex = oklchToHex(0.48 + random() * 0.24, 0.07 + random() * 0.12, random() * 360);
+    const far = near({ hex });
+    if (!best || far > best.far) best = { far, hex };
+  }
+  return { color: nearestPeopleColor(best.hex) ?? 0, hex: best.hex, own: false };
+}
+
 export function memberColor(index, theme) {
   const i = ((index % PALETTE.length) + PALETTE.length) % PALETTE.length;
   const key = theme + i;

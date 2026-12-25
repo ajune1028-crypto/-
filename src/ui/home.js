@@ -4,11 +4,13 @@ import { h, icon, iconButton, mount, mountKeeping, inputRow, openSheet, formBox,
 import { openHouseArc, closeHouseArc } from "./house-arc.js";
 import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory, hiddenPhoto } from "./room-actions.js";
 import { displaySettings, diagnostics } from "./room-shell.js";
+import { settingsPages } from "./settings-pages.js";
+import { colorChoice } from "./my-color.js";
 import { rememberRoom, forgetRoom } from "../identity.js";
 import { boardLayout, boardRows, moveSpot, resizeSpot, pullEdges, pullIcon, pinchSpot, inLine, fitSpot, sizeChoices, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
 import { edgeSpeed } from "../core/edge-scroll.js";
 import { RoomSession } from "../sync/session.js";
-import { newRoomId, newMemberId, makeVerifier, validPin, createRoomOps } from "../core/room.js";
+import { newRoomId, newMemberId, makeVerifier, validPin, createRoomOps, readRoomRoute } from "../core/room.js";
 import { SIDES, kindsOf, sideOf, kindInfo } from "./kinds.js";
 import { openReference } from "./reference.js";
 import { myCode, myCodeSection, openMyCodeIntro } from "./my-code.js";
@@ -47,9 +49,12 @@ import { VelocityTracker, throwOf, throwMeant, throwReach } from "../core/fling.
 import { buzz } from "./chime.js";
 import { segmented } from "./dom.js";
 import { memberColor } from "../core/paint.js";
-import { currentTheme, myPeopleColor } from "./theme.js";
+import { currentTheme, myOwnColor } from "./theme.js";
 
 const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+/** The day a room says of itself, and by which rooms stand in order: when something was last made in it, not when I looked in. */
+const workedAt = (room) => room.worked || room.at || 0;
 
 /** On a room's card, as short as a messenger says it: "방금", "오후 3:02", "어제", "11월 14일", "2025. 3. 1.". */
 export function whenShort(ms, now = Date.now()) {
@@ -62,6 +67,13 @@ export function whenShort(ms, now = Date.now()) {
   if (/^어제 /.test(full)) return "어제";
   return d.getFullYear() === n.getFullYear() ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
 }
+
+/** The same in the fewest figures, for a narrow line: "11/14", "2025/3/1". */
+const dateShort = (ms, now = new Date()) => {
+  if (!Number.isFinite(ms) || !ms) return "";
+  const d = new Date(ms);
+  return (d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "/") + `${d.getMonth() + 1}/${d.getDate()}`;
+};
 
 /** "오늘 오후 3:02", "어제 오전 9:10", "11월 14일 오후 3:02", "2025년 3월 1일 …" (this device's time). */
 export function whenText(ms, now = Date.now()) {
@@ -237,7 +249,7 @@ export function showHome(app) {
   /** The room's page as its card shows it, dressed as I like it (core/home-look.js). */
   const pageOf = (room) => {
     const s = getSettings(app.store);
-    return roomWindow(room, { pic: pictureFor(room), door: doorOf(app.store, room.id)?.img || null, piano: !!s.piano, when: dayWords(room.worked || room.at),
+    return roomWindow(room, { pic: pictureFor(room), door: doorOf(app.store, room.id)?.img || null, piano: !!s.piano, when: dayWords(workedAt(room)),
       look: lookOf(app.store.get("homeLooks", {})?.[room.id], s.homePreview) });
   };
   /** A room shows itself another way from now on: kept, and seen at once where it stands (nothing else is drawn again). */
@@ -350,7 +362,7 @@ export function showHome(app) {
       }
       app.go("r-" + room.id);
     } },
-      packed ? roomLine(room, { when, made: whenShort(room.made), inside, starred: isStarred }) : [
+      packed ? roomLine(room, { when, made: whenShort(room.made), madeShort: dateShort(room.made), inside, starred: isStarred }) : [
         // The name at the very top (the owner: "방이름은 맨위에"), beside it the houses it is in, small (ui/room-houses.js);
         // under it the room's page: its day, what it holds, and on its corner who is in it (ui/room-window.js).
         h("span", { class: "room-title" }, h("span", { class: "room-name" }, room.name), roomHouses(inside)),
@@ -1027,7 +1039,7 @@ export function showHome(app) {
     const isStarred = starred(app.store).has(id);
     const bar = openRoomBar({
       name: room.name,
-      when: whenShort(room.at),
+      when: whenShort(workedAt(room)),
       dots: (room.people || []).map((c) => memberColor(c, currentTheme())),
       shapes: onBoard ? choices(id) : [],
       onShape: shape,
@@ -1507,7 +1519,7 @@ export function showHome(app) {
       const page = h("button", { class: "info-page", type: "button", id: "room-open", "aria-label": `'${room.name}' 들어가기`, onclick: enter });
       const paintPage = () => {
         page.replaceChildren(
-          roomWindow(room, { pic: pictureFor(room), door: doorOf(app.store, room.id)?.img || null, piano: !!getSettings(app.store).piano, when: dayWords(room.worked || room.at), look: lookOf(app.store.get("homeLooks", {})?.[room.id], "mid") }));
+          roomWindow(room, { pic: pictureFor(room), door: doorOf(app.store, room.id)?.img || null, piano: !!getSettings(app.store).piano, when: dayWords(workedAt(room)), look: lookOf(app.store.get("homeLooks", {})?.[room.id], "mid") }));
         fitPages([page]);
       };
       const facts = factsText(room.kind, room.facts).join(" · ");
@@ -1633,7 +1645,7 @@ export function showHome(app) {
     // Rooms in a house stay here too, the house beside their name (the owner, 21 November: "집에 넣어
     // 놓은 방은… 그냥 똑같이 있는데 이름 옆에다가 자그만하게 그 집의 아이콘").
     const all = app.store.get("rooms", []).filter((r) => sideOf(r.kind) === side);
-    const mine = all.slice().sort((a, b) => Number(stars.has(b.id)) - Number(stars.has(a.id)) || b.at - a.at);
+    const mine = all.slice().sort((a, b) => Number(stars.has(b.id)) - Number(stars.has(a.id)) || workedAt(b) - workedAt(a));
     const known = new Set(app.store.get("rooms", []).map((r) => r.id));
     const elsewhere = others.filter((r) => sideOf(r.kind) === side && !known.has(r.id));
     // Its title stays where it is; only the rooms scroll, under a fine line, fading out before they
@@ -1646,11 +1658,11 @@ export function showHome(app) {
       h("div", { class: "half-scroll" },
         mine.length
           ? boardView() ? boardFor(side, mine)
-            : h("div", { class: "rooms" + (listView() ? " list" : " cards") }, mine.map((r) => roomRow(r, whenShort(r.at), true)))
+            : h("div", { class: "rooms" + (listView() ? " list" : " cards") }, mine.map((r) => roomRow(r, whenShort(workedAt(r)), true)))
           : h("p", { class: "empty", text: emptyText }),
         elsewhere.length > 0 && [
           h("p", { class: "group-label", text: "다른 기기에서 만든 방" }),
-          h("div", { class: "rooms" + (listView() ? " list" : " cards"), id: side === "daily" ? "others" : "others-creative" }, elsewhere.map((r) => roomRow(r, whenShort(r.at)))),
+          h("div", { class: "rooms" + (listView() ? " list" : " cards"), id: side === "daily" ? "others" : "others-creative" }, elsewhere.map((r) => roomRow(r, whenShort(workedAt(r))))),
         ]),
       h("button", { class: "add", id: "add-" + side, type: "button", "aria-label": title + " 방 만들기", onclick: () => chooseKind(side) }, icon("plus")));
   }
@@ -1668,7 +1680,7 @@ export function showHome(app) {
     return h("div", { class: "home-board", data: { side, cols: String(cols) }, style: { "--cols": String(cols), "--row": BOARD_ROW + "rem", "--gap": BOARD_GAP + "rem", "--rows": String(boardRows(layout)) } },
       rooms.map((r) => {
         const s = layout.get(r.id);
-        return roomRow(r, whenShort(r.at), true, { ...s, layer: layers.get(r.id), piled: piled(r.id, s) });
+        return roomRow(r, whenShort(workedAt(r)), true, { ...s, layer: layers.get(r.id), piled: piled(r.id, s) });
       }));
   }
 
@@ -2031,7 +2043,7 @@ export function showHome(app) {
           const memberId = newMemberId();
           session.commit("room", createRoomOps(session.clock, {
             kind, name: roomName, tz: localZone(), now: Date.now(), memberId, memberName: myName,
-            pin: code ? await makeVerifier(code) : null, color: myPeopleColor(getSettings(app.store)) ?? 0,
+            pin: code ? await makeVerifier(code) : null, color: { ...(myOwnColor(getSettings(app.store)) || { color: 0 }), own: true },
           }));
           rememberRoom(app.store, { id, kind, name: roomName, memberId, local, made: Date.now(), ...(keyKept ? { key: keyKept } : {}) });
           app.store.set("last", { name: myName, pin: code });
@@ -2058,7 +2070,9 @@ export function showHome(app) {
 
     async function submit() {
       if (button.disabled) return;
-      const id = code.input.value.toLowerCase().replace(/[^a-z2-7]/g, "");
+      // (A whole link pasted in is as good as its code.)
+      const pasted = readRoomRoute(/#(r-[a-z2-7-]+)/i.exec(code.input.value)?.[1]?.toLowerCase());
+      const id = pasted?.room || code.input.value.toLowerCase().replace(/[^a-z2-7]/g, "");
       button.disabled = true;
       let found = false;
       try {
@@ -2085,31 +2099,7 @@ export function showHome(app) {
       // The first page holds what is changed often; the rest is one step in (the owner, 21 November:
       // "설정을 더 간편하고 좋게"), each page sliding in from the side and '‹ 설정' back (iOS 설정, the
       // Stack Panel the owner sent).
-      const pages = new Map();
-      const main = h("div", { class: "settings-page", data: { settingsPage: "main" } });
-      const go = (id) => {
-        for (const [key, el] of pages) el.hidden = key !== id;
-        const now = pages.get(id);
-        now.classList.remove("in", "out");
-        void now.offsetWidth;
-        now.classList.add(id === "main" ? "out" : "in");
-        panel.scrollTop = 0;
-        // (In the row under the names stands where one is.)
-        const name = panel.closest(".panel")?.querySelector(".sheet-head h2");
-        if (name) name.textContent = now.querySelector(".settings-page-title")?.textContent || "설정";
-      };
-      const page = (id, title, ...children) => {
-        const el = h("div", { class: "settings-page sub", data: { settingsPage: id }, hidden: true },
-          h("button", { class: "settings-back", type: "button", data: { settingsBack: "" }, onclick: () => go("main") }, icon("back"), h("span", { text: "설정" })),
-          h("p", { class: "settings-page-title", text: title }),
-          ...children);
-        pages.set(id, el);
-        return el;
-      };
-      const link = (id, label, hint, attrs = {}) => h("button", { class: "settings-link", type: "button", ...attrs, data: { settingsPart: id }, onclick: () => go(id) },
-        h("span", { class: "settings-link-text" }, h("span", { class: "settings-link-label", text: label }), hint && h("span", { class: "settings-link-hint", text: hint })),
-        h("span", { class: "settings-link-go", "aria-hidden": "true", text: "›" }));
-      pages.set("main", main);
+      const { main, go, page, link } = settingsPages(panel, "설정");
       // 방 보기 (the owner: "방 나열을 카드형으로 바꾸는 설정"): rows, or cards with the room's look large.
       const roomView = h("div", { class: "row" }, h("span", { class: "label", text: "방 보기" }),
         segmented([["list", "목록", "room-view-list"], ["cards", "카드", "room-view-cards"], ["board", "보드", "room-view-board"]],
@@ -2127,9 +2117,9 @@ export function showHome(app) {
             draw();
           }, "homePreview"));
       looks.hidden = listView();
-      // 내 얼굴: how friends see me in every room (core/face.js). On home there is no name of mine but the last one I used, and
-      // my colour is my glass colour.
-      const me = () => ({ name: app.store.get("last", {})?.name || "나", color: myPeopleColor(getSettings(app.store)) ?? 0, hex: null });
+      // 내 얼굴: how friends see me in every room (core/face.js): a photo or my name, my colour round it. On home there is no
+      // name of mine but the last one I used.
+      const me = () => ({ name: app.store.get("last", {})?.name || "나", ...(myOwnColor(getSettings(app.store)) || { color: 0, hex: null }) });
       const wears = () => getSettings(app.store).face ?? null;
       const editor = faceEditor({ me, worn: wears(), photos: photosToWear(app.store, pictureOf), say: (words) => toast(root, words, 3600),
         onWear: (img) => {
@@ -2137,6 +2127,12 @@ export function showHome(app) {
           paintMine();
           toast(root, img ? "이 사진이 내 얼굴이에요" : "내 이름이 내 얼굴이에요", 1800);
         } });
+      // 내 색, my own one: what I begin with in a room (core/paint.js beginColor).
+      const keepColor = (v) => { setSetting(app.store, "myColor", v); paintMine(); editor.redraw(); paintBack(); };
+      const colors = colorChoice({ app, now: me, onPick: (c, done) => { if (done) keepColor(c.hex || c.color); } });
+      const back = h("button", { class: "chip", id: "color-own-back", type: "button", text: "글라스 색 따라가기", onclick: () => { keepColor(undefined); colors.redraw(); } });
+      const paintBack = () => { back.hidden = getSettings(app.store).myColor === undefined; };
+      paintBack();
       const mine = h("button", { class: "settings-link settings-me", id: "my-face", type: "button", data: { settingsPart: "face" }, onclick: () => { editor.redraw(); go("face"); } });
       const paintMine = () => mount(mine, faceOf({ ...me(), face: wears() }, "", { letters: 2 }),
         h("span", { class: "settings-link-text" }, h("span", { class: "settings-link-label", text: "내 얼굴" }), h("span", { class: "settings-link-hint", text: "사진이나 이름, 테두리는 내 색" })),
@@ -2154,7 +2150,9 @@ export function showHome(app) {
           link("gestures", "몸짓", "손가락으로 할 수 있는 것"),
           link("diag", "연결 진단", "문제가 있을 때")));
       panel.append(main,
-        page("face", "내 얼굴", editor.el),
+        page("face", "내 얼굴", editor.el,
+          h("div", { class: "form" }, h("div", { class: "row" }, h("span", { class: "label", text: "내 색" }), colors.el,
+            h("p", { class: "help color-note" }, h("span", { text: "방에 들어가면 이 색으로 써져요. 먼저 온 사람과 겹치면 그 방에서만 다른 색으로 시작해요." }), back)))),
         page("code", "코드로 들어가기", codeForm()),
         page("feel", "색 세기 · 효과음 · 진동", displaySettings(app, { withColors: false, part: "feel" })),
         page("find", "찾기 · 햇살 · 비서",

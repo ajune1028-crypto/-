@@ -1,6 +1,6 @@
 // Light and dark, and the scale that keeps the layout at a 360-wide column.
 
-import { accentColors, clearTone, nearestPeopleColor, filmImage, fieldSky } from "../core/paint.js";
+import { accentColors, beginColor, clearTone, nearestPeopleColor, filmImage, fieldSky, PALETTE } from "../core/paint.js";
 import { zoomReader } from "./zoom-reader.js";
 
 const root = document.documentElement;
@@ -235,11 +235,17 @@ export function glassHex(settings) {
 }
 
 /**
- * The people colour I would like in a room (an index into PALETTE): the one nearest my glass
- * colour that nobody there has yet, so my words and recordings come in "my colour". Null for a
- * grey glass (no preference).
+ * 내 색, my own one in every room ({ color, hex }): the one I chose beside my face (설정 → 내 얼굴), else the people colour
+ * nearest my glass colour, so my words and recordings come in "my colour"; null for a grey glass (none in particular).
  */
-export function myPeopleColor(settings, room = null) {
-  const taken = new Set(room ? room.members().map((m) => m.color) : []);
-  return nearestPeopleColor(glassHex(settings), taken);
+export function myOwnColor(settings) {
+  const mine = settings?.myColor;
+  if (typeof mine === "string" && /^#[0-9a-f]{6}$/.test(mine)) return { color: nearestPeopleColor(mine) ?? 0, hex: mine };
+  const color = Number.isInteger(mine) && mine >= 0 && mine < PALETTE.length ? mine : nearestPeopleColor(glassHex(settings));
+  return color == null ? null : { color, hex: null };
+}
+
+/** The colour I begin with in a room (core/paint.js beginColor): my own, or another one where somebody there has it. */
+export function colorInRoom(settings, room = null) {
+  return beginColor(myOwnColor(settings), room ? room.members() : []);
 }

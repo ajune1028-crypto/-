@@ -14,7 +14,7 @@ const DOC = "bundles";
 /** Settings that are mine wherever I am. Where a bar or panel stands, and a device's own delay fix, stay on the device. */
 export const SHARED_SETTINGS = ["theme", "accent", "textScale", "tintAmount", "colors", "mixing", "piano", "songMode", "pianoTone", "showWave", "songSpeed",
   "metronome", "snap", "grid", "countIn", "inkBrush", "inkEraser", "inkSteady", "inkShapes", "reference", "panelCycle", "games", "recentSearchMax",
-  "soundEffects", "haptics", "lineColors", "animOnion", "boardText", "roomView", "homePreview", "songTiles", "homeSplit", "face"];
+  "soundEffects", "haptics", "lineColors", "animOnion", "boardText", "roomView", "homePreview", "songTiles", "homeSplit", "face", "myColor"];
 
 /** Whether this version has a use for a thing kept under my code; what it does not know it leaves as it is. */
 export const knows = (key) => /^(room|house|star):/.test(key) || (key.startsWith("set:") && SHARED_SETTINGS.includes(key.slice(4)));

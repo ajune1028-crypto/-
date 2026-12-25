@@ -6,8 +6,11 @@
 // Two things, clearly two (the owner, 25 December, choosing this shape: "맨 위에 제목칸을 우리는 구별할 거고… 아래에 그 모드… 두 개 구별 잘 해라"):
 //
 // The title (plate-title): the same in every room - the way out, the room's name in full (never cut: a long one takes two
-// lines, smaller), who is here with me, a game with them, 비서, the room's settings. What is as it should be is not said:
-// only a lost connection is, under the name.
+// lines, smaller), who is in it at this moment, a game with them, 비서, the room's settings. What is as it should be is not
+// said: only a lost connection is, under the name.
+// It is the lit window of a house: only who is in now ("제목에 나오는 거는 현재 누가 하고 있나 보는 거라서 제목 그 칸에는 지금 있는 사람을", 25
+// December); who has been and who was asked in is inside, in the room's settings (ui/room-settings.js). In a room nobody else
+// has ever been in, an empty seat stands beside me: pressed, it asks a friend in.
 // Held where no button is, it buzzes and quivers ("찌직"); pushed up then, it slides out of the way with a "뿅" until about a third
 // of it is left at the top edge, small, for more room; held again and drawn down it is back. Never by itself.
 //
@@ -17,7 +20,7 @@
 import { h, icon, iconButton, mount, swallowPress, toast } from "./dom.js";
 import { currentTheme } from "./theme.js";
 import { personColor } from "../core/paint.js";
-import { dayWords } from "../core/time.js";
+import { doingOf } from "../core/live.js";
 import { buzz, pop as popSound } from "./chime.js";
 import { glide } from "./glide.js";
 import { faceOf } from "./face.js";
@@ -33,9 +36,9 @@ export function plateChip(id, sign, name, label, onclick) {
 }
 
 /**
- * calls: { home, reference (null while 비서 is off), invite, settings }; games: ui/game.js's, or null.
+ * calls: { home, reference (null while 비서 is off), invite, people (the room's settings at 사람), settings }; games: ui/game.js's, or null.
  * kind: the kind of room (a kind whose title was pushed up opens so the next time).
- * Returns { el, top, drawTitle(), drawPeople(), drawStatus(), fold(on), close() }.
+ * Returns { el, top, here(), drawTitle(), drawPeople(), drawStatus(), fold(on), close() }.
  */
 export function roomPlate({ app, session, memberId, calls, games = null, kind = "" }) {
   const title = h("h1", { id: "room-title" });
@@ -71,31 +74,61 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     drawBand();
   };
   function drawBand() {
-    const now = here().slice(0, FACES);
-    mount(band, h("span", { class: "band-name", text: title.textContent }), now.length > 0 && h("span", { class: "band-faces" }, now.map((m) => faceOf(m))));
+    mount(band, h("span", { class: "band-name", text: title.textContent }), h("span", { class: "band-faces" }, here().slice(0, FACES).map((p) => faceOf(p.member))));
   }
   const watch = new ResizeObserver(fit);
   watch.observe(bar);
 
-  // ---- who is here ----
-  const here = () => [...new Set(session.peers.map((p) => p.state?.m))].filter((id) => typeof id === "string" && id !== memberId).map((id) => session.room.member(id)).filter(Boolean);
-  const others = () => session.room.members().filter((m) => m.id !== memberId);
+  // ---- who is in it at this moment ----
+  /** Everyone in the room now, my friends first and me last: [{ member, doing (in words, or "") }]. */
+  const here = () => {
+    const seen = new Map();
+    for (const p of session.peers) {
+      const id = p.state?.m;
+      if (typeof id !== "string" || id === memberId) continue;
+      // (One person may be here on two screens.)
+      seen.set(id, seen.get(id) || doingOf(p.state));
+    }
+    const list = [...seen].map(([id, doing]) => ({ member: session.room.member(id), doing })).filter((p) => p.member);
+    const me = session.room.member(memberId);
+    return me ? [...list, { member: me, doing: "" }] : list;
+  };
+  const alone = () => session.room.members().every((m) => m.id === memberId);
+  // A face stays the same element from draw to draw, so only a friend coming in moves.
+  const seats = new Map(); // member id → { el, key }
+  let drawn = false;
   function drawPeople() {
-    const now = here();
-    const faces = now.slice(0, FACES).map((m) => faceOf(m));
-    mount(people, ...faces, now.length > FACES && h("span", { class: "plate-more", text: "+" + (now.length - FACES) }), h("span", { class: "plate-plus" }, icon(now.length ? "plus" : "invite")));
-    people.classList.toggle("alone", !now.length);
-    people.setAttribute("aria-label", now.length ? `지금 같이 있어요: ${now.map((m) => m.name).join(", ")}` : "친구 부르기");
+    const all = here();
+    const shown = all.length > FACES + 1 ? [...all.slice(0, FACES - 1), all.at(-1)] : all;
+    const kids = shown.map(({ member: m, doing }) => {
+      const key = [m.name, m.color, m.hex, m.face, currentTheme()].join("|");
+      let seat = seats.get(m.id);
+      if (seat?.key !== key) {
+        const el = faceOf(m);
+        el.dataset.member = m.id;
+        if (drawn && !seat) el.classList.add("arrive");
+        seat = { el, key };
+        seats.set(m.id, seat);
+      }
+      seat.el.classList.toggle("busy", !!doing);
+      return seat.el;
+    });
+    for (const id of [...seats.keys()]) if (!all.some((p) => p.member.id === id)) seats.delete(id);
+    const more = all.length - shown.length;
+    const seatFree = alone() && h("span", { class: "plate-seat" }, icon("plus"));
+    mount(people, ...kids, more > 0 && h("span", { class: "plate-more", text: "+" + more }), seatFree);
+    drawn = true;
+    people.setAttribute("aria-label", seatFree ? "친구 부르기" : `지금 여기: ${all.map((p) => (p.member.id === memberId ? "나" : p.member.name + (p.doing ? " " + p.doing : ""))).join(", ")}`);
     const me = session.room.member(memberId);
     if (me) el.style.setProperty("--me", personColor(me, currentTheme()));
     if (pop) fillPop();
     fit();
     drawBand();
   }
-  /** Nobody else has ever been in it: straight to asking someone in. Else a small window of who is here. */
+  /** Nobody else has ever been in it: straight to asking someone in. Else a small window of who is here and what they do. */
   function pressPeople() {
     if (pop) return void closePop();
-    if (!others().length) return void calls.invite();
+    if (alone()) return void calls.invite();
     pop = h("div", { class: "plate-pop", id: "people-pop", role: "dialog", "aria-label": "지금 여기" });
     fillPop();
     document.body.append(pop);
@@ -120,20 +153,13 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     pop = null;
   }
   function fillPop() {
-    const now = new Set(here().map((m) => m.id));
-    const came = new Map(session.room.history().visitors.map((v) => [v.m, v.recent[0] ?? v.first]));
-    const row = (m, said, on) => h("li", { class: "plate-person" + (on ? " here" : ""), data: { member: m.id } }, faceOf(m), h("b", { text: m.name }), h("span", { text: said }));
-    const when = (m) => {
-      const w = dayWords(came.get(m.id) || m.joinedAt);
-      return w ? [w.day, w.tail].filter(Boolean).join(" ") + "에 왔어요" : "";
-    };
-    const list = others().sort((a, b) => now.has(b.id) - now.has(a.id));
-    const mine = session.room.member(memberId);
+    const all = here();
+    const friends = all.length - 1;
     mount(pop,
-      h("p", { class: "plate-pop-title", text: now.size ? "지금 여기" : "지금은 혼자 있어요" }),
-      h("ul", { class: "plate-list" }, mine && row(mine, "나", true), ...list.map((m) => row(m, now.has(m.id) ? "같이 있어요" : when(m), now.has(m.id)))),
-      h("div", { class: "plate-acts" },
-        h("button", { class: "btn quiet small", id: "invite", type: "button", onclick: () => { closePop(); calls.invite(); } }, icon("invite"), "친구 부르기")));
+      h("p", { class: "plate-pop-title", text: friends > 0 ? "지금 여기" : "지금은 혼자 있어요" }),
+      h("ul", { class: "plate-list" }, all.map(({ member: m, doing }) => h("li", { class: "plate-person", data: { member: m.id } }, faceOf(m), h("b", { text: m.name }),
+        h("span", { text: m.id === memberId ? "나" : doing || "같이 있어요" })))),
+      h("button", { class: "plate-all", id: "people-all", type: "button", onclick: () => { closePop(); calls.people(); } }, h("span", { text: "이 방 사람 모두 · 초대" }), h("i", { "aria-hidden": "true", text: "›" })));
   }
 
   // ---- a lost connection, said under the name ----
@@ -227,7 +253,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
   });
 
   return {
-    el, top, drawTitle, drawPeople, drawStatus, fold, open,
+    el, top, here, drawTitle, drawPeople, drawStatus, fold, open,
     close() {
       closePop();
       letGo();

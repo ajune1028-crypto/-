@@ -4,14 +4,14 @@
 import { h } from "./dom.js";
 import { currentTheme } from "./theme.js";
 import { personColor } from "../core/paint.js";
-import { lettersOf, validFace } from "../core/face.js";
+import { lettersOf, saidName, validFace } from "../core/face.js";
 
 /**
  * member: { name, color, hex, face (their photo or null) }, or null (someone the room no longer knows by name). letters: how many of their name's
  * stand in the middle where there is no photo; its size is the place's (--face).
  */
 export function faceOf(member, cls = "", { letters = 1 } = {}) {
-  const name = member?.name || "누군가";
+  const name = member ? saidName(member.name) : "누군가";
   const photo = member?.face && validFace(member.face) ? member.face : null;
   const said = member ? lettersOf(member.name, letters) : "";
   const el = h("span", { class: "face" + (cls ? " " + cls : "") + (photo ? " photo" : ""), role: "img", "aria-label": name, title: name },

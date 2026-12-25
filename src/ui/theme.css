@@ -933,15 +933,19 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .plate-off:empty { display: none; }
 :root[data-theme="dark"] .plate-off { color: #f0a884; }
 .plate-people { flex: none; display: inline-flex; align-items: center; height: 2.1rem; margin-right: 0.1rem; padding: 0 0.32rem 0 0.38rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
-.plate-people.alone { padding: 0 0.5rem; }
-.plate-people .face { --face: 1.56rem; box-shadow: 0 0 0 1.4px var(--paper); }
+.plate-people .face { position: relative; --face: 1.56rem; box-shadow: 0 0 0 1.4px var(--paper); }
+/* Doing something at this moment (drawing, listening…): a small light in their colour on the ring. */
+.plate-people .face.busy::after { content: ""; position: absolute; right: -0.1rem; bottom: -0.1rem; width: 0.46rem; height: 0.46rem; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px var(--paper), 0 0 6px var(--c); }
+/* A friend comes in and sits down. */
+.plate-people .face.arrive { animation: face-arrive 0.52s var(--spring); }
+@keyframes face-arrive { from { opacity: 0; scale: 0.3; translate: 0.7rem 0; } 55% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .plate-people .face.arrive { animation: none; } }
+/* Nobody else has ever been here: the seat beside me is free (pressed, a friend is asked in). */
+.plate-seat { display: grid; place-items: center; box-sizing: border-box; width: 1.56rem; height: 1.56rem; margin-left: 0.2rem; border: 1.5px dashed color-mix(in srgb, var(--accent-ink) 58%, transparent); border-radius: 50%; color: var(--accent-ink); }
+.plate-seat svg { width: 0.8rem; height: 0.8rem; stroke-width: 2.6; }
 .plate-person .face { --face: 1.7rem; }
 .plate-people .face + .face { margin-left: -0.3rem; }
 .plate-more { padding-left: 0.2rem; font-size: 0.72rem; font-weight: 750; color: var(--muted); }
-.plate-plus { display: grid; place-items: center; width: 1.3rem; height: 1.5rem; color: var(--soft); }
-.plate-plus svg { width: 0.86rem; height: 0.86rem; stroke-width: 2.7; }
-.plate-people.alone .plate-plus { color: var(--accent-ink); }
-.plate-people.alone .plate-plus svg { width: 1.25rem; height: 1.25rem; stroke-width: 2; }
 .plate-pop { position: fixed; z-index: 80; display: grid; gap: 0.5rem; width: min(17rem, calc(100vw - 1rem)); padding: 0.75rem 0.75rem 0.7rem; border: 1px solid var(--glass-edge); border-radius: 1.3rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 84%, transparent); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); transform-origin: calc(100% - 2rem) 0; animation: plate-pop 0.24s var(--ease); }
 @keyframes plate-pop { from { opacity: 0; scale: 0.92; translate: 0 -0.4rem; } }
 .plate-pop-title { margin: 0 0.2rem; font-size: 0.92rem; font-weight: 800; letter-spacing: -0.02em; }
@@ -949,11 +953,8 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .plate-person { display: flex; align-items: center; gap: 0.55rem; padding: 0.3rem 0.2rem; font-size: 0.86rem; }
 .plate-person b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 720; }
 .plate-person span:last-child { flex: none; font-size: 0.74rem; color: var(--muted); }
-.plate-person.here span:last-child { color: var(--accent-ink); font-weight: 650; }
-.plate-person:not(.here) .face { opacity: 0.5; }
-.plate-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.4rem; }
-.plate-acts .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; padding: 0 0.5rem; white-space: nowrap; }
-.plate-acts .btn svg { width: 1.1rem; height: 1.1rem; }
+.plate-all { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 2.5rem; padding: 0 0.3rem 0 0.35rem; border-top: 1px solid var(--line); font-size: 0.82rem; font-weight: 700; color: var(--accent-ink); }
+.plate-all i { font-style: normal; font-size: 1.2rem; line-height: 1; color: var(--muted); }
 .room-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 /* The text room zooms its own page (two fingers): the browser keeps its hands off, and a zoomed page scrolls sideways too. */
 .room-body.text-body { overflow-x: auto; touch-action: pan-x pan-y; }
@@ -1242,13 +1243,14 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 /* 날짜 (ui/day-jog.js): a small calendar page with the day in view, and ⌃⌄ beside it saying it is pushed up
    and down. The button takes the finger itself (the page never scrolls under it). */
 .toolbar .day-jog[data-cap] { min-width: min(3.1rem, 12.8vw); touch-action: none; }
-.jog-face { display: flex; align-items: center; gap: 0.14rem; }
-.jog-page { position: relative; display: grid; place-items: center; width: 1.36rem; height: 1.44rem; padding-top: 0.26rem; overflow: hidden; border-radius: 0.34rem; background: var(--paper); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent), 0 1px 2px rgb(38 72 140 / 0.14); transition: box-shadow 0.2s var(--ease); }
-.jog-page::before { content: ""; position: absolute; inset: 0 0 auto; height: 0.3rem; background: var(--accent); }
-.jog-num { font-size: 0.78rem; font-weight: 800; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
-.jog-arrows { display: grid; gap: 0.12rem; color: var(--muted); transition: color 0.2s; }
-.jog-arrows svg { display: block; width: 0.5rem; height: 0.35rem; }
-.day-jog.rolling-page .jog-page { box-shadow: inset 0 0 0 1.5px var(--accent), 0 2px 10px color-mix(in srgb, var(--accent) 34%, transparent); }
+/* The day one is at, drawn like its neighbours: one line, its number in it; two small marks say it goes up and down. */
+.jog-face { position: relative; display: flex; align-items: center; color: inherit; }
+.jog-page { position: relative; box-sizing: border-box; display: grid; place-items: center; width: 1.3rem; height: 1.3rem; padding-top: 0.24rem; border: 0.105rem solid currentColor; border-radius: 0.36rem; }
+.jog-page::before { content: ""; position: absolute; inset: 0.2rem 0 auto; height: 0.09rem; background: currentColor; opacity: 0.85; }
+.jog-num { font-size: 0.6rem; font-weight: 820; line-height: 1; letter-spacing: -0.03em; color: inherit; font-variant-numeric: tabular-nums; }
+.jog-arrows { position: absolute; left: calc(100% + 0.16rem); display: grid; gap: 0.2rem; color: var(--muted); transition: color 0.2s; }
+.jog-arrows svg, .toolbar.hand .hand-mid .icon-btn[data-cap] .jog-arrows svg { display: block; width: 0.42rem; height: 0.3rem; }
+.day-jog.rolling-page .jog-page { color: var(--accent-ink); box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 30%, transparent); }
 .day-jog.rolling-page .jog-arrows { color: var(--accent); }
 /* Going back in the days the number comes from above, as the page does. */
 .jog-num.rolling[data-dir="back"] { animation-name: roll-back; }
@@ -2286,13 +2288,56 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .settings-link { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; width: 100%; min-height: 3rem; padding: 0.55rem 0.2rem; border-bottom: 1px solid var(--line); text-align: left; color: var(--ink); }
 .settings-link-text { display: flex; flex-direction: column; gap: 0.1rem; }
 /* 내 얼굴 (ui/face-editor.js): the first line of the settings, and where it is chosen. */
+/* 방 설정 (ui/room-settings.js): what each line opens, shown at its start. */
+.settings-links.room-first { margin-top: 0; border-top: 0; }
+.settings-link.signed { min-height: 3.6rem; gap: 0.8rem; }
+.settings-link.signed .settings-link-text { flex: 1; min-width: 0; }
+.settings-link.signed .settings-link-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-way { margin: 0 -0.2rem 0 -0.7rem; }
+.settings-sign { flex: none; display: flex; align-items: center; justify-content: center; width: 3.7rem; color: var(--accent-ink); }
+.settings-sign > svg { width: 1.45rem; height: 1.45rem; }
+.settings-sign .face { --face: 1.75rem; box-shadow: 0 0 0 1.5px var(--paper); }
+.settings-sign .face + .face { margin-left: -0.78rem; }
+.settings-sign .face:nth-child(1) { z-index: 4; }
+.settings-sign .face:nth-child(2) { z-index: 3; }
+.settings-sign .face:nth-child(3) { z-index: 2; }
+.settings-sign .face:only-child { --face: 2.4rem; }
+.settings-sign .face + .face > b { padding-left: 38%; }
+.sign-bg { display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: 0.8rem; background: color-mix(in srgb, var(--accent-ink) 8%, transparent); }
+.sign-bg svg { width: 1.3rem; height: 1.3rem; }
+.sign-bg[data-bg] svg { display: none; }
+/* 사람: who is here, whom one asked in, the guest book. */
+.section.people-first { margin-top: 0; }
+.section.people-first > .btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; margin-top: 0.8rem; gap: 0.45rem; }
+.section.people-first > .btn svg { width: 1.2rem; height: 1.2rem; }
+.room-persons { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; }
+.room-person { display: flex; align-items: center; gap: 0.65rem; min-height: 2.7rem; }
+.room-person .face { --face: 2.05rem; }
+.person-name { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.35rem; min-width: 0; font-size: 0.9rem; }
+.person-name b { min-width: 0; font-weight: 720; overflow-wrap: anywhere; }
+.person-name i { flex: none; font-style: normal; font-size: 0.66rem; font-weight: 750; color: var(--accent-ink); }
+.person-name small { flex: 1 0 100%; font-size: 0.7rem; color: var(--muted); }
+.person-said { flex: none; font-size: 0.76rem; color: var(--muted); }
+.room-person .chip { flex: none; height: 2rem; padding: 0 0.7rem; font-size: 0.74rem; }
+/* Asked in, not here yet: a seat kept for them. */
+.face.awaited { box-shadow: none; background: none; padding: 0; }
+.face.awaited > b { box-sizing: border-box; border: 1.5px dashed color-mix(in srgb, var(--muted) 62%, transparent); color: var(--muted); background: none; }
+#people-asked:empty { display: none; }
+/* A colour somebody here has carries their face. */
+#my-colors { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0.4rem; max-width: 24rem; }
+#my-colors .swatch { position: relative; width: 100%; height: auto; aspect-ratio: 1; }
+#my-colors .swatch .face { position: absolute; right: -0.28rem; bottom: -0.28rem; --face: 1.12rem; box-shadow: 0 0 0 1.5px var(--paper); }
+.color-note { display: flex; align-items: center; gap: 0.6rem; }
+.color-note > span { flex: 1; }
+.color-note .chip { flex: none; }
 .settings-me { justify-content: flex-start; gap: 0.75rem; margin-bottom: 0.9rem; padding-block: 0.2rem 0.8rem; }
 .settings-me .face { --face: 2.7rem; }
 .settings-me .settings-link-text { flex: 1; }
 .face-editor { display: flex; flex-direction: column; gap: 0.85rem; }
-.face-fold { padding: 0.8rem 0 0.4rem; border-bottom: 1px solid var(--line); }
-.face-fold[hidden] { display: none; }
 .face-now { display: flex; align-items: center; gap: 0.95rem; }
+.face-editor + .form { margin-top: 1.1rem; }
+.join .lead:has(.face) { display: flex; align-items: center; gap: 0.5rem; }
+.join .lead .face { --face: 1.7rem; }
 .face-now b { font-size: 1.05rem; font-weight: 760; }
 .face-now .help { margin: 0.15rem 0 0; }
 .face.large { --face: 4.6rem; }
@@ -2306,6 +2351,17 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .face-view:active { cursor: grabbing; }
 .face-view canvas { position: absolute; max-width: none; pointer-events: none; }
 .face-hole { position: absolute; inset: 7%; border-radius: 50%; box-shadow: 0 0 0 3px var(--paper), 0 0 0 0.5rem var(--c), 0 0 0 100vmax color-mix(in srgb, var(--paper) 68%, transparent); pointer-events: none; }
+/* Where the middle is: a cross and the thirds, inside the circle. Under a finger resting on the photo they go, so only the photo is seen. */
+.face-grid { position: absolute; inset: 7%; border-radius: 50%; overflow: hidden; pointer-events: none; opacity: 0.85; transition: opacity 0.28s var(--ease); }
+.face-grid::before, .face-grid::after { content: ""; position: absolute; inset: 0; }
+.face-grid::before { --l: rgb(255 255 255 / 0.62); --d: rgb(0 0 0 / 0.2);
+  background:
+    linear-gradient(90deg, transparent calc(33.33% - 1px), var(--d) calc(33.33% - 1px) calc(33.33%), var(--l) 33.33% calc(33.33% + 1px), transparent calc(33.33% + 1px) calc(66.66% - 1px), var(--d) calc(66.66% - 1px) 66.66%, var(--l) 66.66% calc(66.66% + 1px), transparent calc(66.66% + 1px)),
+    linear-gradient(transparent calc(33.33% - 1px), var(--d) calc(33.33% - 1px) calc(33.33%), var(--l) 33.33% calc(33.33% + 1px), transparent calc(33.33% + 1px) calc(66.66% - 1px), var(--d) calc(66.66% - 1px) 66.66%, var(--l) 66.66% calc(66.66% + 1px), transparent calc(66.66% + 1px)); }
+.face-grid::after { background:
+    linear-gradient(#fff, #fff) center / 1.5px 1.7rem no-repeat, linear-gradient(#fff, #fff) center / 1.7rem 1.5px no-repeat,
+    linear-gradient(rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.28)) center / 3.5px 1.8rem no-repeat, linear-gradient(rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.28)) center / 1.8rem 3.5px no-repeat; }
+.face-view.bare .face-grid { opacity: 0; }
 .face-size { align-self: center; width: min(100%, 17rem, 30vh); }
 .face-size input { width: 100%; accent-color: var(--accent); }
 .face-sample { flex: 1; display: flex; align-items: center; gap: 0.5rem; min-height: 2.7rem; }
@@ -2329,20 +2385,24 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .rooms.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.55rem; }
 .rooms.cards .room-thumb:not(.no-preview) { height: auto; aspect-ratio: 7 / 5; }
 /* 방 보기: 목록 - for whoever wants to know rather than look (the owner, 25 December: "이미지 없이 정보를 주는 형식으로…
-   완전 빽빽하고"): one sheet of glass, a hairline between rooms, its name and what it holds on lines of their own, then
-   when beside who and when it was made beside where; two lines, then one line of a table, as the half is wider. */
+   완전 빽빽하고"): one sheet of glass, a hairline between rooms. Three lines in a phone's half: its name with the day something
+   was last made at its end, what it holds, when it began with who and where; two lines, then one line of a table, as the
+   half is wider. Nobody's name is cut to dots beside others': whoever was there last is whole, the rest a number. */
 .rooms.list { gap: 0; padding: 0.2rem 0; border: 1px solid var(--glass-edge); border-radius: 1.1rem; background: var(--card-bg); box-shadow: var(--glass-shine), 0 6px 16px rgb(38 72 140 / 0.1); }
 .rooms.list .room-cell + .room-cell::before { content: ""; position: absolute; left: 0.62rem; right: 0.62rem; top: 0; height: 1px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .room-row.line { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.5rem; row-gap: 0; padding: 0.4rem 0.6rem 0.44rem; border: 0; border-radius: 0.8rem; background: none; box-shadow: none; font-size: 0.67rem; line-height: 1.36; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.line-name { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.28rem; min-width: 0; color: var(--ink); }
+.line-name { display: flex; align-items: center; gap: 0.28rem; min-width: 0; color: var(--ink); }
 .room-row.line .room-logo { position: static; flex: none; width: 0.95rem; height: 0.95rem; background: none; box-shadow: none; color: var(--accent-ink); }
 .room-row.line .room-logo svg { width: 0.92rem; height: 0.92rem; stroke-width: 2.1; }
 .room-row.line .room-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 0.85rem; line-height: 1.4; }
 .line-star { flex: none; width: 0.64rem; height: 0.64rem; color: var(--accent-ink); }
 .line-star svg { display: block; width: 100%; height: 100%; fill: currentColor; }
-.room-row.line .room-when { height: auto; margin: 0; font-size: inherit; line-height: inherit; }
-.line-holds { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--ink) 84%, transparent); font-weight: 650; }
-.line-who { overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.room-row.line .room-when { height: auto; margin: 0; font-size: inherit; line-height: inherit; font-weight: 640; color: color-mix(in srgb, var(--ink) 66%, transparent); }
+.line-holds { overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--ink) 84%, transparent); font-weight: 650; }
+.line-who { display: flex; justify-content: flex-end; min-width: 0; overflow: hidden; }
+.line-who > .line-person { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.line-rest { display: none; }
+.line-more { flex: none; padding-left: 0.18rem; font-weight: 650; }
 /* (By name, each in their own colour, as everything of theirs is.) */
 .line-person { font-weight: 650; color: color-mix(in oklab, var(--c) 82%, var(--ink)); }
 .line-houses { display: flex; align-items: center; justify-content: flex-end; gap: 0.18rem; min-width: 0; overflow: hidden; }
@@ -2351,22 +2411,37 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .line-houses .house-shape { filter: none; }
 .line-in { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* What is always there keeps its width; who and where give way. */
-.room-row.line > .room-when, .line-made { justify-self: start; }
-.room-row.line { grid-template-columns: auto minmax(0, 1fr); }
+.room-row.line { grid-template-columns: auto minmax(0, 1fr) auto; }
+.room-row.line > .line-name { grid-area: 1 / 1 / 2 / 3; }
+.room-row.line > .room-when { grid-area: 1 / 3; align-self: center; justify-self: end; }
+.room-row.line > .line-holds { grid-area: 2 / 1 / 3 / 4; }
+.line-foot { grid-area: 3 / 1 / 4 / 4; display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.line-made { flex: none; }
+.line-foot > .line-who { flex: 1; }
+.line-foot > .line-houses { flex: none; }
+.line-foot > :empty { display: none; }
+.made-long { display: none; }
+.line-in { display: none; }
 @container door (min-width: 19rem) {
   .room-row.line { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; column-gap: 0.9rem; font-size: 0.74rem; line-height: 1.5; }
-  .line-name { grid-area: 1 / 1 / 2 / 3; }
-  .room-row.line > .room-when { grid-area: 1 / 3; justify-self: end; }
-  .line-holds { grid-area: 2 / 1; }
-  .line-who { grid-area: 2 / 2; text-align: left; }
+  .room-row.line > .line-name { grid-area: 1 / 1; }
+  .line-houses { grid-area: 1 / 2; }
+  .room-row.line > .room-when { grid-area: 1 / 3; }
+  .room-row.line > .line-holds { grid-area: 2 / 1; }
+  .line-who { grid-area: 2 / 2; justify-content: flex-start; }
   .line-made { grid-area: 2 / 3; justify-self: end; }
-  .line-houses { grid-area: 1 / 2 / 2 / 3; }
-  .line-name { grid-area: 1 / 1; }
+  .line-foot { display: contents; }
+  .made-long { display: inline; }
+  .made-short { display: none; }
+  .line-in { display: inline; }
+  .line-who > .line-person { flex: none; max-width: 100%; }
+  .line-rest { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .line-more { display: none; }
 }
 @container door (min-width: 34rem) {
   .room-row.line { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 6rem 4.4rem; align-items: center; padding-block: 0.34rem; }
-  .line-name { grid-area: 1 / 1; }
-  .line-holds { grid-area: 1 / 2; }
+  .room-row.line > .line-name { grid-area: 1 / 1; }
+  .room-row.line > .line-holds { grid-area: 1 / 2; }
   .line-who { grid-area: 1 / 3; }
   .line-houses { grid-area: 1 / 4; justify-content: flex-start; }
   .line-made { grid-area: 1 / 5; }

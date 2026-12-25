@@ -12,8 +12,13 @@ const PICTURE = /^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/;
 export const validFace = (v) => v === null || (typeof v === "string" && v.length <= MAX_FACE && PICTURE.test(v));
 
 const letters = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("ko", { granularity: "grapheme" }) : null;
+// Letters nobody sees (the blank a Korean keyboard can type, joiners…): a name of only these is no name to read.
+const UNSEEN = /[\s\u115f\u1160\u200b-\u200f\u2060\u3164\ufeff\uffa0]/g;
+/** A name as it is said among others. */
+export const saidName = (name) => (String(name || "").replace(UNSEEN, "") ? String(name).trim() : "이름 없음");
 /** What of a name stands in the middle of a face: at most so many letters, of its first word. */
 export function lettersOf(name, most = 1) {
+  if (!String(name || "").replace(UNSEEN, "")) return name ? "·" : "";
   const word = String(name || "").trim().split(/\s+/)[0];
   return (letters ? [...letters.segment(word)].map((s) => s.segment) : [...word]).slice(0, most).join("");
 }

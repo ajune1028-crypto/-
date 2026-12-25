@@ -16,6 +16,7 @@ import { currentTheme } from "./theme.js";
 import { memberColor, personColor } from "../core/paint.js";
 import { inkColor } from "./ink.js";
 import { validPreview, nearBoard, nearCards } from "../core/preview.js";
+import { saidName } from "../core/face.js";
 import { factsText } from "../core/room-facts.js";
 import { sitting, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
 import { WORK_KINDS } from "../core/room.js";
@@ -361,10 +362,11 @@ function seat(el, shown, more) {
  * it was last touched stands at the end of its name. On a wide half all of it is one line of a table.
  * when, made: in words; inside: my houses it is in; starred: whether it leads the list.
  */
-export function roomLine(room, { when = "", made = "", inside = [], starred = false } = {}) {
+export function roomLine(room, { when = "", made = "", madeShort = "", inside = [], starred = false } = {}) {
   const kind = kindInfo(room.kind);
   const name = kind?.name || "새 버전의 방";
   const who = (Array.isArray(room.who) ? room.who : []).filter((p) => typeof p?.n === "string" && p.n);
+  const person = (p) => h("span", { class: "line-person", style: { "--c": personColor({ color: p.c, hex: p.h }, currentTheme()) }, text: saidName(p.n) });
   return [
     h("span", { class: "line-name" },
       h("span", { class: "room-logo", role: "img", "aria-label": name, title: name }, icon(kind?.icon || "lines")),
@@ -372,10 +374,13 @@ export function roomLine(room, { when = "", made = "", inside = [], starred = fa
       starred && h("span", { class: "line-star", role: "img", "aria-label": "별표" }, icon("star"))),
     h("span", { class: "line-holds", text: factsText(room.kind, room.facts).join(" · ") || name }),
     h("span", { class: "room-when", text: when }),
-    h("span", { class: "line-who" }, who.map((p, i) => [i ? ", " : "", h("span", { class: "line-person", style: { "--c": personColor({ color: p.c, hex: p.h }, currentTheme()) }, text: p.n })])),
-    h("span", { class: "line-made", text: made && made + " 만듦" }),
-    h("span", { class: "line-houses" }, inside.length > 0 && [
-      h("span", { class: "room-houses", "aria-hidden": "true" }, inside.map((x) => h("span", { class: "room-house", data: { house: x.id } }, houseShape(x)))),
-      h("span", { class: "line-in", text: inside.map((x) => x.name).join(", ") })]),
+    // Whoever was here last, whole; the others by name too where there is room, else only how many.
+    h("span", { class: "line-foot" },
+      h("span", { class: "line-made", "aria-label": made && made + " 만듦" }, made && [h("span", { class: "made-long", text: made }), h("span", { class: "made-short", "aria-hidden": "true", text: madeShort || made }), " 만듦"]),
+      h("span", { class: "line-who" }, who.slice(0, 1).map(person), who.length > 1 && [
+        h("span", { class: "line-rest" }, who.slice(1).map((p) => [", ", person(p)])), h("span", { class: "line-more", "aria-hidden": "true", text: "+" + (who.length - 1) })]),
+      h("span", { class: "line-houses" }, inside.length > 0 && [
+        h("span", { class: "room-houses", "aria-hidden": "true" }, inside.map((x) => h("span", { class: "room-house", data: { house: x.id } }, houseShape(x)))),
+        h("span", { class: "line-in", text: inside.map((x) => x.name).join(", ") })])),
   ];
 }

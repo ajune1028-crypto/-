@@ -139,6 +139,8 @@ const FIELD_OK = {
   color: (v) => Number.isInteger(v) && v >= 0 && v < PALETTE.length,
   // A colour of one's own beside the palette's (roadmap 7); null goes back to the palette colour.
   hex: (v) => v === null || (typeof v === "string" && /^#[0-9a-f]{6}$/.test(v)),
+  // Whether the colour they have here is their own one (it goes along when they change that); false: this room's only.
+  own: (v) => typeof v === "boolean",
   // The photo in the middle of their face (core/face.js); null: their name.
   face: validFace,
   pin: (v) => v === null || validVerifier(v),
@@ -281,6 +283,7 @@ export class RoomState {
       name,
       color: fields.get("color")?.v ?? 0,
       hex: fields.get("hex")?.v ?? null,
+      own: fields.get("own")?.v ?? null,
       face: fields.get("face")?.v ?? null,
       pin: fields.get("pin")?.v ?? null,
       joinedAt: fields.get("joinedAt")?.v ?? 0,
@@ -341,6 +344,17 @@ export class RoomState {
     };
   }
 
+  /** The invitations made out to somebody by name, the latest first: [{ code, name, by, at, came (their member id, or null) }]. */
+  invites() {
+    const list = [];
+    for (const [k, { v }] of this.facts) {
+      const code = k.startsWith("inv:") ? k.slice(4) : "";
+      if (!INVITE.test(code) || !v || typeof v.n !== "string" || !v.n.trim()) continue;
+      list.push({ code, name: v.n.slice(0, 20), by: typeof v.by === "string" ? v.by : null, at: Number.isFinite(v.at) ? v.at : 0, came: typeof v.m === "string" && this.member(v.m) ? v.m : null });
+    }
+    return list.sort((a, b) => b.at - a.at || (a.code < b.code ? -1 : 1));
+  }
+
   /** The lowest palette index nobody uses; once all are taken, the least used. */
   freeColor() {
     const used = new Array(PALETTE.length).fill(0);
@@ -364,20 +378,47 @@ export function memberOps(clock, memberId, fields) {
   return Object.entries(fields).map(([k, v]) => ({ t: "mem", id: clock.next(), m: memberId, k, v: k === "hex" && typeof v === "string" ? v.toLowerCase() : v }));
 }
 
+/** A colour as a person's fields: the palette's (a number), or { color, hex, own } (core/paint.js beginColor). */
+const colorFields = (c) => (typeof c === "object" && c ? { color: c.color, ...(c.hex ? { hex: c.hex } : {}), ...(typeof c.own === "boolean" ? { own: c.own } : {}) } : { color: c });
+
 export function createRoomOps(clock, { kind, name, tz, now, memberId, memberName, pin, color = 0 }) {
   const facts = { kind, name, tz, createdAt: now, createdBy: memberId };
   return [
     ...Object.entries(facts).map(([k, v]) => ({ t: "meta", id: clock.next(), k, v })),
-    ...memberOps(clock, memberId, { name: memberName, color, pin: pin ?? null, joinedAt: now }),
+    ...memberOps(clock, memberId, { name: memberName, ...colorFields(color), pin: pin ?? null, joinedAt: now }),
   ];
 }
 
-/** A newcomer's ops; `color` is the colour they prefer (their glass colour's), else the first free one. */
+/** A newcomer's ops; `color` is the colour they begin with, else the first free one. */
 export function joinOps(clock, room, { memberId, name, pin, now, color = null }) {
-  return memberOps(clock, memberId, { name, color: color ?? room.freeColor(), pin: pin ?? null, joinedAt: now });
+  return memberOps(clock, memberId, { name, ...colorFields(color ?? room.freeColor()), pin: pin ?? null, joinedAt: now });
 }
 
-/** The address that opens a room: the page's own address with the room after the #. */
-export function roomLink(base, roomId) {
-  return String(base).split("#")[0] + "#r-" + roomId;
+// 초대장 (the owner, 25 December: "누가 초대가 되어 있나"): anyone with the room's address comes in; an address made out to a friend
+// by name is remembered until they are here. One fact of the room each, inv:<code>: { n (their name), by, at }, and once they
+// came { …, m (who they are here) }; null: taken back.
+const INVITE = /^[a-z2-7]{6}$/;
+
+/** An invitation made out to a friend: { code, ops }. */
+export function inviteOps(clock, { name, by, now }) {
+  const code = randomString(6);
+  return { code, ops: [{ t: "meta", id: clock.next(), k: "inv:" + code, v: { n: String(name).trim().slice(0, 20), by, at: now } }] };
+}
+
+/** The one it was made out to came in (memberId), or it is taken back (null). */
+export function inviteDoneOps(clock, room, code, memberId) {
+  const was = room.meta("inv:" + code);
+  if (!INVITE.test(code) || !was) return [];
+  return [{ t: "meta", id: clock.next(), k: "inv:" + code, v: memberId ? { ...was, m: memberId } : null }];
+}
+
+/** The address that opens a room: the page's own address with the room after the # (and whose invitation it is). */
+export function roomLink(base, roomId, invite = null) {
+  return String(base).split("#")[0] + "#r-" + roomId + (invite ? "-" + invite : "");
+}
+
+/** What such an address says: { room, invite (or null) }; null when it is no room's. */
+export function readRoomRoute(route) {
+  const m = /^r-([a-z2-7]{12})(?:-([a-z2-7]{6}))?$/.exec(route || "");
+  return m && { room: m[1], invite: m[2] || null };
 }

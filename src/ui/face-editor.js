@@ -11,6 +11,7 @@ import { clampCut, cutRect, cutStart, validFace, FACE_SIDE } from "../core/face.
 
 const HOLE = 0.86; // how much of the view the circle is wide
 const MOST = 6; // how far a photo is enlarged at the slider's end
+const REST_MS = 260; // a hand on the photo this long: the lines go
 
 /** The piece inside the circle as a small square picture; null when it would not be small enough. */
 function pieceOf(photo, cut) {
@@ -74,6 +75,15 @@ export function faceEditor({ me, worn = null, photos = [], onWear, say }) {
 
   // ---- the photo under its circle ----
   const hole = h("span", { class: "face-hole", "aria-hidden": "true" });
+  // Lines that tell the middle and the thirds (the owner, 25 December: "그리드… 가운데랑 뭐 그런 거 알려 주는 느낌"); with a hand resting on
+  // the photo they go ("손을 거기다 갖다 대고 약간 누르면서 있으면 그 그리드가 좀 사라지게"), and come back as it lifts.
+  const grid = h("span", { class: "face-grid", id: "face-grid", "aria-hidden": "true" });
+  let resting = 0;
+  const rest = (on) => {
+    clearTimeout(resting);
+    if (on) resting = setTimeout(() => view.classList.add("bare"), REST_MS);
+    else view.classList.remove("bare");
+  };
   const view = h("div", { class: "face-view", id: "face-view", role: "group", "aria-label": "사진을 밀고 벌려서 동그라미에 맞춰요" });
   const zoom = h("input", { type: "range", id: "face-zoom", min: "0", max: "100", step: "1", "aria-label": "사진 크기",
     oninput: () => { cut = clampCut(size(), { ...cut, k: Math.pow(MOST, Number(zoom.value) / 100) }); place(); } });
@@ -117,6 +127,7 @@ export function faceEditor({ me, worn = null, photos = [], onWear, say }) {
     if (!photo) return;
     e.preventDefault();
     view.setPointerCapture?.(e.pointerId);
+    if (!at.size) rest(true);
     at.set(e.pointerId, [e.clientX, e.clientY]);
   });
   view.addEventListener("pointermove", (e) => {
@@ -126,7 +137,10 @@ export function faceEditor({ me, worn = null, photos = [], onWear, say }) {
     const to = held();
     drag(from, to, from.d > 0 && to.d > 0 ? to.d / from.d : 1);
   });
-  for (const type of ["pointerup", "pointercancel"]) view.addEventListener(type, (e) => at.delete(e.pointerId));
+  for (const type of ["pointerup", "pointercancel"]) view.addEventListener(type, (e) => {
+    at.delete(e.pointerId);
+    if (!at.size) rest(false);
+  });
   view.addEventListener("wheel", (e) => {
     if (!photo) return;
     e.preventDefault();
@@ -140,7 +154,7 @@ export function faceEditor({ me, worn = null, photos = [], onWear, say }) {
     const mine = { ...me(), face: now };
     if (photo) {
       hole.style.setProperty("--c", faceOf(mine).style.getPropertyValue("--c"));
-      mount(view, photo, hole);
+      mount(view, photo, grid, hole);
       mount(el, file, view, h("div", { class: "face-size" }, zoom),
         // Always in sight at the foot: how friends will see it, and what is done with it.
         h("div", { class: "face-acts foot" }, sample,

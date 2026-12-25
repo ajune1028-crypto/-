@@ -33,3 +33,18 @@ export function mergeLive(state, piece) {
   }
   return { pts: [...have, ...t.slice(0, k * 3)], skip: skip + (start - known) };
 }
+
+/**
+ * What a friend is doing at this moment, in words, from what their screen says of itself (sync/session.js presence): recording,
+ * drawing, listening… "" when they are only here.
+ */
+export function doingOf(state) {
+  if (!state || typeof state !== "object") return "";
+  if (state.rec) return "녹음 중";
+  if (state.ink) return "그리는 중";
+  if (state.laser) return "가리키는 중";
+  if (state.play) return "듣는 중";
+  if (typeof state.d === "string" && state.d) return "쓰는 중";
+  if (typeof state.sel === "string" && state.sel) return "고치는 중";
+  return "";
+}

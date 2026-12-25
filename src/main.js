@@ -8,7 +8,7 @@ import { FirebaseTransport, serverFrom } from "./sync/firebase.js";
 import { applyTheme, applyAccent, applyTextScale, applyTintAmount, fitScale, guardZoom } from "./ui/theme.js";
 import { showHome } from "./ui/home.js";
 import { showRoom } from "./ui/room-shell.js";
-import { roomLink } from "./core/room.js";
+import { readRoomRoute, roomLink } from "./core/room.js";
 import { BlobStore } from "./sync/blobs.js";
 import { startMyPlace } from "./sync/me-place.js";
 import { startMySounds } from "./ui/my-sounds.js";
@@ -20,7 +20,6 @@ import { toast, flashHint } from "./ui/dom.js";
 import { watchKeyboard } from "./ui/keyboard.js";
 
 export const APP_VERSION = "0.1.0";
-const ROOM_ROUTE = /^r-([a-z2-7]{12})$/;
 
 function refusingStorage() {
   const refuse = () => {
@@ -92,7 +91,8 @@ export function boot(root) {
     hints: !dev || params.get("hints") === "1",
     /** The published page's own address, when the build names one (the trial page). */
     shareBase: () => document.querySelector('meta[name="share-base"]')?.content || null,
-    linkFor: (roomId) => roomLink(app.shareBase() || location.href, roomId),
+    /** A room's address (invite: made out to a friend, core/room.js inviteOps). */
+    linkFor: (roomId, invite = null) => roomLink(app.shareBase() || location.href, roomId, invite),
     /** Shows a screen. The address follows where the page is allowed to change it; the screen never waits for it. */
     go(hash) {
       route = hash;
@@ -168,8 +168,8 @@ export function boot(root) {
   let leave = null;
   function render() {
     leave?.();
-    const room = ROOM_ROUTE.exec(route);
-    leave = room ? showRoom(app, room[1]) : showHome(app);
+    const to = readRoomRoute(route);
+    leave = to ? showRoom(app, to.room, to.invite) : showHome(app);
   }
   window.addEventListener("hashchange", () => {
     const now = location.hash.replace(/^#/, "");
