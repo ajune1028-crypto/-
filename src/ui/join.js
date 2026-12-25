@@ -5,6 +5,7 @@ import { h, iconButton, mount, inputRow, segmented, formBox } from "./dom.js";
 import { currentTheme, myPeopleColor } from "./theme.js";
 import { getSettings } from "../identity.js";
 import { memberColor } from "../core/paint.js";
+import { faceOf } from "./face.js";
 import { Attempts, newMemberId, makeVerifier, checkVerifier, validPin, joinOps } from "../core/room.js";
 
 export function showJoin(app, session, onDone) {
@@ -37,7 +38,7 @@ export function showJoin(app, session, onDone) {
     const pin = inputRow("back-pin", "개인 식별 코드", { maxLength: 5, inputMode: "numeric", value: typed.backPin, oninput: () => { typed.backPin = pin.input.value; } });
     const list = h("div", {}, people.map((m) =>
       h("button", { class: "who", type: "button", data: { id: m.id }, "aria-pressed": String(m.id === chosen), onclick: () => { chosen = m.id; for (const b of list.children) b.setAttribute("aria-pressed", String(b.dataset.id === chosen)); pin.input.focus(); } },
-        dot(m.color), h("span", { class: "who-name", text: m.name }))));
+        faceOf(m), h("span", { class: "who-name", text: m.name }))));
     return formBox(enterBack, h("div", { class: "row" }, h("span", { class: "label", text: "내 이름을 골라 주세요" }), list), pin.row, error,
       h("button", { class: "btn", id: "enter", type: "button", text: "들어가기", onclick: enterBack }));
   }

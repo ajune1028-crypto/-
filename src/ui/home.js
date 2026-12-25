@@ -1,11 +1,10 @@
 // Home: two halves side by side. 일상 on the left, 창작 on the right.
 
-import { h, icon, iconButton, mountKeeping, inputRow, openSheet, formBox, toast, toggle, placeToasts } from "./dom.js";
+import { h, icon, iconButton, mount, mountKeeping, inputRow, openSheet, formBox, toast, toggle, placeToasts } from "./dom.js";
 import { openHouseArc, closeHouseArc } from "./house-arc.js";
 import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory, hiddenPhoto } from "./room-actions.js";
 import { displaySettings, diagnostics } from "./room-shell.js";
 import { rememberRoom, forgetRoom } from "../identity.js";
-import { josa } from "../core/josa.js";
 import { boardLayout, boardRows, moveSpot, resizeSpot, pullEdges, pullIcon, pinchSpot, inLine, fitSpot, sizeChoices, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
 import { edgeSpeed } from "../core/edge-scroll.js";
 import { RoomSession } from "../sync/session.js";
@@ -29,7 +28,11 @@ import { starred, toggleStar, houses, putInHouse, housesOf, putAt, takeOutOfHous
 import { openHomePanel, lastPanelEdge, rememberPanelEdge } from "./home-panel.js";
 import { houseShape, housePlan } from "./house.js";
 import { roomHouses, seatRoomHouses, welcomeHouse } from "./room-houses.js";
-import { roomWindow, roomPage, roomLine, fitPages } from "./room-window.js";
+import { roomWindow, roomPage, roomLine, roomFaces, fitPages } from "./room-window.js";
+import { facesOf, photosToWear } from "../faces.js";
+import { faceOf } from "./face.js";
+import { faceEditor } from "./face-editor.js";
+import { storyView } from "./room-story.js";
 import { cutter } from "./look-cutter.js";
 import { dressRows } from "./room-dress.js";
 import { shrinkPhoto, pictureTo, DOOR_SIDE } from "./photo.js";
@@ -43,7 +46,7 @@ import { glowEdge, aimMarker } from "./edge-glow.js";
 import { VelocityTracker, throwOf, throwMeant, throwReach } from "../core/fling.js";
 import { buzz } from "./chime.js";
 import { segmented } from "./dom.js";
-import { memberColor, personColor } from "../core/paint.js";
+import { memberColor } from "../core/paint.js";
 import { currentTheme, myPeopleColor } from "./theme.js";
 
 const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -75,53 +78,15 @@ export function whenText(ms, now = Date.now()) {
   return (d.getFullYear() === n.getFullYear() ? date : `${d.getFullYear()}년 ${date}`) + " " + time;
 }
 
-const WORK_WORDS = { 녹음: (n) => `녹음 ${n}개`, 그림: (n) => `그림 ${n}획`, 카드: (n) => `카드 ${n}장`, 게임: (n) => `게임 ${n}판`, 글: () => "글", 노래: () => "노래 다듬기", 보드: () => "보드 정리", 애니: () => "애니메이션" };
-
-/** The room's story, as the top of its long-press sheet. */
-function historyView(hist) {
-  const who = (id) => hist.people.get(id);
-  const name = (id) => who(id)?.name || "누군가";
-  const dot = (id) => h("span", { class: "dot", style: { background: personColor(who(id), currentTheme()) } });
-  const line = (label, value) => h("p", { class: "hist-line" }, h("span", { class: "hist-label", text: label }), h("span", { class: "hist-value" }, ...[value].flat().filter(Boolean)));
-  const parts = [];
-  // When, then who in a quieter line under it (as each person's comings in below).
-  const by = (id, verb) => id && h("span", { class: "hist-by" }, dot(id), `${josa(name(id), "이", "가")} ${verb}`);
-  if (hist.createdAt) parts.push(line("시작", [h("span", { text: whenText(hist.createdAt) }), by(hist.createdBy, "만들었어요")]));
-  parts.push(line("최근 수정", hist.lastAt ? [h("span", { text: whenText(hist.lastAt) }), by(hist.lastBy, "고쳤어요")] : "기록이 아직 없어요 (이제부터 남아요)"));
-  // Who came in (the owner, 11/28: "이용자마다 최근 3개만 … 언제 최초로 들어왔고"): each person, the
-  // latest comer first, with their last three comings in (newest first) and, under them, their first.
-  if (hist.visitors.length) {
-    parts.push(h("p", { class: "hist-head", text: "들어온 사람" }));
-    parts.push(h("ul", { class: "hist-people", id: "hist-people" }, hist.visitors.map((v) =>
-      h("li", { data: { member: v.m } },
-        h("span", { class: "hist-who" }, dot(v.m), h("span", { class: "hist-name", text: name(v.m) })),
-        h("span", { class: "hist-times" },
-          ...v.recent.map((at) => h("span", { class: "hist-when", text: whenText(at) })),
-          h("span", { class: "hist-when hist-first" }, h("span", { class: "hist-first-word", text: "처음" }), whenText(v.first)))))));
-  }
-  // What each made, by day (newest first; a week, then 더 보기).
-  if (hist.days.length) {
-    parts.push(h("p", { class: "hist-head", text: "날마다" }));
-    const dayView = ({ day, work }) => {
-      const [, m, d] = day.split("-").map(Number);
-      const byPerson = new Map();
-      for (const w of work) (byPerson.get(w.m) || byPerson.set(w.m, []).get(w.m)).push(WORK_WORDS[w.k] ? WORK_WORDS[w.k](w.n) : w.k);
-      return h("li", { data: { day } }, h("span", { class: "hist-day", text: `${m}월 ${d}일` }),
-        h("span", { class: "hist-work" }, [...byPerson.entries()].map(([id, words]) => h("span", { class: "hist-made" }, dot(id), `${name(id)} ${words.join(" · ")}`))));
-    };
-    const list = h("ul", { class: "hist-days", id: "hist-days" }, hist.days.slice(0, 7).map(dayView));
-    parts.push(list);
-    if (hist.days.length > 7) parts.push(h("button", { class: "btn quiet small", type: "button", id: "hist-more", text: "더 보기", onclick: (e) => { list.replaceChildren(...hist.days.map(dayView)); e.currentTarget.remove(); } }));
-  }
-  return parts;
-}
-
 // Where each half's list stands. Home is drawn again after every change, and left and come back to: its lists were
 // made anew at their top each time (the owner, 5 and 12 December: "홈 화면에서 뭐 어디로 옮기거나 뭐 하고서 화면 맨 위로
 // 올라가는 거 없애라").
 const listAt = { daily: 0, creative: 0 };
 
 export function showHome(app) {
+  // Whatever the room left behind had open (its settings, when one goes back by the phone's own button) does not come along: home keeps
+  // only windows of its own while it draws itself again.
+  for (const left of app.root.querySelectorAll(":scope > .scrim")) left.remove();
   const root = app.root;
   let alive = true;
   let others = [];
@@ -387,9 +352,9 @@ export function showHome(app) {
     } },
       packed ? roomLine(room, { when, made: whenShort(room.made), inside, starred: isStarred }) : [
         // The name at the very top (the owner: "방이름은 맨위에"), beside it the houses it is in, small (ui/room-houses.js);
-        // under it the room's page: its day, who is in it, and what it holds (ui/room-window.js).
+        // under it the room's page: its day, what it holds, and on its corner who is in it (ui/room-window.js).
         h("span", { class: "room-title" }, h("span", { class: "room-name" }, room.name), roomHouses(inside)),
-        pageOf(room)]);
+        pageOf(room), roomFaces(room, facesOf(app.store))]);
     // 별표 (the owner: "별표 표시한 방은 맨 위에"): starred rooms lead their half.
     const star = h("button", { class: "room-star", type: "button", data: { star: room.id }, "aria-pressed": String(isStarred), "aria-label": isStarred ? "별표 빼기" : "별표 (맨 위에 두기)",
       onclick: (e) => {
@@ -1512,8 +1477,33 @@ export function showHome(app) {
     const songRooms = room.kind === "creative-board" || room.kind === "creative-song" ? mine.filter((r) => r.kind === "creative-song") : [];
     sheet(room.name, (panel, close) => {
       panel.classList.add("room-info");
-      // The room as its card shows it, only larger, and dressed as it is (what I hide of it is hidden here too).
+      // What it is and what happened in it above, what I can do with it in one bar at the foot that never scrolls away (the
+      // owner, 25 December: "정보랑 하는 거를 보여주는 거를 딱 잘 전달할 수 있고 좋게"): as the nameplate and the hand in a room.
       const enter = () => { close(); app.go("r-" + room.id); };
+
+      // ---- its name, the houses it is in, its star ----
+      const at = h("span", { class: "info-in", "aria-hidden": "true" });
+      const star = h("button", { class: "info-star", type: "button", id: "room-star", onclick: () => {
+        own(room);
+        toggleStar(app.store, room.id);
+        buzz(app, 6);
+        paintHead();
+        draw();
+      } }, icon("star"));
+      const paintHead = () => {
+        const on = starred(app.store).has(room.id);
+        star.setAttribute("aria-pressed", String(on));
+        star.setAttribute("aria-label", on ? "별표 빼기" : "별표 (맨 위에 두기)");
+        at.replaceChildren(...housesOf(app.store, room.id).map((x) => houseShape(x)));
+      };
+      // (Beside the name where there is room, else under it, as on its card.)
+      const name = h("div", { class: "info-name" });
+      const title = panel.querySelector(".sheet-head h2");
+      title.before(name, star);
+      name.append(title, at);
+      paintHead();
+
+      // ---- the room as its card shows it, only larger, and dressed as it is (what I hide of it is hidden here too) ----
       const page = h("button", { class: "info-page", type: "button", id: "room-open", "aria-label": `'${room.name}' 들어가기`, onclick: enter });
       const paintPage = () => {
         page.replaceChildren(
@@ -1521,37 +1511,45 @@ export function showHome(app) {
         fitPages([page]);
       };
       const facts = factsText(room.kind, room.facts).join(" · ");
+      const begun = h("div", { class: "info-begun" });
+      const story = h("div", { class: "room-history", id: "room-history" }, h("p", { class: "help", text: "방명록을 펴는 중…" }));
       panel.append(
+        begun,
         room.local && h("p", { class: "info-note", id: "room-local", text: "이 방은 이 기기에서만 열려요. 친구는 링크로 들어올 수 없어요." }) || "",
         page,
-        // (Beside what it holds in numbers, so nothing lies over the page.)
-        h("div", { class: "info-under" }, h("p", { class: "info-facts", text: facts }), h("button", { class: "info-enter", type: "button", id: "room-enter", onclick: enter }, "들어가기", icon("hideRight"))));
+        facts && h("p", { class: "info-facts", text: facts }) || "",
+        story,
+        h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { forgetRoom(app.store, room.id); close(); draw(); toast(root, "목록에서 뺐어요. 방은 그대로 있어요"); } }));
       paintPage();
+      // Its story: when it was made, who has been in, what was made together (ui/room-story.js).
+      roomHistory(app, room).then((hist) => {
+        const told = storyView(hist, { me: room.memberId });
+        begun.replaceChildren(...[told.begun].filter(Boolean));
+        story.replaceChildren(...[told.guests, told.days].filter(Boolean));
+      }, (err) => { console.warn(err); story.replaceChildren(h("p", { class: "help", text: "방명록을 펴지 못했어요" })); });
 
-      // ---- what can be done, in one row ----
+      // ---- what can be done, in the hand; what one of them asks comes up right over it ----
       const asks = h("div", { class: "info-asks form", id: "room-asks" });
-      const busy = (text) => asks.replaceChildren(h("p", { class: "help", id: "room-action-busy", text }));
-      const act = (id, name, ic, run, on = null) => h("button", { class: "info-act", type: "button", id, ...(on === null ? {} : { "aria-pressed": String(on) }), onclick: run }, h("span", { class: "info-act-mark" }, icon(ic)), h("span", { class: "info-act-name", text: name }));
-      let dress = null; // 꾸미기 while it is open under the row
+      const acts = h("div", { class: "info-acts" });
+      const busy = (text) => { open = null; asks.replaceChildren(h("p", { class: "help", id: "room-action-busy", text })); };
+      const act = (id, name, ic, run, on = null) => h("button", { class: "info-act", type: "button", id, ...(on === null ? {} : { "aria-expanded": String(on) }), onclick: run }, icon(ic), h("span", { class: "info-act-name", text: name }));
+      let open = null; // which of them asks now
+      let dress = null;
+      const show = (what, make) => {
+        dress?.stop();
+        dress = null;
+        open = open === what ? null : what;
+        asks.replaceChildren(...(open ? [make()].flat().filter(Boolean) : []));
+        paintActs();
+      };
       const paintActs = () => acts.replaceChildren(...[
-        act("room-star", "별표", "star", () => {
-          own(room);
-          toggleStar(app.store, room.id);
-          buzz(app, 6);
-          paintActs();
-          draw();
-        }, starred(app.store).has(room.id)),
-        act("room-dress", "꾸미기", "dress", () => {
-          if (dress) {
-            dress.stop();
-            dress = null;
-            asks.replaceChildren();
-          } else {
-            dress = dressOf(room, { after: paintPage, cut: () => { close(); openCutter(room); } });
-            asks.replaceChildren(dress.el);
-          }
-          paintActs();
-        }, !!dress),
+        act("room-dress", "꾸미기", "dress", () => show("dress", () => {
+          // (What it changes is the page: it is brought into sight.)
+          panel.scrollTo({ top: 0, behavior: "smooth" });
+          dress = dressOf(room, { after: paintPage, cut: () => { close(); openCutter(room); } });
+          return dress.el;
+        }), open === "dress"),
+        act("room-house", "집", "house", () => show("house", () => housesRow()), open === "house"),
         // (A room only this device can open has no link to give.)
         !room.local && act("room-copy-link", "링크", "join", () => {
           const link = app.linkFor(room.id);
@@ -1559,7 +1557,7 @@ export function showHome(app) {
           close();
         }),
         // 보내기: what this room holds, to where it can go (the owner: "홈화면에서 꾹 누르면 보내기… 뭘 보내고").
-        ["daily-text", "creative-song", "creative-board"].includes(room.kind || "daily-text") && act("room-send", "보내기", "send", () => pickWhere()),
+        ["daily-text", "creative-song", "creative-board"].includes(room.kind || "daily-text") && act("room-send", "보내기", "send", () => show("send", () => whereRow()), open === "send"),
         act("room-duplicate", "복제", "copy", async () => {
           busy("복제하는 중…");
           try {
@@ -1574,11 +1572,9 @@ export function showHome(app) {
           }
         }),
       ].filter(Boolean));
-      const acts = h("div", { class: "info-acts" });
-      paintActs();
       // Where this room's things can go: a whiteboard takes words and songs as cards; a song room takes
       // a song room's clips or a whiteboard's songs in their order. Each says what will go.
-      const pickWhere = () => {
+      const whereRow = () => {
         const what = room.kind === "creative-board" ? "노래 카드를 순서대로" : room.kind === "creative-song" ? "클립 전부를" : "글을";
         const go = (label, dest, put) => h("button", { class: "btn quiet", type: "button", data: { sendTo: dest.id }, text: `${label}: ${dest.name}`, onclick: async () => {
           busy("보내는 중…");
@@ -1592,50 +1588,43 @@ export function showHome(app) {
             toast(root, "보내지 못했어요. 두 방을 한 번씩 열었다가 다시 해 주세요.", 3600);
           }
         } });
-        dress?.stop();
-        dress = null;
-        paintActs();
-        asks.replaceChildren(...[
+        return [
           h("p", { class: "help", id: "send-what", text: `이 방의 ${what} 어디로 보낼까요?` }),
           ...songRooms.map((d) => go("노래 방", d, (dest) => putRoomIntoSong(app, room, dest))),
           ...boards.map((d) => go("화이트보드", d, (dest) => putIntoBoard(app, room, dest))),
           !songRooms.length && !boards.length && h("p", { class: "help", text: "보낼 수 있는 방이 아직 없어요. 창작 +에서 만들 수 있어요." }),
-        ].filter(Boolean));
+        ];
       };
-      panel.append(h("div", { id: "room-actions" }, acts, asks));
-
       // Its houses: every one of mine, those it is in marked ✓; pressed, it goes in or comes out, there and then.
-      const at = h("div", { class: "menu-houses", id: "room-houses", role: "group", "aria-label": "이 방이 있는 집" });
-      const paintHouses = () => {
-        const inside = new Set(housesOf(app.store, room.id).map((x) => x.id));
-        at.replaceChildren(...houses(app.store).map((x) => h("button", { class: "menu-house" + (inside.has(x.id) ? " on" : ""), type: "button", data: { intoHouse: x.id }, "aria-pressed": String(inside.has(x.id)), "aria-label": inside.has(x.id) ? `'${x.name}'에서 빼기` : `'${x.name}'에 넣기`,
-          onclick: () => {
-            const goesIn = !inside.has(x.id);
-            own(room);
-            if (goesIn) putInHouse(app.store, room.id, x.id);
-            else takeOutOfHouse(app.store, room.id, x.id);
-            buzz(app, goesIn ? 12 : 8);
-            paintHouses();
-            draw();
-            panelCtl?.isOpen() && panelCtl.refresh();
-            const cell = goesIn && root.querySelector(`.room-cell[data-room="${CSS.escape(room.id)}"]`);
-            if (cell) welcomeHouse(cell, x.id, app);
-          } },
-          h("span", { class: "menu-house-shape" }, houseShape(x), inside.has(x.id) && h("span", { class: "house-count dock-in", "aria-hidden": "true" }, icon("check"))),
-          h("span", { class: "menu-house-name", text: x.name }))),
-        h("button", { class: "menu-house", type: "button", id: "room-new-house", "aria-label": "새 집을 지어 넣기", onclick: () => { own(room); close(); openPanel({ edge: "bottom", strength: 0.3, view: { name: "build", room: room.id } }); } },
-          h("span", { class: "menu-house-shape" }, housePlan()), h("span", { class: "menu-house-name", text: "새 집" })));
+      const housesRow = () => {
+        const row = h("div", { class: "menu-houses", id: "room-houses", role: "group", "aria-label": "이 방이 있는 집" });
+        const paint = () => {
+          const inside = new Set(housesOf(app.store, room.id).map((x) => x.id));
+          row.replaceChildren(...houses(app.store).map((x) => h("button", { class: "menu-house" + (inside.has(x.id) ? " on" : ""), type: "button", data: { intoHouse: x.id }, "aria-pressed": String(inside.has(x.id)), "aria-label": inside.has(x.id) ? `'${x.name}'에서 빼기` : `'${x.name}'에 넣기`,
+            onclick: () => {
+              const goesIn = !inside.has(x.id);
+              own(room);
+              if (goesIn) putInHouse(app.store, room.id, x.id);
+              else takeOutOfHouse(app.store, room.id, x.id);
+              buzz(app, goesIn ? 12 : 8);
+              paint();
+              paintHead();
+              draw();
+              panelCtl?.isOpen() && panelCtl.refresh();
+              const cell = goesIn && root.querySelector(`.room-cell[data-room="${CSS.escape(room.id)}"]`);
+              if (cell) welcomeHouse(cell, x.id, app);
+            } },
+            h("span", { class: "menu-house-shape" }, houseShape(x), inside.has(x.id) && h("span", { class: "house-count dock-in", "aria-hidden": "true" }, icon("check"))),
+            h("span", { class: "menu-house-name", text: x.name }))),
+          h("button", { class: "menu-house", type: "button", id: "room-new-house", "aria-label": "새 집을 지어 넣기", onclick: () => { own(room); close(); openPanel({ edge: "bottom", strength: 0.3, view: { name: "build", room: room.id } }); } },
+            h("span", { class: "menu-house-shape" }, housePlan()), h("span", { class: "menu-house-name", text: "새 집" })));
+        };
+        paint();
+        return row;
       };
-      paintHouses();
-      panel.append(h("p", { class: "group-label menu-houses-label", text: "이 방이 있는 집" }), at);
-
-      // Its story: when it began, its latest change, who came in when, what was made by day.
-      const story = h("div", { class: "room-history", id: "room-history" }, h("p", { class: "help", text: "역사를 불러오는 중…" }));
-      panel.append(h("p", { class: "group-label", text: "이 방의 이야기" }), story);
-      roomHistory(app, room).then(
-        (hist) => story.replaceChildren(...historyView(hist)),
-        (err) => { console.warn(err); story.replaceChildren(h("p", { class: "help", text: "역사를 불러오지 못했어요" })); });
-      panel.append(h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { forgetRoom(app.store, room.id); close(); draw(); toast(root, "목록에서 뺐어요. 방은 그대로 있어요"); } }));
+      paintActs();
+      panel.append(h("div", { class: "info-hand", id: "room-actions" }, asks,
+        h("div", { class: "info-bar" }, acts, h("button", { class: "info-enter", type: "button", id: "room-enter", onclick: enter }, "들어가기"))));
     }, { side: true });
   }
 
@@ -2138,7 +2127,22 @@ export function showHome(app) {
             draw();
           }, "homePreview"));
       looks.hidden = listView();
-      main.append(
+      // 내 얼굴: how friends see me in every room (core/face.js). On home there is no name of mine but the last one I used, and
+      // my colour is my glass colour.
+      const me = () => ({ name: app.store.get("last", {})?.name || "나", color: myPeopleColor(getSettings(app.store)) ?? 0, hex: null });
+      const wears = () => getSettings(app.store).face ?? null;
+      const editor = faceEditor({ me, worn: wears(), photos: photosToWear(app.store, pictureOf), say: (words) => toast(root, words, 3600),
+        onWear: (img) => {
+          setSetting(app.store, "face", img);
+          paintMine();
+          toast(root, img ? "이 사진이 내 얼굴이에요" : "내 이름이 내 얼굴이에요", 1800);
+        } });
+      const mine = h("button", { class: "settings-link settings-me", id: "my-face", type: "button", data: { settingsPart: "face" }, onclick: () => { editor.redraw(); go("face"); } });
+      const paintMine = () => mount(mine, faceOf({ ...me(), face: wears() }, "", { letters: 2 }),
+        h("span", { class: "settings-link-text" }, h("span", { class: "settings-link-label", text: "내 얼굴" }), h("span", { class: "settings-link-hint", text: "사진이나 이름, 테두리는 내 색" })),
+        h("span", { class: "settings-link-go", "aria-hidden": "true", text: "›" }));
+      paintMine();
+      main.append(mine,
         // 나의 고유 코드 first (the owner: "설정에서 잘 보이게").
         myCodeSection(app, root, (title, build) => sheet(title, build), { onChange: codeChanged }),
         displaySettings(app, { withColors: false, part: "look", aboveSize: [roomView, looks] }),
@@ -2150,6 +2154,7 @@ export function showHome(app) {
           link("gestures", "몸짓", "손가락으로 할 수 있는 것"),
           link("diag", "연결 진단", "문제가 있을 때")));
       panel.append(main,
+        page("face", "내 얼굴", editor.el),
         page("code", "코드로 들어가기", codeForm()),
         page("feel", "색 세기 · 효과음 · 진동", displaySettings(app, { withColors: false, part: "feel" })),
         page("find", "찾기 · 햇살 · 비서",

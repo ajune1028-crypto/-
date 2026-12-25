@@ -11,9 +11,9 @@ export const FULL_SIDE = 2048;
 export const FULL_CHARS = 2400000;
 const SMALL_SIDES = [720, 560, 440, 340, 260];
 
-/** Runs `use(img)` on the picture in a file, the file's link let go afterwards; null when it cannot be read. */
+/** Runs `use(img)` on the picture in a file (or at a data url), the file's link let go afterwards; null when it cannot be read. */
 async function withImage(file, use) {
-  const url = URL.createObjectURL(file);
+  const url = typeof file === "string" ? file : URL.createObjectURL(file);
   try {
     const img = await new Promise((resolve, reject) => {
       const el = new Image();
@@ -25,7 +25,7 @@ async function withImage(file, use) {
   } catch {
     return null;
   } finally {
-    URL.revokeObjectURL(url);
+    if (url !== file) URL.revokeObjectURL(url);
   }
 }
 
@@ -84,6 +84,9 @@ function smallOf(img, maxChars, sides, alpha) {
 export async function shrinkPhoto(file, maxChars = MAX_ATT_CHARS, sides = SMALL_SIDES) {
   return withImage(file, (img) => smallOf(img, maxChars, sides, seeThrough(img, file.type)));
 }
+
+/** A photo to be cut (ui/face-editor.js), on a canvas at most `side` px long, whatever it came as: a file, or a picture's data url. Null when it cannot be read. */
+export const photoCanvas = (source, side = 1280) => withImage(source, (img) => drawn(img, side).canvas);
 
 const blobOf = (canvas, type, q) => new Promise((resolve) => canvas.toBlob(resolve, type, q));
 

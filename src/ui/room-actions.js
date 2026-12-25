@@ -58,7 +58,7 @@ export function meIn(app, to, entry, me) {
 export async function roomHistory(app, entry) {
   const session = await openRoom(app, entry.id);
   try {
-    return { ...session.room.history(), people: new Map(session.room.members().map((m) => [m.id, m])) };
+    return { ...session.room.history(), visits: session.room.visits(), people: new Map(session.room.members().map((m) => [m.id, m])) };
   } finally {
     session.close();
   }

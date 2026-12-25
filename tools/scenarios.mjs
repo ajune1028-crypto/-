@@ -116,6 +116,12 @@ const builtBase = (page) => page.eval(`window.__app.shareBase()`);
 /** Where another test device opens a room: this server's page with the room's hash. */
 const localLink = (page, dev, id) => page.eval(`location.href.split("#")[0]`).then((base) => base.replace(/dev=[^&#]*/, "dev=" + dev) + "#r-" + id);
 
+/** My own colour as this room draws it: "rgb(…)". */
+const myRgb = async (page) => {
+  const [me, dark] = await page.eval(`(() => { const { color, hex } = window.__app.session.me; return [{ color, hex }, document.documentElement.dataset.theme === "dark"]; })()`);
+  const n = parseInt(personColor(me, dark ? "dark" : "light").slice(1), 16);
+  return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
+};
 const myColor = (page) => page.eval(`window.__app.session?.me?.color ?? null`);
 
 scenario("home: both halves fit a 360-wide screen", async ({ open, out }) => {
@@ -459,7 +465,7 @@ scenario("home 미리보기: a room's row shows what it holds as it was left - a
 
 // The owner: "방을 만들 때 그 날짜 같은 거는 꾹 눌러가지고 … 처음 시작한 날짜, 그리고 현재 지금 수정한 날짜
 // 가장 최근에, 그리고 방에 누가 언제 들어갔는지".
-scenario("home: two fingers' tap on a room shows its 역사 first - when it began and who made it, its latest change, who came in when, what each made by day", async ({ open }) => {
+scenario("home: two fingers' tap on a room shows its story - when it was made and last changed, 방명록 with who came in when, what was made together by day", async ({ open }) => {
   const page = await open();
   await createRoom(page, { room: "역사 방" });
   await focusEnd(page);
@@ -470,15 +476,14 @@ scenario("home: two fingers' tap on a room shows its 역사 first - when it bega
   await click(page, "#back");
   await page.waitFor(q('.room-row[data-room-kind="daily-text"]'));
   await twoFingerTap(page, '.room-row[data-room-kind="daily-text"]');
-  await page.waitFor(q("#room-history .hist-line"), 8000);
-  const story = await page.eval(`[...document.querySelectorAll("#room-history .hist-line")].map((l) => l.textContent)`);
-  assert.ok(story[0].startsWith("시작") && story[0].includes("오늘") && story[0].includes("만들었어요"), "when it began, by whom: " + story[0]);
-  assert.ok(story[1].startsWith("최근 수정") && story[1].includes("오늘"), "the latest change: " + story[1]);
+  await page.waitFor(q("#guest-book .guest"), 8000);
+  const begun = await page.eval(`document.getElementById("story-begun").getAttribute("aria-label")`);
+  assert.match(begun, /^오늘 (오전|오후) [\d:]+에 .+[이가] 지었어요, 오늘 (오전|오후) [\d:]+에 .+[이가] 고쳤어요$/, "when it was made and last changed, by whom: " + begun);
   const people = await page.eval(`[...document.querySelectorAll("#hist-people li")].map((l) => l.textContent)`);
   assert.equal(people.length, 1);
-  assert.ok(people[0].includes("오늘") && people[0].includes("처음"), "who came in when, and their first: " + people[0]);
+  assert.ok(people[0].includes("오늘") && people[0].includes("처음") && people[0].includes("나"), "who came in when, and their first: " + people[0]);
   const days = await page.eval(`[...document.querySelectorAll("#hist-days li")].map((l) => l.textContent)`);
-  assert.ok(days.length === 1 && days[0].includes("글"), "what was made by day: " + JSON.stringify(days));
+  assert.ok(days.length === 1 && days[0].includes("글") && days[0].includes("오늘"), "what was made by day: " + JSON.stringify(days));
   assert.ok(await page.eval(q("#room-open")), "the actions are still there below");
 });
 
@@ -500,7 +505,7 @@ scenario("home: two fingers' tap on a room offers its page to go in by, 별표, 
   };
   await holdRow('.room-row[data-room-kind="daily-text"]');
   assert.ok(await page.eval(`location.hash === "" || location.hash === "#"`), "the two fingers did not open the room");
-  for (const id of ["room-open", "room-star", "room-dress", "room-copy-link", "room-send", "room-duplicate", "room-forget"]) assert.ok(await page.eval(q("#" + id)), id);
+  for (const id of ["room-open", "room-star", "room-dress", "room-house", "room-copy-link", "room-send", "room-duplicate", "room-enter", "room-forget"]) assert.ok(await page.eval(q("#" + id)), id);
   await click(page, "#room-duplicate");
   await page.waitFor(`[...document.querySelectorAll(".room-row .room-name")].some((n) => n.textContent === "글 방 복사본")`, 10000);
   // Into the whiteboard: its two lines as text.
@@ -540,7 +545,7 @@ scenario("second device: finds the room, joins as a new person with another colo
   assert.equal(await myColor(a), PALETTE.findIndex((p) => p.key === "blue"));
   assert.ok(Number.isInteger(await myColor(b)) && (await myColor(b)) !== (await myColor(a)), "another colour");
   await a.waitFor(`window.__app.session.room.members().length === 2`);
-  await a.waitFor(`document.querySelectorAll("#people .dot").length === 2`);
+  await a.waitFor(`document.querySelectorAll("#people .face").length >= 1`);
 });
 
 // 본질 1 (같이): home is the door to the rooms, and the door says who is behind it.
@@ -550,20 +555,20 @@ scenario("home: a room's card shows who is in it with me once a friend has come,
   const row = `.room-row[data-id="${id}"]`;
   await click(a, "#back");
   await a.waitFor(q(row));
-  assert.equal(await a.eval(`document.querySelectorAll('${row} .room-people .dot').length`), 0, "alone: no dots");
+  assert.equal(await a.eval(`document.querySelectorAll('${row} .room-people .face').length`), 0, "alone: no dots");
   const b = await open({ dev: "b" });
   await b.waitFor(q("#others .room-row"));
   await click(b, "#others .room-row");
   await joinNew(b, { name: "나래" });
   await b.waitFor(`window.__app.session.room.members().length === 2`);
   await click(b, "#back");
-  await b.waitFor(`document.querySelectorAll('${row} .room-people .dot').length === 1`);
-  const faces = (page) => page.eval(`(() => { const d = document.querySelector('${row} .room-people .dot'); return [d.textContent, getComputedStyle(d).getPropertyValue("--c").trim(), d.closest(".room-people").getAttribute("aria-label")]; })()`);
+  await b.waitFor(`document.querySelectorAll('${row} .room-people .face').length === 1`);
+  const faces = (page) => page.eval(`(() => { const d = document.querySelector('${row} .room-people .face'); return [d.textContent, getComputedStyle(d).getPropertyValue("--c").trim(), d.closest(".room-people").getAttribute("aria-label")]; })()`);
   const atB = await faces(b);
   await click(a, row);
   await a.waitFor(`window.__app.session.room.members().length === 2`);
   await click(a, "#back");
-  await a.waitFor(`document.querySelectorAll('${row} .room-people .dot').length === 1`);
+  await a.waitFor(`document.querySelectorAll('${row} .room-people .face').length === 1`);
   const atA = await faces(a);
   assert.equal(atA[0], "나", "their name's first letter");
   assert.match(atA[2], /^나래 함께$/);
@@ -1144,7 +1149,7 @@ scenario("overflow: a very long unbroken string wraps and never widens the page"
 
 // ---- design and error states -----------------------------------------------------
 
-import { contrast, memberColor, INK, PAPER, PALETTE } from "../src/core/paint.js";
+import { contrast, memberColor, personColor, INK, PAPER, PALETTE } from "../src/core/paint.js";
 
 /** "rgb(…)", "rgba(…)" or "color(srgb r g b / a)" (what color-mix() computes to) → "#rrggbb". */
 const hex = (css) => {
@@ -2123,7 +2128,7 @@ scenario("song: a recording comes in my colour (the people colour nearest my gla
   await b.waitFor(`window.__app.session.doc("song").layout().length === 1`);
   const clipRgb = (p) => p.eval(`(() => { const el = document.querySelector(".clip[data-id]"); const e = document.createElement("i"); e.style.color = getComputedStyle(el).getPropertyValue("--c"); document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; })()`);
   const mine = await clipRgb(a);
-  assert.equal(mine, await a.eval(`getComputedStyle(document.querySelector("#people .dot")).backgroundColor`), "the rectangle is in my colour");
+  assert.equal(mine, await myRgb(a), "the rectangle is in my colour");
   await choose(a, ".clip[data-id]");
   await click(a, "#clip-tint");
   await a.waitFor(q('#clip-menu [data-tint="6"]'));
@@ -4202,7 +4207,7 @@ scenario("whiteboard 올가미 more: a card's own 색; 색 colours the kind chos
   const first = await page.eval(`${board}.lassos()[0].id`);
   // 색 (the owner: "올가미에서 선택 영역을 했으면 거기서 무슨 색을 할거냐", 곡·텍스트·그림·전체;
   // "내 고유색을 바꾸는게 아니라 그냥 거기 색깔을"): first what, then the colour.
-  const myDot = () => page.eval(`getComputedStyle(document.querySelector("#people .dot")).backgroundColor`);
+  const myDot = () => myRgb(page);
   const mine = await myDot();
   assert.deepEqual(await page.eval(`[...document.querySelectorAll("#loop-kinds button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])`),
     [["전체 3", "true"], ["곡 2", "false"], ["글 1", "false"]]);
@@ -9434,7 +9439,7 @@ scenario("설정 in pages and 방 보기: the first page is short with the rest 
   })()`);
   assert.ok(first.code && first.theme && first.view, "the first page: my code, the look and 방 보기: " + JSON.stringify(first).slice(0, 200));
   assert.equal(first.tintVisible, false, "색 세기 is one step in");
-  assert.deepEqual(first.links, ["code", "feel", "find", "games", "gestures", "diag"]);
+  assert.deepEqual(first.links, ["face", "code", "feel", "find", "games", "gestures", "diag"]);
   await page.shot(out("settings-first-page.png"));
   // One step in and back.
   await click(page, '[data-settings-part="find"]');
@@ -13633,6 +13638,7 @@ scenario("한 방을 여러 집에: put on two houses it stands in both, the fir
   await page.touch("start", [[at[0] - 18, at[1]], [at[0] + 18, at[1]]]);
   await pause(60);
   await page.touch("end");
+  await click(page, "#room-house");
   await page.waitFor(`document.querySelectorAll("#room-houses [data-into-house]").length === 3`);
   await pause(500);
   const on = `[...document.querySelectorAll("#room-houses [data-into-house]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.intoHouse)`;
@@ -13641,6 +13647,7 @@ scenario("한 방을 여러 집에: put on two houses it stands in both, the fir
   await click(page, '#room-houses [data-into-house="h1"]');
   assert.deepEqual(await page.eval(on), ["h2", "h3"]);
   assert.deepEqual(await page.eval(chipsOf(id)), ["h2", "h3"], "home behind it follows at once");
+  assert.equal(await page.eval(`document.querySelectorAll(".info-in .house-shape").length`), 2, "and beside the name at the top");
 });
 
 scenario("반반: a room of four houses drawn narrower while a finger holds its edge - they stand smaller, then under the name, then 1·2 and 3·4 share a house, then all four are the panes of one; drawn wide again each stands alone", async ({ open, out }) => {
@@ -13703,16 +13710,22 @@ scenario("반반: a room of four houses drawn narrower while a finger holds its 
 // 올가미를 친 만큼", and of my own second picture (the mark at the corner) "저 디자인도 나름 장점이 있어서 서로 잘 짬뽕"; then, in
 // a recording: "방 꾸미는 접근성도 키웠으면… 미리보기를 무슨 뭐로 할지, 어떻게 들어가서 할지도 잘 설계".
 const WORDS_SEEN = `preview: { t: "text", line: "모래가 뜨거웠다.", runs: [["오늘은 바다에 갔다. 파도가 높았다. ", 0], ["모래가 뜨거웠다.", 3]] }`;
-scenario("방 꾸미기: the smallest room is its page with its round mark in the middle; 꾸미기 in the bar over a held room picks what is seen, its shape and how much, each press seen at once and kept; the slider takes the mark to the corner and away; 올가미 cuts as far as I draw round; the same room looks the same in 카드", async ({ open, out, fixtures }) => {
+scenario("방 꾸미기: the smallest room is its page, its house in the middle of it as large as beside any name, no mark; with 미리보기 off its round mark is all of it; 꾸미기 in the bar over a held room picks what is seen, its shape and how much, each press seen at once and kept; the slider brings the mark back, from the corner to the middle, and away again; 올가미 cuts as far as I draw round; the same room looks the same in 카드", async ({ open, out, fixtures }) => {
   const page = await open({ width: 390, height: 844, mobile: true });
-  await homeWith(page, 2, { board: true, setup: `s.set("rooms", rooms.map((r) => ({ ...r, ${WORDS_SEEN} }))); s.set("homeBoard", { home0zzzzzzz: [0, 0, 1, 1], home1zzzzzzz: [0, 1, 2, 2] });` });
+  await homeWith(page, 2, { board: true, setup: `s.set("rooms", rooms.map((r) => ({ ...r, ${WORDS_SEEN} }))); s.set("homeBoard", { home0zzzzzzz: [0, 0, 1, 1], home1zzzzzzz: [0, 1, 2, 2] }); s.set("houses", [{ id: "h1", name: "가족", color: "yellow", icon: "heart", rooms: ["home0zzzzzzz", "home1zzzzzzz"], at: 1 }]);` });
   const [tiny, card] = ["home0zzzzzzz", "home1zzzzzzz"];
   const cell = (id) => `.room-cell[data-room="${id}"]`;
   const looks = () => page.eval(`window.__app.store.get("homeLooks", {})`);
   // The mark: its size and how far its middle is from the page's, in shares of the page.
   const mark = () => page.eval(`(() => { const t = document.querySelector('${cell(tiny)} .room-thumb').getBoundingClientRect(), l = document.querySelector('${cell(tiny)} .room-logo'), r = l.getBoundingClientRect(); return { seen: !!l.offsetParent, size: r.width / t.width, x: (r.left + r.width / 2 - t.left - t.width / 2) / t.width, y: (r.top + r.height / 2 - t.top - t.height / 2) / t.height, page: !!document.querySelector('${cell(tiny)} .page-in .room-preview-text') }; })()`);
   const first = await mark();
-  assert.ok(first.page && first.seen && Math.abs(first.x) < 0.02 && Math.abs(first.y) < 0.02 && first.size > 0.5 && first.size < 0.68, "as the owner's photo: " + JSON.stringify(first));
+  assert.ok(first.page && !first.seen, "its page, and no mark over it: " + JSON.stringify(first));
+  // The house where the mark was, in the middle, and no larger than on the card beside it (the owner: "동그라미 빼고 그 자리에
+  // 집을", "집 크기를 키우면 안 되고 그냥 일관성 있게").
+  const house = (id) => page.eval(`(() => { const t = document.querySelector('${cell(id)} .room-thumb').getBoundingClientRect(), r = document.querySelector('${cell(id)} .room-house').getBoundingClientRect(); return { x: (r.left + r.right - t.left - t.right) / 2 / t.width, y: (r.top + r.bottom - t.top - t.bottom) / 2 / t.height, size: r.width }; })()`);
+  const [inIt, beside] = [await house(tiny), await house(card)];
+  assert.ok(Math.abs(inIt.x) < 0.02 && Math.abs(inIt.y) < 0.03 && Math.abs(inIt.size - beside.size) < 0.6, "in the middle, as large as anywhere: " + JSON.stringify([inIt, beside]));
+  await page.shot(out("room-tiny-house.png"));
   const held = async (id) => {
     const c = await homeSpot(page, id);
     const at = await page.eval(`(() => { const r = document.querySelector('${cell(id)}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
@@ -13731,13 +13744,15 @@ scenario("방 꾸미기: the smallest room is its page with its round mark in th
   assert.equal(await page.eval(`document.querySelector('.dress-what[aria-pressed="true"]').dataset.what`), "page", "what is seen now is the room as it is");
   const bar = await page.eval(`(() => { const r = document.querySelector(".room-bar").getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom]; })()`);
   assert.ok(bar.every((v) => v >= 0), "all of it on the screen: " + bar);
-  // The slider under a finger: the mark goes to the corner, and at the end is gone.
+  // The slider under a finger, from its end: the mark comes back at the corner, grows and goes to the middle, and away again.
   const track = await page.eval(`(() => { const r = document.getElementById("look-much").getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()`);
   const thumbAt = (v) => track[0] + 11 + (track[2] - 22) * v;
-  await page.touch("start", [[thumbAt(0.42), track[1]]]);
+  await page.touch("start", [[thumbAt(1), track[1]]]);
   const seen = [];
-  for (const v of [0.5, 0.6, 0.7, 0.8]) { await page.touch("move", [[thumbAt(v), track[1]]]); await pause(60); seen.push(await mark()); }
-  assert.ok(seen.every((m, i) => !i || m.size < seen[i - 1].size) && seen.at(-1).x > 0.25 && seen.at(-1).y > 0.25, "smaller, and out of the way: " + JSON.stringify(seen));
+  for (const v of [0.8, 0.7, 0.6, 0.5, 0.42]) { await page.touch("move", [[thumbAt(v), track[1]]]); await pause(60); seen.push(await mark()); }
+  assert.ok(seen.every((m, i) => m.seen && (!i || m.size > seen[i - 1].size)) && seen[0].x > 0.25 && seen[0].y > 0.25 && Math.abs(seen.at(-1).x) < 0.02, "from the corner, larger, to the middle: " + JSON.stringify(seen));
+  const aside = await house(tiny);
+  assert.ok(aside.x > 0.2 && aside.y < -0.2 && Math.abs(aside.size - beside.size) < 0.6, "the house gives way to it, on its shoulder: " + JSON.stringify(aside));
   await page.touch("move", [[thumbAt(1), track[1]]]);
   await pause(60);
   await page.touch("end");
@@ -13791,7 +13806,7 @@ scenario("방 꾸미기: the smallest room is its page with its round mark in th
   assert.deepEqual(await page.eval(`[window.__app.store.get("door:${card}", null), Object.keys(window.__app.store.get("homeLooks", {}))]`), [null, [tiny]]);
 });
 
-scenario("방 정보: the room itself on top (pressed, one goes in), what it holds in numbers, one row of buttons - 별표 pressed there and then, 꾸미기 opening its rows under it with the page above changing at once; 동그라미만 hides it everywhere; 미리보기 끄기 hides all, one dressed then is seen", async ({ open, out }) => {
+scenario("방 정보: the room itself on top (pressed, one goes in), what it holds in numbers, 별표 beside its name pressed there and then, one bar of buttons that stays at the foot while the rest scrolls - 꾸미기 opening its rows right over it with the page above changing at once; 동그라미만 hides it everywhere; 미리보기 끄기 hides all, one dressed then is seen", async ({ open, out }) => {
   const page = await open({ width: 390, height: 844, mobile: true });
   await homeWith(page, 2, { setup: `s.set("rooms", rooms.map((r) => ({ ...r, local: false, ${WORDS_SEEN}, facts: { chars: 3480, days: 12, photos: 4 } }))); s.set("settings", { ...(s.get("settings", {}) || {}), roomView: "cards" });` });
   const id = "home1zzzzzzz";
@@ -13799,9 +13814,9 @@ scenario("방 정보: the room itself on top (pressed, one goes in), what it hol
   await twoFingerTap(page, `${cell} .room-row`);
   await page.waitFor(q("#room-actions"));
   await pause(400);
-  const at = await page.eval(`(() => { const b = (s) => document.querySelector(s)?.getBoundingClientRect(); const p = b("#room-open .room-thumb"), f = b(".info-facts"), acts = [...document.querySelectorAll(".info-act")].map((e) => e.getBoundingClientRect()), out = b(".room-info"); return { page: [p.width, p.height], facts: document.querySelector(".info-facts").textContent, order: p.bottom <= f.top + 1 && f.bottom <= acts[0].top + 1 && b("#room-enter").top >= b("#room-open").bottom - 1, names: [...document.querySelectorAll(".info-act-name")].map((e) => e.textContent), row: acts.every((r) => Math.abs(r.top - acts[0].top) < 1), fit: acts.every((r) => r.left >= out.left && r.right <= out.right) }; })()`);
+  const at = await page.eval(`(() => { const b = (s) => document.querySelector(s)?.getBoundingClientRect(); const p = b("#room-open .room-thumb"), f = b(".info-facts"), acts = [...document.querySelectorAll(".info-act")].map((e) => e.getBoundingClientRect()), out = b(".room-info"); return { page: [p.width, p.height], facts: document.querySelector(".info-facts").textContent, order: p.bottom <= f.top + 1 && f.bottom <= acts[0].top + 1 && b("#room-enter").top >= b("#room-open").bottom - 1 && Math.abs(b(".info-hand").bottom - out.bottom) < 2 && b("#room-star").bottom < p.top, names: [...document.querySelectorAll(".info-act-name")].map((e) => e.textContent), row: acts.every((r) => Math.abs(r.top - acts[0].top) < 1), fit: acts.every((r) => r.left >= out.left && r.right <= out.right) }; })()`);
   assert.equal(at.facts, "3,480자 · 12일 · 사진 4");
-  assert.deepEqual(at.names, ["별표", "꾸미기", "링크", "보내기", "복제"]);
+  assert.deepEqual(at.names, ["꾸미기", "집", "링크", "보내기", "복제"]);
   assert.ok(at.order && at.row && at.fit && at.page[0] > 240 && at.page[1] > 120, JSON.stringify(at));
   // 별표 stays where one is, and is seen on home behind.
   await click(page, "#room-star");
@@ -13911,4 +13926,178 @@ scenario("home 목록: words and numbers only, packed - the kind's sign and the 
   await seen("list");
   await click(page, '.room-row[data-id="home0zzzzzzz"]');
   await page.waitFor(`location.hash.startsWith("#r-home0zzzzzzz")`, 3000);
+});
+
+// The owner, 25 December: "방에 누가 있었는지 어디에 놨어 방 아이콘에", "한 명당 3번… 방문기록… 전체보기 버튼을 아래에다 둬서 전체 보기를",
+// "지금 보는 거 너무 지저분해서… 정보랑 하는 거를 딱 잘 전달할 수 있고 좋게".
+const guestRoom = (page, { view = "cards", board = null } = {}) => page.eval(`(() => {
+  const now = Date.now(), H = 3600e3, t = window.__app.transport, s = window.__app.store;
+  let n = 0; const id = () => (++n) + "@guest";
+  const people = [["m1", "가람", 1, [0, 5, 26, 30, 55, 80, 200]], ["m2", "나래", 4, [2, 27]], ["m3", "다온", 2, [300]], ["m4", "라온", 5, [9, 10.6, 50, 51]]];
+  const ops = [{ t: "meta", id: id(), k: "name", v: "바다 가는 날" }, { t: "meta", id: id(), k: "kind", v: "daily-text" }, { t: "meta", id: id(), k: "createdAt", v: now - 400 * H }, { t: "meta", id: id(), k: "createdBy", v: "m1" }, { t: "meta", id: id(), k: "tz", v: "Asia/Seoul" }];
+  for (const [m, name, color, hours] of people) {
+    ops.push({ t: "mem", id: id(), m, k: "name", v: name }, { t: "mem", id: id(), m, k: "color", v: color }, { t: "mem", id: id(), m, k: "joinedAt", v: now - hours.at(-1) * H });
+    for (const h of hours) ops.push({ t: "seen", id: id(), m, at: now - h * H });
+  }
+  for (const [m, k, amount, h] of [["m1", "글", 1, 1], ["m2", "그림", 14, 1], ["m1", "카드", 3, 26], ["m4", "글", 1, 50], ["m1", "글", 1, 200]]) ops.push({ t: "did", id: id(), m, at: now - h * H, k, n: amount });
+  t.write("log:guestroom001:room", ops); t.write("docs:guestroom001", ["room"]);
+  t.write("rooms", [...t.read("rooms", []), { id: "guestroom001", kind: "daily-text", name: "바다 가는 날", at: now }]);
+  s.set("rooms", [{ id: "guestroom001", kind: "daily-text", name: "바다 가는 날", memberId: "m1", at: now, worked: now - 60 * H, people: [1, 4, 2, 5], who: [{ n: "나래", c: 4 }, { n: "다온", c: 2 }, { n: "라온", c: 5 }], preview: { t: "text", line: "모래", runs: [["모래가 뜨거웠다.", 1]] } }]);
+  s.set("settings", { ...(s.get("settings", {}) || {}), roomView: ${JSON.stringify(view)} });
+  ${board ? `s.set("homeBoard", ${JSON.stringify(board)});` : ""}
+  setTimeout(() => location.reload(), 60); return true; })()`);
+
+scenario("방명록: who has been in, one line each - their last three comings in as stamps, the latest at the right end and the strongest - at once in sight; 전체 보기 at its foot shows every one by day and folds again; 같이 만든 날 under it; the bar stays at the foot while it scrolls", async ({ open, out }) => {
+  for (const [width, height, dark] of [[390, 844, false], [360, 640, true]]) {
+    const page = await open({ width, height, mobile: true, dark, dev: "g" + width });
+    await guestRoom(page);
+    await pause(500);
+    await page.waitFor(`window.__app?.booted && document.querySelector('.room-row[data-id="guestroom001"]')`);
+    await twoFingerTap(page, '.room-row[data-id="guestroom001"]');
+    await page.waitFor(q("#guest-book .guest"), 6000);
+    await pause(400);
+    const lines = await page.eval(`[...document.querySelectorAll(".guest")].map((l) => ({ who: l.querySelector(".guest-name b").textContent, me: !!l.querySelector(".guest-name i"), stamps: l.querySelectorAll(".stamp").length, last: [...l.querySelectorAll(".stamp")].map((s) => s.classList.contains("last")).lastIndexOf(true) === l.querySelectorAll(".stamp").length - 1, right: Math.round([...l.querySelectorAll(".stamp")].at(-1).getBoundingClientRect().right), first: l.querySelector(".guest-first").textContent }))`);
+    assert.deepEqual(lines.map((l) => [l.who, l.me, l.stamps]), [["가람", true, 3], ["나래", false, 2], ["라온", false, 3], ["다온", false, 1]], "the latest comer first, three stamps at most");
+    assert.ok(lines.every((l) => l.last && l.right === lines[0].right && l.first.startsWith("처음 ")), "the latest of each in one column at the right end: " + JSON.stringify(lines));
+    const tidy = `(() => { const p = document.querySelector(".room-info").getBoundingClientRect(), hand = document.querySelector(".info-hand").getBoundingClientRect(); const out = [...document.querySelectorAll(".guest *, .story-day *, .info-bar *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > p.right + 0.5 || r.left < p.left - 0.5); }).map((e) => e.className); const hit = [...document.querySelectorAll(".guest")].some((l) => { const a = l.querySelector(".guest-who").getBoundingClientRect(), b = l.querySelector(".stamps").getBoundingClientRect(); return a.right > b.left + 0.5; }); return { out, hit, foot: Math.abs(hand.bottom - p.bottom) < 2 }; })()`;
+    assert.deepEqual(await page.eval(tidy), { out: [], hit: false, foot: true });
+    if (height > 800) assert.ok(await page.eval(`(() => { const hand = document.querySelector(".info-hand").getBoundingClientRect().top; return [...document.querySelectorAll(".guest")].every((l) => l.getBoundingClientRect().bottom <= hand); })()`), "everyone in sight without scrolling");
+    await page.shot(out(`guest-book${dark ? "-dark" : ""}.png`));
+    // 전체 보기: every coming in, and back.
+    await page.eval(`(document.querySelector("#guest-book-all").scrollIntoView({ block: "center" }), 1)`);
+    await pause(200);
+    await click(page, "#guest-book-all");
+    await page.waitFor(q("#guest-days"));
+    const times = await page.eval(`[...document.querySelectorAll("#guest-days .story-one span:last-child")].flatMap((e) => e.textContent.split(" · ")).length`);
+    assert.equal(times, 14, "each of the fourteen");
+    assert.deepEqual(await page.eval(tidy), { out: [], hit: false, foot: true });
+    await page.shot(out(`guest-book-all${dark ? "-dark" : ""}.png`));
+    await page.eval(`(document.querySelector("#guest-book-fold").scrollIntoView({ block: "center" }), 1)`);
+    await click(page, "#guest-book-fold");
+    await page.waitFor(`document.querySelectorAll(".guest").length === 4 && !document.querySelector("#guest-days")`);
+    // What was made: three days, then all four.
+    assert.equal(await page.eval(`document.querySelectorAll("#hist-days > li").length`), 3);
+    await page.eval(`(document.querySelector("#made-days-all").scrollIntoView({ block: "center" }), 1)`);
+    await pause(200);
+    await click(page, "#made-days-all");
+    assert.equal(await page.eval(`document.querySelectorAll("#hist-days > li").length`), 4);
+    assert.match(await page.eval(`document.querySelector("#hist-days > li").textContent`), /그림 14획/);
+  }
+});
+
+// The owner, 25 December: "되살리기만 하지 말고 어떻게 할 거고 크기를 뭐하면 어떻게 될 것이며"; "자기가 원하는 사진… 아님 자기 이름이 가운데
+// 가고 테두리로 그 사람 색깔".
+scenario("home: whoever is in a room sits on its card's lower right corner at every size - their photo or name in a ring of their colour, whoever was there last at the corner - never over the name, the day or the house; drawn wider they come out one by one; 목록 has them by name", async ({ open, out }) => {
+  const photo = `(() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"); g.fillStyle = "#58a"; g.fillRect(0, 0, 64, 64); g.fillStyle = "#fc9"; g.beginPath(); g.arc(32, 32, 20, 0, 7); g.fill(); return c.toDataURL("image/png"); })()`;
+  const people = `{ const s = window.__app.store, r = s.get("rooms", [])[0]; s.set("faces", { p1: ${photo} }); s.set("rooms", [{ ...r, who: [{ n: "나래", c: 4, f: "p1" }, { n: "다온", c: 2 }, { n: "라온", c: 5 }], last: { n: "나래", c: 4, k: "글" } }]); s.set("houses", [{ id: "h1", name: "가족", color: "yellow", icon: "heart", rooms: ["guestroom001"], at: 1 }]); }`;
+  const look = `(() => {
+    const c = document.querySelector('.room-cell[data-room="guestroom001"]'), box = (e) => { const r = e?.getBoundingClientRect(); return r?.width ? [r.left, r.top, r.right, r.bottom] : null; };
+    const el = c.querySelector(".room-people"), faces = [...el.querySelectorAll(".face:not(.away)")], more = el.querySelector(".room-more:not(.away)"), cell = box(c);
+    const meet = (a, b) => a && b && Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 1.5;
+    const first = box(faces[0]), others = ["b", ".room-name", ".room-house"].map((q) => [q, box(q === "b" ? c.querySelector(".room-when b") : c.querySelector(q))]);
+    return { look: c.dataset.look, n: faces.length, more: more?.textContent || "", photo: faces[0].classList.contains("photo"), names: faces.slice(1).map((f) => f.textContent),
+      ring: getComputedStyle(faces[0]).getPropertyValue("--c") !== getComputedStyle(faces[1] || faces[0]).getPropertyValue("--c"),
+      over: others.filter(([, o]) => faces.some((f) => meet(box(f), o))).map(([q]) => q),
+      inside: faces.every((f) => { const b = box(f); return b[0] >= cell[0] - 1 && b[1] >= cell[1] - 1 && b[2] <= cell[2] + 1 && b[3] <= cell[3] + 1; }),
+      corner: [cell[2] - first[2], cell[3] - first[3]].map((v) => Math.round(v)), last: faces.every((f, i) => !i || box(f)[0] < box(faces[i - 1])[0]) };
+  })()`;
+  const page = await open({ width: 384, height: 735, mobile: true, dev: "f" });
+  const shown = async (spot) => {
+    await page.eval(`(() => { ${people} window.__app.store.set("homeBoard", { guestroom001: ${JSON.stringify(spot)} }); setTimeout(() => location.reload(), 40); return 1; })()`);
+    await pause(400);
+    await page.waitFor(`window.__app?.booted && document.querySelector('.room-row[data-id="guestroom001"] .room-people')`);
+    await pause(500);
+    return page.eval(look);
+  };
+  await guestRoom(page, { view: "board", board: { guestroom001: [0, 0, 2, 2] } });
+  await pause(500);
+  await page.waitFor(`window.__app?.booted && document.querySelector('.room-row[data-id="guestroom001"]')`);
+  for (const [spot, n] of [[[0, 0, 2, 2], 3], [[0, 0, 2, 1], 3], [[0, 0, 1, 2], 3], [[0, 0, 1, 1], 2]]) {
+    const seen = await shown(spot);
+    const said = spot.slice(2).join("x") + ": " + JSON.stringify(seen);
+    assert.ok(seen.n === n && seen.photo && seen.ring && seen.last && !seen.over.length && seen.inside, said);
+    assert.equal(seen.names[0], "다", said);
+    if (spot[2] > 1 || spot[3] > 1) assert.ok(seen.corner.every((v) => v >= 0 && v < 9), "on the corner: " + said);
+    await page.shot(out(`room-faces-${spot[2]}${spot[3]}.png`));
+  }
+  // 목록: no picture, their names, each in their own colour; and the day's line of a wide card says who made what last.
+  await page.eval(`(() => { const s = window.__app.store; s.set("settings", { ...s.get("settings", {}), roomView: "list" }); setTimeout(() => location.reload(), 40); return 1; })()`);
+  await pause(400);
+  await page.waitFor(`window.__app?.booted && document.querySelector(".room-row.line")`);
+  assert.deepEqual(await page.eval(`(() => { const l = document.querySelector(".line-who"); return [l.textContent, l.querySelectorAll(".face").length, new Set([...l.querySelectorAll(".line-person")].map((p) => getComputedStyle(p).color)).size]; })()`), ["나래, 다온, 라온", 0, 3]);
+  const wide = await open({ width: 1024, height: 768, dev: "fw" });
+  await guestRoom(wide, { view: "board", board: { guestroom001: [0, 0, 4, 2] } });
+  await pause(500);
+  await wide.waitFor(`window.__app?.booted && document.querySelector('.room-row[data-id="guestroom001"]')`);
+  await wide.eval(`(() => { ${people} setTimeout(() => location.reload(), 40); return 1; })()`);
+  await pause(400);
+  await wide.waitFor(`window.__app?.booted && document.querySelector(".room-by")`);
+  await pause(400);
+  assert.deepEqual(await wide.eval(`(() => { const b = document.querySelector(".room-by"), h = document.querySelector(".page-head"); const r = b.getBoundingClientRect(), o = h.getBoundingClientRect(); return [b.textContent, r.width > 0 && r.bottom <= o.bottom + 1 && r.right <= o.right]; })()`), ["나래 글", true]);
+  await wide.shot(out("room-faces-wide.png"));
+});
+
+scenario("내 얼굴: a photo of my choice is seen whole with the circle it is cut in; one finger moves it, two enlarge it, 이대로 always in sight; then it is me in my rooms, for my friend too, in the ring of my colour; 이름으로 takes it off", async ({ open, out }) => {
+  const a = await open({ width: 384, height: 735, mobile: true, dev: "a" });
+  const room = await createRoom(a, { room: "바다", name: "가람" });
+  const { writeFileSync } = await import("node:fs");
+  const file = out("my-photo.jpg");
+  writeFileSync(file, Buffer.from(await a.eval(`(() => { const c = document.createElement("canvas"); c.width = 900; c.height = 1200; const g = c.getContext("2d"); g.fillStyle = "#cde"; g.fillRect(0, 0, 900, 1200); g.fillStyle = "#e33"; g.fillRect(0, 0, 450, 1200); return c.toDataURL("image/jpeg", 0.9).split(",")[1]; })()`), "base64"));
+  await a.eval(`window.__app.go("")`);
+  await a.waitFor(q("#home-settings"));
+  await click(a, "#home-settings");
+  await a.waitFor(q("#my-face"));
+  assert.equal(await a.eval(`document.querySelector("#my-face .face b").textContent`), "가람", "my name until I choose a photo");
+  await pause(400);
+  await click(a, "#my-face");
+  await a.waitFor(q("#face-pick"));
+  await a.setFiles("#face-file", [file]);
+  await a.waitFor(q("#face-view canvas"));
+  await pause(300);
+  const inSight = `(() => { const b = document.querySelector("#face-wear").getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return hit?.id === "face-wear"; })()`;
+  assert.ok(await a.eval(inSight), "이대로 can be pressed without scrolling");
+  const lies = `(() => { const v = document.querySelector("#face-view").getBoundingClientRect(), c = document.querySelector("#face-view canvas").getBoundingClientRect(), hole = document.querySelector(".face-hole").getBoundingClientRect(); return { wide: c.width / v.width, over: c.left <= hole.left + 1 && c.right >= hole.right - 1 && c.top <= hole.top + 1 && c.bottom >= hole.bottom - 1, x: v.left + v.width / 2, y: v.top + v.height / 2, left: c.left }; })()`;
+  const first = await a.eval(lies);
+  assert.ok(first.over && Math.abs(first.wide - 0.86) < 0.02, "as wide as the circle: " + JSON.stringify(first));
+  await a.pinch([[first.x - 30, first.y], [first.x + 30, first.y]], [[first.x - 66, first.y], [first.x + 66, first.y]]);
+  await pause(100);
+  const near = await a.eval(lies);
+  assert.ok(near.over && near.wide > first.wide * 1.6, "two fingers enlarge it: " + JSON.stringify(near));
+  await a.touch("start", [[first.x, first.y]]);
+  for (let i = 1; i <= 12; i++) await a.touch("move", [[first.x + i * 20, first.y]]);
+  await a.touch("end", []);
+  await pause(120);
+  const moved = await a.eval(lies);
+  assert.ok(moved.over && moved.left > near.left + 20, "moved, and never past its edge: " + JSON.stringify(moved));
+  await a.shot(out("face-cut.png"));
+  await click(a, "#face-wear");
+  await a.waitFor(`document.querySelector("#face-editor .face.photo")`);
+  const mine = await a.eval(`window.__app.store.get("settings", {}).face`);
+  assert.ok(/^data:image\/(webp|jpeg)/.test(mine) && mine.length < 16000, String(mine).slice(0, 30));
+  // (The left half of the photo is red: that is what lies in the circle now.)
+  assert.deepEqual(await a.eval(`(async () => { const i = new Image(); i.src = ${JSON.stringify(mine)}; await i.decode(); const c = document.createElement("canvas"); c.width = c.height = 20; const g = c.getContext("2d"); g.drawImage(i, 0, 0, 20, 20); const p = [...g.getImageData(10, 10, 1, 1).data]; return [i.naturalWidth === i.naturalHeight, p[0] > 180 && p[1] < 110]; })()`), [true, true]);
+  // My friend, in the room, sees it as soon as I am there again.
+  const b = await open({ width: 384, height: 735, mobile: true, dev: "b", hash: "r-" + room });
+  await fill(b, "#join-name", "나래");
+  await click(b, "#enter");
+  await b.waitFor(q("#room-title"));
+  await a.eval(`window.__app.go("r-${room}")`);
+  await a.waitFor(q("#room-title"));
+  await b.waitFor(`document.querySelector("#people .face.photo")`, 8000);
+  // On their home, on the room's card; in 방 정보, in the guest book.
+  await b.eval(`window.__app.go("")`);
+  await b.waitFor(`document.querySelector('.room-row[data-id="${room}"] .room-people .face.photo')`, 8000);
+  // And my name again: 이름으로, from the room's own settings.
+  await a.front();
+  await click(a, "#room-settings");
+  await a.waitFor(q("#my-face .face.photo"));
+  await pause(400);
+  await click(a, "#my-face");
+  await click(a, "#face-plain");
+  await a.waitFor(`document.querySelector("#my-face .face b")?.textContent === "가람"`);
+  assert.equal(await a.eval(`window.__app.store.get("settings", {}).face`), null);
+  // Gone home by the phone's own button with the settings open: nothing of the room lies over home.
+  await a.eval(`window.__app.go("")`);
+  await a.waitFor(q("#home-settings"));
+  assert.equal(await a.eval(`document.querySelectorAll(".scrim").length`), 0);
 });

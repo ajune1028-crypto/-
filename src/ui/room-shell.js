@@ -17,11 +17,15 @@ import { watchContrast } from "./contrast.js";
 import { textPreview, songPreview, boardPreview, drawPreview } from "../core/preview.js";
 import { writingFacts, songFacts, boardFacts, drawFacts, animFacts } from "../core/room-facts.js";
 import { inkDocOf, PAPERS } from "../core/draw.js";
-import { drawingPicture, filmPicture, boardInkPicture, boardInkBox, smallPhotos, keepPicture } from "./preview-pic.js";
+import { drawingPicture, filmPicture, boardInkPicture, boardInkBox, smallPhotos, keepPicture, pictureOf } from "./preview-pic.js";
+import { faceOf } from "./face.js";
+import { faceEditor } from "./face-editor.js";
+import { validFace } from "../core/face.js";
 import { frameDocOf } from "../core/anim.js";
 import { RoomSession } from "../sync/session.js";
 import { getSettings, setSetting, rememberRoom, roomEntry, forgetRoom } from "../identity.js";
 import { keepRoomWords, keepRoomPhotos, roomPhotos, setPhotoThumb } from "../houses.js";
+import { withFaces, photosToWear } from "../faces.js";
 import { mountGames } from "./game.js";
 import { roomPlate } from "./room-plate.js";
 import { hintOnce } from "./gestures.js";
@@ -190,13 +194,20 @@ export function showRoom(app, roomId) {
     session.setMe(memberId);
     // The room's 역사: who came in when.
     session.noteVisit();
+    /** A friend who made something here last, and what; null: it was me (or nobody yet). */
+    const madeLast = () => {
+      const work = Object.keys(session.work || {}).length ? null : session.room.lastWork();
+      const by = work && work.m !== memberId ? session.room.member(work.m) : null;
+      return by ? { n: by.name.slice(0, 12), c: by.color, ...(by.hex ? { h: by.hex } : {}), k: work.k } : null;
+    };
     // preview: also what home shows of the room (its last line, its notes, its cards), worked out
     // when the room is left or the app goes to the background (undefined keeps the one it had).
     const remember = (preview = undefined, facts = undefined) => rememberRoom(app.store, {
       id: roomId, kind: session.room.meta("kind") || "daily-text", name: session.room.meta("name") || "방", memberId,
       people: session.room.members().map((m) => m.color), ...(newKey ? { key: newKey } : {}),
-      // Who is in it with me, by name, and since when it is there.
-      who: session.room.members().filter((m) => m.id !== memberId).map((m) => ({ n: m.name.slice(0, 12), c: m.color, ...(m.hex ? { h: m.hex } : {}) })),
+      // Who is in it with me, the one who was here last first, what a friend made last, and since when it is there.
+      who: withFaces(app.store, session.room.others(memberId).map((m) => ({ n: m.name.slice(0, 12), c: m.color, ...(m.hex ? { h: m.hex } : {}), img: m.face }))),
+      last: madeLast(),
       made: session.room.meta("createdAt") ?? undefined, facts,
       // The day something was last made here (what I just made is not in the room's 역사 yet).
       worked: Object.keys(session.work || {}).length ? Date.now() : session.room.lastWork()?.at,
@@ -245,6 +256,13 @@ export function showRoom(app, roomId) {
       }
       app.store.set("colourFixed", { ...fixed, [roomId]: true });
     }
+    // 내 얼굴 goes with me into every room (chosen in home's settings or in any room's: core/face.js).
+    const wearFace = () => {
+      const { face } = getSettings(app.store);
+      const me = session.room.member(memberId);
+      if (face !== undefined && validFace(face) && me && me.face !== face && !session.transport.readOnly) session.commit("room", memberOps(session.clock, memberId, { face }));
+    };
+    wearFace();
 
     const banner = h("div", { class: "banner", id: "banner", role: "status", hidden: true });
     const body = h("div", { class: "room-body", id: "room-body" });
@@ -644,7 +662,21 @@ export function showRoom(app, roomId) {
         toast(root, "개인 식별 코드를 저장했어요");
       };
 
+      // My face: a photo or my name, with my colour round it; it opens where it is, over my name and colour.
+      const editor = faceEditor({ me: () => session.me, worn: me.face, photos: photosToWear(app.store, pictureOf), say: (words) => toast(root, words, 3600),
+        onWear: (img) => {
+          setSetting(app.store, "face", img);
+          set({ face: img });
+          faceRow.querySelector(".face").replaceWith(faceOf({ ...session.me, face: img }, "", { letters: 2 }));
+          toast(root, img ? "이 사진이 내 얼굴이에요" : "내 이름이 내 얼굴이에요", 1800);
+        } });
+      const faceBox = h("div", { class: "face-fold", hidden: true }, editor.el);
+      const faceRow = h("button", { class: "settings-link settings-me", id: "my-face", type: "button", "aria-expanded": "false",
+        onclick: () => { faceBox.hidden = !faceBox.hidden; faceRow.setAttribute("aria-expanded", String(!faceBox.hidden)); if (!faceBox.hidden) editor.redraw(); } },
+        faceOf(me, "", { letters: 2 }), h("span", { class: "settings-link-text" }, h("span", { class: "settings-link-label", text: "내 얼굴" }), h("span", { class: "settings-link-hint", text: "사진이나 이름, 테두리는 내 색" })),
+        h("span", { class: "settings-link-go", "aria-hidden": "true", text: "›" }));
       panel.append(
+        faceRow, faceBox,
         h("div", { class: "form" }, isOwner && roomName.row, myName.row,
           h("div", { class: "row" }, h("span", { class: "label", text: "내 색" }), swatches),
           h("div", { class: "row" }, h("label", { for: "set-pin", text: me.pin ? "개인 식별 코드 바꾸기" : "개인 식별 코드 정하기" }),

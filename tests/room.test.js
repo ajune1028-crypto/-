@@ -52,7 +52,7 @@ test("creating a room sets its info and its first person", () => {
   assert.equal(room.meta("name"), "우리 방");
   assert.equal(room.meta("tz"), "Asia/Seoul");
   assert.equal(room.meta("createdBy"), "m1");
-  assert.deepEqual(room.members(), [{ id: "m1", name: "나", color: 0, hex: null, pin: null, joinedAt: 5 }]);
+  assert.deepEqual(room.members(), [{ id: "m1", name: "나", color: 0, hex: null, face: null, pin: null, joinedAt: 5 }]);
 });
 
 test("joining takes the lowest unused colour, then the least used", () => {
@@ -82,7 +82,7 @@ test("room info and each person's fields are last-writer-wins in any order", () 
     const room = new RoomState();
     room.applyAll(shuffle(rng(seed), [...ops, ...ops.slice(0, 3)]));
     assert.equal(room.meta("name"), "나중에 바꿈");
-    assert.deepEqual(room.member("m1"), { id: "m1", name: "나", color: 3, hex: null, pin: null, joinedAt: 0 });
+    assert.deepEqual(room.member("m1"), { id: "m1", name: "나", color: 3, hex: null, face: null, pin: null, joinedAt: 0 });
   }
 });
 
@@ -254,5 +254,35 @@ test("a room knows when something was last made in it, and by whom: coming in is
   assert.equal(room.lastWork(), null);
   const later = [...didOps(c, "m2", { 글: 4 }, 9000), ...didOps(c, "m1", { 사진: 1 }, 5000), ...seenOps(c, "m1", 20000)];
   for (const op of later) room.apply(op);
-  assert.deepEqual(room.lastWork(), { at: 9000, m: "m2" });
+  assert.deepEqual(room.lastWork(), { at: 9000, m: "m2", k: "글" });
+});
+
+// The owner, 25 December: "한 명당 3번 그거 하라고 했는데 방문기록, 근데 그거를 전체보기 버튼을 아래에다 둬서 전체 보기를 할 수 있게".
+test("every coming in is there to be seen: visits() tells them all, newest first, whatever order they came in", () => {
+  const min = 60000;
+  const at = [1, 60, 200, 900, 5000, 9000].map((m) => m * min);
+  const ops = [
+    { t: "mem", id: "1@a", m: "m1", k: "name", v: "가람" }, { t: "mem", id: "2@a", m: "m1", k: "joinedAt", v: at[0] },
+    { t: "mem", id: "3@a", m: "m2", k: "name", v: "나래" }, { t: "mem", id: "4@a", m: "m2", k: "joinedAt", v: 300 * min },
+    ...at.map((v, i) => ({ t: "seen", id: `${10 + i}@a`, m: "m1", at: v })),
+  ];
+  const a = new RoomState();
+  a.applyAll(ops);
+  const want = [...at.slice().reverse().map((v) => ({ m: "m1", at: v }))];
+  want.splice(3, 0, { m: "m2", at: 300 * min }); // (a joining nobody noted a coming in for is one)
+  assert.deepEqual(a.visits(), want);
+  const b = new RoomState();
+  b.applyAll([...ops].reverse());
+  b.applyAll(ops);
+  assert.deepEqual(b.visits(), want, "the same in any order, however often");
+  assert.equal(a.history().visitors.find((v) => v.m === "m1").recent.length, 3, "the story still says the latest three");
+});
+
+test("who is in a room with me: the one who was here last first, whether they came in or made something", () => {
+  const room = new RoomState();
+  const mem = (id, m, name, joinedAt) => [{ t: "mem", id: id + "1@x", m, k: "name", v: name }, { t: "mem", id: id + "2@x", m, k: "joinedAt", v: joinedAt }];
+  room.applyAll([...mem("1", "m1", "가람", 100), ...mem("2", "m2", "나래", 200), ...mem("3", "m3", "다온", 300), ...mem("4", "m4", "라온", 400),
+    { t: "seen", id: "5@x", m: "m2", at: 9000 }, { t: "did", id: "6@x", m: "m3", at: 12000, k: "글", n: 1 }, { t: "seen", id: "7@x", m: "m1", at: 99000 }]);
+  assert.deepEqual(room.others("m1").map((p) => p.name), ["다온", "나래", "라온"]);
+  assert.deepEqual(room.others("nobody").map((p) => p.name), ["가람", "다온", "나래", "라온"]);
 });

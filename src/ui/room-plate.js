@@ -14,14 +14,9 @@ import { currentTheme } from "./theme.js";
 import { personColor } from "../core/paint.js";
 import { dayWords } from "../core/time.js";
 import { buzz } from "./chime.js";
+import { faceOf } from "./face.js";
 
 const FACES = 3;
-/** A person as home shows them too: the first letter of their name on their colour. */
-export function faceOf(member, cls = "") {
-  const el = h("span", { class: "dot face" + (cls ? " " + cls : ""), title: member.name, text: [...(member.name || "").trim()][0] || "" });
-  el.style.setProperty("--c", personColor(member, currentTheme()));
-  return el;
-}
 
 /** One of the small tools in the nameplate's second line: its sign and its name on a quiet pill. */
 export function plateChip(id, sign, name, label, onclick) {

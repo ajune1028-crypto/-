@@ -30,6 +30,7 @@ const ICONS = {
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/>',
   // 방 꾸미기: a door with a heart hung on it.
+  house: '<path d="M3.6 11.3l6.9-6.2a2.2 2.2 0 0 1 3 0l6.9 6.2"/><path d="M5.9 9.6v8a2 2 0 0 0 2 2h8.2a2 2 0 0 0 2-2v-8"/><path d="M12 16.4s-2.5-1.5-2.5-3.3a1.4 1.4 0 0 1 2.5-.85 1.4 1.4 0 0 1 2.5.85c0 1.8-2.5 3.3-2.5 3.3z" fill="currentColor" stroke="none"/>',
   dress: '<rect x="4" y="4" width="16" height="16" rx="4.8"/><path d="M12 16.3s-4-2.45-4-5.35a2.25 2.25 0 014-1.4 2.25 2.25 0 014 1.4c0 2.9-4 5.35-4 5.35z" fill="currentColor" stroke="none"/>',
   palette: '<circle cx="9" cy="10" r="5"/><circle cx="15" cy="14" r="5"/>',
   invite: '<circle cx="10" cy="8" r="3.6"/><path d="M3.5 19.5c.7-3.6 3.3-5.5 6.5-5.5 1.3 0 2.5.3 3.5.9"/><path d="M18 13.5v6M15 16.5h6"/>',

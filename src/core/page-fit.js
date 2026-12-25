@@ -1,21 +1,22 @@
-// How what is on a room's page (ui/room-window.js) fits a page of any shape: how many faces stand at the end of its
-// day line, where a drawing stands so that it fills the page as well as it can, and how large words on a board's map are.
+// How what is on a room's page (ui/room-window.js) fits a page of any shape: how many people sit on its corner, where a
+// drawing stands so that it fills the page as well as it can, and how large words on a board's map are.
 // Only sums, so they are the same everywhere and tested (tests/page-fit.test.js).
 
-// In rem, as theme.css draws them (.room-people .dot, .room-more).
-const DOT = 1.02;
-const LAP = 0.13;
-const MORE_GAP = 0.18;
-const DIGIT = 0.35;
+/** People on a page's corner lap one behind the other by this much of a face (each still shows its letter)… */
+export const LAP = 0.24;
+/** …and take at most this much of the page's foot. */
+const FOOT = 0.78;
 
-/** How many of n faces (three at most) stand in `space` rem with "+how many more" after them; 0: none. */
-export function facesThatFit(n, space, most = 3) {
-  for (let k = Math.min(most, n); k >= 1; k--) {
-    const rest = n - k;
-    const wide = DOT + (k - 1) * (DOT - LAP) + (rest ? MORE_GAP + DIGIT * (1 + String(rest).length) : 0);
-    if (wide <= space + 0.01) return k;
-  }
-  return 0;
+/**
+ * How many of n people sit on the lower right corner of a page `width` rem wide, each `face` rem large and at most `most`
+ * of them: { shown, more }. Where there is no place for everyone the last place says how many more there are; where there
+ * is but one place, whoever was there last has it.
+ */
+export function sitting(n, width, face, most = 4) {
+  if (!(n > 0) || !(width > 0)) return { shown: 0, more: 0 };
+  const places = Math.max(1, Math.min(most, Math.floor((width * FOOT - face) / (face * (1 - LAP)) + 0.01) + 1));
+  if (n <= places || places === 1) return { shown: Math.min(n, places), more: 0 };
+  return { shown: places - 1, more: n - places + 1 };
 }
 
 /**

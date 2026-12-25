@@ -18,7 +18,7 @@ test("a room's own look goes before 미리보기 for all", () => {
   assert.equal(overallOf(undefined), "mid");
   assert.equal(overallOf(true), "mid");
   assert.equal(overallOf(false), "none");
-  assert.deepEqual(lookOf(null, undefined), { w: "page", s: "page", b: 42, k: 100, cut: null, off: false });
+  assert.deepEqual(lookOf(null, undefined), { w: "page", s: "page", b: 100, k: 100, cut: null, off: false });
   assert.equal(lookOf(null, "none").off, true);
   assert.equal(lookOf({ s: "heart" }, "none").off, true, "끄기 is off for the rooms I dressed too");
   assert.equal(lookOf({ s: "heart", off: false }, "none").off, false, "one dressed while it is off is seen all the same");
@@ -26,11 +26,13 @@ test("a room's own look goes before 미리보기 for all", () => {
   assert.deepEqual(validLook({ w: "window", off: false }), { off: false });
   assert.equal(lookOf({ off: true, s: "heart" }, "lots").off, true);
   assert.equal(lookOf({ b: 0 }, "lots").b, 0);
-  assert.ok(lookOf(null, "some").b < lookOf(null, "mid").b && lookOf(null, "mid").b < lookOf(null, "lots").b);
+  // As it comes there is no mark over a page (its house has the place); with 조금 it is most of what is seen.
+  assert.ok(lookOf(null, "some").b < 50 && lookOf(null, "mid").b === 100 && lookOf(null, "lots").b === 100 && lookOf(null, "some").k < lookOf(null, "mid").k && lookOf(null, "mid").k < lookOf(null, "lots").k);
 });
 
-test("cut out in a shape, the smallest room's mark is out of its way until I say otherwise", () => {
-  const bead = beadOf(lookOf({ s: "heart" }, undefined));
+test("cut out in a shape, the smallest room has no mark until I bring it back, and then it is out of its way", () => {
+  assert.equal(beadOf(lookOf({ s: "heart" }, undefined)).size, 0);
+  const bead = beadOf(lookOf({ s: "heart", b: 68 }, undefined));
   assert.ok(bead.x > 0.15 && bead.y > 0.15 && bead.size < 0.36, "small, at its lower right: " + JSON.stringify(bead));
   assert.equal(lookOf({ s: "heart", b: 20 }, undefined).b, 20);
   assert.ok(lookOf({ s: "heart" }, "some").b === lookOf({ s: "heart" }, undefined).b);
@@ -61,11 +63,11 @@ test("what stands in a shape stands inside it", () => {
   }
 });
 
-test("the smallest room's mark: in the middle as it comes, to the corner as more is shown, gone at the end", () => {
+test("the smallest room's mark: all of it, smaller in the middle, to the corner as more is shown, gone at the end", () => {
   const page = (b) => beadOf(lookOf({ b }, undefined));
   assert.deepEqual(page(0), { size: 1, x: 0, y: 0 });
-  assert.deepEqual(beadOf(lookOf(null, undefined)), { size: 0.58, x: 0, y: 0 }, "as the owner's photo has it");
-  const far = beadOf(lookOf(null, "lots"));
+  assert.deepEqual(page(42), { size: 0.58, x: 0, y: 0 }, "a round mark in the middle of its page");
+  const far = page(68);
   assert.ok(far.x + far.size / 2 > 0.5 && far.x + far.size / 2 < 0.6 && far.x === far.y, "over the page's corner, not away from it: " + JSON.stringify(far));
   for (const s of ["page", "circle", "heart", "star", "cloud"]) {
     let last = beadOf(lookOf({ s, b: 0 }, undefined));

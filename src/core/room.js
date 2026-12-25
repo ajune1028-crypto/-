@@ -7,6 +7,7 @@
 // There is no login. A person is a name and a colour inside one room, and may
 // set a five-digit personal code so another device can become the same person.
 
+import { validFace } from "./face.js";
 import { cmpId, validId } from "./crdt.js";
 import { PALETTE } from "./paint.js";
 import { dayKey } from "./time.js";
@@ -138,6 +139,8 @@ const FIELD_OK = {
   color: (v) => Number.isInteger(v) && v >= 0 && v < PALETTE.length,
   // A colour of one's own beside the palette's (roadmap 7); null goes back to the palette colour.
   hex: (v) => v === null || (typeof v === "string" && /^#[0-9a-f]{6}$/.test(v)),
+  // The photo in the middle of their face (core/face.js); null: their name.
+  face: validFace,
   pin: (v) => v === null || validVerifier(v),
   joinedAt: (v) => Number.isFinite(v),
 };
@@ -156,6 +159,7 @@ export class RoomState {
     this.people = new Map();
     this.unknown = [];
     this.log = []; // seen and did, as they came
+    this.comings = new Map(); // every coming in: its op's id → { m, at } (visits())
     this.logIds = new Set();
   }
 
@@ -177,7 +181,10 @@ export class RoomState {
       if (this.logIds.has(op.id)) return "dup";
       this.logIds.add(op.id);
       this.log.push(op.t === "seen" ? { t: "seen", id: op.id, m: op.m, at: op.at } : { t: "did", id: op.id, m: op.m, at: op.at, k: op.k, n: op.n });
-      if (op.t === "seen") this.keepVisits(op.m);
+      if (op.t === "seen") {
+        this.comings.set(op.id, { m: op.m, at: op.at });
+        this.keepVisits(op.m);
+      }
       if (this.log.length > MAX_LOG) this.trimLog();
       this.version++;
       return "applied";
@@ -204,11 +211,32 @@ export class RoomState {
     this.log = this.log.filter((e) => e.t !== "seen" || e.m !== m || keep.has(e));
   }
 
+  /**
+   * Every coming in there was, newest first: [{ m, at }] (the story keeps three of each person's; this is all of it, for
+   * the guest book opened whole). A joining from before comings in were noted is one too.
+   */
+  visits() {
+    const all = [...this.comings.values()];
+    for (const p of this.members()) {
+      const first = Math.min(...all.filter((v) => v.m === p.id).map((v) => v.at));
+      if (p.joinedAt && !(p.joinedAt >= first - SEEN_EVERY_MS)) all.push({ m: p.id, at: p.joinedAt });
+    }
+    return all.sort((a, b) => b.at - a.at || (a.m < b.m ? -1 : 1));
+  }
+
   /** The newest making here (written, sung, drawn…; coming in is not one): { at, m }, or null while nothing was made. */
   lastWork() {
     let last = null;
     for (const e of this.log) if (e.t === "did" && Number.isFinite(e.at) && (!last || e.at > last.at)) last = e;
-    return last && { at: last.at, m: last.m };
+    return last && { at: last.at, m: last.m, k: last.k };
+  }
+
+  /** Everyone in it but `me`, the one who was here last first (their last coming in, or making). */
+  others(me) {
+    const at = new Map();
+    for (const e of this.log) if (Number.isFinite(e.at)) at.set(e.m, Math.max(at.get(e.m) || 0, e.at));
+    const last = (p) => Math.max(at.get(p.id) || 0, p.joinedAt || 0);
+    return this.members().filter((p) => p.id !== me).sort((a, b) => last(b) - last(a) || (a.id < b.id ? -1 : 1));
   }
 
   /** Over the bound, the oldest makings go first; everyone's comings in (four each at most) stay. */
@@ -253,6 +281,7 @@ export class RoomState {
       name,
       color: fields.get("color")?.v ?? 0,
       hex: fields.get("hex")?.v ?? null,
+      face: fields.get("face")?.v ?? null,
       pin: fields.get("pin")?.v ?? null,
       joinedAt: fields.get("joinedAt")?.v ?? 0,
     };

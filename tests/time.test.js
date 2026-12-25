@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dayKey, dayLabel, hourLabel } from "../src/core/time.js";
+import { dayKey, dayLabel, hourLabel, stampWords } from "../src/core/time.js";
 
 const at = (iso) => Date.parse(iso);
 
@@ -41,4 +41,13 @@ test("a card says the day first: today, yesterday, then the date with its weekda
   assert.deepEqual(dayWords(at(2025, 2, 1, 9, 0), now), { day: "2025. 3. 1.", short: "25. 3. 1.", tail: "토", clock: "", fresh: false });
   assert.equal(dayWords(0, now), null);
   assert.equal(dayWords(undefined, now), null);
+});
+
+test("a stamp in the guest book says its day and its time as short as can be", () => {
+  const now = new Date(2026, 11, 25, 22, 0).getTime();
+  const at = (...d) => stampWords(new Date(...d).getTime(), now);
+  assert.deepEqual(at(2026, 11, 25, 7, 5), { day: "오늘", time: "오전 7:05" });
+  assert.deepEqual(at(2026, 11, 24, 14, 39), { day: "어제", time: "오후 2:39" });
+  assert.deepEqual(at(2026, 11, 12, 0, 9), { day: "12.12", time: "오전 12:09" });
+  assert.deepEqual(at(2025, 2, 1, 12, 0), { day: "25.3.1", time: "오후 12:00" });
 });

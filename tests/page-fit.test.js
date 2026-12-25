@@ -1,16 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { facesThatFit, pictureSpot, emWidth, waveBars } from "../src/core/page-fit.js";
+import { sitting, pictureSpot, emWidth, waveBars } from "../src/core/page-fit.js";
 
-test("as many faces as there is room for, and the count of the others fits too", () => {
-  assert.equal(facesThatFit(2, 2), 2);
-  assert.equal(facesThatFit(2, 1.95), 2); // 1.02 + 0.89 = 1.91
-  assert.equal(facesThatFit(2, 1.88), 0); // no room for both, and "one and +1" is no shorter
-  assert.equal(facesThatFit(5, 3.8), 3);
-  assert.equal(facesThatFit(5, 2.9), 2);
-  assert.equal(facesThatFit(5, 2), 1);
-  assert.equal(facesThatFit(5, 1.5), 0);
-  assert.equal(facesThatFit(0, 9), 0);
+test("whoever is in a room sits on the corner of its page: as many as it has places for, the last place telling how many more", () => {
+  // Two friends on a phone's card (its page about 9.4 rem wide): both; five: three of them and +2.
+  assert.deepEqual(sitting(2, 9.4, 1.28), { shown: 2, more: 0 });
+  assert.deepEqual(sitting(4, 9.4, 1.28), { shown: 4, more: 0 });
+  assert.deepEqual(sitting(5, 9.4, 1.28), { shown: 3, more: 2 });
+  assert.deepEqual(sitting(9, 20, 1.6, 6), { shown: 5, more: 4 });
+  assert.deepEqual(sitting(6, 20, 1.6, 6), { shown: 6, more: 0 });
+  // A narrow page: three places. One place: whoever was there last, and no number instead of a face.
+  assert.deepEqual(sitting(7, 4.4, 1.18), { shown: 2, more: 5 });
+  assert.deepEqual(sitting(3, 1.6, 1.18), { shown: 1, more: 0 });
+  assert.deepEqual(sitting(0, 9), { shown: 0, more: 0 });
+  // Wider, never fewer of them.
+  for (let n = 1; n < 9; n++) for (let w = 2, had = 0; w < 24; w += 0.25) {
+    const { shown, more } = sitting(n, w, 1.28, 6);
+    assert.ok(shown >= had && shown + more <= n && (more === 0 || shown + more === n), JSON.stringify([n, w, shown, more]));
+    had = shown;
+  }
 });
 
 test("a drawing stands in the middle of its page and fills it, whatever the page's shape", () => {

@@ -377,6 +377,7 @@ h1, h2, p { margin: 0; }
   --page-rule: color-mix(in srgb, var(--accent-ink) 17%, transparent); --page-dot: color-mix(in srgb, var(--accent-ink) 26%, transparent); --page-tooth: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90' viewBox='0 0 180 180'><filter id='p' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'><feTurbulence type='fractalNoise' baseFrequency='0.42 0.62' numOctaves='3' seed='8' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.9 0 0 0 0 0.9 0 0 0 0 0.95 0 0 0 2.2 -1.02'/></filter><rect width='180' height='180' filter='url(%23p)' opacity='0.035'/></svg>"); } }
 .room-cell { container: door / inline-size; }
 .room-row {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.32rem;
@@ -409,43 +410,89 @@ h1, h2, p { margin: 0; }
 /* Sharing a place, a house is its colour alone. */
 .room-house.shared .house-mark { opacity: 0; }
 /* A room's own window: my houses in a row, ✓ on those it is in (pressed, in or out). */
-/* 방 정보 (ui/home.js roomMenu): the room's page larger than on its card, then what can be done with it in one row. */
+/* 방 정보 (ui/home.js roomMenu): what the room is and what happened in it above, what can be done with it in one bar at the
+   foot that never scrolls away, as the nameplate and the hand in a room. */
 .room-info { word-break: keep-all; }
+.scrim.side-sheet > .panel.room-info, html[data-orient="landscape"] .scrim.side-sheet > .panel.room-info { display: flex; flex-direction: column; padding-bottom: 0; }
+.room-info > * { flex: none; }
+.room-info .sheet-head { gap: 0.3rem; margin-bottom: 0.1rem; }
+.info-name { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.14rem 0.45rem; min-width: 0; }
+.room-info .sheet-head h2 { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 1.28rem; line-height: 1.2; }
+.room-info .sheet-close { margin-left: auto; }
+.info-in { flex: none; display: inline-flex; gap: 0.08rem; }
+.info-in:empty { display: none; }
+.info-in .house-shape { width: 1.18rem; height: 1.18rem; filter: none; }
+.info-star { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; color: var(--soft); }
+.info-star svg { width: 1.24rem; height: 1.24rem; }
+.info-star[aria-pressed="true"] { color: var(--accent-ink); }
+.info-star[aria-pressed="true"] svg { fill: currentColor; }
 .info-note { margin: 0 0 0.6rem; font-size: 0.78rem; line-height: 1.45; color: var(--muted); }
+/* When it was made and last changed, each with who, in one quiet line. */
+.info-begun { min-height: 1.3rem; margin: 0 0 0.7rem; }
+.story-begun { display: flex; flex-wrap: wrap; gap: 0.12rem 0.85rem; margin: 0; font-size: 0.76rem; font-weight: 560; color: var(--muted); }
+.story-fact { display: inline-flex; align-items: center; gap: 0.26rem; }
+.story-fact .face { --face: 1.05rem; }
 .info-page { container: door / inline-size; position: relative; display: block; width: 100%; padding: 0.42rem; border-radius: 1.35rem; text-align: left; background: var(--sand) left top / 80px 100% repeat-x, var(--glass-bg); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), 0 8px 22px color-mix(in srgb, var(--tint) 15%, transparent); transition: scale 0.09s var(--ease); }
 .info-page:active { scale: 0.985; }
-.info-page .room-thumb { height: auto; aspect-ratio: 8 / 5; border-radius: 1rem; }
+.info-page .room-thumb { height: auto; aspect-ratio: 8 / 4.5; border-radius: 1rem; }
 .info-page .room-thumb.no-preview { height: auto; aspect-ratio: 8 / 2.6; }
 .info-page .page-head { height: 2rem; padding: 0.4rem 0.6rem 0 0.72rem; }
 .info-page .room-when { font-size: 0.78rem; }
 .info-page .room-when b { font-size: 0.98rem; }
-.info-page .room-people .dot { width: 1.24rem; height: 1.24rem; font-size: 0.68rem; }
-.info-page .room-more { font-size: 0.72rem; }
 .info-page .room-thumb[data-paper="words"] { --lh: 1.42rem; }
 .info-page .room-preview-text { padding: 0.05rem 0.72rem 0; font-size: 0.9rem; }
 .info-page .piece { --lh: 1.2rem; }
 .info-page .piece .room-preview-text { font-size: 0.8rem; }
-/* What it holds in numbers, and the way in at its end: under the page, over none of it. */
-.info-under { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; min-height: 2.1rem; margin: 0.45rem 0 0; padding: 0 0.3rem; }
-.info-enter { flex: none; display: inline-flex; align-items: center; gap: 0.08rem; margin-right: -0.3rem; padding: 0.4rem 0.42rem 0.4rem 0.7rem; border-radius: 999px; font-size: 0.8rem; font-weight: 750; color: var(--accent-ink); }
-.info-enter:active { scale: 0.95; }
-.info-enter svg { width: 0.82rem; height: 0.82rem; stroke-width: 2.6; }
-.info-facts { min-width: 0; margin: 0; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.info-acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.2rem; margin: 0.6rem 0 0; }
-.info-act { display: grid; justify-items: center; gap: 0.34rem; min-width: 0; padding: 0.1rem 0; font-size: 0.7rem; font-weight: 700; line-height: 1.15; }
-.info-act-mark { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--glass-edge); border-radius: 1rem; color: var(--ink); background: var(--sand) left top / 80px 100% repeat-x, var(--glass-bg); box-shadow: var(--glass-shine), 0 3px 9px color-mix(in srgb, var(--tint) 13%, transparent); transition: scale 0.12s var(--ease), color 0.18s var(--ease); }
-.info-act:active .info-act-mark { scale: 0.92; }
-.info-act-mark svg { width: 1.24rem; height: 1.24rem; }
-.info-act[aria-pressed="true"] .info-act-mark { color: var(--accent-ink); }
-#room-star[aria-pressed="true"] .info-act-mark svg { fill: currentColor; }
-.info-act[aria-pressed="false"] .info-act-mark { color: var(--soft); }
+.info-facts { margin: 0.5rem 0 0; padding: 0 0.3rem; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 방명록 and 같이 만든 날 (ui/room-story.js). */
+.story { margin: 1.25rem 0 0; }
+.story-top { display: flex; align-items: center; justify-content: space-between; min-height: 1.6rem; margin: 0 0 0.45rem; }
+.story-fold { margin: -0.2rem -0.5rem -0.2rem 0; padding: 0.45rem 0.7rem; border-radius: 999px; font-size: 0.78rem; font-weight: 720; color: var(--accent-ink); }
+.story-head { margin: 0; font-size: 0.88rem; font-weight: 780; letter-spacing: -0.01em; color: var(--ink); }
+.guests, .story-days { display: grid; gap: 0.62rem; margin: 0; padding: 0; list-style: none; }
+.guest { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 0.55rem; }
+.guest > .face { --face: 1.95rem; }
+.guest-who { display: grid; gap: 0.1rem; min-width: 0; }
+.guest-name { display: flex; align-items: baseline; gap: 0.32rem; min-width: 0; font-size: 0.86rem; line-height: 1.2; }
+.guest-name b { min-width: 0; font-weight: 720; overflow-wrap: anywhere; }
+.guest-name i { flex: none; font-style: normal; font-size: 0.64rem; font-weight: 750; color: var(--accent-ink); }
+.guest-first { font-size: 0.68rem; color: var(--muted); }
+/* A stamp: once in. In its person's colour, the latest (always at the right end) the strongest. */
+.stamps { display: grid; grid-auto-flow: column; gap: 0.2rem; }
+.stamp { --c: var(--ink); box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: 0.06rem; width: 3.02rem; height: 2.22rem; border-radius: 0.66rem; line-height: 1.12; font-variant-numeric: tabular-nums; color: color-mix(in oklab, var(--c) 62%, var(--muted)); background: color-mix(in srgb, var(--c) 6%, transparent); }
+.stamps .stamp { --c: inherit; }
+.stamp b { font-size: 0.74rem; font-weight: 740; }
+.stamp small { font-size: 0.56rem; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
+.stamp.long b { font-size: 0.62rem; letter-spacing: -0.03em; }
+.stamp.last { color: color-mix(in oklab, var(--c) 86%, var(--ink)); background: color-mix(in srgb, var(--c) 17%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 26%, transparent); }
+.stamp.last b { font-weight: 800; }
+.stamp.plain { --c: var(--ink); color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.stamp.plain small { color: var(--muted); }
+.story-day { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: 0.65rem; }
+.story-did { display: grid; align-content: center; gap: 0.3rem; min-height: 2.22rem; }
+.story-one { display: flex; align-items: center; gap: 0.42rem; font-size: 0.8rem; line-height: 1.32; color: var(--ink); overflow-wrap: anywhere; }
+.story-one .face { --face: 1.2rem; }
+.story-all { display: block; margin: 0.7rem auto 0; padding: 0.5rem 1.1rem; border-radius: 999px; font-size: 0.78rem; font-weight: 720; color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 8%, transparent); }
+.story-all:active { scale: 0.96; }
+.info-forget { display: block; margin: 1.5rem auto 1.1rem; padding: 0.5rem 1rem; border-radius: 999px; font-size: 0.78rem; font-weight: 650; color: var(--muted); }
+/* The hand: what can be done, always at the foot; what one of them asks comes up right over it, on the same glass. */
+.info-hand { position: sticky; z-index: 4; bottom: 0; margin: auto -1.25rem 0; padding: 0.42rem 0.7rem calc(0.5rem + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--clear) 5%, var(--paper)); box-shadow: 0 -1px 0 color-mix(in srgb, var(--ink) 8%, transparent), 0 -10px 22px color-mix(in srgb, var(--paper) 70%, transparent); }
+.info-bar { display: flex; align-items: center; gap: 0.4rem; }
+.info-acts { flex: 1 1 auto; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); min-width: 0; }
+.info-act { display: grid; grid-template-rows: 1.45rem auto; justify-items: center; align-items: center; gap: 0.14rem; min-width: 0; height: 3.1rem; padding: 0.22rem 0; border-radius: 1rem; font-size: 0.64rem; font-weight: 680; line-height: 1.1; color: var(--ink); }
+.info-act svg { width: 1.3rem; height: 1.3rem; }
+.info-act:active { scale: 0.94; }
+.info-act[aria-expanded="true"] { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 11%, transparent); }
 .info-act-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.info-asks:not(:empty) { margin-top: 0.8rem; }
-.room-info .room-history { padding: 0 0.3rem; }
-/* (꾸미기's rows begin where the buttons above them do.) */
+.info-enter { flex: none; height: 2.55rem; padding: 0 0.95rem; border-radius: 999px; font-size: 0.84rem; font-weight: 780; letter-spacing: -0.02em; white-space: nowrap; color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 13%, transparent); }
+.info-enter:active { scale: 0.95; }
+.info-asks:not(:empty) { max-height: 46vh; margin: 0.25rem 0 0.55rem; overflow-y: auto; animation: asks-up 0.24s var(--ease); }
+.info-asks > .help { margin: 0; padding: 0 0.3rem; }
+@keyframes asks-up { from { opacity: 0; translate: 0 0.6rem; } }
+@media (prefers-reduced-motion: reduce) { .info-asks:not(:empty) { animation: none; } }
+/* (꾸미기's rows begin where the buttons under them do.) */
 .info-asks .dress-whats, .info-asks .look-line { padding-inline: 0.3rem; }
 .info-asks .dress-shapes { justify-content: space-between; margin: 0; padding-inline: 0.1rem; }
-.info-forget { display: block; margin: 1.6rem auto 0.4rem; padding: 0.5rem 1rem; border-radius: 999px; font-size: 0.8rem; font-weight: 650; color: var(--muted); }
 .menu-houses-label { margin: 1rem 0 0.4rem; }
 .menu-houses { display: flex; gap: 0.35rem; margin: 0 -0.2rem 1rem; padding: 0.25rem 0.2rem 0.3rem; overflow-x: auto; scrollbar-width: none; }
 .menu-houses::-webkit-scrollbar { display: none; }
@@ -472,12 +519,12 @@ h1, h2, p { margin: 0; }
 .room-thumb[data-paper="draw"], .room-thumb[data-paper="film"] { --page: #fffefb; --page-ink: #1b2030; --page-soft: #596275; --page-line: rgb(30 40 70 / 0.085); --page-rule: color-mix(in srgb, var(--tint) 17%, transparent); }
 :root[data-theme="dark"] :is(.room-thumb[data-paper="draw"], .room-thumb[data-paper="film"]) { --page: #eceae3; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.room-thumb[data-paper="draw"], .room-thumb[data-paper="film"]) { --page: #eceae3; } }
-/* Its first line: the day (the word that says the most), and small at the end who is in it with me. What the page holds
+/* Its first line: the day (the word that says the most). What the page holds
    says what kind of room it is (the owner, 25 December: "저걸로 텍스트가 있는 방인 걸 알아버렸는데 굳이 또… 동그라미 저거를
    없애"); only where it holds nothing, or 미리보기 is off, a round mark says it before the day.
-   What there is no room for is out of sight, faces first (ui/room-window.js fitPages), then the weekday or the part of
-   the day; a wide card has room for the clock too. */
-.page-head { position: relative; z-index: 3; flex: none; display: flex; align-items: center; justify-content: space-between; column-gap: 0.34rem; height: 1.62rem; padding: 0.25rem 0.4rem 0 0.52rem; overflow: hidden; }
+   What there is no room for is out of sight: the weekday or the part of the day; a wide card has room for the clock too,
+   and for who made what in it last. */
+.page-head { position: relative; z-index: 3; flex: none; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; justify-content: space-between; column-gap: 0.34rem; height: 1.62rem; padding: 0.25rem 0.4rem 0 0.52rem; overflow: hidden; }
 .room-thumb.no-preview .page-head { padding-left: 0.3rem; }
 .page-day { flex: 0 1 auto; display: flex; align-items: center; column-gap: 0.34rem; min-width: 0; }
 /* The kind as a small marble, as the smallest rooms are (the owner, 6 December: no shadow under it). */
@@ -490,12 +537,37 @@ h1, h2, p { margin: 0; }
 @container door (min-width: 15rem) { .room-clock { display: inline; } }
 .room-when.fresh b { color: var(--page-new, var(--accent-ink)); }
 .room-thumb[data-paper="draw"], .room-thumb[data-paper="film"] { --page-new: var(--accent); }
-.room-people { flex: none; display: inline-flex; align-items: center; }
-.room-people[hidden], .room-people [hidden] { display: none; }
-.room-people .dot { --c: var(--tint); display: grid; place-items: center; width: 1.02rem; height: 1.02rem; border-radius: 50%; color: #fff; background: linear-gradient(180deg, color-mix(in oklab, var(--c) 82%, white), var(--c)); box-shadow: 0 0 0 1.3px var(--page); font-size: 0.56rem; font-weight: 750; line-height: 1; }
-.room-people .dot + .dot { margin-left: -0.13rem; }
-.room-people .dot:empty { width: 0.62rem; height: 0.62rem; }
-.room-more { margin-left: 0.18rem; font-size: 0.62rem; font-weight: 700; color: var(--page-soft); }
+/* A person (ui/face.js): in the middle the photo they chose or their name, round it a ring of their colour (the owner, 10 and
+   25 December: "이미지가 동그라미로 잘려서… 뒤에 원형으로 둘러싸게 자기 색깔", "자기 이름 같은 게 가운데 가고 테두리로 그 사람 색깔"), as large as
+   the place says (--face); --gap: the paper it stands on. */
+.face { --c: var(--muted); --ring: clamp(1.4px, calc(var(--face, 1.5rem) * 0.088), 0.25rem); flex: none; display: inline-grid; box-sizing: border-box; width: var(--face, 1.5rem); height: var(--face, 1.5rem); padding: var(--ring); border-radius: 50%; background: linear-gradient(155deg, color-mix(in oklab, var(--c) 68%, white), color-mix(in oklab, var(--c) 94%, white) 72%); }
+.face > * { display: grid; place-items: center; width: 100%; height: 100%; min-width: 0; border-radius: 50%; }
+.face > b { font-size: calc(var(--face, 1.5rem) * 0.47); font-weight: 780; line-height: 1; letter-spacing: -0.04em; color: color-mix(in oklab, var(--c) 78%, var(--ink)); background: color-mix(in oklab, var(--c) 13%, var(--gap, var(--paper))); }
+.face > b.two { font-size: calc(var(--face, 1.5rem) * 0.36); }
+.face > i { border: max(1px, calc(var(--face, 1.5rem) * 0.045)) solid var(--gap, var(--paper)); box-sizing: border-box; background: center / cover padding-box var(--gap, var(--paper)); }
+/* Whoever is in a room with me, on the corner of its page as on a window's sill: a little over its edge, whoever was there
+   last at the corner, the others behind to the left. Drawn wider they come out from behind one by one, drawn smaller they
+   go back (ui/room-window.js fitPages). */
+.room-people { --face: 1.28rem; --gap: var(--page); position: absolute; z-index: 5; right: 0.22rem; bottom: 0.22rem; display: flex; flex-direction: row-reverse; align-items: center; pointer-events: none; }
+.room-people .face { box-shadow: 0 0 0 1.5px var(--gap), 0 1px 4px rgb(20 30 60 / 0.16); transition: width 0.3s var(--ease), height 0.3s var(--ease), margin-right 0.34s var(--ease), opacity 0.2s, scale 0.34s var(--spring); }
+.room-people .face:nth-child(1) { z-index: 6; }
+.room-people .face:nth-child(2) { z-index: 5; }
+.room-people .face:nth-child(3) { z-index: 4; }
+.room-people .face:nth-child(4) { z-index: 3; }
+.room-people .face:nth-child(5) { z-index: 2; }
+.room-people .face + .face { margin-right: calc(var(--face) * -0.24); }
+.room-people .face.away { margin-right: calc(var(--face) * -1); opacity: 0; scale: 0.7; }
+/* (What stands in the middle of one partly behind another stands in the middle of what is seen of it.) */
+.room-people .face + .face > b { padding-right: calc(var(--face) * 0.2); }
+.room-people .face > b:empty { background: none; }
+.room-more { z-index: 1; display: grid; place-items: center; box-sizing: border-box; min-width: var(--face); height: var(--face); margin-right: calc(var(--face) * -0.24); padding: 0 calc(var(--face) * 0.27) 0 0.18em; border-radius: 999px; font-size: calc(var(--face) * 0.42); font-weight: 760; letter-spacing: -0.03em; color: var(--page-soft); background: color-mix(in oklab, var(--page-ink) 9%, var(--gap)); box-shadow: 0 0 0 1.5px var(--gap); }
+.room-more.away { display: none; }
+@container door (min-width: 13rem) { .room-people { --face: 1.6rem; } }
+@media (prefers-reduced-motion: reduce) { .room-people .face { transition: none; } }
+/* Which friend made something in it last, and what: the end of the day's line, where the card is wide enough for it. */
+.room-by { display: none; flex: none; font-size: 0.7rem; font-weight: 550; line-height: 1.24rem; color: var(--page-soft); white-space: nowrap; }
+.room-by b { font-weight: 720; color: color-mix(in oklab, var(--c) 84%, var(--page-ink)); }
+@container door (min-width: 13rem) { .room-by { display: block; } }
 .page-in { container: page / size; position: relative; flex: 1 1 auto; min-height: 0; border-top: 1px solid var(--page-rule); }
 .room-preview { position: absolute; inset: 0; display: block; margin: 0; }
 /* 글: written on the lines, each word in its writer's ink; what runs past the foot melts there. */
@@ -569,31 +641,6 @@ h1, h2, p { margin: 0; }
 .home-board :is(.tile-line, .tile-icon, .tile-tall) .room-preview-song { inset: 0.36rem 0.3rem; --lane: min(1.15rem, (100% - (var(--rows) - 1) * 0.16rem) / var(--rows)); }
 .home-board :is(.tile-line, .tile-icon, .tile-tall) .pv-clip { border-radius: 0.24rem; }
 .home-board :is(.tile-line, .tile-icon, .tile-tall) .pv-clip .pv-wave { left: 0.14rem; width: calc(100% - 0.28rem); }
-/* 방의 역사, at the top of a room's long-press sheet. */
-/* One left column for every line of the story (시작, a person, a day), so what each says lines up. */
-.room-history { --hist-col: 5.2rem; display: grid; gap: 0.32rem; margin: 0 0 0.75rem; word-break: keep-all; overflow-wrap: anywhere; }
-.hist-line { display: grid; grid-template-columns: var(--hist-col) minmax(0, 1fr); gap: 0.4rem; margin: 0; font-size: 0.82rem; line-height: 1.35; }
-.hist-label { font-weight: 700; color: var(--muted); }
-.hist-value { display: grid; gap: 0.08rem; }
-.hist-by { display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: var(--muted); }
-.hist-head { margin: 0.35rem 0 0; font-size: 0.72rem; font-weight: 800; color: var(--muted); }
-.hist-people, .hist-days { display: grid; gap: 0.28rem; margin: 0; padding: 0; list-style: none; }
-.hist-people { gap: 0.5rem; }
-.hist-people li { display: grid; grid-template-columns: var(--hist-col) minmax(0, 1fr); gap: 0.4rem; align-items: start; font-size: 0.82rem; }
-.hist-who { display: flex; align-items: center; gap: 0.4rem; min-width: 0; line-height: 1.35; }
-.hist-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A person's comings in, newest first: the latest reads first, the two before it quieter, and the
-   very first under them with its word. */
-.hist-times { display: grid; gap: 0.08rem; line-height: 1.35; }
-.hist-when { font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.hist-times .hist-when:first-child:not(.hist-first) { color: var(--ink); }
-.hist-first { display: flex; gap: 0.35rem; align-items: baseline; }
-.hist-first-word { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.02em; }
-.hist-days li { display: grid; grid-template-columns: var(--hist-col) minmax(0, 1fr); gap: 0.4rem; font-size: 0.8rem; }
-.hist-day { font-weight: 700; color: var(--muted); }
-.hist-work { display: grid; gap: 0.15rem; }
-.hist-made { display: flex; align-items: center; gap: 0.3rem; overflow-wrap: anywhere; }
-.room-history .dot { flex: none; display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; }
 .group-label { margin: 1.4rem 0 0.1rem; padding: 0 0.25rem; font-size: 0.7rem; color: var(--muted); }
 .group-label + .rooms { margin-top: 0.4rem; }
 .empty { margin-top: 1.4rem; padding: 0 0.25rem; font-size: 0.8rem; color: var(--muted); }
@@ -2231,6 +2278,35 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .settings-links { display: flex; flex-direction: column; margin-top: 1.1rem; border-top: 1px solid var(--line); }
 .settings-link { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; width: 100%; min-height: 3rem; padding: 0.55rem 0.2rem; border-bottom: 1px solid var(--line); text-align: left; color: var(--ink); }
 .settings-link-text { display: flex; flex-direction: column; gap: 0.1rem; }
+/* 내 얼굴 (ui/face-editor.js): the first line of the settings, and where it is chosen. */
+.settings-me { justify-content: flex-start; gap: 0.75rem; margin-bottom: 0.9rem; padding-block: 0.2rem 0.8rem; }
+.settings-me .face { --face: 2.7rem; }
+.settings-me .settings-link-text { flex: 1; }
+.face-editor { display: flex; flex-direction: column; gap: 0.85rem; }
+.face-fold { padding: 0.8rem 0 0.4rem; border-bottom: 1px solid var(--line); }
+.face-fold[hidden] { display: none; }
+.face-now { display: flex; align-items: center; gap: 0.95rem; }
+.face-now b { font-size: 1.05rem; font-weight: 760; }
+.face-now .help { margin: 0.15rem 0 0; }
+.face.large { --face: 4.6rem; }
+.face-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.5rem; }
+.face-acts label.btn { display: inline-flex; flex-direction: row; align-items: center; gap: 0.36rem; }
+.face-acts label.btn svg { width: 1.05rem; height: 1.05rem; }
+.face-acts.foot { position: sticky; bottom: 0; }
+/* The photo whole, and the circle that is cut from it: what falls outside is under a thin paper; one finger moves the photo, two (or
+   the slider) enlarge it. */
+.face-view { position: relative; align-self: center; width: min(100%, 17rem, 30vh); aspect-ratio: 1; border-radius: 1.3rem; overflow: hidden; background: var(--well); touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
+.face-view:active { cursor: grabbing; }
+.face-view canvas { position: absolute; max-width: none; pointer-events: none; }
+.face-hole { position: absolute; inset: 7%; border-radius: 50%; box-shadow: 0 0 0 3px var(--paper), 0 0 0 0.5rem var(--c), 0 0 0 100vmax color-mix(in srgb, var(--paper) 68%, transparent); pointer-events: none; }
+.face-size { align-self: center; width: min(100%, 17rem, 30vh); }
+.face-size input { width: 100%; accent-color: var(--accent); }
+.face-sample { flex: 1; display: flex; align-items: center; gap: 0.5rem; min-height: 2.7rem; }
+.face-sample .face.large { --face: 2.7rem; }
+.face-sample .face { --face: 1.28rem; }
+.face-kept .help { margin: 0 0 0.4rem; }
+.face-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.3rem, 1fr)); gap: 0.4rem; }
+.face-photo { aspect-ratio: 1; border-radius: 0.7rem; background: center / cover var(--well); box-shadow: inset 0 0 0 1px var(--glass-edge); }
 .settings-link-label { font-size: 0.92rem; font-weight: 700; }
 .settings-link-hint { font-size: 0.72rem; color: var(--muted); }
 .settings-link-go { font-size: 1.35rem; line-height: 1; color: var(--muted); }
@@ -2260,6 +2336,8 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .room-row.line .room-when { height: auto; margin: 0; font-size: inherit; line-height: inherit; }
 .line-holds { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--ink) 84%, transparent); font-weight: 650; }
 .line-who { overflow: hidden; text-overflow: ellipsis; text-align: right; }
+/* (By name, each in their own colour, as everything of theirs is.) */
+.line-person { font-weight: 650; color: color-mix(in oklab, var(--c) 82%, var(--ink)); }
 .line-houses { display: flex; align-items: center; justify-content: flex-end; gap: 0.18rem; min-width: 0; overflow: hidden; }
 .line-houses .room-houses { display: inline-flex; flex: none; gap: 0.04rem; }
 .line-houses .room-house { position: relative; width: 0.82rem; height: 0.82rem; }
@@ -2311,6 +2389,9 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-line .room-thumb.no-preview .room-logo { position: absolute; left: 0.42rem; top: 0; bottom: 0; z-index: 2; width: 1.5rem; height: 1.5rem; margin: auto calc((min(100cqh - 0.94rem, 5.4rem) - 1.5rem) / 2); }
 .home-board .tile-line .room-thumb.pieced .page-in { background: none; box-shadow: none; }
 .home-board .tile-line .page-head { --page-ink: var(--ink); --page-soft: var(--muted); --page-new: var(--accent-ink); grid-area: head; align-self: start; height: 1.3rem; padding: 0; }
+/* (Whoever is in it sits on the card's own corner, clear of its small page; the name and the day stand a little higher then.) */
+.home-board .tile-line .room-row:has(.room-people) { grid-template-rows: minmax(0, 1fr) minmax(0, 1.72fr); }
+.home-board .tile-line .room-people { --face: 1.2rem; --gap: var(--paper); }
 .home-board .tile-line .room-title { grid-area: name; align-self: end; padding: 0; }
 .home-board .tile-line .room-star { display: none; }
 .home-board .tile-line.room-cell .room-title { padding-right: 0; }
@@ -2323,7 +2404,13 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-icon { --m: min(92cqw, 100cqh - 1.95rem); container-type: size; }
 .home-board .tile-icon .room-thumb { order: -1; flex: none; width: var(--m); height: var(--m); border-radius: 50%; background: var(--marble); box-shadow: inset 0 0 0 1px var(--glass-edge), 0 2px 6px rgb(0 0 0 / 0.12); }
 .home-board .tile-icon :is(.page-head, .page-day) { display: contents; }
-.home-board .tile-icon :is(.page-in, .room-when, .room-people), .home-board .tile-icon .room-thumb::after { display: none; }
+.home-board .tile-icon :is(.page-in, .room-when), .home-board .tile-icon .room-thumb::after { display: none; }
+/* Who is in it: on its corner too, as an app's badge is, clear of the house in the middle and of the name; whoever was there
+   last, and one more behind. */
+.home-board .tile-icon .room-people { --face: 0.88rem; right: calc(50% - var(--m) / 2 - 0.34rem); bottom: auto; top: calc(0.12rem + var(--m) - 0.74rem); }
+.home-board .tile-icon .room-people .face + .face { margin-right: calc(var(--face) * -0.44); }
+/* (Of the one behind only the ring is seen: half a letter reads as another.) */
+.home-board .tile-icon .room-people .face + .face > b { font-size: 0; }
 /* With 미리보기 on and something to show, it is its page, a small rounded square (the owner, 25 December: "미리보기가… 약간 곡선
    네모 식으로 보이고 끄면 사라지게"); its mark before it only as far as I want it there (core/home-look.js). */
 .home-board .tile-icon .room-thumb:not(.no-preview) { overflow: visible; border-radius: 27%; background: var(--page-tooth), var(--page); box-shadow: 0 2px 7px color-mix(in srgb, var(--tint) 20%, rgb(20 30 60 / 0.1)); }
@@ -2365,6 +2452,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-tall .page-head { height: 1.3rem; padding: 0.2rem 0.24rem 0 0.34rem; }
 .home-board .tile-tall .room-thumb.no-preview .page-head { padding: 0.2rem 0.14rem 0 0.18rem; }
 .home-board .tile-tall .page-day { column-gap: 0.2rem; }
+.home-board .tile-tall .room-people { --face: 1.18rem; right: 0.16rem; bottom: 0.16rem; }
 .home-board .tile-tall .room-logo { width: 0.94rem; height: 0.94rem; }
 .home-board .tile-tall .room-logo svg { width: 0.58rem; height: 0.58rem; }
 .home-board .tile-tall .room-when { height: 0.94rem; line-height: 0.94rem; column-gap: 0.16rem; font-size: 0.58rem; }

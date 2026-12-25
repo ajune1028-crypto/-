@@ -46,6 +46,19 @@ export function hourLabel(ms, tz) {
   return `${hour < 12 ? "오전" : "오후"} ${hour % 12 === 0 ? 12 : hour % 12}시`;
 }
 
+/**
+ * A coming in, as short as a stamp in a guest book: { day: "오늘" · "어제" · "12.12" · "25.3.1", time: "오전 7:05" }, in this
+ * device's own time.
+ */
+export function stampWords(ms, now = Date.now()) {
+  const d = new Date(ms);
+  const n = new Date(now);
+  const days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  const date = `${d.getFullYear() === n.getFullYear() ? "" : String(d.getFullYear()).slice(2) + "."}${d.getMonth() + 1}.${d.getDate()}`;
+  return { day: days === 0 ? "오늘" : days === 1 ? "어제" : date,
+    time: `${d.getHours() < 12 ? "오전" : "오후"} ${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}` };
+}
+
 /** The part of the day, as one says it. */
 const partOfDay = (hour) => (hour < 5 ? "새벽" : hour < 11 ? "아침" : hour < 17 ? "낮" : hour < 21 ? "저녁" : "밤");
 

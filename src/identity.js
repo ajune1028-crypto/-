@@ -114,7 +114,7 @@ export function setSetting(store, key, value) {
  * Puts a room on this device's list. `people` are the colours of who is in it (home shows
  * them: the door says who is behind it); told without them, the entry keeps the ones it had.
  */
-export function rememberRoom(store, { id, kind, name, memberId, local, people, who, made, worked, facts, preview, key }, now = Date.now()) {
+export function rememberRoom(store, { id, kind, name, memberId, local, people, who, last, made, worked, facts, preview, key }, now = Date.now()) {
   const rooms = store.get("rooms", []);
   const entry = { id, kind, name, memberId, at: now };
   const i = rooms.findIndex((r) => r.id === id);
@@ -129,6 +129,9 @@ export function rememberRoom(store, { id, kind, name, memberId, local, people, w
   const had = i >= 0 ? rooms[i] : {};
   const friends = Array.isArray(who) ? who : had.who;
   if (Array.isArray(friends)) entry.who = friends.slice(0, 12);
+  // Which friend made something in it last, and what (null: I did).
+  const by = last !== undefined ? last : had.last;
+  if (by && typeof by.n === "string") entry.last = by;
   if (Number.isFinite(made ?? had.made)) entry.made = made ?? had.made;
   // When something was last made in it (core/room.js lastWork): the day its card says, not the day I looked in.
   if (Number.isFinite(worked ?? had.worked)) entry.worked = worked ?? had.worked;
