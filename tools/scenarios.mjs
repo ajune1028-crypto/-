@@ -13,8 +13,35 @@ const q = (sel) => `document.querySelector(${JSON.stringify(sel)})`;
  * pressed, and the scenario fails saying what is in the way. (A scripted
  * el.click() would succeed there and hide the fault.)
  */
+/**
+ * The way to a thing that is not on the screen yet, as a person goes it: what comes in is behind ＋ 넣기, a room's setting on
+ * its own page of the settings (another page: back first), 완료 or ✕ of what is chosen… Returns the next thing to press
+ * for it, or null when it is there (or nowhere: then the press says so).
+ */
+const wayTo = (page, sel) => page.eval(`(() => {
+  const el = ${q(sel)};
+  const seen = (e) => { const r = e?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; };
+  if (seen(el)) return null;
+  const at = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const page = el?.closest("[data-settings-page]");
+  if (page?.hidden) {
+    const box = page.parentElement;
+    const link = [...box.querySelectorAll('[data-settings-part="' + page.dataset.settingsPage + '"]')].find(seen);
+    if (link) { link.scrollIntoView({ block: "nearest" }); return at(link); }
+    const back = [...(box.closest(".panel") || box).querySelectorAll("[data-settings-back]")].find(seen);
+    return back ? at(back) : null;
+  }
+  const plus = [...document.querySelectorAll(".hand-add")].find(seen);
+  return !el && plus && !document.querySelector("#hand-fan") ? at(plus) : null;
+})()`);
 const click = async (page, sel) => {
   const name = sel.replace(/"/g, "'");
+  for (let i = 0; i < 4; i++) {
+    const way = await wayTo(page, sel);
+    if (!way) break;
+    await page.tap(...way);
+    await pause(260);
+  }
   const at = await page.eval(`(async () => {
     const el = ${q(sel)};
     if (!el) throw new Error("no element ${name}");
