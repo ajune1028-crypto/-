@@ -20,17 +20,11 @@ import { getSettings, forgetRoom, roomEntry } from "../identity.js";
 import { alikeColors, beginColor } from "../core/paint.js";
 import { fileOps } from "../core/files.js";
 import { inviteOps, inviteDoneOps, makeVerifier, memberOps, validPin } from "../core/room.js";
-import { dayWords } from "../core/time.js";
+import { sayWhen } from "../core/time.js";
 
 /** 배경: grainy gradients a room can take (or a photo of its own). */
 export const BACKGROUNDS = [[1, "노을"], [2, "바다"], [3, "숲"], [4, "라벤더"], [5, "밤하늘"], [6, "복숭아"]];
 const BG_PHOTO_CHARS = 600000; // about 450 kB of JPEG, in 15 parts
-
-/** "오늘 오후 3:20", "12월 5일": when something was, short enough for a line about a person. */
-export function whenWords(at) {
-  const w = dayWords(at);
-  return w ? [w.day, w.tail].filter(Boolean).join(" ") : "";
-}
 
 /**
  * session(), screen() (the room's own screen: settings(close), settingsName, settingsHint); here(): who is in it now, me too:
@@ -105,7 +99,7 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
       mount(asked, waiting.length > 0 && [h("p", { class: "section-title", text: "부른 친구" }),
         h("ul", { class: "room-persons" }, waiting.map((i) => h("li", { class: "room-person asked", data: { invite: i.code } },
           h("span", { class: "face awaited", "aria-hidden": "true" }, h("b", { text: [...i.name][0] })),
-          h("span", { class: "person-name" }, h("b", { text: i.name }), h("small", { text: `${whenWords(i.at)}에 불렀어요` })),
+          h("span", { class: "person-name" }, h("b", { text: i.name }), h("small", { text: `${sayWhen(i.at)}에 불렀어요` })),
           h("button", { class: "chip", type: "button", text: "링크 복사", "aria-label": `${i.name}에게 보낼 링크 복사`, onclick: (e) => copy(app.linkFor(roomId, i.code), "링크를 복사했어요", "링크를 길게 눌러 복사해 주세요", e.currentTarget) }),
           h("button", { class: "chip", type: "button", text: "거두기", "aria-label": `${i.name} 초대 거두기`, onclick: () => { session().commit("room", inviteDoneOps(session().clock, room, i.code, null)); paint(); } }))))]);
     };

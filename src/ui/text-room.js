@@ -327,7 +327,8 @@ export function mountTextRoom(body, app, session, frame = {}) {
       byDoc.get(atom.doc).push(atom);
     }
     for (const [doc, group] of byDoc) {
-      if (doc.startsWith("k:")) session.commit(doc, invertInkOps(session.doc(doc), session.clock, group, dir));
+      if (doc === "room") book?.turn(group, dir);
+      else if (doc.startsWith("k:")) session.commit(doc, invertInkOps(session.doc(doc), session.clock, group, dir));
       else session.commit(doc, invertOps(session.sheet(doc.slice(2)), session.clock, group, dir));
     }
     buttons();
@@ -552,8 +553,11 @@ export function mountTextRoom(body, app, session, frame = {}) {
   offs.push(app.events.on("keyboard", (kb) => { if (kb.up) nextFrame(keepCaretSeen); }));
   if (book) {
     book.attach({
-      editors, list, body, draw: drawBook, say: (text) => toast(app.root, text, 1600),
+      editors, list, body, draw: drawBook,
       record: (atoms) => record(atoms, true),
+      // (A blank paper put down is a step ↶ takes back, but no writing: a note with nothing on it is not kept for it.)
+      turned: (atom) => { undo.record([atom], { now: Date.now(), typing: false }); buttons(); },
+      drawing: () => !!pen.tool,
       see: () => keepCaretSeen(),
     });
     offs.push(book.watchFlicks(body));

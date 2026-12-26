@@ -4,6 +4,11 @@
 // are there, whatever order they came in.
 //
 //   fpart { id, f, i, n, type, data, by }   part i of n of file f (f = part 0's id)
+//   fput { id, name, type, size, by }       the file `name` stands on the files' own road (sync/file-road.js), whole
+//
+// Since 26 December a song or a big picture goes by the road and only its name is here, so a room opens
+// without being handed every song in it. The parts are still read (rooms made before), and small files
+// (a background, what is hidden in a word) still come in them.
 //
 // A file's first part may carry a `name`: a recording's own key, under which every device that
 // has the song can find its sound (ui/share-take.js). Of two files with one name (two devices
@@ -27,12 +32,16 @@ export class FileDoc {
     this.version = 0;
     this.files = new Map(); // f → { type, n, by, parts: Map(i → data) }
     this.names = new Map(); // name → [f…] every file sent under it, by id
+    this.puts = new Map(); // name → { type, size, by } of a file on the road
+    this.reach = null; // (name) → Promise of { type, data } or null: the way to the road (sync/session.js)
+    this.asked = new Map(); // name → that Promise, while it is on its way
     this.seen = new Set();
     this.unknown = [];
     this.maxN = 0;
   }
 
   apply(op) {
+    if (op?.t === "fput") return this.applyPut(op);
     if (!op || typeof op !== "object" || op.t !== "fpart" || !validId(op.id) || !validId(op.f)) return this.setAside(op);
     if (this.seen.has(op.id)) return "dup";
     const ok = Number.isInteger(op.n) && op.n >= 1 && op.n <= MAX_FILE_PARTS && Number.isInteger(op.i) && op.i >= 0 && op.i < op.n &&
@@ -56,6 +65,19 @@ export class FileDoc {
     this.version++;
     const n = Number(op.id.slice(0, op.id.indexOf("@")));
     if (n > this.maxN) this.maxN = n;
+    return "applied";
+  }
+
+  applyPut(op) {
+    if (!validId(op.id)) return this.setAside(op);
+    if (this.seen.has(op.id)) return "dup";
+    const ok = typeof op.name === "string" && op.name.length > 0 && op.name.length <= 80 && FILE_TYPES.includes(op.type) &&
+      Number.isInteger(op.size) && op.size > 0 && typeof op.by === "string" && op.by.length <= 40;
+    if (!ok) return this.setAside(op);
+    if (!this.puts.has(op.name)) this.puts.set(op.name, { type: op.type, size: op.size, by: op.by });
+    this.seen.add(op.id);
+    this.version++;
+    this.maxN = Math.max(this.maxN, Number(op.id.slice(0, op.id.indexOf("@"))));
     return "applied";
   }
 
@@ -95,14 +117,25 @@ export class FileDoc {
     return list.find((f) => this.progress(f) >= 1) || list[0];
   }
 
-  /** The file sent under a name, once whole; null before (or when there is none). */
+  /** The file sent under a name, once whole and in hand; null before (or when there is none). */
   named(name) {
     const f = this.nameOf(name);
     return f ? this.file(f) : null;
   }
 
-  /** How much of the file sent under a name has come, 0 to 1 (the one furthest along). */
+  /** The same, brought from the road when it stands there: { type, data } or null. Asked for once at a time. */
+  async bring(name) {
+    const here = this.named(name);
+    if (here || !this.puts.has(name) || !this.reach) return here;
+    if (!this.asked.has(name)) {
+      this.asked.set(name, Promise.resolve(this.reach(name)).catch(() => null).finally(() => this.asked.delete(name)));
+    }
+    return (await this.asked.get(name)) || null;
+  }
+
+  /** How much of the file sent under a name has come, 0 to 1 (the one furthest along). One on the road is whole. */
   namedProgress(name) {
+    if (this.puts.has(name)) return 1;
     const list = this.names.get(name);
     return list ? Math.max(...list.map((f) => this.progress(f))) : 0;
   }
@@ -138,6 +171,11 @@ export function fileOps(clock, { type, data, by, name }) {
   }
   if (name) ops[0].name = String(name).slice(0, 80);
   return { ops, id: ops[0].id };
+}
+
+/** The op that says a file stands on the road, whole, for this room too. */
+export function putOp(clock, { name, type, size, by }) {
+  return { t: "fput", id: clock.next(), name: String(name).slice(0, 80), type, size, by };
 }
 
 /** How long a file on its way may go without a new part before it is said to have stopped coming. */

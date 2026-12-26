@@ -15,7 +15,7 @@ import { h, icon, closeOnOutside, nextFrame } from "./dom.js";
 import { rollTo } from "./motion.js";
 import { reducedMotion } from "./theme.js";
 import { findDays, firstLine, monthGrid, shiftDay } from "../core/day-find.js";
-import { dayLabel, monthDay } from "../core/time.js";
+import { dayLabel, dayNamed } from "../core/time.js";
 
 const FINE_PX = 34; // finger travel that only nudges the page
 const STEP_PX = 40; // each further stretch: one more day
@@ -34,12 +34,6 @@ const chevron = (d) => {
   svg.innerHTML = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
   return svg;
 };
-
-/** "오늘", "어제", "그제", "3일 전" for the last week; "" further back (the date says it). */
-export function dayAgo(day, today) {
-  for (let n = 0; n < 7; n++) if (shiftDay(today, -n) === day) return n === 0 ? "오늘" : n === 1 ? "어제" : n === 2 ? "그제" : `${n}일 전`;
-  return "";
-}
 
 /**
  * kit: { app, body (the scrolling room body), list (.sheets), session, today(), textOf(day), reveal(day) →
@@ -103,7 +97,7 @@ export function dayJog(kit) {
     num.dataset.dir = back ? "back" : "on";
     if (first) num.textContent = faceOf(day);
     else rollTo(num, faceOf(day));
-    button.setAttribute("aria-label", `날짜, ${dayLabel(day)}. 위아래로 밀면 옮겨 가고, 누르면 날짜를 찾아요`);
+    button.setAttribute("aria-label", `날짜, ${dayLabel(day, kit.today())}. 위아래로 밀면 옮겨 가고, 누르면 날짜를 찾아요`);
   }
   function sync() {
     // While days go by, or the page glides to one, the button shows that day (not each one passed).
@@ -167,11 +161,11 @@ export function dayJog(kit) {
       document.body.append(bubble);
     }
     const today = kit.today();
-    const ago = stop.end ? "끝" : dayAgo(stop.day, today);
+    const named = stop.end ? "" : dayNamed(stop.day, today);
     const text = kit.textOf?.(stop.day) || "";
     const inner = h("div", { class: "jog-b-inner" + (dir > 0 ? " from-below" : dir < 0 ? " from-above" : "") },
-      h("p", { class: "jog-b-date" }, h("span", { text: stop.end ? "지금 쓰는 곳" : dayLabel(stop.day) }), ago && !stop.end ? h("span", { class: "jog-b-ago", text: ago }) : null),
-      h("p", { class: "jog-b-line", text: stop.end ? `${dayLabel(stop.day)} 맨 끝` : firstLine(text, 40) || "(그림만 있는 날)" }));
+      h("p", { class: "jog-b-date" }, h("span", { text: stop.end ? "지금 쓰는 곳" : dayLabel(stop.day, today) }), named && h("span", { class: "jog-b-ago", text: named })),
+      h("p", { class: "jog-b-line", text: stop.end ? `${dayLabel(stop.day, today)} 맨 끝` : firstLine(text, 40) || "(그림만 있는 날)" }));
     bubble.replaceChildren(inner);
     bubble.classList.remove("going");
     const r = button.getBoundingClientRect();
@@ -430,16 +424,16 @@ export function dayJog(kit) {
       const found = findDays(input.value, entries(), today);
       const rows = [];
       const near = found.find((f) => f.how === "near");
-      if (near) rows.push(h("p", { class: "df-note", text: `${monthDay(near.asked)}에는 쓴 글이 없어요. 가까운 날이에요` }));
+      if (near) rows.push(h("p", { class: "df-note", text: `${dayLabel(near.asked, today)}에는 쓴 글이 없어요. 가까운 날이에요` }));
       for (const f of found) {
-        // The last week by how long ago (오늘, 어제…), further back by the date and its weekday.
-        const ago = dayAgo(f.day, today);
-        const when = ago ? [ago, monthDay(f.day)] : [monthDay(f.day), weekdayName(f.day)];
+        // 오늘, 어제 and 그제 by their names over their date; from the third day on the whole date, its year over it.
+        const named = dayNamed(f.day, today);
+        const date = dayLabel(f.day, today);
         const line = f.hit
           ? h("span", { class: "df-line" }, f.hit.before, h("mark", { text: f.hit.match }), f.hit.after)
           : h("span", { class: "df-line", text: f.line || "(그림만 있는 날)" });
         rows.push(h("button", { class: "df-row" + (f.day === today ? " is-today" : ""), type: "button", data: { day: f.day }, onclick: () => choose(f.day, f.hit ? f.at : null, f.hit ? f.hit.match.length : 0) },
-          h("span", { class: "df-when" }, h("b", { text: when[0] }), h("span", { text: when[1] })),
+          h("span", { class: "df-when" }, h(named ? "b" : "span", { text: named || date.slice(0, 5) }), h(named ? "span" : "b", { text: named ? date : date.slice(6) })),
           line,
           dots(f.day)));
       }
@@ -466,7 +460,7 @@ export function dayJog(kit) {
         const label = String(Number(day.slice(8)));
         if (day > today) return h("span", { class: "dfc later", text: label });
         const cls = "dfc" + (has.has(day) ? " written" : "") + (day === today ? " today" : "") + (day === picked ? " picked" : "");
-        return h("button", { class: cls, type: "button", data: { day }, "aria-label": dayLabel(day), onclick: () => {
+        return h("button", { class: cls, type: "button", data: { day }, "aria-label": dayLabel(day, today), onclick: () => {
           if (picked === day && has.has(day)) return void choose(day);
           picked = day;
           drawMonth();
@@ -497,11 +491,11 @@ export function dayJog(kit) {
     }
 
     function previewOf(day, has) {
-      if (!has) return h("div", { class: "df-preview", id: "day-find-preview" }, h("p", { class: "df-p-title", text: dayLabel(day) }), h("p", { class: "df-note", text: "이 날은 쓴 글이 없어요" }));
+      if (!has) return h("div", { class: "df-preview", id: "day-find-preview" }, h("p", { class: "df-p-title", text: dayLabel(day, today) }), h("p", { class: "df-note", text: "이 날은 쓴 글이 없어요" }));
       const names = writersOf(day).map((by) => session.room.member(by)?.name).filter(Boolean);
       const text = (kit.textOf?.(day) || "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 4).join("\n");
       return h("div", { class: "df-preview", id: "day-find-preview" },
-        h("p", { class: "df-p-title" }, h("b", { text: dayLabel(day) }), names.length ? h("span", { text: " · " + names.join(", ") }) : null),
+        h("p", { class: "df-p-title" }, h("b", { text: dayLabel(day, today) }), names.length ? h("span", { text: " · " + names.join(", ") }) : null),
         h("p", { class: "df-p-text", text }),
         h("button", { class: "btn small df-p-go", id: "day-find-goto", type: "button", onclick: () => choose(day) }, "이 날로 가기", icon("hideRight")));
     }
@@ -566,7 +560,6 @@ export function dayJog(kit) {
     // With a mouse (a computer) the line is ready for typing; on a phone the keyboard waits for a tap.
     if (matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
   }
-  const weekdayName = (day) => ["일", "월", "화", "수", "목", "금", "토"][new Date(Date.UTC(...day.split("-").map((v, i) => (i === 1 ? Number(v) - 1 : Number(v))))).getUTCDay()] + "요일";
   const chevronSide = (dir) => {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 24");

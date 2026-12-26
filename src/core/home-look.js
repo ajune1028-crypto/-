@@ -6,6 +6,7 @@
 //   b: on the smallest room, how far its mark steps back from its page (0: the mark covers it, 100: no mark);
 //   k: on a card, how large its page or piece is (30…100; up to 130 for all cards at once);
 //   cut: what I drew round with a finger, x, y, x, y… in thousandths of the page PAGE_W × PAGE_H;
+//   f: true, the shape fills its card and the day lies on it (가득); else it hangs in the card under its day;
 //   off: true, its page is not shown at all; false, it is, even while 미리보기 is off for all.
 // Only sums and paths, no screen (tests/home-look.test.js); ui/room-window.js draws with them.
 
@@ -41,6 +42,7 @@ export function validLook(v) {
   if (inside(v.b, 0, 100)) out.b = Math.round(v.b);
   if (inside(v.k, 0, 100)) out.k = Math.round(v.k);
   if (v.w === "door") out.w = "door";
+  if (v.f === true) out.f = true;
   if (typeof v.off === "boolean") out.off = v.off;
   return Object.keys(out).length ? out : null;
 }
@@ -54,7 +56,7 @@ export function lookOf(own, setting) {
   const usual = all.off ? OVERALL.mid : all;
   // Cut out in a shape, what is in it is what is to be seen: no mark until I bring it back.
   const back = mine.s ? 100 : usual.b;
-  return { w: mine.w || "page", s: mine.s || "page", b: mine.b ?? back, k: Math.max(30, mine.k ?? usual.k), cut: mine.cut || null, off };
+  return { w: mine.w || "page", s: mine.s || "page", b: mine.b ?? back, k: Math.max(30, mine.k ?? usual.k), f: !!mine.f, cut: mine.cut || null, off };
 }
 
 const n1 = (v) => String(Math.round(v * 10) / 10);
@@ -190,4 +192,111 @@ export function cutPath(cut) {
 export function pieceSize(w, h, wide, high, k = 100) {
   const s = Math.max(0, Math.min(wide / w, high / h) * (k / 100));
   return { width: w * s, height: h * s };
+}
+
+/* A room cut in a shape, larger than one cell. Its shape is the room's face (the owner, 26 December: "하트가 원래 이 크기였는데 더
+   키우니까 하트가 작아지면서… 통일성이 안 돼"): so the shape takes its place first, as large as the room lets it be, and what is said
+   of the room stands where the shape leaves it free - a heart its two lower corners, a circle all four. The day is the
+   page's, so it stands on the shape, where that is wide enough for it; what it holds under that. All of it from the outline
+   alone, so what I drew round by hand is no different. points: a closed outline, [[x, y]…]. */
+
+const bounds = (points) => {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+};
+
+/** How far the outline goes to both sides of x = mid at the height y: [left, right], or null where mid is outside it. */
+export function chordAt(points, y, mid) {
+  const xs = [];
+  points.forEach(([x1, y1], i) => {
+    const [x2, y2] = points[(i + 1) % points.length];
+    if ((y1 <= y) !== (y2 <= y)) xs.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
+  });
+  xs.sort((a, b) => a - b);
+  for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i] <= mid && xs[i + 1] >= mid) return [xs[i], xs[i + 1]];
+  return null;
+}
+
+/**
+ * The largest the shape can be in the room, and where: box { x, y, w, h } the inside of it, clear: what may not be covered
+ * [{ x, y, w, h }], gap: how far it keeps from them, k: how much of that I want of it (30…100). A point p of the outline then
+ * lies at { x + p.x * s, y + p.y * s }. It stands in the middle, or as near to it as what is said of the room lets it; and as the
+ * room is drawn larger or smaller it changes with it without a jump.
+ */
+export function seatShape(points, box, clear = [], { gap = 3, k = 100 } = {}) {
+  const b = bounds(points);
+  const most = Math.min(box.w / b.w, box.h / b.h);
+  const free = (s, dx, dy) => !clear.some((r) => {
+    const [l, t, rr, bb] = [(r.x - gap - dx) / s, (r.y - gap - dy) / s, (r.x + r.w + gap - dx) / s, (r.y + r.h + gap - dy) / s];
+    return points.some(([x, y]) => x > l && x < rr && y > t && y < bb) || !!chordAt(points, (t + bb) / 2, (l + rr) / 2);
+  });
+  /** Where it can stand at this size: the free place nearest to the middle, or null. */
+  const place = (s) => {
+    const dx = box.x + (box.w - b.w * s) / 2 - b.x * s;
+    const over = box.h - b.h * s;
+    const at = (share) => box.y + over * share - b.y * s;
+    if (free(s, dx, at(0.5))) return { s, x: dx, y: at(0.5) };
+    for (let off = 0.05; off <= 0.501; off += 0.05) {
+      for (const way of [-1, 1]) {
+        if (!free(s, dx, at(0.5 + way * off))) continue;
+        let [no, yes] = [off - 0.05, off];
+        for (let i = 0; i < 5; i++) { const m = (no + yes) / 2; if (free(s, dx, at(0.5 + way * m))) yes = m; else no = m; }
+        return { s, x: dx, y: at(0.5 + way * yes) };
+      }
+    }
+    return null;
+  };
+  let best = place(most);
+  let [no, yes] = [1, 0.25];
+  if (!best) {
+    best = place(most * yes) || { s: most * yes, x: box.x + (box.w - b.w * most * yes) / 2 - b.x * most * yes, y: box.y + (box.h - b.h * most * yes) / 2 - b.y * most * yes };
+    for (let i = 0; i < 9; i++) {
+      const m = (no + yes) / 2;
+      const here = place(most * m);
+      if (here) { best = here; yes = m; } else no = m;
+    }
+  }
+  return k < 100 ? shrunk(points, best, k / 100) : best;
+}
+/** The same place, that much smaller, about its own middle. */
+function shrunk(points, at, k) {
+  const b = bounds(points);
+  const [cx, cy] = [b.x + b.w / 2, b.y + b.h / 2];
+  return { s: at.s * k, x: at.x + cx * at.s * (1 - k), y: at.y + cy * at.s * (1 - k) };
+}
+
+/**
+ * Where a line of words `wide` and `high` stands in the outline: as high in it as it is wide enough, in its upper `down` part.
+ * { y (its top), x, w (how far the outline lets it go) }, or null when it is nowhere wide enough.
+ */
+export function lineIn(points, wide, high, { down = 0.5, side = 3 } = {}) {
+  const b = bounds(points);
+  const mid = b.x + b.w / 2;
+  for (let y = b.y + high * 0.2; y + high <= b.y + b.h * down + high / 2; y += Math.max(0.5, b.h / 60)) {
+    const at = [y, y + high / 2, y + high].map((v) => chordAt(points, v, mid));
+    if (at.some((c) => !c)) continue;
+    const half = Math.min(...at.map(([l, r]) => Math.min(mid - l, r - mid))) - side;
+    if (half * 2 >= wide) return { y, x: mid - half, w: half * 2 };
+  }
+  return null;
+}
+
+/** The largest upright place in the outline under `top`, in the middle: { x, y, w, h }. */
+export function placeUnder(points, top) {
+  const b = bounds(points);
+  const mid = b.x + b.w / 2;
+  let best = { x: mid, y: top, w: 0, h: 0 };
+  let half = Infinity;
+  const step = b.h / 50;
+  for (let y = top; y < b.y + b.h; y += step) {
+    const c = chordAt(points, y, mid);
+    if (!c) break;
+    half = Math.min(half, mid - c[0], c[1] - mid);
+    const [w, h] = [2 * half * 0.92, y - top];
+    // (Neither a slip nor a strip: what is held is seen best in a place about as high as wide.)
+    if (Math.min(w, h * 1.5) * Math.min(h, w) > Math.min(best.w, best.h * 1.5) * Math.min(best.h, best.w)) best = { x: mid - w / 2, y: top, w, h };
+  }
+  return best;
 }

@@ -6,6 +6,7 @@
 // through the store's snapshots.
 
 import { Emitter } from "./transport.js";
+import { FileRoad } from "./file-road.js";
 
 const MAX_CHUNK_OPS = 200;
 const MAX_CHUNK_CHARS = 48000;
@@ -14,6 +15,7 @@ const LIVE_ENVELOPE = 80;
 const MAX_LIVE_BURST = 20;
 const OFFLINE_AFTER_MS = 2500;
 const JOIN_TIMEOUT_MS = 5000;
+const PIECE_TIMEOUT_MS = 45000; // a file's piece is big and a phone's way up is narrow
 
 const encoder = new TextEncoder();
 const byteLength = (text) => encoder.encode(text).length;
@@ -99,6 +101,24 @@ export class ClaudeTransport {
     this.lastError = null;
     this.readOnly = false;
     this.full = false;
+    // The files' own road (sync/file-road.js), beside the rooms' records.
+    const at = (name, i) => db.doc("files/" + name + (i === null ? "" : "/parts/" + i));
+    this.files = new FileRoad({
+      write: async (name, i, body) => {
+        try {
+          await bounded(() => at(name, i).set(body), PIECE_TIMEOUT_MS);
+          this.full = false;
+        } catch (err) {
+          this.lastError = "file: " + describe(err);
+          if (err?.code === "quota_exceeded") this.full = true;
+          throw err;
+        }
+      },
+      read: async (name, i) => {
+        const snap = await bounded(() => at(name, i).get(), PIECE_TIMEOUT_MS);
+        return snap.exists ? snap.data() : null;
+      },
+    });
   }
 
   setLive(live) {

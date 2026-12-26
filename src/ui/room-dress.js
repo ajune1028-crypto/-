@@ -15,7 +15,7 @@ import { watchPickers } from "./picker-watch.js";
  *   now: { what: "mark" | "page" | "door", shape, much, page: whether the room has anything of its own to show,
  *          door: the picture hung now or null, photos: [{ id, url }] of the room, hung: the id of the one that hangs }.
  */
-export function dressRows({ mark, onWhat, onShape, onMuch, onMuchDone, onFile, onSilent }) {
+export function dressRows({ mark, onWhat, onShape, onMuch, onMuchDone, onFull, onFile, onSilent }) {
   const file = h("input", { type: "file", accept: "image/*", id: "dress-file", class: "vh", tabindex: "-1" });
   file.addEventListener("change", () => {
     const f = file.files?.[0];
@@ -28,7 +28,9 @@ export function dressRows({ mark, onWhat, onShape, onMuch, onMuchDone, onFile, o
     SHAPES.map((s) => h("button", { type: "button", data: { look: s }, "aria-label": SHAPE_NAMES[s], title: SHAPE_NAMES[s], "aria-pressed": "false", onclick: () => onShape(s) }, shapeIcon(s))));
   const range = h("input", { type: "range", class: "look-much", id: "look-much", min: "0", max: "100", step: "1", "aria-label": "얼마만큼 보일까요", oninput: () => { fill(); onMuch(Number(range.value)); }, onchange: () => onMuchDone() });
   const fill = () => range.style.setProperty("--v", range.value + "%");
-  const much = h("div", { class: "look-line" }, h("i", { class: "look-end look-end-mark", "aria-hidden": "true" }, icon(mark)), range, h("i", { class: "look-end look-end-page", "aria-hidden": "true" }));
+  // Cut in a shape, it can also fill the whole of its card (the owner, 26 December: "그런 스타일로 되게끔 하는 것도 선택지에 넣자").
+  const full = h("button", { type: "button", class: "look-full", id: "look-full", "aria-pressed": "false", text: "가득", onclick: () => onFull(full.getAttribute("aria-pressed") !== "true") });
+  const much = h("div", { class: "look-line" }, h("i", { class: "look-end look-end-mark", "aria-hidden": "true" }, icon(mark)), range, h("i", { class: "look-end look-end-page", "aria-hidden": "true" }), full);
   const what = (id, name, on, inner, pick) => h("button", { type: "button", class: "dress-what", data: { what: id }, "aria-label": name, title: name, "aria-pressed": String(on), onclick: pick }, inner);
   const picture = (url) => h("i", { class: "dress-pic", style: { backgroundImage: `url("${url}")` } });
   return {
@@ -45,6 +47,8 @@ export function dressRows({ mark, onWhat, onShape, onMuch, onMuchDone, onFile, o
       ].filter(Boolean));
       whats.scrollLeft = at;
       for (const b of shapes.children) b.setAttribute("aria-pressed", String(now.what !== "mark" && b.dataset.look === now.shape));
+      full.hidden = now.what === "mark" || now.shape === "page" || now.shape === "cut";
+      full.setAttribute("aria-pressed", String(!!now.full));
       range.value = String(now.much);
       fill();
       // Nothing to cut or size where there is nothing to be seen yet.

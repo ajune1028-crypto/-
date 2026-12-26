@@ -31,6 +31,56 @@ export function stringPath(w, x, b) {
   return { left: `M ${n(x)} ${n(b)} ${left}`, right: `M ${n(x)} ${n(b)} ${right}`, under: `M 0 0 ${back} ${right} Z` };
 }
 
+const soft = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+/** A soft curve through these points. */
+const through = (pts) => pts.reduce((d, [x, y], i) => {
+  if (!i) return `M ${n(x)} ${n(y)}`;
+  const next = pts[i + 1];
+  return d + (next ? ` Q ${n(x)} ${n(y)} ${n((x + next[0]) / 2)} ${n((y + next[1]) / 2)}` : ` L ${n(x)} ${n(y)}`);
+}, "");
+
+/**
+ * Home's line from (0, 0) to (w, 0) as path data: one line that dips at x, `deep` px and `half` px to either side, and is held there
+ * `s` px further by a finger: drawn down (s > 0) it is lowest at the finger; pushed up (s < 0) highest there, its ends staying behind.
+ * left, right: from x to its ends, so a colour can run along them from there; under: what lies between it and the flat edge over it
+ * (y 0); y: how low it is at x, low(u): and anywhere else.
+ */
+export function dipPath(w, { x, deep, half = 44, s = 0 }) {
+  const low = (u) => (s < 0 ? -s : 0) + s * soft(u <= x ? u / Math.max(1, x) : (w - u) / Math.max(1, w - x)) + deep * soft(1 - Math.abs(u - x) / half);
+  const way = (end) => {
+    const to = Math.sign(end - x) || 1;
+    const far = Math.abs(end - x);
+    const pts = [];
+    for (let k = 0; k < far; k += k < half ? 2.75 : 13) pts.push([x + to * k, low(x + to * k)]);
+    pts.push([end, low(end)]);
+    return pts;
+  };
+  const [left, right] = [way(0), way(w)];
+  return { left: through(left), right: through(right), under: `M 0 0 L ${[...left.slice().reverse(), ...right.slice(1)].map(([u, v]) => n(u) + " " + n(v)).join(" L ")} L ${n(w)} 0 Z`, y: Number(n(low(x))), low };
+}
+
+/**
+ * One moment (dt, in s) of that line. c: { x, s, d } as it is, with their speeds vx, vs, vd; goal: { x, s, d, held }. Held it goes
+ * after the finger; let go it springs back to its place and swings out. Returns whether it is still.
+ */
+export function cordStep(c, goal, dt) {
+  const [kx, bx, ks, bs] = goal.held ? [760, 50, 900, 54] : [230, 20, 430, 13];
+  let left = Math.min(dt, 0.06);
+  while (left > 0) {
+    const h = Math.min(0.006, left);
+    left -= h;
+    c.vx += ((goal.x - c.x) * kx - c.vx * bx) * h;
+    c.vs += ((goal.s - c.s) * ks - c.vs * bs) * h;
+    c.vd += ((goal.d - c.d) * 420 - c.vd * 24) * h;
+    c.x += c.vx * h;
+    c.s += c.vs * h;
+    c.d += c.vd * h;
+  }
+  const still = Math.abs(goal.x - c.x) < 0.25 && Math.abs(goal.s - c.s) < 0.12 && Math.abs(goal.d - c.d) < 0.12 && Math.abs(c.vx) < 4 && Math.abs(c.vs) < 3 && Math.abs(c.vd) < 3;
+  if (still) Object.assign(c, { x: goal.x, s: goal.s, d: goal.d, vx: 0, vs: 0, vd: 0 });
+  return still;
+}
+
 /**
  * A thing's edge as two halves, from the middle of its top (or of its foot) round to the middle of the other side, its long
  * sides `b` px out: { left, right }. box: { x, y, w, h, r }.
@@ -69,15 +119,18 @@ const svgEl = (name, cls) => {
 /**
  * Lines run out to each of `els`, one after another. from: { x, y } where the press was; step: ms from one to the next;
  * wait: ms before the first; pull: how far they give, px; in order: as given rather than the nearest first; on(el, i): told as
- * each one's line sets out. Returns { stop() }.
+ * each one's line sets out. gate(el): a line sets out only once this is true for its thing, `step` after the one before at the
+ * earliest (they are called as something comes to them: 설정's tiles as its line passes); kick() looks again. foot(): nothing
+ * of them is drawn below this y on the screen. Returns
+ * { stop(), kick() }.
  */
-export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ordered = false, on = null } = {}) {
+export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ordered = false, on = null, gate = null, foot = null } = {}) {
   const list = [...els].filter((el) => el?.isConnected);
   const corner = new Map(list.map((el) => [el, parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0]));
   const boxOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: corner.get(el) }; };
   const boxes = list.map(boxOf);
-  const order = (ordered ? list.map((_, i) => i) : callOrder(boxes, from)).filter((i) => boxes[i].w > 4 && boxes[i].y < innerHeight && boxes[i].y + boxes[i].h > 0);
-  if (!order.length) return { stop() {} };
+  const order = (ordered ? list.map((_, i) => i) : callOrder(boxes, from)).filter((i) => boxes[i].w > 4 && (gate || (boxes[i].y < innerHeight && boxes[i].y + boxes[i].h > 0)));
+  if (!order.length) return { stop() {}, kick() {} };
   const layer = svgEl("svg", "call-lines");
   layer.setAttribute("aria-hidden", "true");
   const quiet = still();
@@ -92,6 +145,7 @@ export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ord
   document.body.append(layer);
   const born = performance.now();
   let raf = 0;
+  let last = wait - step; // when the latest was let out
   const draw = (l, b) => {
     const d = edgeHalves(l.box, { b, top: l.top });
     l.halves[0].setAttribute("d", d.left);
@@ -100,7 +154,14 @@ export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ord
   const frame = (now) => {
     raf = 0;
     let going = false;
+    if (foot) layer.style.clipPath = `inset(0 0 ${Math.max(0, innerHeight - foot()).toFixed(1)}px 0)`;
     for (const l of lines) {
+      if (gate && !l.open) {
+        if (now - born < last + step || !l.el.isConnected || !gate(l.el)) continue;
+        l.open = true;
+        l.at = last = now - born;
+      }
+      if (l.over) continue;
       const t = (now - born - l.at) / 1000;
       if (t < 0) { going = true; continue; }
       if (!l.begun) {
@@ -114,13 +175,17 @@ export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ord
         }
       }
       if (t < 1.2) going = true;
+      else if (gate) l.over = true;
       // (What it lies on may still be coming to its place: the line goes with it.)
       if (l.el.isConnected) l.box = boxOf(l.el);
       if (!quiet) draw(l, swing(t, pull));
     }
     if (going && layer.isConnected) raf = requestAnimationFrame(frame);
-    else layer.remove();
+    else if (!gate || lines.every((l) => l.open)) layer.remove();
   };
   raf = requestAnimationFrame(frame);
-  return { stop() { cancelAnimationFrame(raf); layer.remove(); } };
+  return {
+    stop() { cancelAnimationFrame(raf); layer.remove(); },
+    kick() { if (layer.isConnected) raf ||= requestAnimationFrame(frame); },
+  };
 }

@@ -1,8 +1,9 @@
 // The papers of a note as they lie on the screen (core/pages.js says what a paper is): one under another, each at the same
 // width everywhere and only shown larger or smaller. A full one gives what does not fit to the next, which comes by itself
-// (the owner, 10 December: "종이에 일정 텍스트를 넣으면 채워지면 새로운 거 뜨고"); two quick flicks downwards put a new one
-// after the one I was on, and I am back where I was before the first ("아래로 두 번 빠르게 연속 스크롤하면… 한 번
-// 스크롤하기 전 자리로 다시 돌아오고 아래에 종이가 생기고").
+// (the owner, 10 December: "종이에 일정 텍스트를 넣으면 채워지면 새로운 거 뜨고"). A new one is drawn out from under the
+// last by the finger, one at a time, and no blank ones pile up ("아래로 두 번 빠르게 연속 스크롤하면… 한 번 스크롤하기
+// 전 자리로 다시 돌아오고 아래에 종이가 생기고", "진짜 삼성 노트 앱처럼"; 26 December, when any two quick flicks anywhere
+// put one: "몇몇 번 하다 보면 2개가 추가되고… 내가 이딴 식으로 해 달라고는 안 했는데").
 //
 // text-room.js writes, draws and hides things on them as on a day's sheet; this only says which sheets there are and how
 // they stand.
@@ -10,7 +11,12 @@
 import { ROOT } from "../core/crdt.js";
 import { moveTextOps } from "../core/edit.js";
 import { keyBetween, pagesOf, pageOps, pageFact, paperOf, measures, FIRST_PAGE, MARGIN } from "../core/pages.js";
-import { nextFrame } from "./dom.js";
+import { h, nextFrame } from "./dom.js";
+
+const PULL_PX = 118; // the finger's way that draws the next paper all the way out
+const READY = 0.6; // drawn out this far it stays when it is let go
+const reduced = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch { /* not every device buzzes */ } };
 
 // Two flicks are one wish when the second begins this soon after the first, and each is this quick and this long.
 const FLICKS_MS = 620;
@@ -18,7 +24,7 @@ const FLICK_SPEED = 0.55; // px a ms
 const FLICK_PX = 45;
 
 export function paperBook({ session }) {
-  let host = null; // text-room.js: { editors, list, body, draw(), record(atoms), say(text) }
+  let host = null; // text-room.js: { editors, list, body, draw(), record(atoms), turned(atom), drawing() }
   const facts = () => [...session.room.facts].map(([k, op]) => [k, op.v]);
   const keys = () => pagesOf(facts(), session.days().filter((k) => !session.isLoaded("s:" + k) || hasSomething(k)));
   /** Whether there is anything on a paper (a paper emptied and taken away stays away). */
@@ -134,56 +140,139 @@ export function paperBook({ session }) {
     settle(other, again + 1);
   }
 
-  // ---- two quick flicks downwards ----
+  /** The same as a step ↶ takes back. */
+  function put(after, v) {
+    const key = add(after, v);
+    host?.turned({ k: "page", doc: "room", key });
+    return key;
+  }
+  /** ↶ and ↷ over a paper put down. */
+  function turn(atoms, dir) {
+    for (const { key } of atoms) session.commit("room", pageOps(session.clock, key, dir === "undo" ? null : {}));
+    host?.draw();
+  }
+  /** Left with more than one blank paper at its end, a note keeps one (never the only paper). */
+  function tidy() {
+    const all = keys();
+    for (let i = all.length - 1; i > 0 && !hasSomething(all[i]) && !hasSomething(all[i - 1]); i--) session.commit("room", pageOps(session.clock, all[i], null));
+  }
 
+  // ---- the next paper, drawn out from under the last ----
+
+  /** No more blank ones than one after a paper: a blank last paper is the new paper already. */
+  const roomForOne = () => { const all = keys(); return all.length < 2 || hasSomething(all.at(-1)); };
+
+  /**
+   * At the end of the last paper a pull further draws the next one out from below, as far as the finger goes: seen
+   * before it is there, and let go early it slides back. Two quick flicks on the last paper do the same, and I am back
+   * where I was before the first. One wish, one paper. (While drawing it takes two fingers, as scrolling does.)
+   */
   function watchFlicks(body) {
-    let from = null; // { y, t, top }: where the finger and the page were as it came down
-    let last = null; // { t, top }: the flick just made, and where the page was before it
+    let on = null; // the touch: { y, t, top, last (the last paper is the one in view), end (it began at the very end) }
+    let before = null; // the quick flick just made on the last paper: { t, top }
+    let sheet = null; // the paper coming: { el, far, at (0…1), ready }
+
+    const middle = (touches) => [...touches].reduce((n, f) => n + f.clientY, 0) / touches.length;
     const down = (e) => {
-      from = e.touches.length === 1 ? { y: e.touches[0].clientY, t: performance.now(), top: body.scrollTop } : null;
+      const need = host?.drawing?.() ? 2 : 1;
+      if (e.touches.length !== need) return void (on = null, back());
+      on = { y: middle(e.touches), need, t: performance.now(), top: body.scrollTop, last: pageAt(body, true) === keys().at(-1), end: body.scrollTop >= body.scrollHeight - body.clientHeight - 3 };
+    };
+    const move = (e) => {
+      if (!on || e.touches.length !== on.need) return;
+      const way = on.y - middle(e.touches);
+      on.way = way;
+      if (!on.end || size().h === null || (!sheet && (way < 6 || !roomForOne()))) return;
+      sheet ||= comes(body);
+      const at = Math.max(0, Math.min(1, way / PULL_PX));
+      sheet.at = 1 - (1 - at) ** 1.6;
+      sheet.el.style.translate = `0 ${(1 - sheet.at) * sheet.far}px`;
+      const ready = at >= READY;
+      if (ready !== sheet.ready) {
+        sheet.ready = ready;
+        sheet.el.classList.toggle("ready", ready);
+        if (ready) buzz(8);
+      }
     };
     const up = (e) => {
-      const f = from;
-      from = null;
-      if (!f || e.touches.length) return;
+      const f = on;
+      if (!f || e.touches.length >= f.need) return;
+      on = null;
       const now = performance.now();
-      const way = f.y - e.changedTouches[0].clientY;
+      const way = f.way ?? 0;
       const quick = way > FLICK_PX && way / (now - f.t) > FLICK_SPEED;
-      if (!quick) return void (last = null);
-      if (!last || f.t - last.t > FLICKS_MS) return void (last = { t: now, top: f.top });
-      const top = last.top;
-      last = null;
-      flick(body, top);
+      const twice = quick && f.last && before && f.t - before.t < FLICKS_MS ? before : null;
+      before = quick && f.last ? { t: now, top: twice ? twice.top : f.top } : null;
+      if (size().h !== null && roomForOne() && (sheet ? sheet.ready || quick : twice)) {
+        before = null;
+        return void stays(body, twice ? twice.top : null);
+      }
+      back();
     };
-    const drop = () => { from = null; };
+    const drop = () => { on = null; back(); };
+
+    /** The next paper, still under the edge of the screen. */
+    function comes(body) {
+      // (Laid over the empty end of the page, cut off at its edge: the page itself gets no longer and does not move.)
+      const el = h("div", { class: "sheet coming", "aria-hidden": "true" }, h("div", { class: "paper" }));
+      const last = host.editors.get(keys().at(-1)).el;
+      el.style.top = last.offsetTop + last.offsetHeight + (parseFloat(getComputedStyle(host.list).rowGap) || 0) + "px";
+      host.list.append(el);
+      host.list.classList.add("pulling");
+      const far = Math.max(60, body.getBoundingClientRect().bottom - el.getBoundingClientRect().top);
+      el.style.translate = `0 ${far}px`;
+      return { el, far, at: 0, ready: false };
+    }
+    function back() {
+      const s = sheet;
+      sheet = null;
+      if (!s) return;
+      const gone = () => { s.el.remove(); if (!sheet) host.list.classList.remove("pulling"); };
+      if (reduced() || !s.el.animate) return void gone();
+      const going = s.el.animate([{ translate: s.el.style.translate }, { translate: `0 ${s.far}px` }], { duration: 190, easing: "cubic-bezier(0.4, 0, 0.7, 0.4)", fill: "forwards" });
+      going.onfinish = going.oncancel = gone;
+    }
+    /** It is there: the real one takes the place of the one that was coming, from where it had got to. */
+    function stays(body, top) {
+      const s = sheet || comes(body);
+      sheet = null;
+      const from = (1 - s.at) * s.far;
+      const stood = body.scrollTop;
+      const key = put(keys().at(-1));
+      s.el.remove();
+      host.list.classList.remove("pulling");
+      host.draw();
+      body.scrollTop = stood;
+      if (!s.ready) buzz(8);
+      const el = host.editors.get(key)?.el;
+      if (el?.animate && !reduced()) el.animate([{ translate: `0 ${from}px` }, { translate: "0 -5px", offset: 0.68 }, { translate: "0 0" }], { duration: 300, easing: "cubic-bezier(0.22, 0.8, 0.3, 1)" });
+      el?.classList.add("lit");
+      setTimeout(() => el?.classList.remove("lit"), 1100);
+      if (top === null) return;
+      // Back where I was before the first flick. (The page still slides by itself after it; held for a moment it stops.)
+      body.style.overflowY = "hidden";
+      nextFrame(() => {
+        body.style.overflowY = "";
+        body.scrollTo({ top, behavior: reduced() ? "auto" : "smooth" });
+      });
+    }
+
     body.addEventListener("touchstart", down, { passive: true });
+    body.addEventListener("touchmove", move, { passive: true });
     body.addEventListener("touchend", up, { passive: true });
     body.addEventListener("touchcancel", drop, { passive: true });
     return () => {
+      back();
       body.removeEventListener("touchstart", down);
+      body.removeEventListener("touchmove", move);
       body.removeEventListener("touchend", up);
       body.removeEventListener("touchcancel", drop);
     };
   }
-  function flick(body, top) {
-    // The page goes on sliding by itself after a flick; held still for a moment it stops there.
-    body.style.overflowY = "hidden";
-    body.scrollTop = top;
-    const key = add(pageAt(body));
-    host.draw();
-    nextFrame(() => {
-      body.style.overflowY = "";
-      body.scrollTop = top;
-      const el = host.editors.get(key)?.el;
-      el?.classList.add("arrived");
-      setTimeout(() => el?.classList.remove("arrived"), 1100);
-    });
-    host.say("새 종이를 놓았어요");
-  }
 
-  /** The paper one is looking at: the one with the caret, else the one under the middle of the screen. */
-  function pageAt(body) {
-    for (const [key, e] of host?.editors || []) if (document.activeElement === e.input) return key;
+  /** The paper one is looking at: the one with the caret (unless only what is seen counts), else the one under the middle of the screen. */
+  function pageAt(body, seen = false) {
+    if (!seen) for (const [key, e] of host?.editors || []) if (document.activeElement === e.input) return key;
     const r = body.getBoundingClientRect();
     const mid = r.top + r.height * 0.45;
     const all = keys();
@@ -197,7 +286,7 @@ export function paperBook({ session }) {
 
   return {
     attach: (h) => { host = h; },
-    keys, paper, size, dress, fit, add, remove, settle, watchFlicks, pageAt, hasSomething,
+    keys, paper, size, dress, fit, add, put, turn, tidy, remove, settle, watchFlicks, pageAt, hasSomething,
     first: () => keys()[0] || FIRST_PAGE,
     setPaper: (v) => session.commit("room", [{ t: "meta", id: session.clock.next(), k: "paper", v: { ...paper(), ...v } }]),
   };

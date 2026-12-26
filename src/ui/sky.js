@@ -6,88 +6,37 @@
 // 아이콘 3개 아닌 것들은 일상 창작이 있을 필요가 없어"). What is about one half opens in that half alone. The buttons never move.
 //
 // It is felt to come, without a shadow or a dark over the rooms ("그림자 같은 거는 좀 없애 주고, 저기에 들어온 것같이", "거기 뭐가 생겼다를 느끼게"):
-//  - the fine line under the titles comes down and the rooms go down with it, so nothing is covered (a colour chosen in
-//    설정 is seen on them);
+//  - the fine line under the titles comes down over the rooms, and what it brings with it; the rooms stand still (26
+//    December: "그냥 그대로 있는데… 그 설정만 아래로 내려가는 느낌을 줘야 돼");
 //  - the line gives once like a string, pulled first where the press was;
 //  - my colour runs from there to both its ends and stays while something is there;
 //  - a little light comes out under it;
 //  - and what came sits down in it, the first thing first.
 // It leaves the same way back. With 동작 줄이기 it is simply there, its line in my colour.
+//
+// The line is its handle. 설정 is drawn out of the line at rest by a finger (there is no button for it), and an open window
+// is drawn as far as one likes, to the foot of the screen ("더 맨 아래까지 내릴 수 있게"): let go slowly it stays there,
+// thrown it goes on to its next place (gone · as tall as it opened · the foot).
 
 import { h, icon, swallowPress } from "./dom.js";
 import { bloomLabel } from "./motion.js";
-import { swing, stringPath, SETTLE } from "./string-line.js";
+import { callLines } from "./string-line.js";
+import { dipLine, giveOf } from "./dip-line.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const REACH = 26; // px kept above and below the line for its swing
+const FOOT = 12; // px left under the line at the foot of the screen, so that it is seen whole
+const THROWN = 0.3; // px/ms: let go faster than this it was thrown (put down where it is wanted, a finger hardly moves)
 const IN = { duration: 440, easing: "cubic-bezier(0.2, 0.86, 0.24, 1)" };
 const OUT = { duration: 280, easing: "cubic-bezier(0.4, 0.1, 0.3, 1)" };
 const HALVES = ["daily", "creative"];
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** The line itself: { el, size(w), at(x), pluck(px) }. */
-function createLine() {
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("class", "sky-line");
-  svg.setAttribute("aria-hidden", "true");
-  const part = (cls) => {
-    const p = document.createElementNS(NS, "path");
-    p.setAttribute("class", cls);
-    p.setAttribute("pathLength", "1");
-    svg.append(p);
-    return p;
-  };
-  const under = part("sky-under");
-  const left = part("sky-run");
-  const right = part("sky-run");
-  let w = 0;
-  let x = 0;
-  let b = 0;
-  let pull = 0;
-  let since = 0;
-  let raf = 0;
-  const draw = () => {
-    if (!w) return;
-    const d = stringPath(w, x, b);
-    under.setAttribute("d", d.under);
-    left.setAttribute("d", d.left);
-    right.setAttribute("d", d.right);
-  };
-  const step = (now) => {
-    raf = 0;
-    if (!svg.isConnected) return;
-    const t = (now - since) / 1000;
-    b = Math.max(-REACH, Math.min(REACH, swing(t, pull)));
-    draw();
-    if (t < SETTLE) raf = requestAnimationFrame(step);
-  };
-  return {
-    el: svg,
-    size(width) {
-      if (!width || width === w) return;
-      x = w ? (x / w) * width : x || width / 2;
-      w = width;
-      svg.setAttribute("viewBox", `0 ${-REACH} ${w} ${2 * REACH}`);
-      draw();
-    },
-    /** Where it is pulled from (never at its very ends: there it is tied). */
-    at(px) {
-      x = Math.max(0.14 * w, Math.min(0.86 * w, px));
-      draw();
-    },
-    pluck(px) {
-      if (still()) return;
-      pull = px;
-      since = performance.now();
-      raf ||= requestAnimationFrame(step);
-    },
-  };
-}
-
 const open = new WeakMap(); // the home's root → the place as it stands open now
 
+/** Where the halves meet, in px from home's left (home.js splitStyle). */
+export const pillarOf = (root) => (root.clientWidth * (parseFloat(root.style.getPropertyValue("--pillar")) || 50)) / 100;
 const halfOf = (root, side) => root.querySelector(`:scope > .home-wrap .half.${side}`);
-const listOf = (root, side) => root.querySelector(`:scope > .home-wrap .half.${side} .half-scroll`);
 /**
  * The head of home at rest, in px from the top of the root: the names' middle and their left in their half, where the row
  * under them begins, and where the line under it is.
@@ -102,30 +51,17 @@ function rowOf(root) {
   return { middle: title ? (title.top + title.bottom) / 2 - top : 0, left, from, line: head ? head.bottom - top : from };
 }
 const cancelGlides = (n) => { for (const a of n?.getAnimations?.() || []) if (a.id === "sky") a.cancel(); };
-function slide(n, from, how) {
-  if (!n?.animate || still() || Math.abs(from) < 1) return;
-  const anim = n.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], how);
-  anim.id = "sky";
-}
-/** What `change` does to where the rooms stand is seen as their going there. */
-function rooms(root, how, change) {
-  const lists = HALVES.map((s) => listOf(root, s)).filter(Boolean);
-  const was = lists.map((n) => n.getBoundingClientRect().top);
-  lists.forEach(cancelGlides);
-  for (const n of lists) n.style.transform = "";
-  change();
-  lists.forEach((n, i) => slide(n, was[i] - n.getBoundingClientRect().top, how));
-}
 
 /**
  * Something comes into the row under the names: `inside`, an element as tall as it needs. side: "daily" or "creative" when
  * it is about that half only (the other half stays as it is), else it is across both. over: the names step aside and it
  * begins in their place (its first row is --sky-first tall, its middle --sky-lead lower: on the names' own line). from: the
- * x (px on the screen) it was called from. The rooms go down as far as the line does. Returns { el (put on the page by whoever calls, then
- * enter()), mover (what goes down with the line), enter(), leave(done), drag(dy), settle(), row(), height(), line(), nudge(), side }.
+ * x (px on the screen) it was called from. It lies over the rooms; they do not move. Returns { el (put on the page by whoever
+ * calls, then enter()), mover (what goes down with the line), enter(), leave(done), take(), to(h), go(h), first(), most(),
+ * rest(), row(), height(), line(), nudge(), side }: h is how far down the line stands, in px from where the place begins.
  */
 export function skyPlace(root, inside, { side = null, from = null, kind = "", over = false } = {}) {
-  const line = createLine();
+  const line = dipLine({ sign: "up" });
   const clip = h("div", { class: "sky-clip" }, inside);
   const mover = h("div", { class: "sky-move" }, h("span", { class: "sky-light", "aria-hidden": "true" }), clip, line.el);
   // Its paper goes down with the line, but begins softly under the names, and that beginning stands still.
@@ -133,23 +69,23 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
   // (Nothing of it shows above where it begins, so what moves in it never comes over the names.)
   const el = h("div", { class: "sky " + kind + (over ? " sky-over" : ""), data: side ? { side } : {} }, h("div", { class: "sky-back", "aria-hidden": "true" }, paper), mover);
   const moving = [paper, mover, inside];
-  const sides = side ? [side] : HALVES;
   let row = null; // the head as it stood before (rowOf)
   let begins = 0; // px from the root's top to where the place begins
   let rest = 0; // how tall the row is with nothing in it
   let tall = 0; // and with this in it
-  let dragged = 0;
+  let byHand = false; // drawn to a height of its own; else it is as tall as what is in it
   let gone = false;
   let sizes = null;
-  // How far down the line is from where it rests: so far down stand the rooms, as whole as they were (theme.css .half-scroll).
-  const say = () => {
-    for (const s of HALVES) {
-      if (sides.includes(s) && tall > rest + 0.5) root.style.setProperty("--sky-" + s, tall - rest + "px");
-      else root.style.removeProperty("--sky-" + s);
-    }
-    el.style.setProperty("--sky-tall", tall + "px");
-  };
+  const say = () => el.style.setProperty("--sky-tall", tall + "px");
   const measure = () => Math.max(rest, inside.offsetHeight);
+  /** So tall by hand; null: as tall as what is in it again. */
+  const put = (h) => {
+    byHand = h !== null;
+    el.classList.toggle("by-hand", byHand);
+    Object.assign(inside.style, byHand ? { height: h + "px", maxHeight: "none" } : { height: "", maxHeight: "" });
+    tall = byHand ? h : measure();
+    say();
+  };
   /** The line goes from `a` px off its place to `z` px off; what is inside stands still meanwhile. */
   const glide = (a, z, how, keep = false) => {
     moving.forEach(cancelGlides);
@@ -169,7 +105,8 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
       const r = halfOf(root, side)?.getBoundingClientRect();
       if (r) Object.assign(el.style, { left: r.left - box.left + "px", width: r.width - (side === "daily" ? 2 : 0) + "px", right: "auto" });
     }
-    line.size(el.clientWidth);
+    // (It dips where the halves meet, as home's own does; that of one half in its middle.)
+    line.size(el.clientWidth, side ? el.clientWidth / 2 : pillarOf(root) - (el.getBoundingClientRect().left - box.left));
   };
   const me = {
     el,
@@ -178,7 +115,22 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     row: () => row,
     height: () => tall,
     line: () => begins + tall,
-    enter() {
+    rest: () => rest,
+    /** Where on the screen the line is now, on its way or at rest. */
+    lineNow: () => mover.getBoundingClientRect().bottom,
+    /** The lowest it goes: the foot of the screen. */
+    most: () => Math.max(rest, root.clientHeight - begins - FOOT),
+    /** As tall as it opens by itself. */
+    first() {
+      if (!byHand) return tall;
+      const h = tall;
+      put(null);
+      const own = tall;
+      put(h);
+      return own;
+    },
+    /** shut: a finger draws it out: it begins as the line under the names. */
+    enter({ shut = false } = {}) {
       const box = root.getBoundingClientRect();
       // Whatever was there (or is just leaving) goes at once and this one starts from where its line is: the window
       // changes. (The other half's own goes back up by itself.)
@@ -186,17 +138,12 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
       const lowest = Math.max(0, ...others.map((n) => (n.querySelector(".sky-move") || n).getBoundingClientRect().bottom - box.top));
       open.get(root)?.drop();
       others.forEach((n) => n.remove());
-      rooms(root, IN, () => {
-        for (const s of HALVES) root.style.removeProperty("--sky-" + s);
+      {
         row = rowOf(root);
         begins = over ? 0 : row.from;
         rest = row.line - begins;
         el.style.top = begins + "px";
-        const beside = (sel) => {
-          const r = side === "daily" ? null : root.querySelector(sel)?.getBoundingClientRect();
-          return r?.width ? box.right - r.left + "px" : "0px";
-        };
-        const vars = { "--sky-from": begins + "px", "--sky-rest": rest + "px", "--sky-first": row.from + "px", "--sky-lead": Math.max(0, 2 * row.middle - row.from) + "px", "--sky-left": row.left + "px", "--beside": beside("#home-reference"), "--beside-names": beside("#home-settings") };
+        const vars = { "--sky-from": begins + "px", "--sky-rest": rest + "px", "--sky-first": row.from + "px", "--sky-lead": Math.max(0, 2 * row.middle - row.from) + "px", "--sky-left": row.left + "px" };
         for (const [name, value] of Object.entries(vars)) el.style.setProperty(name, value);
         fit();
         open.set(root, me);
@@ -205,55 +152,74 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
         else delete root.dataset.skySide;
         if (over) root.dataset.skyOver = side || "both";
         else delete root.dataset.skyOver;
-        tall = measure();
-        say();
-      });
+        put(shut ? rest : null);
+      }
       const r = el.getBoundingClientRect();
       const x = (from ?? r.left + r.width / 2) - r.left;
       line.at(x);
       el.style.setProperty("--x", ((100 * x) / Math.max(1, r.width)).toFixed(1) + "%");
-      const was = (lowest || begins + rest) - begins;
-      glide(was - tall, 0, IN);
-      line.pluck(was < tall - 2 ? 13 : 7);
+      if (!shut) {
+        const was = (lowest || begins + rest) - begins;
+        glide(was - tall, 0, IN);
+        line.pluck(was < tall - 2 ? 13 : 7);
+      }
+      let high = root.clientHeight;
       sizes = new ResizeObserver(() => {
         if (gone) return;
         fit();
+        if (byHand) {
+          // The screen turned, or a keyboard came: at its foot it stays at its foot.
+          const most = me.most();
+          if (tall > most || (high !== root.clientHeight && Math.abs(tall - (most + high - root.clientHeight)) < 2)) put(most);
+          high = root.clientHeight;
+          return;
+        }
+        high = root.clientHeight;
         const now = measure();
         if (Math.abs(now - tall) < 1) return;
         const before = tall;
-        rooms(root, { ...IN, duration: 320 }, () => {
-          tall = now;
-          say();
-        });
+        tall = now;
+        say();
         glide(before - now, 0, { ...IN, duration: 320 });
         line.pluck(now > before ? 6 : -5);
       });
       sizes.observe(inside);
       sizes.observe(root);
     },
-    /** Under a finger: dy px off its place (up: below 0). */
-    drag(dy) {
-      if (gone) return;
+    /** A finger takes hold of the line, wherever it is on its way. Returns how far down it is. */
+    take() {
+      if (gone) return tall;
+      const at = mover.getBoundingClientRect().bottom - root.getBoundingClientRect().top - begins;
       moving.forEach(cancelGlides);
-      dragged = Math.min(0, dy);
-      const put = (n, v) => { if (n) n.style.transform = v ? `translateY(${v}px)` : ""; };
-      put(mover, dragged);
-      put(paper, dragged);
-      put(inside, -dragged);
-      for (const s of sides) {
-        cancelGlides(listOf(root, s));
-        put(listOf(root, s), Math.max(dragged, rest - tall));
-      }
+      put(Math.max(rest, at));
+      return tall;
     },
-    /** Let go before it was far enough: back to its place. */
-    settle() {
-      const at = dragged;
-      rooms(root, { ...IN, duration: 300 }, () => me.drag(0));
-      glide(at, 0, { ...IN, duration: 300 });
-      line.pluck(5);
+    /** Under the finger; past the foot of the screen it only gives a little. */
+    to(h) {
+      if (gone) return;
+      const most = me.most();
+      put(h > most ? most + Math.min(9, (h - most) * 0.16) : Math.max(rest, h));
+    },
+    /** Let go: on to a height of its own, or (own) to as tall as what is in it. */
+    go(h, { own = false } = {}) {
+      if (gone) return;
+      const from = tall;
+      const land = () => put(own ? null : h);
+      if (h >= from - 0.5) {
+        land();
+        glide(from - tall, 0, { ...IN, duration: 340 });
+      } else {
+        const anim = glide(0, h - from, { ...IN, duration: 300 }, true);
+        if (anim) anim.finished.then(() => { if (!gone && tall === from) { land(); moving.forEach(cancelGlides); } }, () => {});
+        else land();
+      }
+      line.pluck(h > from + 2 ? 8 : h < from - 2 ? -6 : 4);
     },
     /** The line gives a little (a notice came while it is open). */
     nudge: () => line.pluck(6),
+    /** A finger has the line at x (on the screen), so far off its rest; letGo: no longer. */
+    held: (x, s) => line.hold(x - el.getBoundingClientRect().left, s),
+    letGo: () => line.free(),
     /** Another comes in its stead: this one is no longer what is open. */
     drop() {
       gone = true;
@@ -265,17 +231,14 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
       if (gone) return;
       gone = true;
       sizes?.disconnect();
-      const at = dragged;
+      const at = mover.getBoundingClientRect().bottom - root.getBoundingClientRect().top - begins - tall;
       el.classList.add("leaving");
-      rooms(root, OUT, () => {
-        for (const n of moving) n.style.transform = "";
-        if (open.get(root) !== me) return;
+      if (open.get(root) === me) {
         open.delete(root);
-        for (const s of HALVES) root.style.removeProperty("--sky-" + s);
         root.classList.remove("sky-open");
         delete root.dataset.skySide;
         delete root.dataset.skyOver;
-      });
+      }
       const anim = glide(at, rest - tall, OUT, true);
       line.pluck(-6);
       const end = () => {
@@ -295,24 +258,28 @@ export const skyIsOpen = (root) => open.has(root);
 /**
  * A window of home at its top (the others, ui/dom.js openSheet, come up from below, in the rooms). side: it opens in that
  * half alone. note: small words under its name; with them it stands in the names' own place, else in the row under them.
- * It is closed at 설정's spot, one of a half at that half's + (each becomes the ✕). A press on the rooms closes it too, and
- * so does its line pushed up. Home's other buttons stay and work as ever: what they open comes in this one's stead (the
+ * It is closed by the ✕ in its own row, one of a half at that half's + (which becomes the ✕). A press on the rooms closes it
+ * too, and so does its line pushed up. drawn: a finger is drawing it out of the line: it begins there, and what this returns
+ * has .line to go on with (`holdLine`). Home's other buttons stay and work as ever: what they open comes in this one's stead (the
  * owner, 25 December: "그 아래에 무슨 플러스라던지 그것까지 사라지는 문제 없애 주고", "플러스 누르면 창이 바뀌는 거로"). Returns a
  * function that closes it.
  */
-export function openSkySheet(root, title, build, { from = null, side = null, note = "" } = {}) {
+export function openSkySheet(root, title, build, { from = null, side = null, note = "", drawn = false } = {}) {
   const shut = h("button", { class: "icon-btn sheet-close", type: "button", "aria-label": "닫기", onclick: () => close() }, icon(side ? "plus" : "close"));
   const body = h("div", { class: "sky-body" });
   const name = h("h2", { text: title });
-  const panel = h("section", { class: "panel", role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "sheet-head" }, name, note && h("p", { class: "sheet-note", text: note })), body);
+  const inRow = !side && !note;
+  const panel = h("section", { class: "panel", role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "sheet-head" }, name, note && h("p", { class: "sheet-note", text: note }), inRow && shut), body);
   const place = skyPlace(root, panel, { from, side, kind: "sky-window", over: !!note });
   const grip = h("span", { class: "sky-grip", "aria-hidden": "true" });
   place.mover.append(grip);
-  const scrim = h("div", { class: "scrim sky-sheet" + (side ? " one-half" : "") }, place.el, shut);
-  const spot = (side ? halfOf(root, side)?.querySelector(".add") : root.querySelector("#home-settings"))?.getBoundingClientRect();
-  if (spot?.width) {
+  const scrim = h("div", { class: "scrim sky-sheet" + (side ? " one-half" : "") }, place.el, !inRow && shut);
+  // (One in the names' own place has its ✕ before the buttons there, never under one of them; one of a half where its + is.)
+  const by = inRow ? null : (side ? halfOf(root, side)?.querySelector(".add") : root.querySelector(".home-kebab"))?.getBoundingClientRect();
+  const first = side ? 0 : root.querySelector(".home-top")?.getBoundingClientRect().left;
+  if (by?.width) {
     const box = root.getBoundingClientRect();
-    Object.assign(shut.style, { left: spot.left - box.left + "px", top: spot.top - box.top + "px", width: spot.width + "px", height: spot.height + "px" });
+    Object.assign(shut.style, { left: (side ? by.left : first - by.width - 5) - box.left + "px", top: by.top - box.top + "px", width: by.width + "px", height: by.height + "px" });
   }
   const closers = [];
   let closing = false;
@@ -326,62 +293,88 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
     scrim.inert = true;
     place.leave(() => scrim.remove());
   }
-  // Its line pushed up takes it away; from inside, only once what it holds has been scrolled to its end.
-  let pull = null;
-  const start = (whole) => (e) => {
-    if (e.touches.length !== 1 || closing) return void (pull = null);
-    const t = e.touches[0];
-    const field = !!e.target.closest?.("input, textarea, select, [contenteditable='true']");
-    const atEnd = body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
-    pull = whole || (atEnd && !field) ? { x: t.clientX, y: t.clientY, at: performance.now(), dy: 0, on: false } : null;
+  // Its line under a finger. What was let go lands: thrown it goes on to the next place that way, let go slowly it stays
+  // where it is (close to one of its places it goes there); not far enough out, or pushed well up, it is gone.
+  let taken = 0;
+  let woken = null; // looks again at what the line has passed
+  const line = {
+    take(x) {
+      taken = place.take();
+      if (x !== undefined) place.held(x, 0);
+      return !closing;
+    },
+    move(dy, x) {
+      if (closing) return;
+      // The cord gives first, where the finger is; the paper comes after it.
+      const give = giveOf(dy);
+      place.held(x, give);
+      place.to(taken + dy - Math.max(0, give));
+      woken?.();
+    },
+    letGo(v) {
+      place.letGo();
+      if (closing) return;
+      const [h, first, most, shutAt] = [place.height(), place.first(), place.most(), place.rest()];
+      const drawing = taken <= shutAt + 1;
+      if (v < -THROWN && !(taken > first + 10 && h > first * 0.72)) return close();
+      if (!drawing ? h < first * 0.72 && v <= THROWN : h < shutAt + 34 && v <= THROWN) return close();
+      for (const ms of [30, 140, 260, 380]) setTimeout(() => woken?.(), ms);
+      if (v > THROWN) return h < first - 10 || first > most - 20 ? place.go(first, { own: true }) : place.go(most);
+      if (v < -THROWN || Math.abs(h - first) < 26 || (drawing && h < first)) return place.go(first, { own: true });
+      place.go(h > most - 34 ? most : h);
+    },
   };
-  const move = (e) => {
+  holdLine(grip, () => (closing ? null : line));
+  // From inside it, only upwards, and once what it holds has been scrolled to its end.
+  let pull = null;
+  panel.addEventListener("touchstart", (e) => {
+    pull = null;
+    if (e.touches.length !== 1 || closing || e.target.closest?.("input, textarea, select, [contenteditable='true']")) return;
+    if (body.scrollTop + body.clientHeight < body.scrollHeight - 1) return;
+    pull = { x: e.touches[0].clientX, y: e.touches[0].clientY, on: false, speed: speedOf() };
+  }, { passive: true });
+  panel.addEventListener("touchmove", (e) => {
     if (!pull || e.touches.length !== 1) return;
     const dy = e.touches[0].clientY - pull.y;
-    const dx = Math.abs(e.touches[0].clientX - pull.x);
-    if (!pull.on && dy > -6) {
-      if (dy > 4 || dx > 10) pull = null; // the other way scrolls what it holds
-      return;
+    if (!pull.on) {
+      if (dy > 4 || Math.abs(e.touches[0].clientX - pull.x) > 10) return void (pull = null); // the other way scrolls what it holds
+      if (dy > -6) return;
+      pull.on = line.take(e.touches[0].clientX);
     }
-    pull.on = true;
-    pull.dy = Math.min(0, dy);
     if (e.cancelable) e.preventDefault();
-    place.drag(pull.dy);
-  };
-  const isFar = (dy, ms) => -dy > place.height() * 0.28 || (-dy > 8 && -dy / Math.max(1, ms) > 0.6);
-  const letGo = () => {
-    if (!pull?.on) return void (pull = null);
-    const far = isFar(pull.dy, performance.now() - pull.at);
+    pull.speed.at(e.touches[0].clientY);
+    line.move(Math.min(0, dy), e.touches[0].clientX);
+  }, { passive: false });
+  const inside = () => {
+    if (pull?.on) line.letGo(pull.speed.now());
     pull = null;
-    if (far) close();
-    else place.settle();
   };
-  for (const [node, whole] of [[panel, false], [grip, true]]) {
-    node.addEventListener("touchstart", start(whole), { passive: true });
-    node.addEventListener("touchmove", move, { passive: false });
-    node.addEventListener("touchend", letGo);
-    node.addEventListener("touchcancel", letGo);
+  panel.addEventListener("touchend", inside);
+  panel.addEventListener("touchcancel", inside);
+  /**
+   * The line that comes down wakes what it passes, one after another (the owner, 26 December: "뭘 눌러야 되는지, 뭐가 활성되어 있고…
+   * 무슨 가능성과 자율성이 있는지 그 선 같은 거로 알려주잖아. 그렇듯이 설정도"): it runs round each thing that can be pressed once, and
+   * what is on lights up. Drawn further, or scrolled up to it, the rest answer in their turn.
+   */
+  function wakeAsPassed(things) {
+    if (still()) return;
+    for (const el of things) el.classList.add("asleep");
+    const wake = (el) => el.classList.remove("asleep");
+    const run = callLines(things, { ordered: true, step: 34, wait: 40, pull: 3, on: wake, foot: () => place.lineNow(), gate: (el) => { const r = el.getBoundingClientRect(); return r.height > 4 && r.top + 20 < place.lineNow() - 6; } });
+    const look = () => run.kick();
+    const soon = [60, 160, 260, 360, 460, 700].map((ms) => setTimeout(look, ms));
+    // (Whatever happens, nothing stays unseen.)
+    soon.push(setTimeout(() => { if (taken <= place.rest() + 1) things.forEach(wake); }, 1300));
+    body.addEventListener("scroll", look, { passive: true });
+    woken = look;
+    closers.push(() => { soon.forEach(clearTimeout); run.stop(); things.forEach(wake); });
   }
-  // (With a mouse the same, by the line.)
-  grip.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "touch" || closing) return;
-    grip.setPointerCapture?.(e.pointerId);
-    const [y, at] = [e.clientY, performance.now()];
-    const go = (ev) => place.drag(ev.clientY - y);
-    const end = (ev) => {
-      for (const [type, fn] of ways) grip.removeEventListener(type, fn);
-      if (isFar(Math.min(0, ev.clientY - y), performance.now() - at)) close();
-      else place.settle();
-    };
-    const ways = [["pointermove", go], ["pointerup", end], ["pointercancel", end]];
-    for (const [type, fn] of ways) grip.addEventListener(type, fn);
-  });
   // A press anywhere else on home only closes it: nothing under the finger is pressed. On one of home's own buttons it is
   // that button's.
   const elsewhere = (e) => {
     if (closing || (e.pointerType === "touch" && !e.isPrimary)) return;
     const on = e.target.closest?.(".home-wrap");
-    if (!on || !root.contains(on) || e.target.closest(".add, .home-foot button, .home-top button")) return;
+    if (!on || !root.contains(on) || e.target.closest(".add, .home-foot button, .home-top button, .home-line")) return;
     swallowPress(e);
     close();
   };
@@ -390,12 +383,75 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
   document.addEventListener("keydown", onKey);
   // It stands on the screen before it is filled: what fits itself to its place there (a room's page) can measure it.
   root.append(scrim);
-  build(body, close, (fn) => closers.push(fn));
-  place.enter();
+  const made = build(body, close, (fn) => closers.push(fn));
+  place.enter({ shut: drawn });
+  if (made?.wake) wakeAsPassed(made.wake);
   if (note) bloomLabel(name);
   // Whatever lies over the screen and is not a window of home steps aside (햇살 out of an edge).
   document.dispatchEvent(new CustomEvent("sheet-open"));
+  close.line = line;
   return close;
+}
+
+/** How fast a finger goes: at(y) as it moves, now() in px/ms over the last moment. */
+function speedOf() {
+  const seen = [];
+  return {
+    at(y) {
+      const t = performance.now();
+      seen.push([t, y]);
+      while (seen.length > 2 && t - seen[0][0] > 90) seen.shift();
+    },
+    now() {
+      if (seen.length < 2) return 0;
+      const [t0, y0] = seen[0];
+      const [t1, y1] = seen.at(-1);
+      // (Held still before it is let go, it was not thrown.)
+      return performance.now() - t1 > 80 ? 0 : (y1 - y0) / Math.max(8, t1 - t0);
+    },
+  };
+}
+
+/**
+ * A line held by `el`: who() gives what it moves ({ take(), move(dy), letGo(px/ms) }) once the finger has gone a few px its
+ * way (null: nothing), so a window can be drawn out of it. down: only downwards. Returns whether a press on it was a pull
+ * (its click is none then). feel: what the line itself does under a finger before that: { press(x), slide(x, dy), free() }.
+ */
+export function holdLine(el, who, { down = false, feel = null } = {}) {
+  let hold = null;
+  let pulled = false;
+  el.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || (e.pointerType === "mouse" && e.button)) return;
+    pulled = false;
+    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, what: null, speed: speedOf() };
+    hold.speed.at(e.clientY);
+    feel?.press(e.clientX);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (hold?.id !== e.pointerId) return;
+    const dy = e.clientY - hold.y;
+    if (!hold.what) {
+      feel?.slide(e.clientX, dy);
+      if (Math.abs(dy) < 5 || Math.abs(dy) < Math.abs(e.clientX - hold.x)) return;
+      hold.what = !down || dy > 0 ? who(e) : null;
+      if (!hold.what?.take(e.clientX)) return void ((hold = null), feel?.free());
+      pulled = true;
+      // (Only now: caught from the start, a plain press on what stands in the line would not be its own.)
+      try { el.setPointerCapture?.(e.pointerId); } catch { /* it is up already */ }
+    }
+    hold.speed.at(e.clientY);
+    hold.what.move(dy, e.clientX);
+  });
+  const up = (e) => {
+    if (hold?.id !== e.pointerId) return;
+    const h = hold;
+    hold = null;
+    feel?.free();
+    h.what?.letGo(e.type === "pointerup" ? h.speed.now() : 0);
+  };
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+  return () => pulled;
 }
 
 let saying = 0;
@@ -438,7 +494,7 @@ export function skySay(root, el, ms, side = "daily") {
   if (over || now?.side === side) now.nudge();
   else {
     // The half's own line, where it is at rest: only the colour runs, and a little light.
-    const line = createLine();
+    const line = dipLine();
     const place = h("div", { class: "sky sky-said", style: { left: half.left - box.left + "px", width: half.width + "px", right: "auto", top: row.from + "px", "--sky-rest": row.line - row.from + "px" } }, h("div", { class: "sky-move" }, h("span", { class: "sky-light", "aria-hidden": "true" }), line.el));
     root.append(place);
     line.size(place.clientWidth);

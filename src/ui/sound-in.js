@@ -14,7 +14,7 @@
 // chooser (the Claude app's view does this) gets a way out instead of silence:
 // the same room in the phone's browser.
 
-import { h, openSheet, toast } from "./dom.js";
+import { h, icon, openSheet, toast } from "./dom.js";
 import { watchPickers } from "./picker-watch.js";
 import { micProblem } from "../audio/recorder.js";
 
@@ -101,7 +101,7 @@ export function elsewhere({ app, roomId, root, prefix }) {
  */
 export function waysIn({ app, roomId, root, name, prefix, mic, canRecord, onRecord }) {
   return [
-    h("button", { type: "button", class: "btn rec-way", id: prefix + "record", disabled: !canRecord || !mic.ok, onclick: () => onRecord() }, h("span", { class: "dot-rec" }), "지금 이 앱에서 녹음"),
+    h("button", { type: "button", class: "btn rec-way", id: prefix + "record", disabled: !canRecord || !mic.ok, onclick: () => onRecord() }, icon("record"), "지금 이 앱에서 녹음"),
     !mic.ok && h("p", { class: "help warn", id: prefix + "mic-reason", text: micReason(mic.reason) }),
     mic.reason === "blocked" && h("div", { class: "elsewhere" }, ...elsewhere({ app, roomId, root, prefix })),
     // What the phone's recorder app (or 음성 메모) keeps, brought in: one button that says what it does.

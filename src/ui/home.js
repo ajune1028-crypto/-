@@ -5,7 +5,9 @@ import { callLines, callOrder } from "./string-line.js";
 import { h, icon, iconButton, mount, mountKeeping, inputRow, openSheet, formBox, toast, toggle, placeToasts } from "./dom.js";
 import { openHouseArc, closeHouseArc } from "./house-arc.js";
 import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory, hiddenPhoto } from "./room-actions.js";
-import { displaySettings, diagnostics } from "./room-shell.js";
+import { diagnostics } from "./room-shell.js";
+import { homeSettings } from "./home-settings.js";
+import { myThingsPage } from "./my-things.js";
 import { settingsPages } from "./settings-pages.js";
 import { profilesPage, asPerson, comingAs } from "./profile-picker.js";
 import { mainProfile, profiles } from "../profiles.js";
@@ -22,16 +24,17 @@ import { pictureOf, doorOf, hangDoor, findNear } from "./preview-pic.js";
 import { burst } from "./motion.js";
 import { glide, boxesOf } from "./glide.js";
 import { createEdge, outlinePoints, shapeAt } from "./tile-edge.js";
+import { formOf, morphRoom } from "./room-morph.js";
 import { carryMarble } from "./carry.js";
-import { openSkySheet, skySay } from "./sky.js";
+import { pillarOf, openSkySheet, skySay, holdLine } from "./sky.js";
+import { dipLine } from "./dip-line.js";
 import { openRoomKnob, openAllPill, linesTo, openRoomBar, openTopBar } from "./room-bar.js";
 import { roomKeyFrom, keyText, validRoomPassword } from "../core/lock.js";
 import { sealedTransport } from "../sync/sealed.js";
-import { refSounds } from "../reference.js";
 import { getSettings, setSetting } from "../identity.js";
 import { starred, toggleStar, houses, putInHouse, housesOf, putAt, takeOutOfHouse, roomPhotos } from "../houses.js";
 import { openHomePanel, lastPanelEdge, rememberPanelEdge } from "./home-panel.js";
-import { houseShape, housePlan } from "./house.js";
+import { houseShape, housePlan, houseColor } from "./house.js";
 import { roomHouses, seatRoomHouses, welcomeHouse } from "./room-houses.js";
 import { roomWindow, roomPage, roomLine, roomFaces, roomFoot, fitPages } from "./room-window.js";
 import { facesOf } from "../faces.js";
@@ -40,7 +43,8 @@ import { storyView } from "./room-story.js";
 import { cutter } from "./look-cutter.js";
 import { dressRows } from "./room-dress.js";
 import { shrinkPhoto, pictureTo, DOOR_SIDE } from "./photo.js";
-import { dayWords } from "../core/time.js";
+import { dayWords, sayWhen } from "../core/time.js";
+import { LIST_BY, listGroups, rowWhen } from "../core/home-list.js";
 import { factsText } from "../core/room-facts.js";
 import { lookOf, overallOf, validLook } from "../core/home-look.js";
 
@@ -48,7 +52,7 @@ import { lookOf, overallOf, validLook } from "../core/home-look.js";
 const PANEL_MODE = "homePanelMode";
 import { glowEdge, aimMarker } from "./edge-glow.js";
 import { VelocityTracker, throwOf, throwMeant, throwReach } from "../core/fling.js";
-import { buzz } from "./chime.js";
+import { buzz, chime } from "./chime.js";
 import { segmented } from "./dom.js";
 import { memberColor } from "../core/paint.js";
 import { currentTheme, myOwnColor } from "./theme.js";
@@ -57,40 +61,6 @@ const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC
 
 /** The day a room says of itself, and by which rooms stand in order: when something was last made in it, not when I looked in. */
 const workedAt = (room) => room.worked || room.at || 0;
-
-/** On a room's card, as short as a messenger says it: "방금", "오후 3:02", "어제", "11월 14일", "2025. 3. 1.". */
-export function whenShort(ms, now = Date.now()) {
-  if (!Number.isFinite(ms) || !ms) return "";
-  if (Math.abs(now - ms) < 60000) return "방금";
-  const d = new Date(ms);
-  const n = new Date(now);
-  const full = whenText(ms, now);
-  if (/^오늘 /.test(full)) return full.slice(3);
-  if (/^어제 /.test(full)) return "어제";
-  return d.getFullYear() === n.getFullYear() ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
-}
-
-/** The same in the fewest figures, for a narrow line: "11/14", "2025/3/1". */
-const dateShort = (ms, now = new Date()) => {
-  if (!Number.isFinite(ms) || !ms) return "";
-  const d = new Date(ms);
-  return (d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "/") + `${d.getMonth() + 1}/${d.getDate()}`;
-};
-
-/** "오늘 오후 3:02", "어제 오전 9:10", "11월 14일 오후 3:02", "2025년 3월 1일 …" (this device's time). */
-export function whenText(ms, now = Date.now()) {
-  const d = new Date(ms);
-  const n = new Date(now);
-  const hh = d.getHours();
-  const time = `${hh < 12 ? "오전" : "오후"} ${hh % 12 === 0 ? 12 : hh % 12}:${String(d.getMinutes()).padStart(2, "0")}`;
-  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  if (sameDay(d, n)) return "오늘 " + time;
-  const y = new Date(n);
-  y.setDate(n.getDate() - 1);
-  if (sameDay(d, y)) return "어제 " + time;
-  const date = `${d.getMonth() + 1}월 ${d.getDate()}일`;
-  return (d.getFullYear() === n.getFullYear() ? date : `${d.getFullYear()}년 ${date}`) + " " + time;
-}
 
 // Where each half's list stands. Home is drawn again after every change, and left and come back to: its lists were
 // made anew at their top each time (the owner, 5 and 12 December: "홈 화면에서 뭐 어디로 옮기거나 뭐 하고서 화면 맨 위로
@@ -210,8 +180,14 @@ export function showHome(app) {
    */
   function settleBoard(board, layout, { placed = null, ms } = {}) {
     const was = boardBoxes();
+    // A room whose size gives it another form grows into that, the others glide.
+    const forms = [...board.el.querySelectorAll(":scope > .room-cell")].filter((c) => layout.get(c.dataset.room) && tileLook(layout.get(c.dataset.room)) !== c.dataset.look).map((c) => [c, formOf(c)]);
     layBoard(board, layout);
     placed?.();
+    for (const [c, form] of forms) {
+      was.delete(c.dataset.room);
+      morphRoom(c, form, { onStep: () => placed?.() });
+    }
     glideBoard(was, ms);
   }
   /** Its rooms put where `layout` says, and kept there. */
@@ -309,7 +285,7 @@ export function showHome(app) {
       const now = look();
       const door = doorOf(app.store, room.id);
       const what = now.off ? "mark" : now.w === "door" && door ? "door" : holds ? "page" : "mark";
-      rows.show({ what, shape: now.s, much: what === "mark" ? 0 : small() ? now.b : Math.max(0, Math.min(100, (now.k - 30) / 0.7)), page: holds, door: door?.img || null, photos, hung: door?.from || null });
+      rows.show({ what, shape: now.s, much: what === "mark" ? 0 : small() ? now.b : Math.max(0, Math.min(100, (now.k - 30) / 0.7)), page: holds, door: door?.img || null, photos, hung: door?.from || null, full: now.f });
     };
     const set = (change) => {
       setLook(room.id, change);
@@ -342,6 +318,7 @@ export function showHome(app) {
         after();
       },
       onMuchDone: () => show(),
+      onFull: (on) => set({ f: on || undefined, ...(on ? { k: 100 } : {}), off: seen() }),
       onFile: async (file) => {
         const photo = await shrinkPhoto(file, 90000, [DOOR_SIDE, 400, 320, 240]).catch(() => null);
         if (!photo) return void toast(root, "이 사진은 읽을 수 없어요", 3200);
@@ -371,7 +348,7 @@ export function showHome(app) {
       }
       app.go("r-" + room.id);
     } },
-      packed ? roomLine(room, { when, whenShort: dateShort(workedAt(room)), made: whenShort(room.made), madeShort: dateShort(room.made), inside, starred: isStarred }) : [
+      packed ? roomLine(room, { when, short: rowWhen(workedAt(room), listBy(side).by), inside: listBy(side).by === "house" && mine ? [] : inside, starred: isStarred && listBy(side).by === "house" }) : [
         // The name at the very top (the owner: "방이름은 맨위에"); under it the room's page: its day and what it holds; on the
         // last line where it belongs at the left, whoever is in it at the right (ui/room-window.js, ui/room-houses.js).
         h("span", { class: "room-title" }, h("span", { class: "room-name" }, room.name)),
@@ -758,7 +735,7 @@ export function showHome(app) {
       held = true;
       roomMenu(room);
     });
-    const cell = h("div", { class: "room-cell", data: { room: room.id } }, row, !packed && star);
+    const cell = h("div", { class: "room-cell" + (row.querySelector(".piece") ? " shaped" : ""), data: { room: room.id } }, row, !packed && star);
     if (spot) placeCell(cell, spot, { layer: spot.layer, piled: spot.piled });
     return cell;
   }
@@ -806,6 +783,8 @@ export function showHome(app) {
   const boxOf = (cell) => {
     const px = (el, k) => parseFloat(getComputedStyle(el)[k]) || 0;
     const row = cell.querySelector(".room-row");
+    const m = cell.morph?.box;
+    if (m) return { x: m.l, y: m.t, w: m.w, h: m.h, r: Math.min(px(row, "borderTopLeftRadius") || 17, m.w / 3, m.h / 3), round: false, rem: remPx() };
     const icon = cell.dataset.look === "icon";
     const round = icon && cell.querySelector(".room-thumb").classList.contains("no-preview"); // a marble; else a small page
     const w = px(cell, "width");
@@ -866,11 +845,11 @@ export function showHome(app) {
     };
     /** While it is drawn: there at once, nothing kept yet. */
     const show = (to, m) => {
-      const look = cell.dataset.look;
+      const was = tileLook({ ...now(), ...to }) !== cell.dataset.look && formOf(cell);
       placeCell(cell, { ...now(), ...to });
-      if (cell.dataset.look !== look) {
-        // Another look of the room: it comes up softly in it.
-        row.animate?.([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+      if (was) {
+        // Another form of the room: it grows into it, or back, nothing of it swapped (ui/room-morph.js).
+        morphRoom(cell, was, { onStep: () => trace() });
         buzz(app, 5);
       }
       board.el.style.setProperty("--rows", String(Math.max(boardRows(board.layout, to), Number(board.el.style.getPropertyValue("--rows")) || 0)));
@@ -1120,7 +1099,7 @@ export function showHome(app) {
       pill = null;
       bar = openRoomBar({
         name: room.name,
-        when: whenShort(workedAt(room)),
+        when: sayWhen(workedAt(room)),
         said: !onBoard,
         pages: { dress: () => dress().el },
         shapes: onBoard ? choices(id) : null,
@@ -1268,6 +1247,72 @@ export function showHome(app) {
       // (Where it reaches up over the names, they step aside: nothing is cut across.)
       root.classList.toggle("home-headless", !hidden && at.top < list.top - 8);
     }
+    /**
+     * What hangs from the room goes with it while it still glides to its place (let go, or put on another room, which it must
+     * not hide): read once on the way, 설정 stayed hanging over the room it had passed (the owner, 26 December: "거기로 붙는다").
+     */
+    let going = 0;
+    function goAlong() {
+      cancelAnimationFrame(going);
+      let was = "";
+      let still = 0;
+      const step = () => {
+        if (gone) return;
+        const r = cell.getBoundingClientRect();
+        const now = `${r.left} ${r.top} ${r.width} ${r.height}`;
+        if (now !== was) look();
+        still = now === was ? still + 1 : 0;
+        was = now;
+        if (still < 12) going = requestAnimationFrame(step);
+      };
+      step();
+    }
+    /**
+     * The planet does not come up over the room it came for: a room low on its list is lifted, its list with it, until all of it
+     * - its name too, which a small one has under it - stands clear of the roofs (the owner, 26 December: "방 이름이 묻히는
+     * 문제… 잘못 고쳤다가는 막 집이 좀 같이 겹쳐 가지고"). Its button keeps its room above it. Done with, the list is let down again.
+     */
+    let lifted = null; // { list, was, to }
+    function glideList(list, to, ms, then = () => {}) {
+      const from = list.scrollTop;
+      if (calm || Math.abs(to - from) < 1) {
+        list.scrollTop = to;
+        return void then();
+      }
+      const born = performance.now();
+      const step = (t) => {
+        if (!list.isConnected) return void then();
+        const k = Math.min(1, (t - born) / ms);
+        list.scrollTop = from + (to - from) * (1 - (1 - k) ** 3);
+        if (k < 1) requestAnimationFrame(step);
+        else then();
+      };
+      requestAnimationFrame(step);
+    }
+    function standClear() {
+      const list = cell.closest(".half-scroll");
+      if (!dock || !list || lifted) return;
+      // (Where it will stand: it may still be gliding there.)
+      const [top, left] = [cell.offsetParent.getBoundingClientRect().top + cell.offsetTop, cell.getBoundingClientRect().left];
+      const roofs = Math.min(...[0, 0.25, 0.5, 0.75, 1].map((f) => dock.eaves(left + cell.offsetWidth * f)));
+      const by = Math.min(top + cell.offsetHeight + 7 - roofs, top - list.getBoundingClientRect().top - 66);
+      if (by < 2) return;
+      const was = list.scrollTop;
+      const short = was + by - (list.scrollHeight - list.clientHeight);
+      if (short > 0) list.style.paddingBottom = parseFloat(getComputedStyle(list).paddingBottom) + short + 1 + "px";
+      lifted = { list, was, to: was + by };
+      glideList(list, lifted.to, 380);
+    }
+    /** Down again, unless it was scrolled by hand meanwhile. then: when it is. */
+    function letDown(then) {
+      if (!lifted?.list.isConnected) return void then();
+      const { list, was, to } = lifted;
+      const mine = Math.abs(list.scrollTop - to) < 3;
+      glideList(list, mine ? was : list.scrollTop, 260, () => {
+        if (mine) list.style.paddingBottom = "";
+        then();
+      });
+    }
     /** The lowest point of the room as it is seen, under its middle. */
     function footOf(c) {
       const { shape } = frames.get(id)?.box() || {};
@@ -1376,7 +1421,7 @@ export function showHome(app) {
       root.classList.remove("home-picked", "home-headless", "home-answer", "home-arranging", "home-all-move", "home-all-size", "home-topbar");
       for (const x of [knob, pill, bar, top]) x?.close();
       letPlanetGo();
-      drawWaiting();
+      letDown(drawWaiting);
     }
     const me = {
       done,
@@ -1409,6 +1454,7 @@ export function showHome(app) {
         if (moved) frames.get(here)?.play();
         frames.get(here)?.rest(false);
         look();
+        goAlong();
       },
     };
     picked = me;
@@ -1452,8 +1498,11 @@ export function showHome(app) {
         lines = linesTo({ x: c.left + c.width / 2, y: footOf(c) }, dock.doors(), { arrived: (tile) => dock?.call(tile) });
       }, Math.max(round * 0.6, up));
     }
-    if (onBoard) pill = openAllPill(root, { onPick: openAll, wait: round + (dock ? 620 : 150), onOut: answer });
+    // (편집 is out at once - the owner, 26 December: "꾹 눌렀을 때 편집 빠르게 나오게 해 주고 애니메이션 그대로".)
+    if (onBoard) pill = openAllPill(root, { onPick: openAll, wait: 40, onOut: answer });
+    standClear();
     look();
+    goAlong();
   }
 
   /** The nearest thing from el up that scrolls up and down (a half's rooms, 햇살's list…), or null. */
@@ -1651,6 +1700,41 @@ export function showHome(app) {
    * thrown, it flies along the finger's path to the edge it really meets (a small light on that edge
    * shows where while aiming), lights it in my colour and the panel comes out there.
    */
+  /**
+   * The line under 일상 and 창작 holds 설정 (the owner, 26 December: "그 가로선 창작 일상 거기에 있는 그거를 내리면은 설정이 나오게끔 하자…
+   * 그래서 그 설정 아이콘이 빠지는 거지"): taken anywhere along it and drawn down, 설정 comes out under the finger; its small
+   * handle in the middle, the very one the open window has, opens it by a press too.
+   */
+  /** The line under the names: it dips in the middle, and 설정 is drawn down out of it wherever it is taken hold of (ui/dip-line.js). */
+  function settingsLine() {
+    const cord = dipLine({ hair: true, sign: "down" });
+    const knob = h("button", { class: "home-line-knob", id: "home-settings", type: "button", "aria-label": "설정 (아래로 내리기)" });
+    const line = h("div", { class: "home-line" }, cord.el, knob);
+    const wasPull = holdLine(line, () => {
+      // (It goes on from where the line is by now.)
+      pressedAt = root.getBoundingClientRect().left + cord.x();
+      openSettings({ drawn: true });
+      return closeSheet?.line;
+    }, { down: true, feel: {
+      press: (x) => cord.hold(x - root.getBoundingClientRect().left, 0, 4),
+      slide: (x, dy) => cord.hold(x - root.getBoundingClientRect().left, Math.max(0, dy), 4),
+      free: () => cord.free(),
+    } });
+    knob.addEventListener("click", (e) => {
+      if (wasPull()) return;
+      if (e.clientX) pressedAt = root.getBoundingClientRect().left + cord.x();
+      openSettings();
+    });
+    new ResizeObserver(() => cord.size(line.clientWidth, pillarOf(root))).observe(line);
+    onSplit = () => cord.size(line.clientWidth, pillarOf(root));
+    // To one who is new here it shows once that it gives.
+    if (isNew && !app.lineShown) {
+      app.lineShown = true;
+      setTimeout(() => cord.pluck(9), 1300);
+    }
+    return line;
+  }
+
   function kebab() {
     // Its look is the window's (the owner: "점3개 세로 아이콘 그걸 너가 새로 만든 그거 아이콘 디자인으로…
     // 기능은 점 3개 세로인 걸로").
@@ -1887,17 +1971,80 @@ export function showHome(app) {
     return h("section", { class: "half field " + side, data: { side } },
       h("div", { class: "half-head" },
         h("h1", { class: "half-title", text: title }),
-        h("p", { class: "half-note", text: note })),
+        listView() && all.length > 1 ? listHead(side) : h("p", { class: "half-note", text: note })),
       h("div", { class: "half-view" }, h("div", { class: "half-scroll" },
         mine.length
           ? boardView() ? boardFor(side, mine)
-            : h("div", { class: "rooms" + (listView() ? " list" : " cards") }, mine.map((r) => roomRow(r, whenShort(workedAt(r)), true)))
+            : listView() ? listFor(side, mine)
+              : h("div", { class: "rooms cards" }, mine.map((r) => roomRow(r, sayWhen(workedAt(r)), true)))
           : h("p", { class: "empty", text: emptyText }),
         elsewhere.length > 0 && [
           h("p", { class: "group-label", text: "다른 기기에서 만든 방" }),
-          h("div", { class: "rooms" + (listView() ? " list" : " cards"), id: side === "daily" ? "others" : "others-creative" }, elsewhere.map((r) => roomRow(r, whenShort(workedAt(r))))),
+          h("div", { class: "rooms" + (listView() ? " list" : " cards"), id: side === "daily" ? "others" : "others-creative" }, elsewhere.map((r) => roomRow(r, sayWhen(workedAt(r))))),
         ])),
       h("button", { class: "add", id: "add-" + side, type: "button", "aria-label": title + " 방 만들기", onclick: () => chooseKind(side) }, icon("plus")));
+  }
+
+  /** How this half's list is laid out: by day, name or house, and which way round. Each half has its own. */
+  function listBy(side) {
+    const v = getSettings(app.store).homeListBy?.[side];
+    const by = LIST_BY[v?.by] && (v.by !== "house" || houses(app.store).length) ? v.by : "day";
+    return { by, back: !!v?.back && by === v.by };
+  }
+  /**
+   * The list's head, as a computer's has: 날짜 · 이름 · 집 under the half's name, where its small words are in the other
+   * views. Pressed the rooms lie by that; pressed again the other way round. 집 is there once I have one.
+   */
+  function listHead(side) {
+    const now = listBy(side);
+    return h("div", { class: "list-by", role: "group", "aria-label": "보는 순서" }, ["day", "name", ...(houses(app.store).length ? ["house"] : [])].map((by) =>
+      h("button", { class: "list-by-one", type: "button", data: { by }, "aria-pressed": String(now.by === by), "aria-label": LIST_BY[by] + " 순" + (now.by === by ? (now.back ? ", 거꾸로" : "") : ""), onclick: () => {
+        const before = listBoxes();
+        const kept = getSettings(app.store).homeListBy;
+        setSetting(app.store, "homeListBy", { ...(kept && typeof kept === "object" ? kept : {}), [side]: { by, back: now.by === by && !now.back } });
+        buzz(app, 6);
+        draw();
+        glideList(before);
+      } }, LIST_BY[by], h("span", { class: "list-way" + (now.back ? " back" : ""), "aria-hidden": "true" }, icon("down")))));
+  }
+  /**
+   * 목록: a half's rooms as a computer lists its files (core/home-list.js), under lines that say the day as a room's page
+   * does, or in my houses, which are its folders: a house pressed shuts or opens there, and its rooms hang from it on a line.
+   */
+  function listFor(side, rooms) {
+    const { by, back } = listBy(side);
+    const stars = starred(app.store);
+    const mine = houses(app.store);
+    const kept = getSettings(app.store).homeListShut;
+    const shut = new Set(Array.isArray(kept) ? kept : []);
+    const groups = listGroups(rooms.map((r) => ({ id: r.id, name: r.name, at: workedAt(r), star: stars.has(r.id), room: r })), { by, back, houses: mine });
+    return h("div", { class: "rooms list", data: { by } }, groups.map((g) => {
+      const closed = !!g.house && shut.has(g.house.id);
+      return h("section", { class: "list-group" + (closed ? " shut" : ""), data: { group: g.key }, "aria-label": g.label || null, style: g.house ? { "--c": houseColor(g.house.color) } : {} },
+        g.house ? h("button", { class: "list-house", type: "button", data: { fold: g.house.id }, "aria-expanded": String(!closed), onclick: () => {
+          const before = listBoxes();
+          const next = new Set(shut);
+          next[closed ? "delete" : "add"](g.house.id);
+          setSetting(app.store, "homeListShut", mine.map((x) => x.id).filter((id) => next.has(id)));
+          buzz(app, 6);
+          draw();
+          glideList(before);
+        } }, houseShape(g.house), h("span", { class: "list-house-name", text: g.label }), h("span", { class: "list-fold", "aria-hidden": "true" }, icon("down")))
+          : (g.label || g !== groups[0]) && h("div", { class: "list-day" + (g.key === "0" ? " fresh" : "") }, g.star ? h("b", { role: "img", "aria-label": g.label }, icon("star")) : h("b", { text: g.label })),
+        !closed && h("div", { class: "list-rows" }, g.rows.map((r) => roomRow(r.room, sayWhen(r.at), true))));
+    }));
+  }
+  /** Where the list's rows and heads are on the screen now, and, laid out anew, glide from there. */
+  const listParts = () => [...root.querySelectorAll(".rooms.list :is(.room-cell, .list-house, .list-day)")].map((el) => [(el.closest(".half")?.dataset.side || "") + (el.dataset.room || el.dataset.fold || el.textContent) + (el.dataset.room ? el.closest(".list-group")?.dataset.group.replace(/^[^h].*/, "") || "" : ""), el]);
+  const listBoxes = () => new Map(listParts().map(([k, el]) => [k, el.getBoundingClientRect()]));
+  function glideList(before) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const [k, el] of listParts()) {
+      const was = before.get(k);
+      const now = el.getBoundingClientRect();
+      if (was && Math.abs(was.top - now.top) > 1) el.animate([{ translate: `0 ${(was.top - now.top).toFixed(1)}px` }, { translate: "0 0" }], { duration: 300, easing: "cubic-bezier(0.25, 0.9, 0.35, 1)" });
+      else if (!was) el.animate([{ opacity: 0, translate: "0 -6px" }, { opacity: 1, translate: "0 0" }], { duration: 240, easing: "ease-out" });
+    }
   }
 
   /**
@@ -1913,7 +2060,7 @@ export function showHome(app) {
     return h("div", { class: "home-board", data: { side, cols: String(cols) }, style: { "--cols": String(cols), "--row": BOARD_ROW + "rem", "--gap": BOARD_GAP + "rem", "--rows": String(boardRows(layout)) } },
       rooms.map((r) => {
         const s = layout.get(r.id);
-        return roomRow(r, whenShort(workedAt(r)), true, { ...s, layer: layers.get(r.id), piled: piled(r.id, s) });
+        return roomRow(r, sayWhen(workedAt(r)), true, { ...s, layer: layers.get(r.id), piled: piled(r.id, s) });
       }));
   }
 
@@ -1933,15 +2080,15 @@ export function showHome(app) {
     // The notice takes its own row above the halves, so it never lies over a button.
     mountKeeping(root, out,
       notice && h("div", { class: "notice", id: "notice", role: "status", text: notice }),
-      h("div", { class: "home-wrap" + (getSettings(app.store).reference ? "" : " one-row") + (isNew ? "" : " no-notes") },
+      h("div", { class: "home-wrap" + (isNew ? "" : " no-notes") },
         h("div", { class: "home", id: "home", style: splitStyle(getSettings(app.store).homeSplit) },
           half("daily", SIDES.daily.title, SIDES.daily.note, "아직 방이 없어요. 아래 +로 오늘을 같이 적을 방을 만들어 보세요."),
           half("creative", SIDES.creative.title, SIDES.creative.note, "아직 방이 없어요. 아래 +로 같이 부르고 놓을 방을 만들어 보세요.")),
         splitHandle(),
-        // 설정 and 햇살 side by side at the top right, 비서 under 햇살 (the owner, 21 November: "찾기와 집
-        // 그거 기능을 레퍼런스 아이콘 위로"), so nothing lies over 창작's title.
+        settingsLine(),
+        // 햇살 in the top right corner and 비서 beside it (the owner, 26 December: "비서를 햇살창 옆으로 두게 하자"). 설정 has no
+        // button: it is in the line under the names.
         h("div", { class: "home-top" },
-          iconButton("home-settings", "more", "설정", openSettings),
           // 햇살: 방 찾기와 집 (its bar's own button turns it into a window of its own and back).
           kebab(),
           getSettings(app.store).reference && iconButton("home-reference", "book", "비서 (나만 보기)", () => openRef())),
@@ -1949,7 +2096,7 @@ export function showHome(app) {
           slow && h("span", { class: "hint", id: "connecting", text: "아직 연결 중" }),
           // 녹음 and, under it, 노트 right from home: both are kept in 비서, to put into a room when wanted.
           h("div", { class: "home-quick" }, h("button", { class: "pill rec-pill", id: "home-record", type: "button", "aria-label": "녹음 (모아 두고 방으로 보내기)", onclick: () => openRef({ tab: "sounds" }) },
-            h("span", { class: "dot-rec", "aria-hidden": "true" }), "녹음", refSounds(app.store).length > 0 && h("span", { class: "rec-count", text: String(refSounds(app.store).length) })),
+            icon("record")),
             h("button", { class: "pill note-pill", id: "home-note", type: "button", "aria-label": "노트 바로 쓰기 (비서에 모여요)", onclick: () => startNote(app, { quick: true }) }, icon("pen"), "노트")))));
     // (Before the lists are put back to where they were: a line of houses under a name makes its room taller.)
     seatHousesOfAll();
@@ -2015,6 +2162,7 @@ export function showHome(app) {
   }
 
   /** How wide 일상 is against 창작 (a share of the width, 0.5 = halves). What is about both hangs on the line between them (--pillar). */
+  let onSplit = () => {}; // the line under the names dips where the halves meet
   function splitStyle(share) {
     const a = Number.isFinite(share) ? Math.min(0.75, Math.max(0.25, share)) : 0.5;
     root.style.setProperty("--pillar", (a * 100).toFixed(2) + "%");
@@ -2144,6 +2292,7 @@ export function showHome(app) {
       const home = wrap.querySelector(".home");
       home.style.setProperty("--split-a", style["--split-a"]);
       home.style.setProperty("--split-b", style["--split-b"]);
+      onSplit();
       place(share);
       knobAt(e.clientY);
       fitTitle();
@@ -2173,7 +2322,7 @@ export function showHome(app) {
     closeWindows("sheet");
     // At the top (ui/sky.js), from where it was called, in one half when it is about that half alone, in the names' own
     // place when it has small words of its own (note); a room's details are the drawer at the side.
-    closeSheet = opts?.side ? openSheet(root, title, build, opts) : openSkySheet(root, title, build, { from: pressedAt, side: opts?.half || null, note: opts?.note });
+    closeSheet = opts?.side ? openSheet(root, title, build, opts) : openSkySheet(root, title, build, { from: pressedAt, side: opts?.half || null, note: opts?.note, drawn: opts?.drawn });
   }
 
   /**
@@ -2299,106 +2448,35 @@ export function showHome(app) {
   }
 
   /** 코드로 들어가기, a page of 설정 (the owner, 10 and 25 December: "코드로 들어가기를 설정 같은 그곳에 넣어 주고"). */
-  function codeForm() {
-    const code = inputRow("code", "방 코드", { maxLength: 20, autocapitalize: "off", placeholder: "영문과 숫자 12자리" });
-    const error = h("p", { class: "error", id: "form-error", role: "alert" });
-    const button = h("button", { class: "btn", id: "open-code", type: "button", text: "들어가기", onclick: submit });
-
-    async function submit() {
-      if (button.disabled) return;
-      // (A whole link pasted in is as good as its code.)
-      const pasted = readRoomRoute(/#(r-[a-z2-7-]+)/i.exec(code.input.value)?.[1]?.toLowerCase());
-      const id = pasted?.room || code.input.value.toLowerCase().replace(/[^a-z2-7]/g, "");
-      button.disabled = true;
-      let found = false;
-      try {
-        const channel = id.length === 12 ? await (await app.ready).openRoom(id) : null;
-        found = !!channel;
-        channel?.close();
-      } catch (err) {
-        console.warn(err);
-        app.trace("code lookup failed: " + (err?.code || err?.message || err));
-      }
-      button.disabled = false;
-      if (!found) return void (error.textContent = "그 코드의 방을 찾을 수 없어요.");
-      closeSheet?.();
-      // (Its guest book says how one came in.)
-      app.cameBy = pasted ? "link" : "code";
-      app.go("r-" + id);
+  /** Into a friend's room by its code, or by a whole link pasted in: what went wrong, or null. */
+  async function enterByCode(text) {
+    const pasted = readRoomRoute(/#(r-[a-z2-7-]+)/i.exec(text)?.[1]?.toLowerCase());
+    const id = pasted?.room || text.toLowerCase().replace(/[^a-z2-7]/g, "");
+    let found = false;
+    try {
+      const channel = id.length === 12 ? await (await app.ready).openRoom(id) : null;
+      found = !!channel;
+      channel?.close();
+    } catch (err) {
+      console.warn(err);
+      app.trace("code lookup failed: " + (err?.code || err?.message || err));
     }
-
-    return formBox(submit, h("p", { class: "help", text: "친구에게 받은 코드로 그 방에 바로 가요. 코드는 방 안의 설정에서 볼 수 있어요." }), code.row, error, button);
+    if (!found) return "그 코드의 방을 찾을 수 없어요.";
+    closeSheet?.();
+    // (Its guest book says how one came in.)
+    app.cameBy = pasted ? "link" : "code";
+    app.go("r-" + id);
+    return null;
   }
 
-  function openSettings() {
-    const settings = getSettings(app.store);
-    const recent = String(settings.recentSearchMax || 5);
-    sheet("설정", (panel) => {
-      // The first page holds what is changed often; the rest is one step in (the owner, 21 November:
-      // "설정을 더 간편하고 좋게"), each page sliding in from the side and '‹ 설정' back (iOS 설정, the
-      // Stack Panel the owner sent).
-      const { main, go, page, link } = settingsPages(panel, "설정");
-      // 방 보기 (the owner: "방 나열을 카드형으로 바꾸는 설정"): rows, or cards with the room's look large.
-      const roomView = h("div", { class: "row" }, h("span", { class: "label", text: "방 보기" }),
-        segmented([["list", "목록", "room-view-list"], ["cards", "카드", "room-view-cards"], ["board", "보드", "room-view-board"]],
-          ["list", "board"].includes(getSettings(app.store).roomView) ? getSettings(app.store).roomView : "cards", (v) => {
-            setSetting(app.store, "roomView", v);
-            draw();
-            looks.hidden = v === "list";
-          }, "roomView"));
-      // What is in a room, seen on its card (and behind the mark of the smallest), as much of it as one likes (the owner,
-      // 25 December: "안 보이고 보이고도 설정할 수 있는 만큼 미리보기 크기도").
-      const looks = h("div", { class: "row" }, h("span", { class: "label", text: "미리보기" }),
-        segmented([["none", "끄기", "room-look-none"], ["some", "조금", "room-look-some"], ["mid", "보통", "room-look-mid"], ["lots", "많이", "room-look-lots"]],
-          overallOf(getSettings(app.store).homePreview), (v) => {
-            setSetting(app.store, "homePreview", v);
-            draw();
-          }, "homePreview"));
-      looks.hidden = listView();
-      // 내 프로필 (src/profiles.js, ui/profile-picker.js): how friends see me, as many as I like; the one new rooms begin with stands here.
-      const mine = h("button", { class: "settings-link settings-me", id: "my-face", type: "button", data: { settingsPart: "face" }, onclick: () => go("face") });
-      const paintMine = () => {
-        const all = profiles(app.store);
-        const first = mainProfile(app.store);
-        mount(mine, faceOf(asPerson(app.store, first), "", { letters: 2 }),
-          h("span", { class: "settings-link-text" }, h("span", { class: "settings-link-label", text: "내 프로필" }),
-            h("span", { class: "settings-link-hint", text: all.length > 1 ? all.map((p) => p.name || "이름 없음").join(" · ") : "사진 · 이름 · 색, 여러 개 만들 수 있어요" })),
-          h("span", { class: "settings-link-go", "aria-hidden": "true", text: "›" }));
-      };
-      paintMine();
-      main.append(mine,
-        // 나의 고유 코드 first (the owner: "설정에서 잘 보이게").
-        myCodeSection(app, root, (title, build) => sheet(title, build), { onChange: codeChanged }),
-        displaySettings(app, { part: "look", aboveSize: [roomView, looks] }),
-        h("div", { class: "settings-links" },
-          link("code", "코드로 들어가기", "친구에게 받은 코드로", { id: "by-code" }),
-          link("feel", "색 세기 · 효과음 · 진동"),
-          link("find", "찾기 · 햇살 · 비서"),
-          link("games", "미니게임"),
-          link("gestures", "몸짓", "손가락으로 할 수 있는 것"),
-          link("diag", "연결 진단", "문제가 있을 때")));
-      panel.append(main,
-        page("face", "내 프로필", profilesPage({ app, onChange: paintMine })),
-        page("code", "코드로 들어가기", codeForm()),
-        page("feel", "색 세기 · 효과음 · 진동", displaySettings(app, { part: "feel" })),
-        page("find", "찾기 · 햇살 · 비서",
-          h("div", { class: "section" }, h("p", { class: "section-title", text: "찾기" }),
-            h("div", { class: "row" }, h("span", { class: "label", text: "최근 검색 보이기" }),
-              segmented([["5", "5개", "recent-5"], ["10", "10개", "recent-10"], ["20", "20개", "recent-20"]], recent, (v) => setSetting(app.store, "recentSearchMax", Number(v)), "recentMax"))),
-          // ⋮ pressed again with 찾기와 집 out (the owner, 21 November: "설정에서… 키냐 안 키냐… 처음에는 이게 안
-          // 켜진 상태로"): off, it is put away; on, it goes round to the next edge.
-          h("div", { class: "section" }, h("p", { class: "section-title", text: "햇살 (방 찾기와 집)" }),
-            toggle("panel-cycle", "열린 채 햇살을 다시 누르면 다른 쪽으로", settings.panelCycle === true, (on) => setSetting(app.store, "panelCycle", on)),
-            h("p", { class: "help small", text: "끄면 다시 눌렀을 때 닫혀요. 다른 쪽으로 옮기려면 햇살이나 창의 바를 그쪽으로 던져요." })),
-          h("div", { class: "section" }, h("p", { class: "section-title", text: "비서" }),
-            toggle("set-reference", "비서 (나만 보는 메모·녹음, 내 방들 잇기)", settings.reference, (on) => { setSetting(app.store, "reference", on); app.events.emit("settings"); }))),
-        // 미니게임 (the owner: "그거 끄는, 없애는 기능도 홈 화면에서"): off, no game button in rooms and no invitations.
-        page("games", "미니게임",
-          toggle("games-on", "방에서 친구와 미니게임", settings.games !== false, (on) => setSetting(app.store, "games", on)),
-          h("p", { class: "help small", text: "끄면 방 위의 게임 버튼이 사라지고 친구의 신청도 오지 않아요." })),
-        page("gestures", "몸짓", gesturesPage()),
-        page("diag", "연결 진단", diagnostics(app, null)));
-    });
+  function openSettings({ drawn = false } = {}) {
+    sheet("설정", (panel) => homeSettings(app, panel, {
+        redraw: draw,
+        codeSection: myCodeSection(app, root, (title, build) => sheet(title, build), { onChange: codeChanged }),
+        enter: enterByCode,
+        chimeOn: () => chime(app),
+        pages: { face: (onChange) => profilesPage({ app, onChange }), gestures: gesturesPage, mine: () => myThingsPage(app) },
+      }), { drawn });
   }
 
   draw();
@@ -2480,7 +2558,7 @@ export function showHome(app) {
     root.removeEventListener("pointerdown", handDown, { capture: true });
     for (const k of ["pointerup", "pointercancel"]) window.removeEventListener(k, handUp, true);
     root.querySelectorAll(".sky").forEach((n) => n.remove());
-    for (const v of ["--sky-daily", "--sky-creative", "--pillar"]) root.style.removeProperty(v);
+    root.style.removeProperty("--pillar");
     root.classList.remove("sky-open", "sky-saying");
     delete root.dataset.skySide;
     delete root.dataset.skyOver;

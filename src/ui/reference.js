@@ -382,7 +382,7 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
     const apple = isApple();
     const ways = h("div", { class: "ref-ways", id: "ref-ways" },
       h("button", { type: "button", class: "ref-tile ref-tile-rec", id: "ref-record", disabled: !mic.ok, onclick: () => record() },
-        h("span", { class: "dot-rec", "aria-hidden": "true" }), h("span", { class: "ref-tile-label", text: "녹음" })),
+        icon("record"), h("span", { class: "ref-tile-label", text: "녹음" })),
       h("label", { class: "ref-tile", id: "ref-file-way", for: "ref-file", title: importHelp() },
         icon("wave"), h("span", { class: "ref-tile-label", text: apple ? "음성 메모·파일" : "녹음 앱·파일" })));
     const waysWhy = !mic.ok && h("div", { class: "ref-why" },

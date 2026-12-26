@@ -18,7 +18,9 @@ test("a room's own look goes before 미리보기 for all", () => {
   assert.equal(overallOf(undefined), "mid");
   assert.equal(overallOf(true), "mid");
   assert.equal(overallOf(false), "none");
-  assert.deepEqual(lookOf(null, undefined), { w: "page", s: "page", b: 100, k: 100, cut: null, off: false });
+  assert.deepEqual(lookOf(null, undefined), { w: "page", s: "page", b: 100, k: 100, f: false, cut: null, off: false });
+  assert.equal(lookOf({ s: "heart", f: true }, undefined).f, true, "가득: the shape fills its card");
+  assert.deepEqual(validLook({ s: "heart", f: "yes" }), { s: "heart" });
   assert.equal(lookOf(null, "none").off, true);
   assert.equal(lookOf({ s: "heart" }, "none").off, true, "끄기 is off for the rooms I dressed too");
   assert.equal(lookOf({ s: "heart", off: false }, "none").off, false, "one dressed while it is off is seen all the same");

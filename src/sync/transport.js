@@ -28,6 +28,8 @@
  * @property {(roomId: string) => Promise<RoomChannel | null>} openRoom  null when the room does not exist
  * @property {() => Promise<{id: string, kind: string, name: string}[]>} listRooms
  * @property {() => object} info   facts for the diagnostics panel
+ * @property {{put: Function, get: Function, has: Function, head: Function}} [files]  the files' own road
+ *           (file-road.js); without one a file goes to the room in parts, as ops
  */
 
 export class Emitter {

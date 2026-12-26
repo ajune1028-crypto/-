@@ -36,9 +36,25 @@ export function sealedChannel(channel, key) {
   };
 }
 
+/** A locked room's files on the road (file-road.js): sealed with its key, under a name of the room's own. */
+function sealedRoad(road, roomId, key) {
+  const own = (name) => "s-" + roomId + "-" + name;
+  return {
+    has: (name) => road.has(own(name)),
+    head: (name) => road.head(own(name)),
+    put: async (name, file, how) => road.put(own(name), { type: "sealed", data: await sealValue(key, file) }, how),
+    get: async (name) => {
+      const got = await road.get(own(name));
+      const file = got && (await openValue(key, got.data));
+      return file && typeof file.data === "string" ? file : null;
+    },
+  };
+}
+
 /** The same transport, but the locked room opens through its sealed channel. */
 export function sealedTransport(transport, roomId, key) {
   const wrapped = Object.create(transport);
+  if (transport.files) wrapped.files = sealedRoad(transport.files, roomId, key);
   wrapped.openRoom = async (id) => {
     const channel = await transport.openRoom(id);
     return channel && id === roomId ? sealedChannel(channel, key) : channel;

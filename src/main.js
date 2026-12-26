@@ -22,6 +22,7 @@ import { offerShareIn, takeShared } from "./ui/share-in.js";
 import { openReference } from "./ui/reference.js";
 import { toast, flashHint } from "./ui/dom.js";
 import { watchKeyboard } from "./ui/keyboard.js";
+import { keepSending } from "./ui/finish-sending.js";
 
 export const APP_VERSION = "0.1.0";
 
@@ -168,6 +169,9 @@ export function boot(root) {
     if (settings.includes("tintAmount")) applyTintAmount(now.tintAmount);
     if (settings.includes("textScale")) applyTextScale(now.textScale);
   });
+
+  // What was put into a room and had not all gone when the app was closed goes on, wherever the app opens (ui/finish-sending.js).
+  app.ready.then(() => keepSending(app)).catch((err) => console.warn(err));
 
   // A note written where its place could not be reached goes there now (sync/near.js).
   app.ready.then(async () => {

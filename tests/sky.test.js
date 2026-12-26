@@ -1,7 +1,7 @@
 // The line at the top of home (ui/sky.js): it gives once like a string where it was pulled, and hangs still again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { springTo, swing, stringPath, edgeHalves, callOrder } from "../src/ui/string-line.js";
+import { springTo, swing, stringPath, dipPath, cordStep, edgeHalves, callOrder } from "../src/ui/string-line.js";
 
 test("a pulled line swings about as far as it was pulled, a little back, and is still within a second", () => {
   let most = 0;
@@ -23,6 +23,60 @@ test("the line runs from where it is pulled to both its ends, tied at them", () 
   assert.match(under, /^M 0 0 .* Z$/);
   // Still, it is a straight line.
   assert.ok(!/[1-9]\d* [1-9]/.test(stringPath(400, 100, 0).right.replace(/C ([\d.]+) 0 ([\d.]+) 0 400 0/, "")), "flat at rest");
+});
+
+const points = (d) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)(?= [MQLZ]|$)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+
+test("home's line is one line that dips where it is taken hold of: flat elsewhere, smooth, running from the dip to both its ends", () => {
+  const { left, right, under, y } = dipPath(360, { x: 180, deep: 15, half: 44, s: 0 });
+  assert.equal(y, 15);
+  assert.match(left, /^M 180 15 .* 0 0$/);
+  assert.match(right, /^M 180 15 .* 360 0$/);
+  assert.match(under, /^M 0 0 .* Z$/);
+  const at = [...points(left).reverse(), ...points(right)];
+  for (const [u, v] of at) assert.ok(Math.abs(u - 180) > 44 ? v === 0 : v >= 0 && v <= 15, `${u}: ${v}`);
+  // No corner in it: from one point to the next it turns only a little.
+  for (let i = 2; i < at.length; i++) {
+    const a = Math.atan2(at[i - 1][1] - at[i - 2][1], at[i - 1][0] - at[i - 2][0]);
+    const b = Math.atan2(at[i][1] - at[i - 1][1], at[i][0] - at[i - 1][0]);
+    if (at[i - 1][0] !== at[i - 2][0] && at[i][0] !== at[i - 1][0]) assert.ok(Math.abs(a - b) < 0.16, `${at[i - 1]}: ${a} ${b}`);
+  }
+});
+
+test("at rest it lies flat from end to end, whole in the middle too, and says how low it is anywhere", () => {
+  const { left, right, y, low } = dipPath(360, { x: 180, deep: 0, half: 44, s: 0 });
+  assert.equal(y, 0);
+  assert.match(left, /^M 180 0 .* 0 0$/);
+  assert.match(right, /^M 180 0 .* 360 0$/);
+  assert.ok([...points(left), ...points(right)].every(([, v]) => v === 0));
+  assert.equal(low(172), 0);
+  const held = dipPath(360, { x: 180, deep: 7, half: 44, s: 10 });
+  assert.equal(held.low(180), held.y);
+  assert.ok(held.low(172) < held.y && held.low(172) > held.y - 1.2, "beside it a little higher");
+});
+
+test("under a finger the whole line gives: drawn down it is lowest at the finger, pushed up highest there; what is under it never opens a gap", () => {
+  const low = dipPath(360, { x: 90, deep: 15, half: 44, s: 12 });
+  assert.equal(low.y, 27);
+  assert.ok(points(low.right).every(([, v]) => v >= 0 && v <= 27) && points(low.right).at(-1)[1] === 0);
+  const up = dipPath(360, { x: 90, deep: 0, half: 44, s: -12 });
+  assert.equal(up.y, 0);
+  assert.ok(points(up.right).every(([, v]) => v >= 0 && v <= 12) && points(up.right).at(-1)[1] === 12, "its ends stay behind");
+});
+
+test("held, it goes after the finger; let go, it springs back to its place, swings out and is still within a second", () => {
+  const c = { x: 180, vx: 0, s: 0, vs: 0, d: 15, vd: 0 };
+  for (let t = 0; t < 0.16; t += 1 / 60) cordStep(c, { x: 60, s: 10, d: 18, held: true }, 1 / 60);
+  assert.ok(Math.abs(c.x - 60) < 8 && Math.abs(c.s - 10) < 1.5, "at the finger in a sixth of a second: " + JSON.stringify(c));
+  let least = 0;
+  let still = false;
+  let t = 0;
+  for (; t < 1.4 && !still; t += 1 / 60) { still = cordStep(c, { x: 180, s: 0, d: 15, held: false }, 1 / 60); least = Math.min(least, c.s); }
+  assert.ok(least < -1.5 && least > -6, "past its place once: " + least);
+  assert.ok(still && t < 1.1 && Math.abs(c.x - 180) < 0.3 && Math.abs(c.s) < 0.2, "still: " + t);
+  // However long a frame took, it never runs away.
+  for (let i = 0; i < 20; i++) cordStep(c, { x: 20, s: 14, d: 18, held: true }, 0.4);
+  assert.ok(Math.abs(c.x - 20) < 1 && Math.abs(c.s - 14) < 1);
 });
 
 test("a thing's edge comes as two halves that meet across from where they began, whichever side that is", () => {

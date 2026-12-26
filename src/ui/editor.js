@@ -12,7 +12,7 @@ import { currentTheme, reducedMotion } from "./theme.js";
 import { ROOT } from "../core/crdt.js";
 import { diffText, spliceOps, mixToOps, lockedEdit } from "../core/edit.js";
 import { memberColor, personColor, INK, splitWords, paintFor, paintCss, mixChoice } from "../core/paint.js";
-import { dayKey, dayLabel } from "../core/time.js";
+import { dayKey, dayLabel, sayMoment } from "../core/time.js";
 import { getSettings } from "../identity.js";
 
 const DOUBLE_TAP_MS = 300;
@@ -71,7 +71,7 @@ export class SheetEditor {
     this.carets = h("div", { class: "carets", "aria-hidden": "true" });
     this.input = h("textarea", {
       class: "typing", id: "sheet-" + day, spellcheck: false, autocomplete: "off", autocapitalize: "off",
-      "aria-label": page ? page.label : dayLabel(day) + "에 쓴 글", placeholder: page ? page.hint || "" : isToday ? MOTTO : "",
+      "aria-label": page ? page.label : dayLabel(day, dayKey(Date.now(), zone())) + "에 쓴 글", placeholder: page ? page.hint || "" : isToday ? MOTTO : "",
     });
     this.input.setAttribute("autocorrect", "off");
     this.layers = h("div", { class: "layers" }, this.draw, this.carets, this.input);
@@ -80,7 +80,7 @@ export class SheetEditor {
     this.dayLock = h("span", { class: "day-lock", hidden: true });
     this.dayHead = page ? null : h("h2", { class: "day" + (onDay ? " pressable" : ""), role: onDay ? "button" : null, tabindex: onDay ? "0" : null,
       onclick: (e) => { if (onDay) { e.stopPropagation(); onDay(this, this.dayHead); } } },
-      h("span", { class: "day-name", text: dayLabel(day) }), this.dayLock);
+      h("span", { class: "day-name", text: dayLabel(day, dayKey(Date.now(), zone())) }), this.dayLock);
     this.el = h("section", { class: "sheet" + (isToday ? " today" : ""), data: { day } },
       this.dayHead,
       this.paper);
@@ -318,7 +318,7 @@ export class SheetEditor {
     return Math.min(Math.max(best.at, word.start), word.end);
   }
 
-  /** "가람 님이 11월 28일 오후 3:12에 썼어요" for the letters from ch to to (when the first of them was written). */
+  /** "가람 님이 어제 오후 3:12에 썼어요", "… 2026년 11월 28일 토 15:12에 썼어요" for the letters from ch to to (when the first of them was written). */
   wroteOf(ch, to) {
     const pos = this.sheet.view().before;
     const a = pos.get(ch);
@@ -328,10 +328,7 @@ export class SheetEditor {
     const first = letters.reduce((p, c) => (!p || c.at < p.at ? c : p), null);
     if (!first) return "";
     const names = [...new Set(letters.map((c) => this.session.room.member(c.by)?.name || "누군가"))];
-    const zone = this.zone();
-    const date = dayLabel(dayKey(first.at, zone)).split(" ").slice(0, 2).join(" ");
-    const time = new Intl.DateTimeFormat("ko-KR", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(first.at);
-    return `${names.join("·")} 님이 ${date} ${time}에 썼어요`;
+    return `${names.join("·")} 님이 ${sayMoment(first.at, this.zone())}에 썼어요`;
   }
 
   /** The written words that share letters with ch..to (their first letters), in order. */

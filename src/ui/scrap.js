@@ -19,7 +19,7 @@ import { BoardDoc, addItemOps } from "../core/board.js";
 import { Clock } from "../core/crdt.js";
 import { lookOf } from "../core/home-look.js";
 import { memberColor, personColor } from "../core/paint.js";
-import { stampWords } from "../core/time.js";
+import { sayWhen } from "../core/time.js";
 import { fromBase64 } from "../audio/peaks.js";
 import { getSettings, roomEntry } from "../identity.js";
 import { mainProfile } from "../profiles.js";
@@ -129,7 +129,7 @@ export function scrap(app, t, { onclick = null, put = null, by = null, plain = f
   const house = plain ? null : housesOf(app.store, t.id)[0];
   const said = t.kind === "sound" ? soundTitle(t.name).title : t.name;
   return h("div", { class: "scrap " + look.cls + (t.tone === null || t.tone === undefined ? "" : " tone") + (from ? " tabbed" : ""), data: { thing: t.id, kind: t.kind, tone: t.tone ?? null }, style: { "--lean": (look.cls === "rec" ? 0 : leanOf(t.id)) + "deg" } },
-    from && h("span", { class: "pc-tab", title: [from.file.name, from.file.at && stampWords(from.file.at)].filter(Boolean).join(" · ") }, icon(from.icon), from.word),
+    from && h("span", { class: "pc-tab", title: [from.file.name, from.file.at && sayWhen(from.file.at)].filter(Boolean).join(" · ") }, icon(from.icon), from.word),
     h("button", { class: "pc-face", type: "button", "aria-label": said || "이름 없음", onclick }, look.body),
     by && h("span", { class: "pc-by" }, faceOf(by)),
     house && h("span", { class: "pc-house", title: house.name }, houseShape(house)),

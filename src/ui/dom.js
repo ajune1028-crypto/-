@@ -11,6 +11,7 @@ const ICONS = {
   sizeCard: '<rect x="4" y="6.6" width="16" height="10.8" rx="2.8"/>',
   sizeBig: '<rect x="3.4" y="3.4" width="17.2" height="17.2" rx="3.6"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
+  down: '<path d="M6.8 9.6L12 14.8l5.2-5.2"/>',
   more: '<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
   layers: '<path d="M12 4.2l8.2 4.4L12 13 3.8 8.6z"/><path d="M3.8 12.4L12 16.8l8.2-4.4"/><path d="M3.8 16.2L12 20.6l8.2-4.4"/>',
   save: '<path d="M12 4.5v10.3M7.8 10.6l4.2 4.2 4.2-4.2"/><path d="M5 14.4v4.1A1.5 1.5 0 006.5 20h11a1.5 1.5 0 001.5-1.5v-4.1"/>',
@@ -22,6 +23,14 @@ const ICONS = {
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 9.8h17M8 3.2v3.6M16 3.2v3.6"/><path d="M8 13.6h.01M12 13.6h.01M16 13.6h.01M8 17h.01M12 17h.01"/>',
   star: '<path d="M12 3.6l2.55 5.2 5.75.84-4.16 4.05.98 5.72L12 16.72l-5.12 2.69.98-5.72L3.7 9.64l5.75-.84z"/>',
   heart: '<path d="M12 19.6s-7.2-4.5-7.2-10.1A4 4 0 0112 7.1a4 4 0 017.2 2.4c0 5.6-7.2 10.1-7.2 10.1z"/>',
+  key: '<circle cx="8.1" cy="15.7" r="3.9"/><path d="M10.9 12.9l8-8M15.4 8.4l2.7 2.7M18.1 5.7l2 2"/>',
+  door: '<path d="M6 20V6.4A2.4 2.4 0 018.4 4h7.2A2.4 2.4 0 0118 6.4V20M3.6 20h16.8"/><circle cx="14.7" cy="12.6" r=".7" fill="currentColor"/>',
+  shake: '<rect x="8.2" y="4.4" width="7.6" height="15.2" rx="2"/><path d="M5.2 8.6v6.8M2.6 10.4v3.2M18.8 8.6v6.8M21.4 10.4v3.2"/>',
+  // (방 보기: rows, cards, a board of pieces.)
+  asList: '<path d="M4.5 7h.01M4.5 12h.01M4.5 17h.01" stroke-width="2.6"/><path d="M8.6 7h11M8.6 12h11M8.6 17h11"/>',
+  asCards: '<rect x="4.4" y="4.6" width="15.2" height="6.4" rx="2"/><rect x="4.4" y="13" width="15.2" height="6.4" rx="2"/>',
+  asBoard: '<rect x="4.4" y="4.6" width="8.4" height="14.8" rx="2"/><rect x="15" y="4.6" width="4.6" height="6.4" rx="1.7"/><rect x="15" y="13" width="4.6" height="6.4" rx="1.7"/>',
+  halfSun: '<circle cx="12" cy="12" r="7.6"/><path d="M12 4.4a7.6 7.6 0 010 15.2z" fill="currentColor"/>',
   home: '<path d="M4 11.2l8-6.7 8 6.7"/><path d="M6.4 9.6V19.2h11.2V9.6"/><path d="M10.2 19.2v-4.8h3.6v4.8"/>',
   leaf: '<path d="M5.2 18.8C5 10.6 10 5.6 19.2 4.8 19.4 13.6 14.4 18.8 5.2 18.8z"/><path d="M5.2 18.8c3-4.2 6.2-7 10-9"/>',
   people: '<circle cx="9" cy="8.4" r="3"/><path d="M3.4 19a5.6 5.6 0 0111.2 0"/><circle cx="16.6" cy="9.4" r="2.4"/><path d="M15.4 14.1A4.6 4.6 0 0120.6 19"/>',
@@ -38,7 +47,8 @@ const ICONS = {
   invite: '<circle cx="10" cy="8" r="3.6"/><path d="M3.5 19.5c.7-3.6 3.3-5.5 6.5-5.5 1.3 0 2.5.3 3.5.9"/><path d="M18 13.5v6M15 16.5h6"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>',
   pause: '<rect x="6.8" y="5.5" width="3.6" height="13" rx="1" fill="currentColor" stroke="none"/><rect x="13.6" y="5.5" width="3.6" height="13" rx="1" fill="currentColor" stroke="none"/>',
-  record: '<circle cx="12" cy="12" r="6.3" fill="currentColor" stroke="none"/>',
+  // Recording: the microphone the owner sent (26 December: "녹음 이 아이콘으로 해줘"), measured from their picture.
+  record: '<rect x="8.79" y="3" width="6.42" height="11.17" rx="3.21" fill="currentColor" stroke="none"/><path d="M6.16 10.95a5.84 5.84 0 0011.68 0M7.95 20.26h8.1" stroke-width="1.45"/>',
   stop: '<rect x="6.6" y="6.6" width="10.8" height="10.8" rx="2.4" fill="currentColor" stroke="none"/>',
   start: '<path d="M6.5 5.5v13"/><path d="M18 5.8v12.4L9.6 12z" fill="currentColor" stroke="none"/>',
   // 햇살 (the owner: "찾기와 집 … 햇살로, 아이콘은 안에 해 태양으로"): a sun in lines, its first size (the

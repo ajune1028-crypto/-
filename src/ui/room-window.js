@@ -17,12 +17,14 @@ import { memberColor, personColor } from "../core/paint.js";
 import { inkColor } from "./ink.js";
 import { validPreview, nearBoard, nearCards } from "../core/preview.js";
 import { saidName } from "../core/face.js";
-import { factsText } from "../core/room-facts.js";
+import { validLast } from "../core/room-last.js";
 import { saidPeople, daySize, nameSize, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
-import { lookOf, beadOf, cutPath, pieceSize, SHAPE_PATHS, SHAPE_ROOM, PAGE_W, PAGE_H } from "../core/home-look.js";
+import { lookOf, beadOf, cutPath, pieceSize, seatShape, lineIn, placeUnder, SHAPE_PATHS, SHAPE_ROOM, PAGE_W, PAGE_H } from "../core/home-look.js";
 import { houseShape } from "./house.js";
 import { nameWidth, textWidth, HOUSE } from "./room-houses.js";
 import { faceOf } from "./face.js";
+import { whenParts } from "./when.js";
+import { outlinePoints } from "./tile-edge.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (name, attrs = {}, ...kids) => {
@@ -35,6 +37,21 @@ const svg = (name, attrs = {}, ...kids) => {
 const toneColor = (tone) => (typeof tone === "string" ? personColor({ hex: tone }, currentTheme()) : memberColor(tone, currentTheme()));
 
 const PAPERS = { "daily-text": "words", "creative-song": "song", "creative-draw": "draw", "creative-anim": "film", "creative-board": "board" };
+
+/** How large what stands beside a day is written (its year, its weekday or the time of that day), and the gap between them. */
+const TAIL = 0.76;
+const BESIDE = 0.29;
+
+/** How high it stands, in rem: its one line, or with its year over it. */
+const daysHigh = (size, two) => size * (two ? 1.2 + TAIL * 1.12 : 1.25);
+
+/** How wide a day's line is, in ems of the day itself: { day (with what is behind it), year (what its year adds before it) }. */
+function whenEms(el) {
+  const b = el.querySelector("b");
+  const its = b.offsetWidth ? (b.offsetWidth + 0.5) / parseFloat(getComputedStyle(b).fontSize) : emWidth(b.textContent) * 1.02;
+  const small = (i) => (i ? emWidth(i.textContent.trim()) * TAIL * 1.02 + BESIDE : 0);
+  return { b, day: its + small(el.querySelector("i:not(.yr)")), year: small(el.querySelector(".yr")) };
+}
 
 /**
  * The page: `pic` is the room's kept picture (ui/preview-pic.js), `door` the photo I hung on it, `piano` whether notes are shown on this device, `when`
@@ -52,7 +69,7 @@ export function roomWindow(room, { pic = null, door = null, piano = false, when 
     h("span", { class: "page-head" },
       h("span", { class: "page-day" },
         h("span", { class: "room-logo", role: "img", "aria-label": name, title: name }, icon(kind?.icon || "lines")),
-        when && h("span", { class: "room-when" + (when.fresh ? " fresh" : "") }, h("b", { text: when.day, data: when.short ? { short: when.short, long: when.day } : {} })))),
+        when && h("span", { class: "room-when" + (when.fresh ? " fresh" : "") }, whenParts(when)))),
     h("span", { class: "page-in" }, cut ? pieceView(look, (look.s !== "cut" && !hung && locketView(room.preview, pic)) || face.el) : face?.el));
 }
 
@@ -93,12 +110,14 @@ function pieceView(look, el) {
   const view = [x, y, w, high].map((v) => Math.round(v * 10) / 10).join(" ");
   const mask = `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='${view}' preserveAspectRatio='none'><path d='${d}'/></svg>")`;
   const room = SHAPE_ROOM[look.s];
-  return h("span", { class: "piece", data: { shape: look.s, box: view, k: String(look.k) }, style: room ? { "--rx": room[0] + "%", "--ry": room[1] + "%", "--rw": room[2] + "%", "--rh": room[3] + "%" } : {} },
+  const made = h("span", { class: "piece", data: { shape: look.s, box: view, k: String(look.k), full: look.f ? "1" : "" }, style: room ? { "--rx": room[0] + "%", "--ry": room[1] + "%", "--rw": room[2] + "%", "--rh": room[3] + "%" } : {} },
     // (On a card only the first of these is drawn, the lip of light under it; standing alone, one cell large, all four are its
     // own edge of glass, from outside in.)
     svg("svg", { class: "piece-rim", viewBox: view, preserveAspectRatio: "none", "aria-hidden": "true" }, ...[0, 1, 2, 3].map(() => svg("path", { d, "vector-effect": "non-scaling-stroke" }))),
     h("span", { class: "piece-in", style: { maskImage: mask, webkitMaskImage: mask } }, h("span", { class: "piece-page" }, el),
       svg("svg", { class: "piece-dip", viewBox: view, preserveAspectRatio: "none", "aria-hidden": "true" }, ...[0, 1, 2, 3].map(() => svg("path", { d, "vector-effect": "non-scaling-stroke" })))));
+  made.cut = { d, view: [x, y, w, high] };
+  return made;
 }
 
 function pageFace(room, pic, piano) {
@@ -233,12 +252,86 @@ function boardView(p, pic, small = 0) {
 const ON_ICON = { circle: 1.06, heart: 1.1, star: 1.2, cloud: 1.2 };
 
 /**
+ * The rooms cut in a shape that are larger than one cell: the shape is as large as the room lets it be, and the room's name,
+ * its houses and its people stand where it leaves them place, as they stand in every card (core/home-look.js seatShape; the
+ * owner, 26 December: "더 키우니까 하트가 작아지면서… 통일성이"). Its day lies on it, being the page's, and what it holds under that.
+ */
+function seatShapes(cells, rem) { // (its size is a share of the place there is, kept as the room is drawn larger or smaller)
+  const shaped = cells.filter((c) => c.classList.contains("shaped") && !["icon", "line"].includes(c.dataset.look) && c.querySelector(".piece")?.cut);
+  if (!shaped.length) return;
+  // Whoever is in it: in its corner, never past the middle.
+  const wide = shaped.map((c) => c.clientWidth);
+  shaped.forEach((c, i) => { const people = c.querySelector(".room-people"); if (people) seat(people, (wide[i] * 0.4) / rem, []); });
+  const jobs = shaped.map((cell) => {
+    const row = cell.querySelector(".room-row");
+    const on = row.getBoundingClientRect();
+    if (!on.width) return null;
+    const k = on.width / row.offsetWidth; // (it may be drawn a little larger just now: in the hand)
+    const [left, top] = [on.left + row.clientLeft * k, on.top + row.clientTop * k];
+    const box = (q) => { const el = cell.querySelector(q); const r = el?.getClientRects().length && el.getBoundingClientRect(); return r && r.width > 0 ? { x: (r.left - left) / k, y: (r.top - top) / k, w: r.width / k, h: r.height / k } : null; };
+    const piece = cell.querySelector(".piece");
+    const word = cell.querySelector(".room-when");
+    const name = box(".room-name");
+    return { cell, piece, name, w: row.clientWidth, h: row.clientHeight, clear: [name, box(".room-star"), box(".room-foot > .room-houses"), box(".room-foot > .room-people")].filter(Boolean),
+      when: word && whenEms(word), most: word ? parseFloat(getComputedStyle(word).getPropertyValue("--day-most")) || 0.82 : 0 };
+  }).filter(Boolean);
+  for (const { cell, piece, name, w, h: high, clear, when, most } of jobs) {
+    const { d, view } = piece.cut;
+    const points = outlinePoints(d, view, { x: 0, y: 0, w: view[2], h: view[3] });
+    // (To the very sides of a narrow card, so that it is never smaller than it was as a room of one cell.)
+    const [side, edge] = [(cell.dataset.look === "tall" ? 0.1 : 0.3) * rem, 0.3 * rem];
+    const head = cell.querySelector(".page-head");
+    // It hangs in the card under its day, as large as that leaves it. Asked to fill the card (가득) it takes the day on itself,
+    // where that has a place for it; what I drew round by hand is just what I wanted to see, no day lies on that.
+    const own = piece.dataset.shape === "cut" || !piece.dataset.full;
+    head?.classList.toggle("over", own);
+    if (own && when) {
+      const { size, two, lines } = daySize(when.day, when.year, (w - 0.8 * rem) / rem, { most });
+      const y = name ? name.y + name.h : 0.3 * rem;
+      const tall = daysHigh(size, two) * rem;
+      head.style.setProperty("--day", size.toFixed(3) + "rem");
+      Object.assign(head.style, { left: 0.4 * rem + "px", top: y + "px", width: w - 0.8 * rem + "px", height: tall + "px" });
+      head.classList.toggle("ruled", lines);
+      head.classList.toggle("two", two);
+      clear.push({ x: 0, y, w, h: tall });
+    }
+    const at = seatShape(points, { x: side, y: edge, w: w - 2 * side, h: high - 2 * edge }, clear, { gap: 0.2 * rem, k: Number(piece.dataset.k) });
+    Object.assign(piece.style, { left: at.x + "px", top: at.y + "px", width: view[2] * at.s + "px", height: view[3] * at.s + "px" });
+    piece.seated = at;
+    if (own) { piece.room = null; (SHAPE_ROOM[piece.dataset.shape] || []).forEach((v, i) => piece.style.setProperty(["--rx", "--ry", "--rw", "--rh"][i], v + "%")); continue; }
+    // Its day on it: as large as it lies on any page, its year over it where the shape is narrow; nowhere for it: none.
+    let line = null;
+    let size = 0;
+    let two = false;
+    for (const over of when ? [false, ...(when.year ? [true] : [])] : []) {
+      const ems = when.day + (over ? 0 : when.year);
+      for (size = most; size >= 0.6 && !line; size -= 0.04) line = lineIn(points, ((ems * size + 0.24) * rem) / at.s, (daysHigh(size, over) * rem) / at.s, { down: 0.48, side: (0.16 * rem) / at.s });
+      if (line) { size += 0.04; two = over; break; }
+    }
+    head?.classList.toggle("nowhere", !line);
+    head?.classList.toggle("on-photo", !!piece.querySelector(".room-preview-photo"));
+    if (line) {
+      const spare = line.w * at.s - (when.day + when.year) * size * rem;
+      head.style.setProperty("--day", size.toFixed(3) + "rem");
+      Object.assign(head.style, { left: at.x + line.x * at.s + "px", top: at.y + line.y * at.s + "px", width: line.w * at.s + "px", height: daysHigh(size, two) * rem + "px" });
+      head.classList.toggle("ruled", !two && spare > 1.7 * rem);
+      head.classList.toggle("two", two);
+    }
+    const usual = SHAPE_ROOM[piece.dataset.shape];
+    const place = line ? placeUnder(points, line.y + ((daysHigh(size, two) + 0.12) * rem) / at.s) : { x: usual[0], y: usual[1], w: usual[2], h: usual[3] };
+    piece.room = [place.x, place.y, place.w, place.h];
+    ["--rx", "--ry", "--rw", "--rh"].forEach((name, i) => piece.style.setProperty(name, piece.room[i].toFixed(2) + "%"));
+  }
+}
+
+/**
  * Fits what is on these rooms' pages to the pages as they stand now: words that run past the foot melt there (those that
  * fit stand whole), a drawing fills its page whatever the page's shape, and under it stand as many of its people as the
  * line has room for. All is read first and written after, so many rooms cost one layout.
  */
 export function fitPages(cells) {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  seatShapes([...cells], rem);
   // Pieces first: what lies on them is fitted to the size they get.
   const cuts = [];
   for (const cell of cells) {
@@ -246,6 +339,18 @@ export function fitPages(cells) {
     const on = piece?.parentElement;
     if (!on?.clientWidth) continue;
     const [x, y, w, high] = piece.dataset.box.split(" ").map(Number);
+    if (cell.classList.contains("shaped") && piece.seated && !["icon", "line"].includes(cell.dataset.look)) {
+      cuts.push([piece, x, y, w, { width: w * piece.seated.s, height: high * piece.seated.s }]);
+      continue;
+    }
+    if (piece.seated) {
+      // (Small again: the shape and what it holds as they are there.)
+      piece.seated = piece.room = null;
+      Object.assign(piece.style, { left: "", top: "" });
+      (SHAPE_ROOM[piece.dataset.shape] || []).forEach((v, i) => piece.style.setProperty(["--rx", "--ry", "--rw", "--rh"][i], v + "%"));
+      const head = cell.querySelector(".page-head");
+      if (head) { head.classList.remove("nowhere", "over", "on-photo"); Object.assign(head.style, { left: "", top: "", width: "", height: "" }); }
+    }
     const rim = 0.2 * rem;
     cuts.push([piece, x, y, w, pieceSize(w, high, on.clientWidth - 2 * rim, on.clientHeight - 2 * rim, cell.dataset.look === "icon" ? 100 * (ON_ICON[piece.dataset.shape] || 1) : cell.dataset.look === "line" ? 100 : Number(piece.dataset.k))]);
   }
@@ -272,7 +377,8 @@ export function fitPages(cells) {
     if (shaped) {
       const lh = parseFloat(getComputedStyle(shaped).lineHeight);
       const on = shaped.parentElement;
-      const [, top, , high] = SHAPE_ROOM[shaped.closest(".piece").dataset.shape].map((v) => (v / 100) * on.clientHeight);
+      const its = shaped.closest(".piece");
+      const [, top, , high] = (its.room || SHAPE_ROOM[its.dataset.shape]).map((v) => (v / 100) * on.clientHeight);
       const lines = Math.max(1, Math.min(Math.floor(high / lh + 0.36), Math.round(shaped.scrollHeight / lh)));
       todo.push(() => {
         shaped.style.height = lines * lh + "px";
@@ -282,7 +388,7 @@ export function fitPages(cells) {
     const pic = cell.querySelector(".pv-pic[data-box]");
     const on = pic?.parentElement;
     if (on?.clientWidth) {
-      const room = SHAPE_ROOM[on.closest(".piece")?.dataset.shape];
+      const room = on.closest(".piece")?.room || SHAPE_ROOM[on.closest(".piece")?.dataset.shape];
       const w = on.clientWidth;
       const hgt = on.clientHeight;
       const s = room ? pictureSpot(pic.dataset.box.split(" ").map(Number), (w * room[2]) / 100, (hgt * room[3]) / 100, { pad: 0 })
@@ -318,7 +424,8 @@ export function fitPages(cells) {
     // place of their own at the left.
     const people = cell.querySelector(".room-people");
     const foot = people?.closest(".room-foot");
-    if (foot && look !== "icon") {
+    const seated = !!cell.querySelector(".piece")?.seated;
+    if (foot && look !== "icon" && !seated) {
       const fs = getComputedStyle(foot);
       const all = low ? line : (foot.clientWidth - parseFloat(fs.paddingLeft) - parseFloat(fs.paddingRight)) / rem;
       const room = all - (foot.querySelector(".room-houses") ? HOUSE + parseFloat(fs.columnGap || 0) / rem : 0);
@@ -331,25 +438,18 @@ export function fitPages(cells) {
     // line running from it to both edges (on a low card, whose lines end at the right, to the left).
     const head = cell.querySelector(".page-head");
     const day = head?.querySelector(".room-when");
-    if (!day || look === "icon" || (!low && !day.offsetParent)) continue;
-    const word = day.querySelector("b");
-    const ds = getComputedStyle(word);
-    const px = parseFloat(ds.fontSize);
-    // (As it stands: its figures are all of one width, which a measure of the letters alone does not know. In figures now, what
-    // it was in full is remembered; as large as the place lets a day be: --day-most.)
-    if (!word.dataset.long || word.textContent === word.dataset.long) word.dataset.ems = String(((word.offsetWidth + 0.5) / px).toFixed(3));
-    const full = Number(word.dataset.ems) || emWidth(word.textContent);
-    const most = parseFloat(ds.getPropertyValue("--day-most")) || 0.82;
+    if (!day || look === "icon" || seated || (!low && !day.offsetParent)) continue;
+    const { b: word, day: wide, year } = whenEms(day);
+    const most = parseFloat(getComputedStyle(word).getPropertyValue("--day-most")) || 0.82;
     const hs = getComputedStyle(head);
     const mark = head.querySelector(".room-logo");
     const beside = mark?.offsetParent && getComputedStyle(mark).position !== "absolute" ? mark.offsetWidth / rem + 0.34 : 0;
     const room = low ? line : (head.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight)) / rem - beside;
-    const { size, brief, lines } = daySize(full, word.dataset.short ? emWidth(word.dataset.short) : 0, room - (low ? 0 : 0.5), low ? { most, sides: 1, line: 1.5 } : { most });
+    const { size, two, lines } = daySize(wide, year, room - (low ? 0 : 0.5), low ? { most, sides: 1, line: 1.5, two: false } : { most });
     todo.push(() => {
       head.style.setProperty("--day", size.toFixed(3) + "rem");
       head.classList.toggle("ruled", lines);
-      const text = word.dataset.long && (brief ? word.dataset.short : word.dataset.long);
-      if (text && word.textContent !== text) word.textContent = text;
+      head.classList.toggle("two", two);
     });
   }
   for (const go of todo) go();
@@ -396,33 +496,38 @@ function seat(el, room, said = []) {
   el.querySelector(".room-more").classList.toggle("alone", !faces);
 }
 
+/** What was done last in a room, for its line of the list: { who, c, text }; what it holds where nothing was kept of that yet. */
+function doneLast(room) {
+  const did = validLast(room.did);
+  const said = { words: did?.t, sound: did?.t ? `녹음 '${did.t}'` : "녹음", photo: "사진", ink: "그림" };
+  if (did && said[did.k]) return { ...(did.n ? { who: did.n, c: { color: did.c, hex: did.h } } : {}), text: said[did.k] };
+  const p = room.preview;
+  const last = p?.t === "text" && validPreview(p) ? (p.runs ? p.runs.map((r) => r[0]).join("") : p.line).trim().split("\n").at(-1).trim() : "";
+  if (last) return { text: last };
+  return { people: (Array.isArray(room.who) ? room.who : []).filter((x) => typeof x?.n === "string" && x.n) };
+}
+
 /**
- * A room on 목록: no picture, only what there is to know of it, packed, each thing always in its place (the owner, 25
- * December: "목록은 그냥 이미지 없이 정보를 주는 형식으로… 완전 빽빽하고 잘"). First what every room has - its kind and name,
- * what it holds, when it was made - and at the right what only some have: who is in it with me, my houses it is in; when
- * it was last touched stands at the end of its name. On a wide half all of it is one line of a table.
- * when, made: in words (whenShort, madeShort: in figures, for a narrow half, so that a name keeps its room: it comes first);
- * inside: my houses it is in; starred: whether it leads the list.
+ * A room in 목록, as a computer's file list says a file: its kind's mark, its name and when, as far apart as a contents page
+ * has them; under the name who did what last, in their own words and colour. No counts of letters or lines, no pictures (the
+ * owner, 25 and 26 December: "이미지 없이 정보를 주는 형식… 빽빽하고", "12자 모시기가 있는 거는 진짜 뭔 쓸데없는 건지").
  */
-export function roomLine(room, { when = "", whenShort = "", made = "", madeShort = "", inside = [], starred = false } = {}) {
+export function roomLine(room, { when = "", short = "", inside = [], starred = false } = {}) {
   const kind = kindInfo(room.kind);
   const name = kind?.name || "새 버전의 방";
-  const who = (Array.isArray(room.who) ? room.who : []).filter((p) => typeof p?.n === "string" && p.n);
-  const person = (p) => h("span", { class: "line-person", style: { "--c": personColor({ color: p.c, hex: p.h }, currentTheme()) }, text: saidName(p.n) });
+  const ink = (c) => ({ "--c": personColor(c, currentTheme()) });
+  const done = doneLast(room);
   return [
-    h("span", { class: "line-name" },
-      h("span", { class: "room-logo", role: "img", "aria-label": name, title: name }, icon(kind?.icon || "lines")),
+    h("span", { class: "room-logo", role: "img", "aria-label": name, title: name }, icon(kind?.icon || "lines")),
+    h("span", { class: "line-top" },
       h("span", { class: "room-name", text: room.name }),
-      starred && h("span", { class: "line-star", role: "img", "aria-label": "별표" }, icon("star"))),
-    h("span", { class: "line-holds", text: factsText(room.kind, room.facts).join(" · ") || name }),
-    h("span", { class: "room-when", "aria-label": when }, h("span", { class: "made-long", text: when }), h("span", { class: "made-short", "aria-hidden": "true", text: whenShort || when })),
-    // Whoever was here last, whole; the others by name too where there is room, else only how many.
-    h("span", { class: "line-foot" },
-      h("span", { class: "line-made", "aria-label": made && made + " 만듦" }, made && [h("span", { class: "made-long", text: made }), h("span", { class: "made-short", "aria-hidden": "true", text: madeShort || made }), " 만듦"]),
-      h("span", { class: "line-who" }, who.slice(0, 1).map(person), who.length > 1 && [
-        h("span", { class: "line-rest" }, who.slice(1).map((p) => [", ", person(p)])), h("span", { class: "line-more", "aria-hidden": "true", text: "+" + (who.length - 1) })]),
-      h("span", { class: "line-houses" }, inside.length > 0 && [
-        h("span", { class: "room-houses", "aria-hidden": "true" }, inside.map((x) => h("span", { class: "room-house", data: { house: x.id } }, houseShape(x)))),
-        h("span", { class: "line-in", text: inside.map((x) => x.name).join(", ") })])),
+      starred && h("span", { class: "line-star", role: "img", "aria-label": "별표" }, icon("star")),
+      h("span", { class: "line-lead", "aria-hidden": "true" }),
+      h("span", { class: "line-when", "aria-label": when, text: short || when })),
+    h("span", { class: "line-did" },
+      h("span", { class: "line-text" }, done.people
+        ? done.people.map((p, i) => [i > 0 && ", ", h("b", { style: ink({ color: p.c, hex: p.h }), text: saidName(p.n) })])
+        : [done.who && h("b", { style: ink(done.c), text: saidName(done.who) }), done.text]),
+      inside.length > 0 && h("span", { class: "room-houses", role: "img", "aria-label": inside.map((x) => x.name).join(", ") }, inside.map((x) => h("span", { class: "room-house", data: { house: x.id } }, houseShape(x))))),
   ];
 }

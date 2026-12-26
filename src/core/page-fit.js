@@ -28,17 +28,17 @@ export function saidPeople(n, room, said = []) {
 }
 
 /**
- * How a day is written on `room` rem of a card's line: { size, brief, lines }. day, figures: how wide "12월 21일" and "12. 21."
- * are, in ems. The same in every room (the owner, 26 December, of a weekday that hung behind it in some and not in others:
- * "그 방 가로 크기에 맞춰서 그것도 맞추게"): the day alone, as large as `most` and as its line let it be, in figures (brief) only
- * where it would be too small to read; and never cut. What is left of the line at its sides is drawn as one (lines) where it
- * is long enough to be seen as a line. sides: at how many of its sides that is.
+ * How a day is written on `room` rem of a card's line: { size, two, lines }. day: how wide "12월 23일 수" is, in ems of the day; year:
+ * how much its year adds before it (0: it says none). The same in every room (the owner, 26 December: "그 방 가로 크기에 맞춰서 그것도 맞추게",
+ * "몇년 몇월 몇일 몇요일"): all of it, as large as `most` and as its line lets it be; where that would be too small to read the year
+ * stands over it (two) and the rest is large again; nothing is ever cut or left out. What is left of the line at its sides is
+ * drawn as one (lines) where it is long enough to be seen as a line. sides: at how many of its sides that is.
  */
-export function daySize(day, figures, room, { most = 0.82, least = 0.56, gap = 0.4, sides = 2, line = 0.7 } = {}) {
+export function daySize(day, year, room, { most = 0.82, least = 0.66, gap = 0.4, sides = 2, line = 0.7, two = true } = {}) {
   const fit = (ems) => Math.min(most, Math.floor((room / Math.max(0.1, ems)) * 1000) / 1000);
-  const brief = figures > 0 && figures < day && fit(day) < least;
-  const size = fit(brief ? figures : day);
-  return { size, brief, lines: (room - size * (brief ? figures : day)) / sides - gap >= line };
+  const over = two && year > 0 && fit(day + year) < least;
+  const size = fit(over ? day : day + year);
+  return { size, two: over, lines: !over && (room - size * (day + year)) / sides - gap >= line };
 }
 
 /**

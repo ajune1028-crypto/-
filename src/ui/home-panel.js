@@ -18,7 +18,7 @@ import { getSettings } from "../identity.js";
 import { rankByName, snippet, findMatch } from "../core/search.js";
 import { particle } from "../core/josa.js";
 import { personColor } from "../core/paint.js";
-import { monthDay } from "../core/time.js";
+import { sayDay } from "../core/time.js";
 import { currentTheme } from "./theme.js";
 import { houses, addHouse, updateHouse, removeHouse, putInHouse, takeOutOfHouse, housesOf, recentSearches, rememberSearch, forgetSearches, roomWords, roomPhotos, HOUSE_COLORS, HOUSE_ICONS } from "../houses.js";
 
@@ -706,7 +706,7 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
         // A few letters before its word, so the word itself is seen in a small tile.
         h("span", { class: "photo-word" }, [...p.before].length > 6 ? "…" + [...p.before].slice(-6).join("") : p.before, h("b", { text: p.word }), p.after),
         // Its room, and under it its day.
-        h("span", { class: "photo-meta" }, h("span", { class: "photo-room", text: p.roomName }), h("span", { class: "photo-day", text: monthDay(p.day) })))));
+        h("span", { class: "photo-meta" }, h("span", { class: "photo-room", text: p.roomName }), h("span", { class: "photo-day", text: sayDay(p.day) })))));
     }
     /** Its room opens and the photo comes out of its word there (text-room.js takes app.jump). */
     function goPhoto(p) {

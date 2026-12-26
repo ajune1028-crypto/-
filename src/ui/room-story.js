@@ -9,7 +9,7 @@
 
 import { h } from "./dom.js";
 import { josa } from "../core/josa.js";
-import { stampWords, monthDay } from "../core/time.js";
+import { stampWords, sayWhen, sayMoment } from "../core/time.js";
 import { faceOf } from "./face.js";
 
 /** What was made, in words: 녹음 2개, 그림 14획. */
@@ -19,13 +19,11 @@ const LATEST = 3; // stamps on a person's line
 const DAYS = 3; // days made together, before 전체 보기
 const PAGE = 40; // days of the whole guest book at a time
 
-const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
-
-/** Its day over its time. words: for whoever does not see it. */
-function stamp({ day, time }, words, cls = "") {
-  return h("span", { class: "stamp" + (cls ? " " + cls : "") + (day.length > 6 ? " long" : ""), role: "img", "aria-label": words, title: words }, h("b", { text: day }), h("small", { text: time }));
+/** Its day over its time; an old one its whole date, the year over it. words: for whoever does not see it. */
+function stamp({ year, day, tail, time }, words, cls = "") {
+  return h("span", { class: "stamp" + (cls ? " " + cls : "") + (year ? " long" : ""), role: "img", "aria-label": words, title: words },
+    year && h("small", { text: year }), h("b", { text: year ? `${day} ${tail}` : day }), !year && time && h("small", { text: time }));
 }
-const wordsOf = (at, now) => { const w = stampWords(at, now); return `${w.day} ${w.time}`; };
 
 /**
  * A part of the story: its name and what is in it. With all() there is more behind it: few() is shown first, all of it
@@ -61,13 +59,11 @@ export function storyView(hist, { me = null, now = Date.now() } = {}) {
   const who = (id) => hist.people.get(id) || null;
   const nameOf = (id) => who(id)?.name || "누군가";
   const colour = (el, id) => { const c = faceOf(who(id)).style.getPropertyValue("--c"); if (c) el.style.setProperty("--c", c); return el; };
-  const dayOf = (at) => { const d = new Date(at); return `${d.getFullYear() === new Date(now).getFullYear() ? "" : d.getFullYear() + "년 "}${d.getMonth() + 1}월 ${d.getDate()}일`; };
-  const firstOf = (at) => { const d = new Date(at); return d.getFullYear() === new Date(now).getFullYear() ? `${d.getMonth() + 1}월 ${d.getDate()}일` : stampWords(at, now).day; };
-  const fact = (at, id, verb) => h("span", { class: "story-fact" }, h("span", { text: dayOf(at) }), id && faceOf(who(id)), h("span", { text: verb }));
+  const fact = (at, id, verb) => h("span", { class: "story-fact" }, h("span", { text: sayWhen(at, now) }), id && faceOf(who(id)), h("span", { text: verb }));
 
   const begun = hist.createdAt || hist.lastAt ? h("p", { class: "story-begun", id: "story-begun", "aria-label": [
-    hist.createdAt && `${wordsOf(hist.createdAt, now)}에 ${josa(nameOf(hist.createdBy), "이", "가")} 지었어요`,
-    hist.lastAt && `${wordsOf(hist.lastAt, now)}에 ${josa(nameOf(hist.lastBy), "이", "가")} 고쳤어요`].filter(Boolean).join(", ") },
+    hist.createdAt && `${sayMoment(hist.createdAt, undefined, now)}에 ${josa(nameOf(hist.createdBy), "이", "가")} 지었어요`,
+    hist.lastAt && `${sayMoment(hist.lastAt, undefined, now)}에 ${josa(nameOf(hist.lastBy), "이", "가")} 고쳤어요`].filter(Boolean).join(", ") },
   hist.createdAt && fact(hist.createdAt, hist.createdBy, "지음"), hist.lastAt && fact(hist.lastAt, hist.lastBy, "고침")) : null;
 
   // ---- 방명록 ----
@@ -83,8 +79,10 @@ export function storyView(hist, { me = null, now = Date.now() } = {}) {
   const guest = ([m, times]) => h("li", { class: "guest", data: { member: m } },
     faceOf(who(m)),
     h("span", { class: "guest-who" }, h("span", { class: "guest-name" }, h("b", { text: nameOf(m) }), m === me && h("i", { text: "나" })),
-      h("span", { class: "guest-first" }, h("span", { text: `처음 ${firstOf(times.at(-1))}` }), howOf(m) && h("span", { class: "guest-how", text: howOf(m) }))),
-    colour(h("span", { class: "stamps" }, times.slice(0, LATEST).reverse().map((at, i, all) => stamp(stampWords(at, now), wordsOf(at, now), i === all.length - 1 ? "last" : ""))), m));
+      // (Their first time, where it is not among the stamps already.)
+      h("span", { class: "guest-first" }, howOf(m) && h("span", { class: "guest-how", text: howOf(m) }),
+        times.length > LATEST && [h("span", { text: "처음" }), h("span", { class: "guest-day", text: sayWhen(times.at(-1), now) })])),
+    colour(h("span", { class: "stamps" }, times.slice(0, LATEST).reverse().map((at, i, all) => stamp(stampWords(at, now), sayMoment(at, undefined, now), i === all.length - 1 ? "last" : ""))), m));
   const people = () => h("ul", { class: "guests", id: "hist-people" }, [...byPerson.entries()].map(guest));
   /** Every coming in, day by day: who, when, and at their first how. */
   const everyDay = () => {
@@ -103,10 +101,7 @@ export function storyView(hist, { me = null, now = Date.now() } = {}) {
         times.includes(firsts.get(m)) && h("span", { class: "came-first", text: ["처음", howOf(m)].filter(Boolean).join(" · ") }))))));
     return inPages(h("ul", { class: "story-days", id: "guest-days" }), all);
   };
-  const dayStamp = (d) => {
-    const w = stampWords(d.getTime(), now);
-    return stamp({ day: w.day, time: WEEKDAYS[d.getDay()] + "요일" }, `${monthDay(`${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`)} ${WEEKDAYS[d.getDay()]}요일`, "plain");
-  };
+  const dayStamp = (d) => stamp({ ...stampWords(d.getTime(), now), time: "" }, sayWhen(d.getTime(), now), "plain");
   const more = hist.visits.length > [...byPerson.values()].reduce((n, t) => n + Math.min(LATEST, t.length), 0);
   const guests = byPerson.size ? part("guest-book", "방명록", people, more ? everyDay : null) : null;
 

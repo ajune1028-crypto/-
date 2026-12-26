@@ -542,7 +542,10 @@ export function openHouseArc({ houses, holds = new Set(), from = null, after = 0
       for (const [type, fn] of on) window.removeEventListener(type, fn, true);
     };
     for (const { tile } of slots) {
-      tile.addEventListener("click", () => {
+      tile.addEventListener("click", (e) => {
+        // The finger that held the room is lifted where a house has come up under it: the click a browser makes of that is
+        // no press of the house (the owner, 26 December: "잘못 거기 행성에다가 뭐 잘못 넣을 수도 있고").
+        if (!pressed && e.detail > 0) return;
         // A slide (or a catch) that began on a house is not a pick; a tap after it is.
         if (tile.dataset.slid) return void delete tile.dataset.slid;
         if (tile.classList.contains("far")) return;

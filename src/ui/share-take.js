@@ -1,15 +1,17 @@
 // A recording's own sound for everyone in the room (the owner: "다른 기기에서 올린 거는… 원본이
 // 여기 없다고 뜨는데… 고쳐줘", and on 5 December: "그냥 그 방에 이게 파일이 올라가고 이건 방에
-// 저장되고… 결국에 같은 파일을 공유하는 거잖아"). The sound goes into the room's `files`, in parts,
-// under the take's own key, so my other devices and my friends hear the voice itself and not only
-// the piano. What is put in goes up from what is in hand at that moment (`holdSound`), not read back
-// from the device's store (a view whose store keeps nothing lost it before it was all sent). A file
-// put in (m4a, mp3, aac, wav) goes up as that same file: everyone reads the same bytes. A take made
-// in the app, or a file too big or of another kind, goes as a smaller copy (16 kHz, four bits a
-// sample: about 8 kB a second). Whoever has the original and sees the room lacks it sends it; once.
+// 저장되고… 결국에 같은 파일을 공유하는 거잖아"). It goes by the files' own road (sync/file-road.js, 26 December: "코드를
+// 본질적인 것부터 짜야지"): the file as it is, in a few seconds, and then the room is given its name, so nobody is ever
+// shown half a file. What another room has already is there at once: only its name goes.
+//
+// What is put in goes up from what is in hand at that moment (`holdSound`), and until all of it is there this device
+// keeps a note of it and the file itself: the app may be closed at any moment, and goes on with it the next time it is
+// opened, on whatever screen (ui/finish-sending.js). A file put in (m4a, mp3, aac, wav) goes up as that same file;
+// a take made in the app, or a file too big or of another kind, as a smaller copy (16 kHz, four bits a sample: about
+// 8 kB a second). Where there is no road (rooms between tabs, tests) it goes in parts among the room's ops, as before.
 
 import { encodeAdpcm, decodeAdpcm } from "../audio/adpcm.js";
-import { fileOps, missingParts, partOps, FILE_PART_CHARS, MAX_FILE_PARTS, FILE_TYPES } from "../core/files.js";
+import { fileOps, missingParts, partOps, putOp, FILE_PART_CHARS, MAX_FILE_PARTS, FILE_TYPES } from "../core/files.js";
 import { toBase64, fromBase64 } from "../core/b64.js";
 import { decodeWav } from "../audio/wav.js";
 import { toMono, resample, louder } from "../audio/dsp.js";
@@ -25,6 +27,10 @@ const OPEN_MS = 250;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const queues = new WeakMap(); // session → { busy, waiting: [key], sent: Set, done: Promise }
 const held = new Map(); // key → what was in hand when it was put in: { samples, rate, file } or { data, type }
+const carried = new Set(); // keys some room has on the road already: only their name is needed elsewhere
+const WAITING = "sending"; // on this device: what still has to go up, [{ room, key, done: [pieces gone] }]
+const UP = "up:"; // …and the file itself, under this and its key, until all of it is there
+const UP_MAX_CHARS = 3_500_000; // as much as the small store may be asked for where the device keeps no files
 
 // A sound file's kind as the room carries it, by its type or else its name; null for any other.
 const KINDS = { "audio/mp4": "audio/mp4", "audio/x-m4a": "audio/mp4", "audio/m4a": "audio/mp4", "audio/mpeg": "audio/mpeg", "audio/mp3": "audio/mpeg",
@@ -64,14 +70,29 @@ export function holdFile(key, { data, type }) {
  * kept it. True when it was there.
  */
 export function holdFrom(files, key) {
+  if (key && files?.puts?.has(key)) {
+    // On the road: the other room needs nothing but its name (one with a password: `carryFile`).
+    carried.add(key);
+    return true;
+  }
   const f = key && files?.named?.(key);
   if (!f || typeof f.data !== "string" || !FILE_TYPES.includes(f.type)) return false;
   if (!held.has(key)) held.set(key, { data: f.data, type: f.type });
   return true;
 }
 
+/** The same with the bytes themselves in hand: a room with a password keeps its files apart (sync/sealed.js). */
+export async function carryFile(files, key) {
+  if (!holdFrom(files, key)) return false;
+  if (!held.has(key)) {
+    const f = await files.bring(key);
+    if (f && FILE_TYPES.includes(f.type)) held.set(key, { data: f.data, type: f.type });
+  }
+  return held.has(key);
+}
+
 /** What was put in on this page is still in hand (its samples, or the file as it goes up). */
-export const inHand = (key) => held.has(key);
+export const inHand = (key) => held.has(key) || carried.has(key);
 
 const isPicture = (type) => typeof type === "string" && type.startsWith("image/") && FILE_TYPES.includes(type);
 
@@ -137,6 +158,115 @@ export async function shareDone(session) {
   }
 }
 
+/** A sound wherever it is within reach: in hand, kept for the way, on this device, or in my place. Null: not here (yet). */
+async function within(app, key) {
+  const hand = held.get(key);
+  if (hand) return hand;
+  const up = await keptForTheWay(app, key);
+  if (up) return up;
+  const kept = await app.blobs.get(key).catch(() => null);
+  // A picture kept here goes as it is, and so does a sound kept as the file it came as; a recording is read (it may go smaller).
+  if (kept && FILE_TYPES.includes(kept.type) && kept.type !== "audio/wav") return { data: toBase64(new Uint8Array(kept.data)), type: kept.type };
+  const wav = kept && decodeWav(kept.data);
+  if (wav) return { samples: toMono(wav.channels), rate: wav.rate };
+  const mine = await app.mySounds?.sound(key);
+  return mine ? { samples: mine.samples, rate: mine.rate } : null;
+}
+
+// ---- until all of it is there, this device remembers it -----------------------------------------------
+
+const waiting = (app) => app.store?.get(WAITING, []) || [];
+/** What this device still has to send: [{ room, key }] (ui/finish-sending.js). */
+export const stillToSend = (app) => waiting(app).filter((w) => w && w.room && w.key);
+
+/** Noted, with the file itself where it is not here in another form. The way is not held up by it. */
+function noteWaiting(app, room, key, sound, payload) {
+  if (!app.store || !room) return new Set();
+  const list = waiting(app);
+  const known = list.find((w) => w.room === room && w.key === key);
+  if (!known) app.store.set(WAITING, [...list, { room, key, done: [] }]);
+  // A recording kept here as a WAV can be made ready again; a file put in cannot.
+  if (sound.file || sound.data) {
+    Promise.resolve(app.blobs.put?.(UP + key, fromBase64(payload.data), payload.type)).then(async (kept) => {
+      const lasts = kept !== false && (await app.blobs.lasting?.()) !== false;
+      if (!lasts && payload.data.length <= UP_MAX_CHARS && waiting(app).some((w) => w.key === key)) app.store.trySet?.(UP + key, payload);
+    }).catch(() => {});
+  }
+  return new Set(known?.done || []);
+}
+
+async function keptForTheWay(app, key) {
+  const kept = await Promise.resolve(app.blobs.get(UP + key)).catch(() => null);
+  if (kept?.data && FILE_TYPES.includes(kept.type)) return { data: toBase64(new Uint8Array(kept.data)), type: kept.type };
+  const small = app.store?.get(UP + key, null);
+  return small && typeof small.data === "string" && FILE_TYPES.includes(small.type) ? small : null;
+}
+
+function noteGone(app, key, i) {
+  const list = waiting(app);
+  for (const w of list) if (w.key === key) w.done = [...new Set([...(w.done || []), i])];
+  app.store?.set(WAITING, list);
+}
+
+function noteDone(app, room, key) {
+  const left = waiting(app).filter((w) => !(w.room === room && w.key === key));
+  app.store?.set(WAITING, left);
+  if (left.some((w) => w.key === key)) return;
+  Promise.resolve(app.blobs.delete?.(UP + key)).catch(() => {});
+  app.store?.remove?.(UP + key);
+}
+
+/** By the files' own road: the file first, all of it, and then its name into the room. True once that is done. */
+async function byRoad(app, session, key) {
+  const road = session.transport.files;
+  let there = await road.head(key).catch(() => null);
+  if (!there) {
+    const sound = await within(app, key);
+    const payload = sound && (await payloadOf(sound).catch(() => null));
+    if (!payload) return false;
+    if (held.has(key)) held.set(key, payload); // the samples are let go; what goes up stays until it is all there
+    const done = noteWaiting(app, session.roomId, key, sound, payload);
+    await road.put(key, payload, { done, onPart: (i) => noteGone(app, key, i) });
+    there = { type: payload.type, size: payload.data.length };
+  }
+  if (!FILE_TYPES.includes(there.type)) {
+    // Sealed for a room with a password by another of my devices: what it is stands inside.
+    const got = await road.get(key);
+    if (!got || !FILE_TYPES.includes(got.type)) return false;
+    there = { type: got.type, size: got.data.length };
+  }
+  if (session.closed) return false; // its name goes in the next time (the note stays)
+  session.commit("files", [putOp(session.clock, { name: key, type: there.type, size: there.size, by: session.memberId || "" })]);
+  noteDone(app, session.roomId, key);
+  held.delete(key);
+  return true;
+}
+
+/** Among the room's ops, a part at a time: where the transport has no road for files. */
+async function byParts(app, session, files, key) {
+  const sound = await within(app, key);
+  const payload = sound && (await payloadOf(sound).catch(() => null));
+  if (!payload) return !!sound;
+  if (held.has(key)) held.set(key, payload);
+  const { data, type } = payload;
+  // Looked at again just before sending (two of my devices open at once send it once).
+  if (files.namedProgress(key) >= 1) return void held.delete(key), true;
+  // Begun before (this device left the room halfway): the parts still missing, under the same file,
+  // when what is here is that same file. Otherwise the whole of it (a second file under the name:
+  // the room takes the first whole one, so one cut short never stands in the way).
+  const begun = missingParts(files, key);
+  const rest = begun && begun.type === type
+    ? partOps(session.clock, { f: begun.f, n: begun.n, type, data, by: session.memberId || "", only: begun.missing })
+    : [];
+  const ops = rest.length ? rest : fileOps(session.clock, { type, data, by: session.memberId || "", name: key }).ops;
+  for (const op of ops) {
+    if (!session.docs) return true;
+    session.commit("files", [op]);
+    await pause(session.partPauseMs ?? PART_PAUSE_MS);
+  }
+  return true;
+}
+
 async function run(app, session, q) {
   q.busy = true;
   try {
@@ -144,42 +274,21 @@ async function run(app, session, q) {
     while (q.waiting.length) {
       const key = q.waiting.shift();
       if (!files) continue;
-      if (files.namedProgress(key) >= 1) { q.sent.add(key); held.delete(key); continue; } // it is there
-      // What was in hand when it was put in; else this device's own copy; else my place's (a view
-      // that keeps nothing, or made on another of my devices).
-      let sound = held.get(key) || null;
-      if (!sound) {
-        const kept = await app.blobs.get(key).catch(() => null);
-        // A picture kept here goes as it is; a recording kept here is read (it may go as the smaller copy).
-        if (kept && isPicture(kept.type)) sound = { data: toBase64(new Uint8Array(kept.data)), type: kept.type };
-        const wav = !sound && kept && decodeWav(kept.data);
-        if (wav) sound = { samples: toMono(wav.channels), rate: wav.rate };
+      if (files.namedProgress(key) >= 1) { // it is there
+        q.sent.add(key);
+        held.delete(key);
+        noteDone(app, session.roomId, key);
+        continue;
       }
-      if (!sound) {
-        const mine = await app.mySounds?.sound(key);
-        if (mine) sound = { samples: mine.samples, rate: mine.rate };
+      q.sent.add(key); // (not asked for again while it is on its way)
+      let gone = false;
+      try {
+        gone = session.transport?.files ? await byRoad(app, session, key) : await byParts(app, session, files, key);
+      } catch (err) {
+        // Out of reach, or full: this device keeps its note, and goes on the next time (ui/finish-sending.js).
+        console.warn(err);
       }
-      if (!sound) continue; // not here (yet): asked again later
-      q.sent.add(key);
-      const payload = await payloadOf(sound).catch(() => null);
-      if (!payload) continue;
-      if (held.has(key)) held.set(key, payload); // the samples are let go; what goes up stays until it is all there
-      const { data, type } = payload;
-      // Looked at again just before sending (two of my devices open at once send it once).
-      if (files.namedProgress(key) >= 1) { held.delete(key); continue; }
-      // Begun before (this device left the room halfway): the parts still missing, under the same file,
-      // when what is here is that same file. Otherwise the whole of it (a second file under the name:
-      // the room takes the first whole one, so one cut short never stands in the way).
-      const begun = missingParts(files, key);
-      const rest = begun && begun.type === type
-        ? partOps(session.clock, { f: begun.f, n: begun.n, type, data, by: session.memberId || "", only: begun.missing })
-        : [];
-      const ops = rest.length ? rest : fileOps(session.clock, { type, data, by: session.memberId || "", name: key }).ops;
-      for (const op of ops) {
-        if (!session.docs) return;
-        session.commit("files", [op]);
-        await pause(session.partPauseMs ?? PART_PAUSE_MS);
-      }
+      if (!gone) q.sent.delete(key); // not here (yet), or it did not go: asked again later
     }
   } catch (err) {
     console.warn(err);
@@ -228,7 +337,9 @@ export async function takeSound(app, files, key, ctx = null) {
     const sound = await sharedSound(going, ctx).catch(() => null);
     if (sound) return { samples: sound.samples, rate: sound.rate, own: false };
   }
-  const shared = files?.named(key);
+  // Kept here as the file it came as (brought from the road before), else brought from it now, and kept.
+  const file = kept && String(kept.type).startsWith("audio/") ? { data: toBase64(new Uint8Array(kept.data)), type: kept.type } : null;
+  const shared = file || (await bringFile(app, files, key));
   const sound = shared ? await sharedSound(shared, ctx).catch(() => null) : null;
   if (sound) return { samples: sound.samples, rate: sound.rate, own: false };
   const mine = await app.mySounds?.sound(key);
@@ -245,8 +356,17 @@ export async function takeFile(app, files, key) {
   if (mine && typeof mine.data === "string" && mine.type) return { bytes: fromBase64(mine.data), type: mine.type };
   const kept = await app.blobs.get(key).catch(() => null);
   if (kept?.data && kept.type && kept.type !== "application/octet-stream") return { bytes: new Uint8Array(kept.data), type: kept.type };
-  const shared = files?.named(key);
+  const shared = await bringFile(app, files, key);
   return shared ? { bytes: fromBase64(shared.data), type: shared.type } : null;
+}
+
+/** The room's file under a name, wherever it stands. Brought from the road it is kept here: fetched once, heard after that without a network. */
+async function bringFile(app, files, key) {
+  if (!files) return null;
+  const inOps = files.named(key);
+  const got = inOps || (await files.bring?.(key));
+  if (got && !inOps) Promise.resolve(app.blobs.put?.(key, fromBase64(got.data), got.type)).catch(() => {});
+  return got || null;
 }
 
 /**

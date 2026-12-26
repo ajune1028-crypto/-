@@ -67,6 +67,12 @@ function workOf(doc, ops) {
   return out;
 }
 
+// Which sessions of this page are open. A room may have two at once (on the screen, and one that sends something
+// behind it); each keeps its own unsent ops in the room's outbox on the device, under its own tag, and takes over
+// only what a session no longer open left there. So neither ever wipes what the other has not sent yet.
+const open = new Set();
+let tags = 0;
+
 export class RoomSession extends Emitter {
   constructor({ transport, roomId, store, clock = new Clock(newReplicaId()), retry = [1000, 2000, 5000, 10000], types = DOC_TYPES, workTimes = [WORK_FIRST_MS, WORK_EVERY_MS] }) {
     super();
@@ -82,6 +88,7 @@ export class RoomSession extends Emitter {
     this.known = new Set();
     this.loading = new Map();
     this.outbox = [];
+    this.tag = Date.now().toString(36) + "." + ++tags + Math.random().toString(36).slice(2, 6);
     this.status = "online";
     this.peers = [];
     this.memberId = null;
@@ -140,10 +147,14 @@ export class RoomSession extends Emitter {
         this.emit("peers", peers);
       }),
     ];
+    open.add(this.tag);
+    const others = [];
     for (const entry of this.store.get(this.outboxKey, [])) {
       this.absorb(entry.doc, entry.ops);
-      this.outbox.push(entry);
+      if (entry.s && open.has(entry.s) && entry.s !== this.tag) others.push(entry);
+      else this.outbox.push({ doc: entry.doc, ops: entry.ops });
     }
+    if (this.outbox.length) this.keep(others);
     await this.loadDoc(ROOM);
     await this.refreshDocs();
     this.flush();
@@ -166,6 +177,8 @@ export class RoomSession extends Emitter {
       const type = typeof id === "string" ? this.types.find((t) => t.test(id)) : null;
       if (!type) return null;
       held = type.make();
+      // A file whose name is here and whose bytes are on the road (file-road.js) is fetched when it is wanted.
+      if (id === "files") held.reach = (name) => this.transport.files?.get(name) ?? null;
       this.docs.set(id, held);
     }
     return held;
@@ -265,7 +278,12 @@ export class RoomSession extends Emitter {
   }
 
   persist() {
-    this.store.set(this.outboxKey, this.outbox);
+    this.keep(this.store.get(this.outboxKey, []).filter((entry) => entry.s !== this.tag));
+  }
+
+  /** The room's outbox on the device: what the others have there, and mine. */
+  keep(others) {
+    this.store.set(this.outboxKey, [...others, ...this.outbox.map(({ doc, ops }) => ({ doc, ops, s: this.tag }))]);
   }
 
   async flush() {
@@ -352,6 +370,7 @@ export class RoomSession extends Emitter {
     // What was made goes into the room's 역사 first (kept in the outbox if it cannot be sent now).
     try { this.writeWork(); } catch (err) { console.warn(err); }
     this.closed = true;
+    open.delete(this.tag);
     clearTimeout(this.timer);
     for (const off of this.offs) off();
     this.channel?.close();

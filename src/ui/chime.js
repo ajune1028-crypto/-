@@ -5,14 +5,17 @@
 import { audioContext, isApple } from "../audio/engine.js";
 import { getSettings } from "../identity.js";
 
-/** "띠리링": three quick bright bells going up, softly, with a little shimmer. */
-export async function chime(app) {
+/**
+ * "띠리링": three quick bright bells going up, softly, with a little shimmer. soft: half as loud, and on an iPhone only when the app is
+ * making sound already (see pop).
+ */
+export async function chime(app, { soft = false } = {}) {
   if (getSettings(app.store).soundEffects === false) return;
-  const ctx = await audioContext();
-  if (!ctx) return;
+  const ctx = await audioContext(soft ? { wake: !isApple() } : undefined);
+  if (!ctx || (soft && ctx.state !== "running")) return;
   const t0 = ctx.currentTime + 0.01;
   const out = ctx.createGain();
-  out.gain.value = 0.18;
+  out.gain.value = soft ? 0.08 : 0.18;
   out.connect(ctx.destination);
   // E6, G#6, B6, then E7 a hair later: a major arpeggio that rises like a spark.
   [1318.5, 1661.2, 1975.5, 2637].forEach((f, i) => {

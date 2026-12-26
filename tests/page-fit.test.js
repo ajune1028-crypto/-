@@ -33,20 +33,24 @@ test("whoever is in a room is written on its card: faces, then names where they 
 });
 
 test("a day fits its card's width: as large as the line lets it be, in figures only where it would be too small, never cut", () => {
-  const [day, figures] = [4.9, 3.2]; // "12월 20일" and "12. 20."
+  const [day, year] = [5.6, 2.8]; // "12월 20일 일" and "2026년 " before it
   // A wide card: as large as days are, and the line has room to run at its sides.
-  assert.deepEqual(daySize(day, figures, 9), { size: 0.82, brief: false, lines: true });
-  // A narrow one: it fills the line, and no stub of a line stands beside it.
-  const narrow = daySize(day, figures, 3.6);
-  assert.ok(!narrow.brief && !narrow.lines && narrow.size > 0.72 && narrow.size < 0.74, JSON.stringify(narrow));
-  assert.equal(daySize(day, figures, 2.6).brief, true);
+  assert.deepEqual(daySize(day, year, 9.5), { size: 0.82, two: false, lines: true });
+  // Narrower, all of it on its line, a little smaller; no stub of a line stands beside it.
+  const narrow = daySize(day, year, 6.4);
+  assert.ok(!narrow.two && !narrow.lines && narrow.size > 0.74 && narrow.size < 0.77, JSON.stringify(narrow));
+  // Too narrow for that to be read: the year goes over it, and the day is as large as its line lets it be. Nothing is left out.
+  const cell = daySize(day, year, 4.1);
+  assert.ok(cell.two && !cell.lines && cell.size > 0.72 && cell.size < 0.74, JSON.stringify(cell));
+  // (On a low card there is no second line for it: it only gets smaller.)
+  assert.deepEqual(daySize(day, year, 5, { most: 0.78, two: false }), { size: 0.595, two: false, lines: false });
   // A low card's lines end at the right: one long line, or none.
-  assert.equal(daySize(day, figures, 6, { most: 0.78, sides: 1, line: 1.5 }).lines, true);
-  assert.equal(daySize(day, figures, 5, { most: 0.78, sides: 1, line: 1.5 }).lines, false);
-  assert.deepEqual(daySize(1.9, 0, 1.2), { size: 0.631, brief: false, lines: false });
-  for (let d = 1; d < 8; d += 0.3) for (const f of [0, d * 0.6]) for (let room = 1; room < 14; room += 0.2) {
-    const r = daySize(d, f, room);
-    assert.ok((r.brief ? f : d) * r.size <= room + 1e-9 && r.size <= 0.82, JSON.stringify([d, f, room, r]));
+  assert.equal(daySize(4.9, 0, 6, { most: 0.78, sides: 1, line: 1.5 }).lines, true);
+  assert.equal(daySize(4.9, 0, 5, { most: 0.78, sides: 1, line: 1.5 }).lines, false);
+  assert.deepEqual(daySize(1.9, 0, 1.2), { size: 0.631, two: false, lines: false });
+  for (let d = 1; d < 8; d += 0.3) for (const y of [0, d * 0.5]) for (let room = 1; room < 14; room += 0.2) {
+    const r = daySize(d, y, room);
+    assert.ok((r.two ? d : d + y) * r.size <= room + 1e-9 && r.size <= 0.82 && !(r.two && !y), JSON.stringify([d, y, room, r]));
   }
 });
 

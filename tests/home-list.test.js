@@ -12,8 +12,8 @@ const rows = [
 const said = (g) => g.map((x) => [x.label, x.rows.map((r) => r.id).join("")]);
 
 test("by day: starred first, then under the day each was worked on; the other way round turns the days", () => {
-  assert.deepEqual(said(listGroups(rows, { now, tz: "UTC" })), [["별표", "e"], ["오늘", "a"], ["어제", "b"], ["이번 주", "c"], ["11월", "d"]]);
-  assert.deepEqual(said(listGroups(rows, { back: true, now, tz: "UTC" })), [["별표", "e"], ["11월", "d"], ["이번 주", "c"], ["어제", "b"], ["오늘", "a"]]);
+  assert.deepEqual(said(listGroups(rows, { now, tz: "UTC" })), [["별표", "e"], ["오늘", "a"], ["어제", "b"], ["2026년 12월", "c"], ["2026년 11월", "d"]]);
+  assert.deepEqual(said(listGroups(rows, { back: true, now, tz: "UTC" })), [["별표", "e"], ["2026년 11월", "d"], ["2026년 12월", "c"], ["어제", "b"], ["오늘", "a"]]);
 });
 
 test("by name: 가나다, numbers as numbers", () => {
@@ -24,17 +24,20 @@ test("by name: 가나다, numbers as numbers", () => {
 
 test("by house: my houses are the folders, a room in two is in both, what is in none comes last; an empty house is not shown", () => {
   const houses = [{ id: "h1", name: "가족", rooms: ["b", "a"] }, { id: "h2", name: "우리", rooms: ["a", "e"] }, { id: "h3", name: "빈 집", rooms: [] }];
-  assert.deepEqual(said(listGroups(rows, { by: "house", houses, now })), [["가족", "ab"], ["우리", "ea"], ["아직 집이 없어요", "cd"]]);
+  assert.deepEqual(said(listGroups(rows, { by: "house", houses, now })), [["가족", "ab"], ["우리", "ea"], ["", "cd"]]);
   assert.deepEqual(said(listGroups(rows, { by: "house", houses: [], now })), [["", "eabcd"]]);
 });
 
-test("when is said once: the time under today, the weekday this week, then the day", () => {
+test("when is said once: the time under 오늘·어제·그제, the day under its month; all of it where no line says the day", () => {
   assert.equal(rowWhen(now - 3600000, "day", now, "UTC"), "11:00");
   assert.equal(rowWhen(now - D, "day", now, "UTC"), "12:00");
-  assert.equal(rowWhen(now - D, "name", now, "UTC"), "어제");
-  assert.equal(rowWhen(now - 3 * D, "day", now, "UTC"), "수요일");
-  assert.equal(rowWhen(now - 30 * D, "day", now, "UTC"), "11/26");
-  assert.equal(rowWhen(now - 400 * D, "day", now, "UTC"), "25/11/21");
+  assert.equal(rowWhen(now - 2 * D, "day", now, "UTC"), "12:00");
+  assert.equal(daysLine(now - 2 * D, now, "UTC").label, "그제");
+  assert.equal(rowWhen(now - D, "name", now, "UTC"), "어제 낮");
+  assert.equal(rowWhen(now - 3 * D, "day", now, "UTC"), "23일 수");
+  assert.equal(rowWhen(now - 3 * D, "name", now, "UTC"), "2026년 12월 23일 수");
+  assert.equal(rowWhen(now - 30 * D, "day", now, "UTC"), "26일 목");
+  assert.equal(rowWhen(now - 400 * D, "house", now, "UTC"), "2025년 11월 21일 금");
   assert.equal(daysLine(now + 5000, now, "UTC").label, "오늘");
 });
 

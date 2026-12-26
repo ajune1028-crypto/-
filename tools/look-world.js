@@ -176,5 +176,7 @@ export async function makeWorld(app) {
 export function settleWorld(app) {
   const ago = { "우리 가족 여행": 0, "일기": 1, "장보기": 3, "자장가": 0, "생각": 1, "초록 숲": 5, "비 오는 날": 9 };
   const now = Date.now();
-  app.store.set("rooms", app.store.get("rooms", []).map((r) => (r.name in ago ? { ...r, at: now - ago[r.name] * DAY - 60000, worked: now - ago[r.name] * DAY - 60000 } : r)));
+  // (What each was left with, as if a friend had been there last.)
+  const did = { "우리 가족 여행": { k: "words", t: "모래 놀이 장난감도 챙기기", n: "하늘", c: 5 }, "장보기": { k: "words", t: "딸기 두 팩", n: "나래", c: 3 }, "자장가": { k: "sound", t: "2절", n: "다온", c: 1 }, "생각": { k: "photo", t: "", n: "하늘", c: 5 }, "초록 숲": { k: "ink", t: "", n: "나래", c: 3 } };
+  app.store.set("rooms", app.store.get("rooms", []).map((r) => (r.name in ago ? { ...r, ...(did[r.name] ? { did: did[r.name] } : {}), at: now - ago[r.name] * DAY - 60000, worked: now - ago[r.name] * DAY - 60000 } : r)));
 }

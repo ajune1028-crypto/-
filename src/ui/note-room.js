@@ -115,9 +115,9 @@ export function showNote(app, id) {
     const stay = (e) => e.preventDefault(); // the caret and the keyboard stay where they are
     const adds = (tool) => {
       const paper = tool("note-page", "page", "새 종이", () => {
-        const key = book.add(book.pageAt(body));
+        const key = book.put(book.pageAt(body));
         screen.editors.get(key)?.el.scrollIntoView({ block: "center", behavior: "smooth" });
-        wrote();
+        if (kept) wrote();
       }, { label: "이 종이 뒤에 새 종이" });
       paper.addEventListener("pointerdown", stay);
       return [paper];
@@ -132,6 +132,7 @@ export function showNote(app, id) {
     saved();
     screen = mountTextRoom(body, app, session, { top: plate.top, book, wrote, adds });
     offs.push(() => screen.close());
+    offs.push(() => { if (kept) book.tidy(); }); // (blank papers left at the end: one is enough)
     offs.push(
       session.on("change", ({ doc }) => {
         if (doc === "room" || doc.startsWith("s:")) plate.drawTitle();
