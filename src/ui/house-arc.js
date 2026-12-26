@@ -34,6 +34,9 @@ export function closeHouseArc() {
   current?.close();
 }
 
+const PACE = 1.5; // how slowly it comes
+const STANDS = 560; // ms until its houses stand
+
 /**
  * houses: [{ id, name, color, icon }], holds: the ids of those the held room is in already. Returns { el, choose(onPick), follow(x, y),
  * pick(x, y), among(x, y), eaves(x), onSpin, close() }: choose() keeps it open for a tap (onPick(id), id "new" for
@@ -42,7 +45,7 @@ export function closeHouseArc() {
  * the houses stand, eaves() how far down the screen is clear of them; wait(on): the room is out of the hand (true) or
  * in it again; close() draws its lines in again. from: where on the screen's width the finger is: the line is pulled there.
  */
-export function openHouseArc({ houses, holds = new Set(), from = null }) {
+export function openHouseArc({ houses, holds = new Set(), from = null, after = 0 }) {
   current?.close();
   const w = innerWidth;
   const hgt = innerHeight;
@@ -103,6 +106,11 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
     return { tile, slot };
   });
   const more = slots.length > seen(g);
+  // It comes a beat after the room is in the hand, and takes its time (the owner, 26 December: "행성이 생기는 게 조금 느려야…
+  // 꾹 누르고 바로 행성이 생겨"): until then there is none of it, and no house takes a room before it stands.
+  let begun = false;
+  let stands = false;
+  let later = 0;
   // The rim is a string (ui/string-line.js): as the planet comes its middle is pushed up and swings to rest, and what stands
   // on it goes with it. It comes a touch toward the finger, and leaning that way, no more: begun right under the finger, it
   // looked like something running from one side to the other (the owner, 26 December: "가운데부터인데… 그 방향 쪽으로 아주 약간만
@@ -139,7 +147,7 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
    * It comes up out of the ground as a world does (the owner, 26 December: "애초에 선인데", "한 세계가 나오듯 그 선들이 나오면서
    * 원형이 나오는데… 촤라라락 펼쳐지듯이"; "그 선 약간 튕기고… 행성도 그런 것처럼"): its middle swells first and its rim, a string,
    * runs out from there to both sides while all of it rises into its place; the lines under it follow one after another, and
-   * where the light passes a house stands up, its own line running down under it. All of it within six tenths of a second.
+   * where the light passes a house stands up, its own line running down under it. All of it within a second.
    */
   function enter() {
     const edge = Math.acos(Math.max(-1, Math.min(1, (g.cy - hgt - 4) / g.r)));
@@ -151,28 +159,29 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
     const ground = el("path", { class: "arc-ground" });
     svg.prepend(ground);
     glass.style.opacity = "0";
-    sky.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
-    ground.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 170, easing: "ease-out" });
+    sky.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 * PACE, easing: "ease-out" });
+    ground.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 170 * PACE, easing: "ease-out" });
     const OUT = "cubic-bezier(0.22, 0.8, 0.24, 1)";
-    for (const { path, i } of rings) path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: i ? 330 : 280, delay: i ? 40 + 42 * i : 0, easing: OUT, fill: "backwards" });
+    for (const { path, i } of rings) path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: (i ? 330 : 280) * PACE, delay: (i ? 40 + 42 * i : 0) * PACE, easing: OUT, fill: "backwards" });
     // When the light of the rim is at an angle: by then what stands there comes.
-    const passes = (a) => 30 + 250 * Math.min(1, Math.abs(a - pulledAt) / (edge + Math.abs(pulledAt))) ** 0.85;
+    const passes = (a) => PACE * 30 + PACE * 250 * Math.min(1, Math.abs(a - pulledAt) / (edge + Math.abs(pulledAt))) ** 0.85;
     const length = 0.94 * g.cap;
-    const strings = ribs.map(({ rib, slot }) => ({ rib, at: passes(slotAngle(g, slot, turn)) + 70 }));
-    for (const { rib, at: t } of strings) rib.animate([{ strokeDasharray: `0 ${length}` }, { strokeDasharray: `${length} 0` }], { duration: 340, delay: t, easing: OUT, fill: "backwards" });
+    const strings = ribs.map(({ rib, slot }) => ({ rib, at: passes(slotAngle(g, slot, turn)) + 70 * PACE }));
+    for (const { rib, at: t } of strings) rib.animate([{ strokeDasharray: `0 ${length}` }, { strokeDasharray: `${length} 0` }], { duration: 340 * PACE, delay: t, easing: OUT, fill: "backwards" });
     for (const { tile, slot } of slots) {
       const delay = passes(slotAngle(g, slot, turn));
-      tile.querySelector(".dock-body").animate([{ transform: "scaleY(0.04)", opacity: 0 }, { transform: "scaleY(1.15)", opacity: 1, offset: 0.52 }, { transform: "scaleY(0.95)", offset: 0.78 }, { transform: "none" }], { duration: 330, delay, easing: "ease-out", fill: "backwards" });
-      tile.querySelector(".dock-name").animate([{ opacity: 0, transform: "translateY(-5px)" }, { opacity: 1, transform: "none" }], { duration: 200, delay: delay + 110, fill: "backwards" });
+      tile.querySelector(".dock-body").animate([{ transform: "scaleY(0.04)", opacity: 0 }, { transform: "scaleY(1.15)", opacity: 1, offset: 0.52 }, { transform: "scaleY(0.95)", offset: 0.78 }, { transform: "none" }], { duration: 330 * PACE, delay, easing: "ease-out", fill: "backwards" });
+      tile.querySelector(".dock-name").animate([{ opacity: 0, transform: "translateY(-5px)" }, { opacity: 1, transform: "none" }], { duration: 200 * PACE, delay: delay + 110 * PACE, fill: "backwards" });
     }
     const born = performance.now();
+    setTimeout(() => { stands = true; api.onSpin?.(); }, STANDS); // (a room already there is read again)
     const PULL = 0.07 * g.r;
     const RISE = 1.6 * rem; // px it comes up
     const LEAN = 0.052 * toward; // rad it leans at first
     const top = g.cy - g.r;
     (function swinging(now) {
       if (closed) return;
-      const t = (now - born) / 1000;
+      const t = (now - born) / 1000 / PACE;
       const over = t >= SETTLE + 0.45;
       bump = over ? 0 : swing(t, PULL);
       low = over ? 0 : RISE * (1 - springTo(1.15 * t));
@@ -181,7 +190,7 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
       rim.forEach((p, k) => p.setAttribute("d", bump ? "M " + run(pulledAt, k ? -edge : edge) : t < SETTLE ? "M " + run(pulledAt, k ? -edge : edge) : rest[k]));
       ground.setAttribute("d", `M ${run(-edge, edge)} V ${hgt + 40} H ${g.cx - g.r * Math.sin(edge)} Z`);
       for (const { rib, at: from } of strings) {
-        const b = over ? 0 : swing(t - from / 1000, 3.2);
+        const b = over ? 0 : swing(t - from / 1000 / PACE, 3.2);
         rib.setAttribute("d", b ? `M ${g.cx} ${top} Q ${(g.cx + 2 * b).toFixed(2)} ${(top + length * 0.42).toFixed(2)} ${g.cx} ${(top + length).toFixed(2)}` : `M ${g.cx} ${top} V ${(top + length).toFixed(2)}`);
       }
       place();
@@ -201,7 +210,7 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
   let coasting = false;
   let holdAt = null; // the held room's finger, when it is near an end
   // onClose: told once when it goes, however it goes (a house picked, a press elsewhere, put away).
-  const api = { el: box, choose, follow, pick, among, eaves, close, wait: (on) => box.classList.toggle("choosing", on), onSpin: null, onClose: null };
+  const api = { el: box, choose, follow, pick, among, eaves, close, begin, stands: () => stands, zone, wait, doors, call, onSpin: null, onClose: null };
   current = api;
   function frame(now, last) {
     const dt = Math.min(0.033, (now - last) / 1000);
@@ -285,7 +294,9 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
    * Another finger turning it leads: the held one only reads which house is near.
    */
   function follow(x, y) {
-    if (closed || drag) return;
+    // (Taken straight down toward where it will be, it comes at once.)
+    if (y > hgt - g.cap - 5 * rem) begin();
+    if (closed || drag || !begun) return;
     const band = y > hgt - g.cap - 3 * rem;
     const half = g.r * Math.sin(g.reach);
     const out = (x - g.cx) / Math.max(1, half);
@@ -298,12 +309,47 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
 
   let stopOutside = null;
   let closed = false;
+  /** Up it comes (once). */
+  function begin() {
+    if (begun || closed) return;
+    begun = true;
+    clearTimeout(later);
+    box.classList.remove("waiting");
+    if (reduced || !box.animate) stands = true;
+    else enter();
+  }
+  /** Whether a house can be pressed now: they sway then, no two together. */
+  function wait(on) {
+    for (const { tile, slot } of slots) tile.style.setProperty("--beat", (0.8 + 0.05 * ((slot * 3) % 5)).toFixed(2) + "s");
+    box.classList.toggle("choosing", !!on);
+  }
+  /** Those that can be seen, + too, from the left: [{ el, x, y }], where the tip of each roof is. */
+  function doors() {
+    return slots.map(({ tile, slot }) => {
+      const a = slotAngle(g, slot, turn);
+      const p = spotAt(g, a);
+      const high = houseW * g.scale * 0.98;
+      return { el: tile, x: p.x + Math.sin(a) * high, y: p.y - Math.cos(a) * high, seen: shownAt(g, a) > 0.6 };
+    }).filter((d) => d.seen).sort((a, b) => a.x - b.x);
+  }
+  /** One of them says 여기: its roof opens a moment and it hops. */
+  function call(tile) {
+    if (closed || reduced || !tile.isConnected) return;
+    tile.classList.add("open");
+    setTimeout(() => tile.classList.remove("open"), 260);
+    tile.querySelector(".dock-body").animate([{ transform: "none" }, { transform: "scale(1.09, 0.86)", offset: 0.2 }, { transform: "translateY(-5px) scale(0.95, 1.07)", offset: 0.48 }, { transform: "scale(1.05, 0.95)", offset: 0.74 }, { transform: "none" }], { duration: 500, easing: "ease-out" });
+  }
   function close() {
     if (closed) return;
     closed = true;
     if (current === api) current = null;
     cancelAnimationFrame(spin);
+    clearTimeout(later);
     stopOutside?.();
+    if (!begun) {
+      api.onClose?.();
+      return void box.remove();
+    }
     // Going, it takes no more presses (they reach what is under it).
     box.classList.add("leaving");
     api.onClose?.();
@@ -330,7 +376,7 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
    * than it took, and gives way to another only once that one is clearly nearer.
    */
   function pick(x, y) {
-    if (closed) return null;
+    if (closed || !stands) return null;
     if (!near(x, y)) {
       unpick();
       return null;
@@ -362,13 +408,18 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
   }
   /** How far down the screen is clear above the houses at `x` (their roofs there; the screen's bottom beside the planet). */
   function eaves(x) {
+    if (!begun) return hgt;
     const dx = x - g.cx;
     const r = g.r + houseW * g.scale * 1.3;
     return Math.abs(dx) < r ? Math.min(hgt, g.cy - Math.sqrt(r * r - dx * dx)) : hgt;
   }
   /** Whether a finger at (x, y) is on the planet or where its houses stand. */
   function among(x, y) {
-    return !closed && Math.hypot(x - g.cx, y - g.cy) <= g.r + houseW * g.scale * 1.3;
+    return !closed && begun && Math.hypot(x - g.cx, y - g.cy) <= g.r + houseW * g.scale * 1.3;
+  }
+  /** Whether (x, y) is where its houses stand, or will when it has come. */
+  function zone(x, y) {
+    return Math.hypot(x - g.cx, y - g.cy) <= g.r + houseW * g.scale * 2.6;
   }
   /** Whether (x, y) is near enough for a house to begin to answer. */
   function near(x, y) {
@@ -455,14 +506,10 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
    * (a key, a screen reader), do the same. `mine(e)`: presses on what is out with it (the picked room, its bar) are
    * not elsewhere; the planet stays and they answer.
    */
-  function choose(onPick, { pass = null, mine = null } = {}) {
+  function choose(onPick, { pass = null, mine = null, bring = null } = {}) {
     if (closed) return;
-    // (They hop one after another from the middle out, and no two sway together.)
-    for (const { tile, slot } of slots) {
-      tile.style.setProperty("--hop", Math.round(90 + (55 * Math.abs(slotAngle(g, slot, turn))) / g.step) + "ms");
-      tile.style.setProperty("--beat", (0.8 + 0.05 * ((slot * 3) % 5)).toFixed(2) + "s");
-    }
-    box.classList.add("choosing");
+    begin();
+    wait(true);
     unpick();
     let pressed = false;
     const away = (e) => closed || drag || box.contains(e.target) || !!mine?.(e);
@@ -500,11 +547,21 @@ export function openHouseArc({ houses, holds = new Set(), from = null }) {
         if (tile.dataset.slid) return void delete tile.dataset.slid;
         if (tile.classList.contains("far")) return;
         const id = tile.dataset.house;
-        close();
-        onPick(id);
+        if (closed || box.classList.contains("taking")) return;
+        // The room goes to it first, and is seen to go in; the planet stays for that.
+        const way = bring?.(tile, id);
+        if (!way) {
+          close();
+          return void onPick(id);
+        }
+        box.classList.add("taking");
+        way.then(() => { onPick(id); close(); });
       });
     }
   }
-  if (!reduced && box.animate) enter();
+  if (after && !reduced) {
+    box.classList.add("waiting");
+    later = setTimeout(begin, after);
+  } else begin();
   return api;
 }

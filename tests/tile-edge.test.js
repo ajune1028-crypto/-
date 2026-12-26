@@ -1,7 +1,7 @@
 // A room's edge on home and the fuller parts of that same line (ui/tile-edge.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { comesBy, edgeLine, fuller, partOf, pointOn } from "../src/ui/tile-edge.js";
+import { comesBy, edgeLine, fuller, partOf, pointOn, shapeAt, shapeLine } from "../src/ui/tile-edge.js";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.02, `${msg}: ${a} ≠ ${b}`);
 
@@ -77,4 +77,21 @@ test("its light runs quick at first; every place is passed in its turn, the far 
   near(comesBy(1), 0.32, "all the way round");
   const turns = [0.1, 0.3, 0.5, 0.8, 1].map(comesBy);
   assert.ok(turns.every((t, i) => !i || t > turns[i - 1]) && turns[2] < 0.16, "half of it in less than half the time: " + turns);
+});
+
+// The owner, 26 December, of a heart with a square running round it: "이거 하트인데 이렇게 네모처럼 되는 애니메이션 개구림".
+test("a room cut out in a shape: the line is that outline, its places on it, and it grows about its middle", () => {
+  // An arrow head pointing down: wide at the top, with a notch, its tip at the foot.
+  const points = [[0, 0], [30, 12], [60, 0], [60, 20], [30, 60], [0, 20]];
+  const e = shapeLine(points);
+  assert.match(e.d, /^M0\.00 0\.00L30\.00 12\.00L/);
+  near(e.spot(e.at.b)[0], 30, "its foot is its tip");
+  near(e.spot(e.at.br)[1], 60, "its lower right: the furthest that way");
+  near(e.spot(e.at.tr)[0], 60, "its upper right");
+  const beat = shapeLine(points, 6);
+  near(beat.length / e.length, 1.2, "grown by 6 px of its 30");
+  near(beat.spot(beat.at.b)[1], 66, "all round");
+  assert.equal(shapeAt(points, 30), 12, "a string from above is tied in the notch");
+  assert.equal(shapeAt(points, 30, true), 60, "one from below at the tip");
+  assert.equal(shapeAt(points, 90), null);
 });

@@ -15,6 +15,8 @@ import { watchContrast } from "./contrast.js";
 import { textPreview, songPreview, boardPreview, drawPreview, lastDone } from "../core/preview.js";
 import { BOARD_INK_UNIT } from "../core/ink.js";
 import { writingFacts, songFacts, boardFacts, drawFacts, animFacts } from "../core/room-facts.js";
+import { lastThing } from "../core/room-last.js";
+import { soundTitle } from "./names.js";
 import { inkDocOf, PAPERS } from "../core/draw.js";
 import { drawingPicture, filmPicture, boardInkPicture, boardInkBox, smallPhotos, keepPicture, pictureOf } from "./preview-pic.js";
 import { frameDocOf } from "../core/anim.js";
@@ -195,13 +197,13 @@ export function showRoom(app, roomId, invite = null) {
     };
     // preview: also what home shows of the room (its last line, its notes, its cards), worked out
     // when the room is left or the app goes to the background (undefined keeps the one it had).
-    const remember = (preview = undefined, facts = undefined) => rememberRoom(app.store, {
+    const remember = (preview = undefined, facts = undefined, did = undefined) => rememberRoom(app.store, {
       id: roomId, kind: session.room.meta("kind") || "daily-text", name: session.room.meta("name") || "방", memberId,
       people: session.room.members().map((m) => m.color), ...(newKey ? { key: newKey } : {}),
       // Who is in it with me, the one who was here last first, what a friend made last, and since when it is there.
       who: withFaces(app.store, session.room.others(memberId).map((m) => ({ n: m.name.slice(0, 12), c: m.color, ...(m.hex ? { h: m.hex } : {}), img: m.face }))),
       last: madeLast(),
-      made: session.room.meta("createdAt") ?? undefined, facts,
+      made: session.room.meta("createdAt") ?? undefined, facts, did,
       // The day something was last made here (what I just made is not in the room's 역사 yet).
       worked: Object.keys(session.work || {}).length ? Date.now() : session.room.lastWork()?.at,
       ...(preview !== undefined ? { preview } : {}),
@@ -211,7 +213,7 @@ export function showRoom(app, roomId, invite = null) {
     const keepPreview = () => {
       if (!roomEntry(app.store, roomId)) return;
       const preview = previewNow();
-      remember(preview, factsNow());
+      remember(preview, factsNow(), doneNow());
       // What is drawn here, painted as the room paints it, for home (ui/preview-pic.js).
       try {
         const pic = pictureNow(preview);
@@ -490,6 +492,36 @@ export function showRoom(app, roomId, invite = null) {
       console.warn(err);
     }
     return undefined;
+  }
+
+  /** The last thing done here, in its own words (core/room-last.js), and whose: for home's 목록; undefined while nothing of it is read. */
+  function doneNow() {
+    try {
+      const kind = session.room.meta("kind") || "daily-text";
+      const read = (d) => session.isLoaded(d);
+      const drawn = (docs) => docs.filter(read).flatMap((d) => session.doc(d).strokes());
+      const titled = (name) => (name ? soundTitle(name).title : "");
+      let parts = null;
+      if (kind === "daily-text") {
+        const days = session.days().filter((day) => read("s:" + day));
+        if (days.length) parts = { sheets: days.map((day) => { const sheet = session.sheet(day); return { chars: sheet.chars(), photos: sheet.attachments().filter((a) => a.kind === "photo" && sheet.spanOf(a)) }; }), strokes: drawn(days.map((day) => "k:" + day)) };
+      } else if (kind === "creative-song") {
+        if (read("song")) parts = { clips: session.doc("song").clips().map((c) => ({ name: c.name || titled(c.source?.name), by: c.by, at: c.source?.at || c.at || 0 })) };
+      } else if (kind === "creative-board") {
+        if (read("board")) parts = { cards: session.doc("board").items().map((c) => ({ kind: c.kind, text: c.text, name: c.name || titled(c.clips?.[0]?.name), by: c.by, at: c.at || 0 })), strokes: drawn(["k:board"]) };
+      } else if (kind === "creative-draw") {
+        if (read("draw")) parts = { strokes: drawn(session.doc("draw").layers().map((l) => inkDocOf(l.id))) };
+      } else if (kind === "creative-anim") {
+        if (read("anim")) parts = { strokes: drawn(session.doc("anim").frames().map((f) => frameDocOf(f.id))) };
+      }
+      const last = parts && lastThing(parts);
+      if (!last) return undefined;
+      const by = last.by === session.memberId ? null : session.room.member(last.by);
+      return { k: last.k, t: last.t, ...(by ? { n: by.name.slice(0, 12), c: by.color, ...(by.hex ? { h: by.hex } : {}) } : {}) };
+    } catch (err) {
+      console.warn(err);
+      return undefined;
+    }
   }
 
   /** What home shows of this room now; undefined keeps the one kept before (e.g. nothing read yet). */

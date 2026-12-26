@@ -90,6 +90,72 @@ export function fuller(box, pull) {
   return { long, x, y, reach: Math.hypot(ex - x, ey - y) };
 }
 
+const WAYS = { t: [0, -1], tr: [1, -1], r: [1, 0], br: [1, 1], b: [0, 1], bl: [-1, 1], l: [-1, 0], tl: [-1, -1] };
+
+/**
+ * The same for a room cut out in a shape (a heart, a star, what I drew round): the line is the shape's own outline, never a
+ * frame round it (the owner, 26 December, of a heart with a square running round it: "이거 하트인데 이렇게 네모처럼 되는
+ * 애니메이션 개구림"). points: its outline in px, closed; g: grown that much about its middle, as a heart beats. Returns
+ * { d, length, at, spot(s), bend }.
+ */
+export function shapeLine(points, g = 0) {
+  const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
+  const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const [cx, cy, hw, hh] = [(l + r) / 2, (t + b) / 2, Math.max(1, (r - l) / 2), Math.max(1, (b - t) / 2)];
+  const k = 1 + g / Math.max(hw, hh);
+  const pts = points.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
+  const run = [0];
+  for (let i = 1; i <= pts.length; i++) {
+    const [p, q] = [pts[i - 1], pts[i % pts.length]];
+    run.push(run[i - 1] + Math.hypot(q[0] - p[0], q[1] - p[1]));
+  }
+  const length = run.at(-1);
+  const at = {};
+  for (const [way, [dx, dy]] of Object.entries(WAYS)) {
+    let best = 0;
+    let far = -Infinity;
+    pts.forEach(([x, y], i) => {
+      const v = (dx * (x - cx)) / hw + (dy * (y - cy)) / hh;
+      if (v > far + 1e-9) [far, best] = [v, i];
+    });
+    at[way] = run[best];
+  }
+  const spot = (s) => {
+    const u = ((s % length) + length) % length;
+    let i = 1;
+    while (i < run.length - 1 && run[i] < u) i++;
+    const f = (u - run[i - 1]) / Math.max(1e-6, run[i] - run[i - 1]);
+    const [p, q] = [pts[i - 1], pts[i % pts.length]];
+    return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
+  };
+  return { d: "M" + pts.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join("L") + "Z", length, at, spot };
+}
+/** How high its outline stands right over or under x: the first of it met from above, or (`under`) from below. */
+export function shapeAt(points, x, under = false) {
+  let best = null;
+  points.forEach((p, i) => {
+    const q = points[(i + 1) % points.length];
+    if ((p[0] - x) * (q[0] - x) > 0 || p[0] === q[0]) return;
+    const y = p[1] + ((q[1] - p[1]) * (x - p[0])) / (q[0] - p[0]);
+    if (best === null || (under ? y > best : y < best)) best = y;
+  });
+  return best;
+}
+const sampled = new Map(); // path data → points along it
+/** The outline `d` (path data drawn in `view` [x, y, w, h]) as points in px, laid on { x, y, w, h }. */
+export function outlinePoints(d, view, on) {
+  let pts = sampled.get(d);
+  if (!pts) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    const long = path.getTotalLength();
+    pts = Array.from({ length: 200 }, (_, i) => { const p = path.getPointAtLength((i / 200) * long); return [p.x, p.y]; });
+    if (sampled.size > 60) sampled.clear();
+    sampled.set(d, pts);
+  }
+  return pts.map(([x, y]) => [on.x + ((x - view[0]) * on.w) / view[2], on.y + ((y - view[1]) * on.h) / view[3]]);
+}
+
 /** The dashes that show `long` of a line of `length` round the place `middle`, and nothing else of it. */
 export function partOf(length, middle, long) {
   const l = Math.min(long, length);
@@ -123,6 +189,13 @@ export function createEdge() {
   const parts = new Map(); // the side or corner → { el, path, fade }
   let on = null; // the box its line lies on now
   let life = null; // while it comes: { born, from, pull, run, raf }
+  const shapePart = (e, pull) => {
+    const long = 0.24 * e.length;
+    const [x, y] = e.spot(e.at[pull]);
+    const [ex, ey] = e.spot(e.at[pull] + long / 2);
+    const [fx, fy] = e.spot(e.at[pull] - long / 2);
+    return { long, x, y, reach: Math.max(Math.hypot(ex - x, ey - y), Math.hypot(fx - x, fy - y)) };
+  };
   function draw(now = 0) {
     if (!on) return;
     const t = life ? (now - life.born) / 1000 : Infinity;
@@ -130,7 +203,7 @@ export function createEdge() {
     // (A round thing has no side to pull: it swells a little instead.)
     const g = b * 0.4 * (1 - Math.min(1, Math.max(0, (on.w - 2 * on.r) / 60)));
     const box = g ? { x: on.x - g, y: on.y - g, w: on.w + 2 * g, h: on.h + 2 * g, r: on.r + g, round: on.round } : on;
-    const e = edgeLine(box, b);
+    const e = on.shape ? shapeLine(on.shape, 0.55 * b) : edgeLine(box, b);
     line.setAttribute("d", e.d);
     if (life) {
       const lit = Math.max(0.01, ran(t) * e.length);
@@ -149,7 +222,7 @@ export function createEdge() {
         const way = Math.abs(e.at[pull] - e.at[life.from]) / (e.length / 2);
         k = springTo(t - comesBy(way > 1 ? 2 - way : way));
       }
-      const f = fuller(box, pull);
+      const f = on.shape ? shapePart(e, pull) : fuller(box, pull);
       const long = f.long * Math.min(1.12, k);
       const { dash, offset } = partOf(e.length, e.at[pull], Math.max(0.01, long));
       for (const [name, v] of [["cx", f.x], ["cy", f.y], ["r", Math.max(0.1, f.reach * Math.min(1.12, k))]]) p.fade.setAttribute(name, v.toFixed(2));
@@ -173,7 +246,7 @@ export function createEdge() {
     el,
     set(box, show = []) {
       // The middle of the line lies on the middle of the room's own fine border.
-      on = { x: box.x + 0.75, y: box.y + 0.75, w: Math.max(1, box.w - 1.5), h: Math.max(1, box.h - 1.5), r: box.r - 0.75, round: box.round };
+      on = { x: box.x + 0.75, y: box.y + 0.75, w: Math.max(1, box.w - 1.5), h: Math.max(1, box.h - 1.5), r: box.r - 0.75, round: box.round, shape: box.shape || null };
       for (const [pull, p] of parts) {
         if (show.includes(pull)) continue;
         p.el.remove();

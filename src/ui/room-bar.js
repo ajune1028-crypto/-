@@ -63,13 +63,13 @@ function leave(el, ms) {
 const LIVELY = 1.15;
 
 /**
- * The one round button over a room that was held and let go, on a string from its edge: the line that has run round the
+ * The one round button, 설정, over a room that was held and let go, on a string from its edge: the line that has run round the
  * room leaps up into it. name: the room's; wait: ms until then. Returns { el, place(room, { floor, ceiling }), away(on),
  * box(), close(opened) } - opened: what it opens unfolds in its place, so it is simply gone.
  */
 export function openRoomKnob({ name, onPick, wait = 0 }) {
   const [svg, string] = svgOf("knob-string", "knob-line");
-  const button = h("button", { type: "button", class: "room-knob", id: "room-knob", "aria-label": `'${name}' 방 설정`, onclick: onPick }, icon("more"));
+  const button = h("button", { type: "button", class: "room-knob", id: "room-knob", "aria-label": `'${name}' 방 설정`, text: "설정", onclick: onPick });
   const el = h("div", { class: "knob-box" }, svg, button);
   document.body.append(el);
   const born = performance.now() + wait;
@@ -79,35 +79,47 @@ export function openRoomKnob({ name, onPick, wait = 0 }) {
     if (!at) return;
     const t = quiet() ? LIVELY : (now - born) / 1000;
     const k = springTo(t);
-    const sway = t > 0 && t < LIVELY ? 6 * Math.exp(-3.6 * t) * Math.sin(9.5 * t) : 0;
+    // Out, it floats on its string as a balloon does, as long as it waits (what can be pressed here is alive, as the houses
+    // are; the owner, 26 December: "가능성을 열어주는 것 같지 않아? 더 해줘").
+    const calm = quiet() ? 0 : Math.min(1, Math.max(0, (t - 0.7) / 0.6));
+    const sway = (t > 0 ? 6 * Math.exp(-3.6 * t) * Math.sin(9.5 * t) : 0) + calm * 2.1 * Math.sin(1.9 * t);
     const x = at.ax + (at.x - at.ax) * k + sway;
-    const y = at.ay + (at.y - at.ay) * k;
+    const y = at.ay + (at.y - at.ay) * k + calm * 1.4 * Math.sin(2.6 * t + 1);
     const size = Math.max(0.001, 0.25 + 0.75 * Math.min(1.1, k));
     button.style.transform = `translate(${(x - at.r).toFixed(2)}px, ${(y - at.r).toFixed(2)}px) scale(${size.toFixed(3)})`;
     button.style.opacity = t <= 0 ? "0" : String(Math.min(1, t / 0.07));
+    // (Until it is out it takes no press: it comes up through the room's own edge, which can be drawn right away.)
+    button.style.pointerEvents = k > 0.85 ? "" : "none";
     const end = y + at.dir * at.r * size;
     string.setAttribute("d", t <= 0 || (at.ay - end) * at.dir < 1 ? "" : `M ${at.ax.toFixed(2)} ${at.ay.toFixed(2)} Q ${(at.ax - 1.7 * sway).toFixed(2)} ${((at.ay + end) / 2).toFixed(2)} ${x.toFixed(2)} ${end.toFixed(2)}`);
   };
   const step = (now) => {
     raf = 0;
     draw(now);
-    if (now - born < 1000 * LIVELY && el.isConnected) raf = requestAnimationFrame(step);
+    if (!quiet() && el.isConnected && !el.classList.contains("away")) raf = requestAnimationFrame(step);
   };
   return {
     el,
-    /** Over the room (its box on the screen), in its middle; under it when there is no room above. */
-    place(room, { floor = innerHeight, ceiling = 0 } = {}) {
+    /**
+     * Over the room (its box on the screen), in its middle; under it when there is no room above. tie(x, under) → where a
+     * room cut out in a shape has its outline there (its string is tied to that, not to a frame round it).
+     */
+    place(room, { floor = innerHeight, ceiling = 0, tie = null } = {}) {
       const r = button.offsetWidth / 2;
       const x = Math.max(SIDE + r, Math.min(innerWidth - SIDE - r, room.left + room.width / 2));
       const over = Math.min(room.top - STRING - r, floor - SIDE - r);
       const under = room.bottom + STRING + r;
       const dir = over - r >= ceiling + 4 || under + r > floor - SIDE ? 1 : -1;
       const y = dir > 0 ? Math.max(ceiling + 4 + r, over) : under;
-      at = { x, y, r, dir, ax: Math.max(room.left + 14, Math.min(room.right - 14, x)), ay: dir > 0 ? room.top + 0.75 : room.bottom - 0.75 };
+      const ax = Math.max(room.left + 14, Math.min(room.right - 14, x));
+      at = { x, y, r, dir, ax, ay: tie?.(ax, dir < 0) ?? (dir > 0 ? room.top + 0.75 : room.bottom - 0.75) };
       draw(performance.now());
       raf ||= requestAnimationFrame(step);
     },
-    away: (on) => el.classList.toggle("away", !!on),
+    away(on) {
+      el.classList.toggle("away", !!on);
+      if (!on) raf ||= requestAnimationFrame(step);
+    },
     box: () => button.getBoundingClientRect(),
     close(opened = false) {
       cancelAnimationFrame(raf);
@@ -121,10 +133,37 @@ export function openRoomKnob({ name, onPick, wait = 0 }) {
 }
 
 /**
- * The tiny oval on the line at home's top, 편집 (the line itself is plucked as it comes): from here every room is arranged.
- * wait: ms until then. Returns { el, away(on), box(), close(opened) }.
+ * This room can go to each of these (the planet's houses): a line runs from the room's edge to each in turn and fades, and
+ * where it arrives it says so. from: { x, y } on the room's edge; tos: [{ el, x, y }] where on the screen; wait: ms before
+ * the first; arrived(el): when its light is there. (The owner, 26 December, of the three things that came out: "나 지금 뭔지
+ * 모르겠어" - so each shows what it is about: the button hangs from the room, the line goes from the room to the houses, and
+ * with 편집 every room answers.)
  */
-export function openAllPill(root, { onPick, wait = 0 }) {
+export function linesTo(from, tos, { wait = 0, step = 90, arrived = () => {} } = {}) {
+  if (quiet() || !tos.length) return { stop() {} };
+  const [svg, ...paths] = svgOf("go-lines", ...tos.map(() => "go-line"));
+  document.body.append(svg);
+  const timers = [];
+  tos.forEach((to, i) => {
+    // Down out of the room, and into the house from above.
+    const deep = Math.max(24, 0.5 * (to.y - from.y));
+    paths[i].setAttribute("d", `M ${from.x.toFixed(1)} ${from.y.toFixed(1)} C ${from.x.toFixed(1)} ${(from.y + deep).toFixed(1)} ${to.x.toFixed(1)} ${(to.y - deep).toFixed(1)} ${to.x.toFixed(1)} ${to.y.toFixed(1)}`);
+    paths[i].setAttribute("pathLength", "1");
+    const at = wait + i * step;
+    // (Its light runs to the house, and the line is drawn in after it from the room.)
+    // (No end of it shows before it sets out or after it is in.)
+    paths[i].animate([{ strokeDasharray: "0 2", strokeDashoffset: 0, opacity: 0 }, { opacity: 0.9, offset: 0.03 }, { strokeDasharray: "1 2", strokeDashoffset: 0, offset: 0.4 }, { strokeDasharray: "1 2", strokeDashoffset: 0, offset: 0.58 }, { opacity: 0.9, offset: 0.97 }, { strokeDasharray: "0 2", strokeDashoffset: -1, opacity: 0 }], { duration: 900, delay: at, easing: "ease-in-out", fill: "both" });
+    timers.push(setTimeout(() => arrived(to.el, i), at + 330));
+  });
+  const all = setTimeout(() => svg.remove(), wait + tos.length * step + 950);
+  return { stop() { timers.forEach(clearTimeout); clearTimeout(all); svg.remove(); } };
+}
+
+/**
+ * The tiny oval on the line at home's top, 편집 (the line itself is plucked as it comes): from here every room is arranged.
+ * wait: ms until then; onOut: told as it comes. Returns { el, away(on), box(), close(opened) }.
+ */
+export function openAllPill(root, { onPick, wait = 0, onOut = () => {} }) {
   const REACH = 26; // px kept above and below the line for its swing
   const wrap = root.getBoundingClientRect();
   const line = root.querySelector(".half-head").getBoundingClientRect().bottom - wrap.top - 0.5;
@@ -145,6 +184,7 @@ export function openAllPill(root, { onPick, wait = 0 }) {
     const t = (now - born) / 1000;
     if (t >= 0 && !run) {
       run = true;
+      onOut();
       strung(true);
       for (const p of [left, right]) p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 420, easing: "cubic-bezier(0.25, 0.75, 0.25, 1)", fill: "both" });
       svg.animate([{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], { duration: 1000 * LIVELY, easing: "ease-in-out", fill: "both" });
@@ -157,7 +197,10 @@ export function openAllPill(root, { onPick, wait = 0 }) {
     button.style.transform = `translateY(${b.toFixed(2)}px) scale(${(0.3 + 0.7 * k).toFixed(3)}, ${Math.max(0, k).toFixed(3)})`;
     button.style.opacity = t <= 0 ? "0" : String(Math.min(1, t / 0.09));
     if (t < LIVELY) raf = requestAnimationFrame(step);
-    else strung(false);
+    else {
+      strung(false);
+      button.classList.add("waiting");
+    }
   };
   if (!quiet()) {
     button.style.opacity = "0";

@@ -4,6 +4,7 @@
 
 import { validPreview } from "./core/preview.js";
 import { validFacts } from "./core/room-facts.js";
+import { validLast } from "./core/room-last.js";
 import { newMyCode, normalizeCode, validCode, formatCode } from "./core/me.js";
 
 export const DEFAULT_SETTINGS = {
@@ -114,7 +115,7 @@ export function setSetting(store, key, value) {
  * Puts a room on this device's list. `people` are the colours of who is in it (home shows
  * them: the door says who is behind it); told without them, the entry keeps the ones it had.
  */
-export function rememberRoom(store, { id, kind, name, memberId, local, people, who, last, made, worked, facts, preview, key }, now = Date.now()) {
+export function rememberRoom(store, { id, kind, name, memberId, local, people, who, last, made, worked, facts, did, preview, key }, now = Date.now()) {
   const rooms = store.get("rooms", []);
   const entry = { id, kind, name, memberId, at: now };
   const i = rooms.findIndex((r) => r.id === id);
@@ -137,6 +138,9 @@ export function rememberRoom(store, { id, kind, name, memberId, local, people, w
   if (Number.isFinite(worked ?? had.worked)) entry.worked = worked ?? had.worked;
   const holds = validFacts(facts ?? had.facts);
   if (holds) entry.facts = holds;
+  // The last thing done in it, in its own words, and whose (core/room-last.js).
+  const done = validLast(did ?? had.did);
+  if (done) entry.did = done;
   // What a later version of the app keeps of it (sync/me-place.js) is not this one's to drop.
   if (had.more) entry.more = had.more;
   // What home shows of it (core/preview.js): given when the room is left; otherwise the last one stays.

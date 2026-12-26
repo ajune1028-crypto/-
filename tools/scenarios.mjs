@@ -6398,7 +6398,9 @@ scenario("home 집 고르기: held, a room raises a small planet with my houses 
   const turned = await middle();
   assert.ok(Number(turned.slice(1)) >= 2, "held near the end, the planet turned: " + turned);
   await page.touch("end");
-  await page.waitFor(`!document.getElementById("house-dock")`, 3000);
+  // Let go beside the houses it goes into none: back in its place, what can be done is there.
+  await page.waitFor(`!!document.querySelector("#house-dock.choosing") && !!document.getElementById("room-knob") && !document.querySelector(".room-ghost")`, 3000);
+  await putAway(page);
   // The mouse: the left held and the right pressed with it gives the room's details and actions.
   const m = await page.eval(`(() => { const b = ${rowOf("둘째 방")}.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
   await page.press(m[0], m[1]);
@@ -9597,6 +9599,7 @@ scenario("home 보드: a big room laid on a small one stands there and the small
   await page.waitFor(q(".home-board > .going"), 1500);
   await page.touch("end");
   await page.waitFor(`document.querySelector('.room-cell[data-room="bigbigbigbig"]')?.dataset.y === "0"`, 2000);
+  await putAway(page);
   const laid = { s: await spot("smallsmallsm"), g: await spot("bigbigbigbig") };
   assert.deepEqual([laid.g.x, laid.g.y, laid.g.w, laid.g.h], [0, 0, 2, 2], "the big one where it was laid");
   assert.deepEqual([laid.s.x, laid.s.y, laid.s.w, laid.s.h], [0, 0, 1, 1], "the small one stays");
@@ -9757,7 +9760,7 @@ scenario("home 꾹 as one flow: the line held wakes a glass knob at the finger t
   };
   await pick("flowbbbbbbbb");
   /** The fine line and the fuller part of it: against the room's own outline, and against one another (the owner's photo, 25 December: "안 맞아"). */
-  await page.waitFor(`!document.querySelector(".edge-run")`, 2500); // the line has come to rest
+  await page.waitFor(`!document.querySelector(".edge-run, .home-answer")`, 3000); // the line has come to rest
   const drawn = () => page.eval(`(() => {
     const c = document.querySelector('.room-cell[data-room="flowbbbbbbbb"]'), l = c.querySelector(".edge-line"), parts = [...c.querySelectorAll(".edge-part")];
     const a = l.getBoundingClientRect(), b = c.querySelector(".room-row").getBoundingClientRect(), look = getComputedStyle(l);
@@ -9817,7 +9820,12 @@ scenario("home 꾹 as one flow: the line held wakes a glass knob at the finger t
   const put = await spot("flowbbbbbbbb");
   assert.ok(Math.abs(put.t - from.t - step) < 1.6 && put.y > from.y + 0.5 && put.y < from.y + 0.9, "it stands where it was let go, between the cells: " + JSON.stringify({ from, put }));
   assert.equal((await spot("flowaaaaaaaa")).y, a.y, "the first stays");
-  assert.ok(await page.eval(`!document.querySelector(".room-knob, .all-pill, .room-bar, .top-bar, .house-arc:not(.leaving)")`), "carried in one go, nothing is left open");
+  // However it was moved, the flow goes on where it stands now (the owner, 26 December: "들었다가 옆으로 갔다가 놓으면은 뭔가 좀 끊기고").
+  await page.waitFor(`!!document.getElementById("room-knob") && !!document.querySelector("#house-dock.choosing") && !document.querySelector(".room-bar, .top-bar")`, 1500);
+  await pause(1500);
+  const [hung, stands] = await page.eval(`["#room-knob", '.room-cell[data-room="flowbbbbbbbb"]'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left + r.width / 2, r.top, r.bottom]; })`);
+  assert.ok(Math.abs(hung[0] - stands[0]) < 4 && hung[2] < stands[1], "its button over it, where it stands now: " + JSON.stringify([hung, stands]));
+  await putAway(page);
 });
 
 /** Home with `n` rooms of 일상 made on this device (방 1, 방 2…), in 보드 when asked; `setup` (code, with `s` the store and `rooms`) runs before it opens again. */
@@ -9937,6 +9945,7 @@ scenario("home 보드 scrolled down: sizing a room, putting one elsewhere or sta
   await page.waitFor(q(".half.daily .home-board > .going"), 1500);
   await page.touch("end");
   await page.waitFor(`document.querySelector('.room-cell[data-room="${two}"]')?.dataset.y !== "${n.y}"`, 2000);
+  await putAway(page);
   await stays("put a row lower");
   // 3. Starred by its star.
   const card = await page.eval(`(() => { const c = [...document.querySelectorAll(".half.daily .home-board > .tile-card")].find((el) => { const r = el.getBoundingClientRect(); return r.top > 150 && r.bottom < 730; }); return c && c.dataset.room; })()`);
@@ -10062,7 +10071,7 @@ scenario("home 보드 1칸: a one-cell room is a glass marble with its kind's ma
     await page.waitFor(`document.querySelectorAll(".room-cell.picked .tile-grip").length === 8`, 1500);
     await pause(300);
     await page.waitFor(`!document.querySelector('.room-cell[data-room="home0zzzzzzz"]').getAnimations({ subtree: true }).length`, 2500);
-  await page.waitFor(`!document.querySelector(".edge-run")`, 2500); // the line has come to rest
+  await page.waitFor(`!document.querySelector(".edge-run, .home-answer")`, 3000); // the line has come to rest
     const own = await page.eval(`(() => { const l = document.querySelector(".picked .edge-line"), t = document.querySelector('.room-cell[data-room="home0zzzzzzz"] .room-thumb'); const a = l.getBoundingClientRect(), b = t.getBoundingClientRect(); const p = document.querySelector(".picked .edge-part"); return { off: Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width), Math.abs(a.height - b.height)), round: Math.abs(a.width - a.height), same: l.getAttribute("d") === p.getAttribute("d"), colour: getComputedStyle(p.parentNode.querySelector("stop")).stopColor }; })()`);
     assert.ok(own.off <= 1.6 && own.round < 0.5 && own.same, "the marble's own outline, not a frame round it: " + JSON.stringify(own));
     assert.equal(own.colour, accent, "in my colour");
@@ -13289,6 +13298,7 @@ scenario("꾹 누른 방 · 이 방: let go where it was, one round button hangs
   const [room, knob, pill, head] = [await at(id), await box("#room-knob"), await box("#home-pill"), await box(".half.daily .half-head")];
   assert.ok(Math.abs(knob.w - knob.h) < 0.5 && Math.abs(knob.cx - room.cx) < 1 && knob.b < room.t - 4 && knob.b > room.t - 24, "round, over the middle of the room and clear of it: " + JSON.stringify({ knob, room }));
   assert.ok(await page.eval(`document.querySelector(".knob-line").getTotalLength() > 6`), "on its string");
+  assert.equal(await page.eval(`document.getElementById("room-knob").textContent`), "설정", "it says what it is");
   assert.ok(Math.abs(pill.cx - 192) < 1 && Math.abs(pill.cy - head.b) < 1.5 && pill.w > pill.h * 1.8 && pill.h < 24, "a tiny oval on the line at the top: " + JSON.stringify({ pill, line: head.b }));
   assert.equal(await page.eval(`document.getElementById("home-pill").textContent`), "편집");
   assert.ok(await page.eval(`!document.querySelector(".room-bar, .top-bar") && !!document.querySelector('.picked .edge-part[data-at="br"]')`), "no window yet; its size can be drawn by its corner");
@@ -14415,7 +14425,92 @@ scenario("모양으로 오린 방: lying on another room, held or let go, it is 
     assert.equal(look.shadow, "none", state + " draws a square: " + JSON.stringify(look));
     assert.equal(look.back, "nonergba(0, 0, 0, 0)", state);
     assert.equal(look.after, "none", state);
-    assert.ok(look.rim <= 3, "a fine edge: " + look.rim);
+    assert.ok(look.rim <= 4.4, "a fine edge (a band of glass 2px wide outside it): " + look.rim);
     if (state === "piled") await page.shot(out("shape-piled.png"));
+  }
+});
+
+scenario("꾹 누른 방 · 셋이 말하는 것: the room springs into the hand first and the planet comes a beat after, slowly; let go, a line goes from the room to each house, which opens its roof as it arrives, and with 편집 every other room answers; a house pressed, the room goes to it as a marble and in, with a way back; a room low on the screen, held and nudged, goes into no house by accident", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 735 });
+  const { box, at } = await heldRooms(page);
+  const id = "home1zzzzzzz";
+  const room = await at(id);
+  await page.eval(`(() => { const seen = window.__seen = { open: new Set(), lines: 0, answered: 0, up: 0, held: 0 };
+    const t0 = performance.now();
+    const tick = () => { const now = performance.now() - t0; const dock = document.getElementById("house-dock");
+      if (document.querySelector(".room-row.lifted") && !seen.held) seen.held = now;
+      if (dock && !dock.classList.contains("waiting") && !seen.up) seen.up = now;
+      document.querySelectorAll(".dock-house.open").forEach((t) => seen.open.add(t.dataset.house));
+      seen.lines = Math.max(seen.lines, document.querySelectorAll(".go-line").length);
+      if (document.querySelector(".home-answer")) seen.answered = Math.max(seen.answered, [...document.querySelectorAll(".home-board .room-row")].filter((r) => r.getAnimations().some((a) => /answer/.test(a.animationName || ""))).length);
+      requestAnimationFrame(tick); }; tick(); return 1; })()`);
+  await page.touch("start", [[room.cx, room.cy]]);
+  await page.waitFor(q("#house-dock:not(.waiting)"), 2500);
+  await pause(900);
+  await page.touch("end");
+  await page.waitFor(q("#home-pill"), 2500);
+  await pause(1700);
+  const seen = await page.eval(`({ ...window.__seen, open: [...window.__seen.open].sort() })`);
+  assert.ok(seen.up - seen.held > 230, "the planet a beat after the room is in the hand: " + JSON.stringify(seen));
+  assert.deepEqual(seen.open, ["h0", "h1", "new"], "each house, and the plot, called by its line");
+  assert.equal(seen.lines, 3, "a line to each");
+  assert.equal(seen.answered, 4, "every other room answered 편집");
+  // A house pressed.
+  const house = await box('#house-dock [data-house="h1"] .dock-body');
+  await page.tap(house.cx, house.cy);
+  await page.waitFor(q(".ghost-icon.flying"), 600);
+  await page.shot(out("home-fly-in.png"));
+  await page.waitFor(`window.__app.store.get("houses", [])[1].rooms.includes("${id}") && !document.querySelector(".house-arc:not(.leaving), .ghost-icon, .room-knob, .all-pill")`, 2500);
+  await page.waitFor(`/되돌리기/.test(document.querySelector(".toast")?.textContent || "")`, 1500);
+  await click(page, ".toast button");
+  await page.waitFor(`!window.__app.store.get("houses", [])[1].rooms.includes("${id}")`, 1500);
+  // Low on the screen, where the houses will stand: held and nudged a little it goes into none of them.
+  await page.eval(`(() => { const s = window.__app.store; s.set("homeBoard", { ...s.get("homeBoard", {}), home4zzzzzzz: [0, 5, 2, 1] }); setTimeout(() => location.reload(), 30); return 1; })()`);
+  await pause(300);
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".half.daily .home-board > .room-cell").length === 5`);
+  await page.front();
+  const low = await at("home4zzzzzzz");
+  await page.touch("start", [[low.cx, low.cy]]);
+  await page.waitFor(q("#house-dock:not(.waiting)"), 2500);
+  await pause(800);
+  for (let i = 1; i <= 5; i++) { await page.touch("move", [[low.cx + i * 2.6, low.cy + i]]); await pause(16); }
+  assert.ok(await page.eval(`!document.querySelector(".dock-house.over")`), "no house takes it");
+  await page.touch("end");
+  await page.waitFor(q("#room-knob"), 1500);
+  assert.equal(await page.eval(`window.__app.store.get("houses", []).reduce((n, h) => n + h.rooms.length, 0)`), 0, "in no house");
+});
+
+scenario("꾹 누른 방 · 모양 낸 방: a heart held and let go has its own outline for its line - never a square round it, in the hand, picked or put down - its handle on it and its string tied to it", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 735 });
+  await heldRooms(page, `s.set("rooms", rooms.map((r) => ({ ...r, ${WORDS_SEEN} }))); s.set("homeLooks", { [rooms[2].id]: { s: "heart" }, [rooms[3].id]: { s: "star" } });`);
+  // Alone on the wall it has an edge of its own outside, in its shape, and nothing shaded inside it (the owner, 26 December:
+  // "독단적인 게 되었을 때는 바깥에 멋있게 그게 있어야 돼"); in a card it is the other way round.
+  const edges = await page.eval(`["heart", "star"].map((s) => { const p = document.querySelector('.home-board .tile-icon .piece[data-shape="' + s + '"]'); const seen = (q) => [...p.querySelectorAll(q)].filter((e) => getComputedStyle(e).display !== "none" && getComputedStyle(e).stroke !== "none").length; return [seen(".piece-rim path"), seen(".piece-dip path")]; })`);
+  assert.deepEqual(edges, [[3, 1], [3, 1]], "an edge outside, no shade inside");
+  for (const [id, shape] of [["home2zzzzzzz", "heart"], ["home3zzzzzzz", "star"]]) {
+    const cell = `.room-cell[data-room="${id}"]`;
+    const at = await page.eval(`(() => { const r = document.querySelector('${cell} .piece').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    const square = () => page.eval(`(() => { const t = document.querySelector('${cell} .room-thumb'), r = document.querySelector('${cell} .room-row'); return [getComputedStyle(t).boxShadow, getComputedStyle(r).boxShadow].map((v) => v === "none"); })()`);
+    await page.touch("start", [at]);
+    await page.waitFor(q(`${cell} .room-row.lifted`), 1500);
+    await pause(400);
+    assert.deepEqual(await square(), [true, true], shape + " in the hand: no square round it");
+    await page.touch("end");
+    await page.waitFor(q("#room-knob"), 1500);
+    await page.waitFor(`!document.querySelector(".edge-run, .home-answer")`, 4000);
+    const fit = await page.eval(`(() => {
+      const line = document.querySelector('${cell} .edge-line'), rim = document.querySelector('${cell} .piece-dip path:last-child'), part = document.querySelector('${cell} .edge-part');
+      const [a, b] = [line, rim].map((e) => e.getBoundingClientRect());
+      const n = line.getTotalLength();
+      // How much of its box the line fills: a square's fills all of it.
+      let area = 0; const pts = Array.from({ length: 200 }, (_, i) => line.getPointAtLength((i / 200) * n)); pts.forEach((p, i) => { const q = pts[(i + 1) % 200]; area += p.x * q.y - q.x * p.y; });
+      const s = document.querySelector(".knob-line"), m = s.getPointAtLength(0), box = line.ownerSVGElement.getBoundingClientRect();
+      const near = Math.min(...pts.map((p) => Math.hypot(p.x + box.left - m.x, p.y + box.top - m.y)));
+      return { off: Math.max(Math.abs(a.left - b.left), Math.abs(a.right - b.right), Math.abs(a.top - b.top), Math.abs(a.bottom - b.bottom)), fills: Math.abs(area / 2) / (a.width * a.height), sameLine: part.getAttribute("d") === line.getAttribute("d"), tied: near };
+    })()`);
+    assert.ok(fit.off < 1.2 && fit.fills < 0.8 && fit.sameLine && fit.tied < 1.6, shape + ": the line on its own outline, the handle on that line, the string tied to it: " + JSON.stringify(fit));
+    await page.shot(out(`home-held-${shape}.png`));
+    await putAway(page);
+    assert.deepEqual(await square(), [true, true], shape + " put away: none either");
   }
 });

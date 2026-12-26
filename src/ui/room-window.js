@@ -94,7 +94,9 @@ function pieceView(look, el) {
   const mask = `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='${view}' preserveAspectRatio='none'><path d='${d}'/></svg>")`;
   const room = SHAPE_ROOM[look.s];
   return h("span", { class: "piece", data: { shape: look.s, box: view, k: String(look.k) }, style: room ? { "--rx": room[0] + "%", "--ry": room[1] + "%", "--rw": room[2] + "%", "--rh": room[3] + "%" } : {} },
-    svg("svg", { class: "piece-rim", viewBox: view, preserveAspectRatio: "none", "aria-hidden": "true" }, svg("path", { d, "vector-effect": "non-scaling-stroke" })),
+    // (On a card only the first of these is drawn, the lip of light under it; standing alone, one cell large, all four are its
+    // own edge of glass, from outside in.)
+    svg("svg", { class: "piece-rim", viewBox: view, preserveAspectRatio: "none", "aria-hidden": "true" }, ...[0, 1, 2, 3].map(() => svg("path", { d, "vector-effect": "non-scaling-stroke" }))),
     h("span", { class: "piece-in", style: { maskImage: mask, webkitMaskImage: mask } }, h("span", { class: "piece-page" }, el),
       svg("svg", { class: "piece-dip", viewBox: view, preserveAspectRatio: "none", "aria-hidden": "true" }, ...[0, 1, 2, 3].map(() => svg("path", { d, "vector-effect": "non-scaling-stroke" })))));
 }

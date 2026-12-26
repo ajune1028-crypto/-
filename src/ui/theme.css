@@ -631,7 +631,7 @@ h1, h2, p { margin: 0; }
    and a lip of light under it - nothing thrown outside it (the owner, 26 December: "네모는 그 방에 딱 있는 느낌인데… 바깥엔 그라데이션
    진해가지고… 더러워 보여"). */
 .piece-rim { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.piece-rim path { fill: var(--page-lip); transform: translateY(1px); }
+.piece-rim path { display: none; } .piece-rim path:first-child { display: block; fill: var(--page-lip); transform: translateY(1px); }
 .piece-dip { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; overflow: visible; }
 .piece-dip path { fill: none; stroke: color-mix(in srgb, var(--page-dip) 21%, transparent); transform: translateY(1px); } .piece-dip path:nth-child(1) { stroke-width: 7px; } .piece-dip path:nth-child(2) { stroke-width: 4.4px; } .piece-dip path:nth-child(3) { stroke-width: 2.4px; }
 .piece-dip path:last-child { stroke: var(--page-line); stroke-width: 2px; transform: none; }
@@ -2535,9 +2535,23 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-icon .room-thumb:not(.no-preview) .room-logo { display: grid; inset: 0; z-index: 5; width: calc(var(--bead, 0.58) * 100%); height: calc(var(--bead, 0.58) * 100%); margin: auto; translate: calc(var(--m) * var(--bx, 0)) calc(var(--m) * var(--by, 0)); border-radius: 50%; background: var(--marble); opacity: 0.93; box-shadow: inset 0 0 0 1px var(--glass-edge), 0 1px 5px color-mix(in srgb, var(--tint) 24%, rgb(20 30 60 / 0.14)); }
 .home-board .tile-icon .room-thumb.bare:not(.no-preview) .room-logo { display: none; }
 .home-board .tile-icon .room-thumb:not(.no-preview) .room-logo svg { width: 52%; height: 52%; }
+/* One cell large it stands alone on the wall, with no card to be let into: so nothing is shaded inside it, and round the
+   outside it has an edge of its own, a band of the card's glass with light along the top of it and its thickness below, in
+   whatever shape it is (the owner, 26 December: "작아져서 하트 미리 보기가 약간 독단적인 게 되었을 때는 바깥에 멋있게 그게 있어야 돼"). */
+.home-board .tile-icon { --edge: 1.9px; --edge-body: #fff; --edge-high: #fff; --edge-line: color-mix(in srgb, var(--tint) 12%, rgb(50 72 128 / 0.27)); --edge-shade: color-mix(in srgb, var(--tint) 20%, rgb(20 30 60 / 0.16)); }
+:root[data-theme="dark"] .home-board .tile-icon { --edge-body: #17181d; --edge-high: rgb(255 255 255 / 0.62); --edge-line: rgb(255 255 255 / 0.27); --edge-shade: rgb(0 0 0 / 0.42); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .home-board .tile-icon { --edge-body: #17181d; --edge-high: rgb(255 255 255 / 0.62); --edge-line: rgb(255 255 255 / 0.27); --edge-shade: rgb(0 0 0 / 0.42); } }
+.home-board .tile-icon .room-thumb:not(.no-preview, .pieced) { box-shadow: 0 0 0 var(--edge) var(--edge-body), 0 -0.8px 0 var(--edge) var(--edge-high), 0 0 0 calc(var(--edge) + 0.8px) var(--edge-line), 0 4px 9px 1px var(--edge-shade); }
+.home-board .tile-icon .room-thumb:not(.no-preview, .pieced)::after { box-shadow: inset 0 0 0 1px var(--page-line); }
+.home-board .tile-icon .piece-rim path, .home-board .tile-icon .piece-rim path:first-child { display: block; fill: none; stroke-width: calc(2 * var(--edge)); stroke-linejoin: round; transform: none; }
+.home-board .tile-icon .piece-rim path:nth-child(1) { stroke: none; }
+.home-board .tile-icon .piece-rim path:nth-child(2) { stroke: var(--edge-line); stroke-width: calc(2 * var(--edge) + 1.6px); }
+.home-board .tile-icon .piece-rim path:nth-child(3) { stroke: var(--edge-high); transform: translateY(-0.8px); }
+.home-board .tile-icon .piece-rim path:nth-child(4) { stroke: var(--edge-body); }
+.home-board .tile-icon .piece-dip path:not(:last-child) { display: none; }
 .home-board .tile-icon .room-thumb.pieced { background: none; box-shadow: none; }
 .home-board .tile-icon .room-thumb.pieced::after { display: none; }
-.home-board .tile-icon .room-thumb.pieced .page-in { overflow: visible; }
+.home-board .tile-icon .room-thumb.pieced .page-in { display: grid; place-items: center; place-content: center; overflow: visible; }
 .home-board .tile-icon .room-title { position: static; }
 .home-board .tile-icon .room-houses { position: absolute; z-index: 1; top: -0.04rem; left: calc(50% + var(--m) * 0.14); }
 .home-board .tile-icon:has(.room-thumb:not(.no-preview)) .room-houses { top: -0.22rem; left: calc(50% + var(--m) * 0.24); }
@@ -2581,13 +2595,16 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* A marble lying on a bigger room lies there like a magnet: only it is solid, its name on a small slip of its
    own, so it never sits on the other's words; no plate behind the two (the owner, 24 December: "다른 쪽으로 가면… 드럽고"). */
 .home-board .room-cell.piled.tile-icon > .room-row { background: none; }
-.home-board .room-cell.piled.tile-icon .room-thumb { box-shadow: inset 0 0 0 1px var(--glass-edge), var(--laid); }
+.home-board .room-cell.piled.tile-icon .room-thumb.no-preview { box-shadow: inset 0 0 0 1px var(--glass-edge), var(--laid); }
+.home-board > .room-cell.piled.tile-icon { --edge-shade: rgb(20 30 50 / 0.3); }
+/* (Held and let go, the line in my colour takes the place of its edge.) */
+.home-board > .room-cell.picked.tile-icon .piece-rim path { display: none; }
+.home-board > .room-cell.picked.tile-icon .room-thumb:not(.no-preview, .pieced) { box-shadow: 0 4px 9px 1px var(--edge-shade); }
 /* (One cut out in a shape lies there as that shape: shadow and edge are its own, no square behind it.) */
 .home-board > .room-cell:is(.piled, .going, .picked).tile-icon .room-thumb.pieced { box-shadow: none; }
-.home-board .tile-icon .piece { filter: drop-shadow(0 1px 2.4px color-mix(in srgb, var(--tint) 10%, rgb(20 30 60 / 0.12))); }
-.home-board > .room-cell.piled.tile-icon .piece { filter: drop-shadow(0 2px 3px rgb(20 30 50 / 0.2)); }
+.home-board .tile-icon .piece { filter: drop-shadow(0 3px 4px var(--edge-shade)); }
 .home-board > .room-cell.going.tile-icon .piece { filter: drop-shadow(0 7px 10px rgb(20 30 50 / 0.24)); }
-.home-board > .room-cell:is(.going, .picked).tile-icon .piece-rim path { fill: none; stroke: color-mix(in srgb, var(--accent-ink) 78%, transparent); stroke-width: 3px; transform: none; }
+.home-board > .room-cell.going:not(.picked).tile-icon .piece-rim path:nth-child(n + 2) { display: none; } .home-board > .room-cell.going:not(.picked).tile-icon .piece-rim path:first-child { fill: none; stroke: color-mix(in srgb, var(--accent-ink) 78%, transparent); stroke-width: 3px; transform: none; }
 .home-board .room-cell.piled.tile-icon .room-name { padding: 0.02rem 0.34rem 0.06rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--paper) 90%, transparent); }
 /* Where a room from another device would stand if let go: a groove in the board of its own shape. */
 .board-spot { border-radius: 1.1rem; background: color-mix(in srgb, var(--tint) 13%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 42%, transparent), inset 0 3px 10px color-mix(in srgb, var(--tint) 26%, transparent); pointer-events: none; animation: spot-in 0.2s var(--ease); }
@@ -2676,9 +2693,8 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .knob-box.away, .pill-box.away { opacity: 0; } .knob-box.away *, .pill-box.away * { pointer-events: none !important; }
 .knob-string { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .knob-line { fill: none; stroke: var(--clear); stroke-width: 1.5; stroke-linecap: round; opacity: 0.85; }
-.room-knob { position: absolute; left: 0; top: 0; display: grid; place-items: center; box-sizing: border-box; width: 2.5rem; height: 2.5rem; border: 1.5px solid color-mix(in srgb, var(--clear) 85%, transparent); border-radius: 50%; color: var(--ink); background: color-mix(in srgb, var(--clear) 5%, var(--paper)); pointer-events: auto; touch-action: manipulation; }
+.room-knob { position: absolute; left: 0; top: 0; display: grid; place-items: center; box-sizing: border-box; width: 2.5rem; height: 2.5rem; border: 1.5px solid color-mix(in srgb, var(--clear) 85%, transparent); border-radius: 50%; color: var(--ink); background: color-mix(in srgb, var(--clear) 5%, var(--paper)); pointer-events: auto; touch-action: manipulation;  font-size: 0.76rem; font-weight: 740; letter-spacing: -0.02em; }
 .room-knob::after { content: ""; position: absolute; inset: -0.35rem; border-radius: 50%; }
-.room-knob svg { width: 1.35rem; height: 1.35rem; }
 .pill-box { position: absolute; z-index: 61; left: 0; right: 0; height: 0; pointer-events: none; transition: opacity 0.12s ease-out; }
 .pill-string { position: absolute; left: 0; top: -26px; width: 100%; height: 52px; overflow: visible; }
 .pill-run { fill: none; stroke: var(--clear); stroke-width: 1.7; stroke-dasharray: 1; stroke-dashoffset: 1; }
@@ -2913,8 +2929,13 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* Held: the room rises a little and wears a thin ring of my colour, the mark of the one chosen (as when
    it is sized). */
 .room-row.lifted { scale: 1.035; box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent), 0 18px 38px color-mix(in srgb, var(--tint) 32%, transparent); transition: scale 0.18s var(--ease), box-shadow 0.18s var(--ease), opacity 0.18s var(--ease); }
+/* (Taken up into the hand it springs a little: with the planet a beat behind it, this is what says it is held.) */
+.room-row.lifted:not(.carried) { scale: 1.05; transition: scale 0.32s cubic-bezier(0.3, 2.1, 0.45, 1), box-shadow 0.18s var(--ease), opacity 0.18s var(--ease); }
+.home-board .tile-icon .room-row.lifted:not(.carried) { scale: 1.13; }
 .home-board .tile-icon .room-row.lifted { box-shadow: none; }
-.home-board .tile-icon .room-row.lifted .room-thumb { box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent); }
+.home-board .tile-icon .room-row.lifted .room-thumb:not(.pieced) { box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 50%, transparent); }
+/* (Cut out in a shape it is that shape in the hand too, let go, put away: never a square round it.) */
+.home-board .tile-icon .room-row:is(.lifted, .put-glow, .back-home) .piece-rim path:nth-child(n + 2) { display: none; } .home-board .tile-icon .room-row:is(.lifted, .put-glow, .back-home) .piece-rim path:first-child { fill: none; stroke: color-mix(in srgb, var(--accent-ink) 72%, transparent); stroke-width: 3px; transform: none; }
 /* Carried off its board (over the planet, and in the other views) the room goes with the finger as a small glass marble,
    as a one-cell room is on the board, its name under it, above the finger so the finger never hides it. How it moves is
    ui/carry.js; nothing gleams and nothing swells by the clock (25 December: "너무 미감 없이… 막 광나고 그런 거 없애주고"). The
@@ -2935,7 +2956,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .room-row.put-glow { animation: put-glow 1s ease-out; }
 /* A marble shines itself, not round it and its name together. */
 .home-board .tile-icon .room-row.put-glow { animation: none; }
-.home-board .tile-icon .room-row.put-glow .room-thumb, .home-board .tile-icon .room-row.back-home .room-thumb { animation: icon-glow 0.9s ease-out; }
+.home-board .tile-icon .room-row.put-glow .room-thumb:not(.pieced), .home-board .tile-icon .room-row.back-home .room-thumb:not(.pieced) { animation: icon-glow 0.9s ease-out; }
 .home-board .tile-icon .room-row.back-home { animation-name: icon-shake; }
 @keyframes icon-glow { 0%, 35% { box-shadow: inset 0 0 0 1px var(--glass-edge), 0 0 0 2px var(--accent-ink); } 100% { box-shadow: inset 0 0 0 1px var(--glass-edge), 0 0 0 2px transparent; } }
 @keyframes icon-shake { 0% { rotate: 0deg; } 20% { rotate: -3deg; } 40% { rotate: 2.4deg; } 60% { rotate: -1.4deg; } 80% { rotate: 0.6deg; } 100% { rotate: 0deg; } }
@@ -2988,11 +3009,26 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .house-arc { --ground: color-mix(in srgb, var(--clear) 4%, var(--paper)); }
 .house-arc .dock-body { position: absolute; left: 0; bottom: 0; display: block; width: var(--hw); translate: -50% calc(var(--hw) * var(--s) * 0.082 - 0.85px); scale: calc(var(--s) * (1 + 0.06 * var(--near, 0))); transform-origin: 50% 100%; transition: scale 0.16s cubic-bezier(0.3, 1.4, 0.5, 1); }
 .house-arc .house-shape { filter: none; }
-/* The room let go, they can be pressed: each hops once, from the middle outwards, then sways on its foot, every one in its
-   own time, as the apps of a phone do when they can be handled (the owner, 26 December: "그 집들이 약간 일렁이는… 진짜 귀엽고").
-   Their names keep still, to be read; and all of it keeps still while a room is carried, which has to be aimed at them. */
-.house-arc.choosing:not(.leaving) .dock-house:not(.far) .dock-body { animation: house-hop 0.5s var(--hop, 0ms) ease-out, house-sway var(--beat, 0.86s) calc(var(--hop, 0ms) + 0.5s) ease-in-out infinite; }
-@keyframes house-hop { 0%, 100% { transform: none; } 20% { transform: scale(1.09, 0.86); } 48% { transform: translateY(-5px) scale(0.95, 1.07); } 74% { transform: scale(1.05, 0.95); } }
+/* The room let go, they can be pressed: a line comes to each from the room (ui/room-bar.js linesTo), it opens its roof a
+   moment and hops, and then sways on its foot, every one in its own time, as the apps of a phone do when they can be handled
+   (the owner, 26 December: "그 집들이 약간 일렁이는… 진짜 귀엽고"). Their names keep still, to be read; and all of it keeps
+   still while a room is carried, which has to be aimed at them. */
+.house-arc.waiting { visibility: hidden; } .house-arc.waiting * { pointer-events: none !important; }
+.house-arc.taking * { pointer-events: none !important; }
+/* A house about to take the room opens its roof for it, like a lid, and shuts it after (the roof and the chimney on it turn
+   about the eave at the left). */
+.dock-house :is(.house-roof, .house-chimney) { transform-origin: 12.5px 45.5px; transition: transform 0.24s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.dock-house:is(.over, .open) :is(.house-roof, .house-chimney) { transform: rotate(-17deg) translateY(-3px); }
+.ghost-icon.flying { position: fixed; left: 0; top: 0; bottom: auto; z-index: 90; pointer-events: none; }
+.go-lines { position: fixed; inset: 0; z-index: 84; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.go-line { fill: none; stroke: var(--clear); stroke-width: 1.6; stroke-linecap: round; opacity: 0; }
+.all-pill.waiting { animation: pill-sway 1.9s ease-in-out infinite; } @keyframes pill-sway { 0%, 50%, 100% { rotate: 0deg; } 25% { rotate: -1.5deg; } 75% { rotate: 1.5deg; } }
+@media (prefers-reduced-motion: reduce) { .all-pill.waiting { animation: none; } }
+.house-arc.choosing:not(.leaving) .dock-house:not(.far) .dock-body { animation: house-sway var(--beat, 0.86s) 1.1s ease-in-out infinite; }
+/* (편집 comes: every room of both boards answers once, so it is seen what it is about.) */
+.home-answer .home-board > .room-cell:not(.picked) > .room-row { animation: room-answer 0.62s calc(var(--n, 0) * 1ms) ease-in-out; } .home-answer .home-board > .room-cell.tile-icon:not(.picked) > .room-row { animation-name: icon-answer; }
+@keyframes room-answer { 0%, 100% { rotate: 0deg; } 25% { rotate: -0.8deg; } 60% { rotate: 0.7deg; } } @keyframes icon-answer { 0%, 100% { rotate: 0deg; } 25% { rotate: -5deg; } 60% { rotate: 4deg; } }
+@media (prefers-reduced-motion: reduce) { .home-answer .home-board > .room-cell > .room-row { animation: none; } }
 @keyframes house-sway { 0%, 50%, 100% { rotate: 0deg; } 25% { rotate: -2.4deg; } 75% { rotate: 2.4deg; } }
 @media (prefers-reduced-motion: reduce) { .house-arc.choosing .dock-body { animation: none !important; } }
 /* The plot for a new one, its foot on the line too. */
