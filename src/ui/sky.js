@@ -158,10 +158,10 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
   let dragged = 0;
   let gone = false;
   let sizes = null;
+  // How far down the line is from where it rests: so far down stand the rooms, as whole as they were (theme.css .half-scroll).
   const say = () => {
-    const wrapTop = root.querySelector(":scope > .home-wrap")?.offsetTop || 0;
     for (const s of HALVES) {
-      if (sides.includes(s) && tall > rest + 0.5) root.style.setProperty("--sky-" + s, begins + tall - wrapTop + "px");
+      if (sides.includes(s) && tall > rest + 0.5) root.style.setProperty("--sky-" + s, tall - rest + "px");
       else root.style.removeProperty("--sky-" + s);
     }
     el.style.setProperty("--sky-tall", tall + "px");

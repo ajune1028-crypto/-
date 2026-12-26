@@ -1685,7 +1685,7 @@ export function showHome(app) {
       h("div", { class: "half-head" },
         h("h1", { class: "half-title", text: title }),
         h("p", { class: "half-note", text: note })),
-      h("div", { class: "half-scroll" },
+      h("div", { class: "half-view" }, h("div", { class: "half-scroll" },
         mine.length
           ? boardView() ? boardFor(side, mine)
             : h("div", { class: "rooms" + (listView() ? " list" : " cards") }, mine.map((r) => roomRow(r, whenShort(workedAt(r)), true)))
@@ -1693,7 +1693,7 @@ export function showHome(app) {
         elsewhere.length > 0 && [
           h("p", { class: "group-label", text: "다른 기기에서 만든 방" }),
           h("div", { class: "rooms" + (listView() ? " list" : " cards"), id: side === "daily" ? "others" : "others-creative" }, elsewhere.map((r) => roomRow(r, whenShort(workedAt(r))))),
-        ]),
+        ])),
       h("button", { class: "add", id: "add-" + side, type: "button", "aria-label": title + " 방 만들기", onclick: () => chooseKind(side) }, icon("plus")));
   }
 

@@ -325,23 +325,35 @@ h1, h2, p { margin: 0; }
 /* The title stays; a fine line under it (as tall as home's round buttons on the right, so the two
    halves' lines meet), and the rooms scroll beneath, fading out before the line and before the
    buttons at the bottom (the owner, 21 November). */
-.half-head { flex: none; box-sizing: border-box; height: max(var(--home-head, 6.7rem), var(--sky-h, 0px)); padding: 1.5rem 0.75rem 0; border-bottom: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
+.half-head { flex: none; box-sizing: border-box; height: var(--home-head, 6.7rem); padding: 1.5rem 0.75rem 0; border-bottom: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
 .home-wrap { --home-head: 6.7rem; }
 .home-wrap.one-row { --home-head: 5.6rem; }
 /* The small words under the names are for one who is new here; the third time one comes in the row is left free. */
 .home-wrap.no-notes .half-note { visibility: hidden; }
-.half.daily { --sky-h: var(--sky-daily, 0px); }
-.half.creative { --sky-h: var(--sky-creative, 0px); }
-.half-scroll {
+/* Where a half's rooms are seen: from the line under its name to the foot of the screen, always. Their list is always as
+   tall as that; what comes in over it (ui/sky.js) only moves it down by --sky-daily / --sky-creative, so nothing of it is cut
+   short however far the window's line stands (the owner, 26 December: rooms left cut where they had ended under the long
+   window). The fades belong to the place, not to the list. */
+.half.daily { --sky-by: var(--sky-daily, 0px); }
+.half.creative { --sky-by: var(--sky-creative, 0px); }
+.half-view {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 0.85rem 0.75rem 7rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
+  overflow: clip;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.4rem, #000 calc(100% - 7rem), transparent calc(100% - 4.4rem));
   mask-image: linear-gradient(to bottom, transparent 0, #000 1.4rem, #000 calc(100% - 7rem), transparent calc(100% - 4.4rem));
+}
+.half-scroll {
+  box-sizing: border-box;
+  height: 100%;
+  translate: 0 var(--sky-by);
+  display: flex;
+  flex-direction: column;
+  /* (Moved down, its end can still be scrolled up to over the buttons.) */
+  padding: 0.85rem 0.75rem calc(7rem + var(--sky-by));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .half-scroll > .rooms:first-child, .half-scroll > .empty:first-child { margin-top: 0; }
 .half + .half { box-shadow: var(--split); }
@@ -350,7 +362,7 @@ h1, h2, p { margin: 0; }
 /* The whole line takes the hold, from under the titles to the very bottom (the owner, 3 December: "반으로
    나눈 거 이동하는 거 다른 쪽을 눌러도 되게끔", "완전 아래에서도"); narrow enough to stay in the gap between the
    halves. The buttons at the foot lie over it (.home-foot is above), so they are pressed as ever. */
-.home-split { --y: 50%; position: absolute; z-index: 3; top: calc(max(var(--home-head), var(--sky-daily, 0px), var(--sky-creative, 0px)) + 0.9rem); bottom: 0; left: 50%; width: 1.25rem; translate: -50% 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: col-resize; }
+.home-split { --y: 50%; position: absolute; z-index: 3; top: calc(var(--home-head) + max(var(--sky-daily, 0px), var(--sky-creative, 0px)) + 0.9rem); bottom: 0; left: 50%; width: 1.25rem; translate: -50% 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: col-resize; }
 /* Awake (the owner, 5 December: "그 옮길 때 더 좋은 ui 디자인으로… 너무 이상해"), as a split screen's handle: a
    small glass knob with ‹ › under the finger (--y), following it up and down, and the line glowing in my
    colour only near it, fading away above and below, so no bar runs through the buttons at the foot. */

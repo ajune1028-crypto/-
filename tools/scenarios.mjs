@@ -14133,3 +14133,57 @@ scenario("내 얼굴: a photo of my choice is seen whole with the circle it is c
   await a.waitFor(q("#home-settings"));
   assert.equal(await a.eval(`document.querySelectorAll(".scrim").length`), 0);
 });
+
+// The owner, 26 December, two photos of 설정 drawn long and pushed up again: the rooms under it stayed cut where they had
+// ended under the long window, with nothing below them.
+scenario("설정 창: while its line is pushed up, and while it opens, the rooms go all the way to the foot of the screen; let go it comes back, pushed far it is gone and the rooms are as before", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 735, mobile: true });
+  await homeWith(page, 14, { board: true });
+  // (Of each half: how far its rooms' box is seen to go down, and where the last words of a room low on the screen are.)
+  const foot = () => page.eval(`(() => {
+    const seen = (side) => { const list = document.querySelector(".half." + side + " .half-scroll"); return Math.round(list.getBoundingClientRect().bottom); };
+    return { daily: seen("daily"), creative: seen("creative"), all: innerHeight, line: Math.round((document.querySelector(".sky-move") || document.querySelector(".half-head")).getBoundingClientRect().bottom) };
+  })()`);
+  const whole = (f, when) => assert.ok(f.daily >= f.all - 1 && f.creative >= f.all - 1, when + ": " + JSON.stringify(f));
+  const before = await page.eval(`(() => { const r = document.querySelector(".half.daily .room-cell").getBoundingClientRect(); return [r.top, r.left]; })()`);
+  await click(page, "#home-settings");
+  for (let i = 0; i < 6; i++) {
+    whole(await foot(), "opening, moment " + i);
+    await pause(60);
+  }
+  await pause(500);
+  const open1 = await foot();
+  whole(open1, "open");
+  const grip = await page.eval(`(() => { const r = document.querySelector(".sky-grip").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.touch("start", [grip]);
+  for (const dy of [12, 40, 80, 120]) {
+    await page.touch("move", [[grip[0], grip[1] - dy]]);
+    await pause(40);
+    whole(await foot(), "pushed up " + dy);
+  }
+  // What the rooms stand at follows the line; something of theirs is seen right above the buttons at the foot.
+  const held = await foot();
+  assert.ok(Math.abs(open1.line - 120 - held.line) <= 3, "the line is under the finger: " + JSON.stringify([open1, held]));
+  await page.shot(out("settings-pushed-up.png"));
+  const low = await page.eval(`(() => { const on = document.elementsFromPoint(innerWidth * 0.12, innerHeight - 150); return on.some((e) => e.closest(".half-scroll")); })()`);
+  assert.ok(low, "the rooms' box is there low on the screen");
+  // Let go before it was far: back to its place.
+  await page.touch("end");
+  await pause(500);
+  assert.ok(Math.abs((await foot()).line - open1.line) <= 1, "back in its place");
+  // Scrolled to their end while it is open, the last room can be seen whole above the buttons.
+  await page.eval(`(() => { for (const l of document.querySelectorAll(".half-scroll")) l.scrollTop = 99999; return 1; })()`);
+  await pause(120);
+  const end = await page.eval(`(() => { const all = [...document.querySelectorAll(".half.daily .room-cell")]; return Math.max(...all.map((c) => c.getBoundingClientRect().bottom)) - innerHeight; })()`);
+  assert.ok(end <= -80, "the last room comes up over the buttons: " + end);
+  await page.eval(`(() => { for (const l of document.querySelectorAll(".half-scroll")) l.scrollTop = 0; return 1; })()`);
+  // Pushed far: gone, and the rooms where they were.
+  await page.touch("start", [grip]);
+  for (const dy of [40, 160, 300]) { await page.touch("move", [[grip[0], grip[1] - dy]]); await pause(30); }
+  await page.touch("end");
+  await page.waitFor(`!document.querySelector(".sky-sheet")`, 3000);
+  await pause(350);
+  const after = await page.eval(`(() => { const r = document.querySelector(".half.daily .room-cell").getBoundingClientRect(); return [r.top, r.left]; })()`);
+  assert.ok(Math.abs(after[0] - before[0]) <= 1, JSON.stringify([before, after]));
+  whole(await foot(), "closed");
+});
