@@ -71,6 +71,21 @@ export function drawingPicture(layers, paper) {
   return { img: encode(c), n: 1, box: inkIn(box, m), ...(paper ? { paper } : {}) };
 }
 
+/** What is drawn on a paper (wide × high rem), where it is drawn: the paper seen small. */
+export function pagePicture(strokes, wide, high, px = 176) {
+  const c = canvasOf(px, Math.round((px * high) / wide));
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const k = px / (wide * 100); // (a stroke's units: 100 to a rem)
+  paintLayers(g, [{ strokes }], c.width, c.height, [k, 0, 0, k, 0, 0], fixedInk);
+  return encode(c);
+}
+
+/** A few strokes on their own (a drawing taken along), as large as they fit a card's page. */
+export function cutPicture(strokes) {
+  return strokes?.length ? drawingPicture([{ strokes }], null) : null;
+}
+
 /**
  * A flipbook as home's moving picture: its frames (as many as fit, spread from the first to the last)
  * side by side, which home shows one after another. layersOf(id): a frame's layers (the background

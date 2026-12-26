@@ -36,7 +36,13 @@ function scrollerOf(el) {
 }
 
 export class SheetEditor {
-  constructor({ app, session, day, isToday, zone, record, onCaret, tell, onReveal = () => {}, onSelect = () => {}, onDay = null, onAttGone = () => {} }) {
+  /**
+   * page: a paper of a note instead of a day's sheet (ui/paper-book.js): { label, hint } - no date on it, its words in plain
+   * ink. onWritten(editor): after my own writing is on the page.
+   */
+  constructor({ app, session, day, isToday, zone, record, onCaret, tell, onReveal = () => {}, onSelect = () => {}, onDay = null, onAttGone = () => {}, page = null, onWritten = () => {} }) {
+    this.page = page;
+    this.onWritten = onWritten;
     this.onReveal = onReveal;
     this.onAttGone = onAttGone;
     this.erasing = null; // { ids: Set, at }: the letters erased in a row just now
@@ -65,14 +71,14 @@ export class SheetEditor {
     this.carets = h("div", { class: "carets", "aria-hidden": "true" });
     this.input = h("textarea", {
       class: "typing", id: "sheet-" + day, spellcheck: false, autocomplete: "off", autocapitalize: "off",
-      "aria-label": dayLabel(day) + "에 쓴 글", placeholder: isToday ? MOTTO : "",
+      "aria-label": page ? page.label : dayLabel(day) + "에 쓴 글", placeholder: page ? page.hint || "" : isToday ? MOTTO : "",
     });
     this.input.setAttribute("autocorrect", "off");
     this.layers = h("div", { class: "layers" }, this.draw, this.carets, this.input);
     this.paper = h("div", { class: "paper" }, this.layers);
     // The day's name; pressed, the day's own things (이 날 잠그기). A locked day shows its lock there.
     this.dayLock = h("span", { class: "day-lock", hidden: true });
-    this.dayHead = h("h2", { class: "day" + (onDay ? " pressable" : ""), role: onDay ? "button" : null, tabindex: onDay ? "0" : null,
+    this.dayHead = page ? null : h("h2", { class: "day" + (onDay ? " pressable" : ""), role: onDay ? "button" : null, tabindex: onDay ? "0" : null,
       onclick: (e) => { if (onDay) { e.stopPropagation(); onDay(this, this.dayHead); } } },
       h("span", { class: "day-name", text: dayLabel(day) }), this.dayLock);
     this.el = h("section", { class: "sheet" + (isToday ? " today" : ""), data: { day } },
@@ -83,7 +89,7 @@ export class SheetEditor {
     ta.addEventListener("compositionstart", () => { this.composing = true; });
     ta.addEventListener("compositionend", () => {
       this.composing = false;
-      queueMicrotask(() => { this.onInput(false); this.syncInput(); });
+      queueMicrotask(() => { this.onInput(false); this.syncInput(); this.onWritten(this); });
     });
     ta.addEventListener("input", (event) => this.onInput(event.isComposing || this.composing));
     for (const type of ["keyup", "focus", "blur", "select"]) ta.addEventListener(type, () => this.caretMoved());
@@ -184,6 +190,7 @@ export class SheetEditor {
     this.noteErased(atoms, ins, now);
     const gone = there.filter((a) => !this.sheet.spanOf(a));
     if (gone.length) this.onAttGone(gone, this.erasing.ids);
+    this.onWritten(this);
   }
 
   /** Keeps the letters erased in a row (a new letter typed, or a pause, starts again). */
@@ -261,10 +268,37 @@ export class SheetEditor {
     return word ? { start: word.start, end: word.end, anchor: word.anchor, span } : null;
   }
 
+  /** The place in the text nearest to a point of the screen (under the last line: its end). */
+  indexAt(x, y) {
+    let best = null;
+    let foot = -Infinity;
+    for (const span of this.draw.querySelectorAll(".w")) {
+      for (const r of span.getClientRects()) {
+        foot = Math.max(foot, r.bottom);
+        const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+        const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+        const d = dy * 1000 + dx;
+        if (!best || d < best.d) best = { d, span, x: Math.min(Math.max(x, r.left + 0.5), r.right - 0.5), y: (r.top + r.bottom) / 2 };
+      }
+    }
+    if (!best || y > foot + 6) return this.input.value.length;
+    const word = splitWords(this.sheet.chars()).find((w) => w.anchor === best.span.dataset.anchor);
+    return word ? this.letterAt({ start: word.start, end: word.end, span: best.span }, best.x, best.y) : this.input.value.length;
+  }
+
   /** The caret where the screen was touched, within the written word there (letter by letter). */
   caretAt(x, y) {
     const word = this.wordAt(x, y);
     if (!word) return;
+    const at = this.letterAt(word, x, y);
+    const ta = this.input;
+    if (document.activeElement !== ta) ta.focus({ preventScroll: true });
+    ta.setSelectionRange(at, at);
+    this.caretMoved();
+  }
+
+  /** Between which letters of a written word a point of the screen lies. */
+  letterAt(word, x, y) {
     const range = document.createRange();
     const walk = document.createTreeWalker(word.span, NodeFilter.SHOW_TEXT);
     let i = word.start;
@@ -281,11 +315,7 @@ export class SheetEditor {
         if (dr < best.d) best = { d: dr, at: i + 1 };
       }
     }
-    const ta = this.input;
-    if (document.activeElement !== ta) ta.focus({ preventScroll: true });
-    const at = Math.min(Math.max(best.at, word.start), word.end);
-    ta.setSelectionRange(at, at);
-    this.caretMoved();
+    return Math.min(Math.max(best.at, word.start), word.end);
   }
 
   /** "가람 님이 11월 28일 오후 3:12에 썼어요" for the letters from ch to to (when the first of them was written). */
@@ -367,7 +397,7 @@ export class SheetEditor {
     const words = splitWords(chars);
     const options = {
       color: (by) => { const m = room.member(by); return m ? personColor(m, theme) : INK[theme]; },
-      colors: settings.colors, mixing: settings.mixing, ink: INK[theme], theme,
+      colors: settings.colors && !this.page, mixing: settings.mixing, ink: INK[theme], theme,
     };
 
     const lines = [];
@@ -516,6 +546,7 @@ export class SheetEditor {
    */
   /** The day's lock in its heading: who locked the whole day (or nothing). */
   drawDayLock() {
+    if (this.page) return;
     const lock = this.sheet.dayLock();
     this.el.classList.toggle("day-locked", !!lock);
     this.dayLock.hidden = !lock;

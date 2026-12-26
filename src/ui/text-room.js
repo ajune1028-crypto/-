@@ -8,8 +8,9 @@ import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.
 import { onThemeChange, reducedMotion, currentTheme } from "./theme.js";
 import { SheetEditor } from "./editor.js";
 import { UndoStack } from "../core/undo.js";
-import { invertOps, spliceOps, attachOps, rangeOps, unrangeOps, attachSoundOps, dayLockOps, moveTextOps, lockedEdit } from "../core/edit.js";
-import { MARK_COLORS, MAX_SOUND_MS, ROOT } from "../core/crdt.js";
+import { invertOps, spliceOps, attachOps, rangeOps, unrangeOps, attachSoundOps, dayLockOps, moveTextOps, placeTextOps, liftText, lockedEdit } from "../core/edit.js";
+import { MARK_COLORS, MAX_SOUND_MS, MAX_ATT_CHARS, ROOT } from "../core/crdt.js";
+import { cardFromClip, soundFromCard } from "../core/board.js";
 import { fileOps } from "../core/files.js";
 import { toBase64, fromBase64 } from "../core/b64.js";
 import { encodeAdpcm, decodeAdpcm } from "../audio/adpcm.js";
@@ -17,6 +18,9 @@ import { audioContext } from "../audio/engine.js";
 import { decodeAudioFile } from "../audio/decode.js";
 import { resample, louder } from "../audio/dsp.js";
 import { keepRawTake, takeWhere } from "./keep-take.js";
+import { samplesOf, sayMissing } from "./takes.js";
+import { fileOpsFrom } from "./room-things.js";
+import { soundTitle } from "./names.js";
 import { MicRecorder, micSupport, micProblem } from "../audio/recorder.js";
 import { soundPickers, waysIn, pickerHelp, micRefused } from "./sound-in.js";
 import { dayKey } from "../core/time.js";
@@ -36,11 +40,18 @@ const SOUND_RATE = 12000;
 const MARK_NAMES = { red: "빨강", orange: "주황", yellow: "노랑", green: "초록", blue: "파랑", navy: "남색", purple: "보라" };
 const timeOf = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
-export function mountTextRoom(body, app, session) {
+/**
+ * frame.book (ui/paper-book.js): the sheets are a note's papers instead of days. Everything one does on them is the same;
+ * only which there are, how they stand and what a full one does is the book's. frame.wrote(): after each thing I made.
+ */
+export function mountTextRoom(body, app, session, frame = {}) {
+  const book = frame?.book || null;
   const zone = () => session.room.meta("tz") || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const undo = new UndoStack();
   const editors = new Map();
-  let today = dayKey(Date.now(), zone());
+  let today = book ? book.first() : dayKey(Date.now(), zone());
+  /** The sheet one is at: today's, or the paper with the caret (else the one in view). */
+  const here = () => (book ? book.pageAt(body) : today);
   let older = 0;
   let settled = false;
 
@@ -66,7 +77,7 @@ export function mountTextRoom(body, app, session) {
   function wordsFor(what) {
     if (!readOnlyNow()) {
       if (!chosen) {
-        const ed = editors.get(today);
+        const ed = editors.get(here());
         const word = ed?.wordAround(Infinity);
         if (word) chosen = { editor: ed, ...word };
       }
@@ -98,7 +109,7 @@ export function mountTextRoom(body, app, session) {
   for (const b of [undoButton, redoButton, colorsButton, kbDownButton]) b.addEventListener("pointerdown", (e) => e.preventDefault());
   // 날짜 (the owner, 5 December night): one button the page follows, a little or a day at a time, and that
   // finds a day by its date or its words, or on a calendar (ui/day-jog.js). It keeps the caret and the keyboard.
-  const jog = dayJog({
+  const jog = !book && dayJog({
     app, body, list, session,
     today: () => today,
     textOf: (day) => session.sheet(day).text(),
@@ -111,12 +122,13 @@ export function mountTextRoom(body, app, session) {
   });
   // 손 (ui/room-hand.js): back and forward, the day, whose colours, drawing, and ＋ 넣기: what hides in the words.
   const hand = roomHand({
-    steps: [undoButton, redoButton], tools: [jog.button, colorsButton, penButton], tail: [kbDownButton],
+    steps: [undoButton, redoButton], tools: book ? [...(frame.tools || []), penButton] : [jog.button, colorsButton, penButton], tail: [kbDownButton],
     add: {
       items: (tool) => {
         const items = [
           tool("photo", "photo", "사진", (e) => { if (!wordsFor("사진은")) e.preventDefault(); }, { forFile: "photo-file", label: "글자에 사진 숨기기" }),
           tool("add-sound", "wave", "녹음", () => { if (wordsFor("녹음은")) openSoundSheet(chosen); }, { label: "글자에 녹음 숨기기" }),
+          ...(frame.adds?.(tool) || []),
         ];
         // The caret and the keyboard stay while one chooses.
         for (const b of items) b.addEventListener("pointerdown", (e) => e.preventDefault());
@@ -155,8 +167,17 @@ export function mountTextRoom(body, app, session) {
   const MAX_PAGE = 3;
   let pageZoom = 1;
   body.classList.add("text-body");
+  // (A note's papers are laid out at one width and shown as wide as there is room; the fingers' zoom is on top of that.)
+  let fitted = 1;
+  const showZoom = () => { const z = fitted * pageZoom; list.style.zoom = Math.abs(z - 1) < 0.001 ? "" : String(z); };
+  function fitBook() {
+    if (!book) return;
+    book.dress(list);
+    fitted = book.fit(body);
+    showZoom();
+  }
   function setPageZoom(z, cx, cy) {
-    let next = Math.min(MAX_PAGE, Math.max(MIN_PAGE, z));
+    let next = Math.min(MAX_PAGE, Math.max(book ? 0.42 : MIN_PAGE, z));
     if (Math.abs(next - 1) < 0.03) next = 1;
     if (Math.abs(next - pageZoom) < 0.001) return;
     const r = body.getBoundingClientRect();
@@ -169,15 +190,15 @@ export function mountTextRoom(body, app, session) {
     const oy = l.top - r.top + body.scrollTop;
     const px = (body.scrollLeft + ax - ox) / pageZoom;
     const py = (body.scrollTop + ay - oy) / pageZoom;
-    if (pageZoom === 1) {
+    if (pageZoom === 1 && !book) {
       // Zoomed, the page keeps its width (no reflow) and is at least a screen tall, so it
       // can grow around the fingers even when little is written.
       list.style.width = list.offsetWidth + "px";
       list.style.minHeight = body.clientHeight + "px";
     }
     pageZoom = next;
-    list.style.zoom = pageZoom === 1 ? "" : String(pageZoom);
-    if (pageZoom === 1) {
+    showZoom();
+    if (pageZoom === 1 && !book) {
       list.style.width = "";
       list.style.minHeight = "";
     }
@@ -294,6 +315,7 @@ export function mountTextRoom(body, app, session) {
   const record = (atoms, typing, group = null) => {
     undo.record(atoms, { now: Date.now(), typing, group });
     buttons();
+    frame.wrote?.();
   };
 
   function step(dir) {
@@ -338,10 +360,11 @@ export function mountTextRoom(body, app, session) {
     let editor = editors.get(day);
     if (!editor) {
       editor = new SheetEditor({
-        app, session, day, isToday: day === today, zone, record, onCaret, tell: (text) => toast(app.root, text),
+        app, session, day, isToday: !book && day === today, zone, record, onCaret, tell: (text) => toast(app.root, text),
         onReveal: (att, from, first) => (att.kind === "sound" ? revealSound(day, att, from, first) : revealPhoto(day, att, from, first)),
         onAttGone: (gone, erased) => attGone(editor, gone, erased),
         onDay: (ed, head) => dayMenu(ed, head),
+        ...(book ? { page: { label: "노트 종이", hint: day === book.first() ? "떠오른 것을 그냥 써요" : "" }, onWritten: (ed) => book.settle(ed) } : {}),
         onSelect: (ed) => {
           const range = ed.selectionRange();
           const word = range || ed.wordAround();
@@ -377,7 +400,7 @@ export function mountTextRoom(body, app, session) {
         onShape: () => buzz(app),
         // While the pen is on, today's paper leaves room to draw below the words (a short page
         // already reaches the bottom of the screen; a long one grows past its last line).
-        room: () => (day === today ? editor.draw.offsetHeight + body.clientHeight * 0.6 : 0),
+        room: () => (!book && day === today ? editor.draw.offsetHeight + body.clientHeight * 0.6 : 0),
         ink: () => session.doc(inkDoc),
         onStroke: ({ pts, color, width, size, brush, shape, opacity, cont }) => {
           const made = strokeOps(session.clock, session.doc(inkDoc), { pts, color, width, size, brush, shape, opacity, by: session.memberId });
@@ -400,7 +423,7 @@ export function mountTextRoom(body, app, session) {
         if (!editors.has(day)) return;
         editor.render();
         editor.syncInput();
-        if (!settled && day === today) {
+        if (!settled && !book && day === today) {
           settled = true;
           body.scrollTop = body.scrollHeight;
         }
@@ -410,6 +433,7 @@ export function mountTextRoom(body, app, session) {
   }
 
   function drawList() {
+    if (book) return void drawBook();
     const now = dayKey(Date.now(), zone());
     if (now !== today) {
       today = now;
@@ -435,6 +459,21 @@ export function mountTextRoom(body, app, session) {
       body.scrollTop += body.scrollHeight - before;
     } });
     placeAll(list, [more, ...days.map((day) => editorFor(day).el)]);
+    for (const editor of editors.values()) editor.render();
+  }
+  /** A note's papers in their order; those taken away go, the others stay as they stand. */
+  function drawBook() {
+    fitBook();
+    const keys = book.keys();
+    today = keys[0];
+    for (const [key, editor] of editors) {
+      if (keys.includes(key)) continue;
+      editor.ink?.destroy();
+      editor.destroy();
+      editors.delete(key);
+    }
+    placeAll(list, keys.map((key) => editorFor(key).el));
+    keys.forEach((key, i) => { editors.get(key).el.dataset.n = keys.length > 1 ? `${i + 1}` : ""; });
     for (const editor of editors.values()) editor.render();
   }
   /**
@@ -481,7 +520,7 @@ export function mountTextRoom(body, app, session) {
 
   const offs = [
     session.on("change", ({ doc }) => {
-      if (doc === "room") return void renderAll();
+      if (doc === "room") return void (book ? drawBook() : renderAll());
       if (doc.startsWith("k:")) return void editors.get(doc.slice(2))?.ink?.render();
       if (doc === "files") return;
       const editor = editors.get(doc.slice(2));
@@ -496,13 +535,14 @@ export function mountTextRoom(body, app, session) {
     app.events.on("settings", renderAll),
     onThemeChange(renderAll),
   ];
-  const midnight = setInterval(() => { if (dayKey(Date.now(), zone()) !== today) drawList(); }, 30000);
+  const midnight = !book && setInterval(() => { if (dayKey(Date.now(), zone()) !== today) drawList(); }, 30000);
   // Lines wrap by the width: only a new width lays them out again. Taller or shorter (a keyboard in an
   // app's frame) leaves them be; only a drawing page that reaches the bottom of the screen follows.
   let seenWidth = window.innerWidth;
   const onResize = () => {
     if (window.innerWidth !== seenWidth) {
       seenWidth = window.innerWidth;
+      fitBook();
       return void renderAll();
     }
     if (pen.tool) for (const editor of editors.values()) editor.ink?.render();
@@ -510,6 +550,14 @@ export function mountTextRoom(body, app, session) {
   window.addEventListener("resize", onResize);
   // The keyboard came (or went): the room got shorter under the line being written; it stays in view.
   offs.push(app.events.on("keyboard", (kb) => { if (kb.up) nextFrame(keepCaretSeen); }));
+  if (book) {
+    book.attach({
+      editors, list, body, draw: drawBook, say: (text) => toast(app.root, text, 1600),
+      record: (atoms) => record(atoms, true),
+      see: () => keepCaretSeen(),
+    });
+    offs.push(book.watchFlicks(body));
+  }
   function keepCaretSeen() {
     const editor = [...editors.values()].find((e) => e.input === document.activeElement);
     const caret = editor?.caretOnScreen();
@@ -881,13 +929,13 @@ export function mountTextRoom(body, app, session) {
   }
 
   /** The sound goes into the room as a file in parts; the words point at it and sparkle. */
-  function hideSound(target, samples, rate) {
-    const max = Math.round((rate * MAX_SOUND_MS) / 1000);
+  function hideSound(target, samples, rate, { keep = true, most = MAX_SOUND_MS } = {}) {
+    const max = Math.round((rate * most) / 1000);
     if (samples.length > max) samples = samples.subarray(0, max);
     if (samples.length < rate * 0.3) return void toast(app.root, "녹음이 너무 짧아요");
     samples = louder(samples).samples;
     // Kept in 레퍼런스 녹음 too (in the background), like every take.
-    keepRawTake(app, samples, rate, { name: "숨긴 녹음", where: takeWhere(app, session.roomId) });
+    if (keep) keepRawTake(app, samples, rate, { name: "숨긴 녹음", where: takeWhere(app, session.roomId) });
     const kept = rate === SOUND_RATE ? samples : resample(samples, rate, SOUND_RATE);
     const file = fileOps(session.clock, { type: "audio/adpcm", data: toBase64(encodeAdpcm(kept, SOUND_RATE)), by: session.memberId });
     session.commit("files", file.ops);
@@ -897,15 +945,64 @@ export function mountTextRoom(body, app, session) {
     toast(app.root, "녹음을 숨겼어요. 반짝이는 글자를 꾹 누르면 들려요", 3600);
   }
 
-  /** Puts text at the end of today's sheet, as its own line (레퍼런스 → 이 방에 붙이기). */
-  function insertText(text) {
-    const sheet = session.sheet(today);
-    const ids = sheet.ids().slice();
-    const before = sheet.text();
-    const add = (before && !before.endsWith("\n") ? "\n" : "") + text;
-    const made = spliceOps(sheet, session.clock, { by: session.memberId, now: Date.now() }, ids, ids.length, 0, add, false);
-    session.commit("s:" + today, made.ops);
-    record(made.atoms.map((atom) => ({ ...atom, doc: "s:" + today })), false);
+  // ---- what comes in from elsewhere (비서, a note, another room) ----
+
+  /** Where it goes: under a point of the screen, else where I am writing, else the end of the page in view. */
+  function landing(at) {
+    const all = [...editors.values()];
+    const over = at && all.find((e) => { const r = e.el.getBoundingClientRect(); return at.y >= r.top && at.y <= r.bottom; });
+    const writing = !at && all.find((e) => document.activeElement === e.input);
+    const ed = over || writing || editors.get(here());
+    if (!ed) return null;
+    const end = ed.sheet.ids().length;
+    return { ed, index: over ? ed.indexAt(at.x, at.y) : writing ? ed.input.selectionStart : end, end };
+  }
+  /** Words with what is hidden in them. On lines of their own when they are several lines, or go to the end. Returns { ed, ids }. */
+  function putWords(item, at = null) {
+    const where = readOnlyNow() || !item.text ? null : landing(at);
+    if (!where) return null;
+    const { ed, index, end } = where;
+    const ids = ed.sheet.ids();
+    if (lockedEdit(ed.sheet, ids, index, 0)) return void toast(app.root, ed.sheet.dayLock() ? "잠긴 날에는 놓을 수 없어요" : "잠긴 글 사이에는 놓을 수 없어요", 2600);
+    const text = ed.sheet.text();
+    const own = index >= end || item.text.includes("\n");
+    const head = own && index > 0 && text[index - 1] !== "\n" ? "\n" : "";
+    const foot = own && index < text.length && text[index] !== "\n" ? "\n" : "";
+    const along = (spans) => (spans || []).map(([a, b, v]) => [a + head.length, b + head.length, v]);
+    const made = placeTextOps(ed.sheet, session.clock, { text: head + item.text + foot, marks: along(item.marks), atts: along(item.atts) }, { after: index > 0 ? ids[index - 1] : ROOT, by: session.memberId });
+    session.commit(ed.doc, made.ops);
+    record(made.atoms.map((atom) => ({ ...atom, doc: ed.doc })), false);
+    return { ed, ids: made.ids.slice(head.length, head.length + item.text.length) };
+  }
+  const insertText = (text) => void putWords({ text });
+
+  /** The word under a point, as what a photo or a recording can be hidden in; else `name` is written there for it. */
+  function placeFor(name, at) {
+    for (const ed of at ? editors.values() : []) {
+      const word = ed.wordAt(at.x, at.y);
+      if (!word) continue;
+      const ids = ed.sheet.ids();
+      if (lockedEdit(ed.sheet, ids, word.start, word.end - word.start)) return null;
+      return { editor: ed, ch: ids[word.start], to: ids[word.end - 1] };
+    }
+    const put = putWords({ text: name }, at);
+    return put && { editor: put.ed, ch: put.ids[0], to: put.ids[put.ids.length - 1] };
+  }
+  async function putPhoto(item, at) {
+    let photo = { data: item.src, w: item.w, h: item.h };
+    if (photo.data.length > MAX_ATT_CHARS) photo = await shrinkPhoto(await (await fetch(photo.data)).blob());
+    const target = placeFor("사진", at);
+    if (!target) return;
+    const made = attachOps(target.editor.sheet, session.clock, { ch: target.ch, to: target.to, data: photo.data, w: photo.w, h: photo.h, by: session.memberId });
+    session.commit(target.editor.doc, made.ops);
+    record(made.atoms.map((atom) => ({ ...atom, doc: target.editor.doc })), false);
+  }
+  /** A recording: hidden in the word it is let go on, else in its own name written here. */
+  async function insertSound(memo, at = null) {
+    const got = await samplesOf(app, memo);
+    if (!got) return void sayMissing(app, memo);
+    const target = placeFor(soundTitle(memo.name).title, at);
+    if (target) hideSound(target, got.samples, got.rate, { keep: false, most: 10 * MAX_SOUND_MS });
   }
 
   /**
@@ -1170,7 +1267,7 @@ export function mountTextRoom(body, app, session) {
   }
 
   const close = () => {
-    jog.close();
+    jog?.close?.();
     liveInk.close();
     for (const el of document.querySelectorAll(".reveal")) el.remove();
     closeSound?.();
@@ -1224,28 +1321,49 @@ export function mountTextRoom(body, app, session) {
 
   return {
     close,
-    insertText,
+    insertText, insertSound,
+    /** For a note's own tools (ui/note-room.js): the sheet with the caret, else the one in view; the pen; the papers. */
+    editorNow: () => editors.get(here()),
+    editors, step,
+    zoomTo: (z) => setPageZoom(z),
     settings: settingsSection,
     settingsName: "글",
     settingsHint: "누가 · 언제 썼는지 · 사람마다 다른 색 · 색 섞기",
     settingsIcon: "lines",
     /** 비서's 바구니: words, drawings, and a whiteboard's text cards (as lines) and drawings. */
     takes(item) {
-      if (item.kind === "text" || (item.kind === "ink" && item.strokes?.length)) return true;
-      return item.kind === "board-items" && ((item.items || []).some((i) => i.kind === "note" && (i.data?.text || "").trim()) || !!item.strokes?.length);
+      if (readOnlyNow()) return false;
+      if (["text", "photo", "song-clip", "song-clips"].includes(item.kind)) return true;
+      if (item.kind === "ink") return !!item.strokes?.length;
+      if (item.kind === "frames") return item.frames.some((f) => f.length);
+      return item.kind === "board-items" && (!!item.items?.length || !!item.strokes?.length);
     },
-    put(item) {
-      const notes = item.kind === "board-items" ? (item.items || []).filter((i) => i.kind === "note" && (i.data?.text || "").trim()) : [];
-      const text = item.kind === "text" ? item.text : notes.sort((a, b) => a.dy - b.dy || a.dx - b.dx).map((i) => i.data.text).join("\n");
-      if (text) insertText(text);
-      // Drawings land on today's sheet, held by the 올가미 to be taken where they should go.
-      const strokes = item.kind === "ink" ? item.strokes : item.kind === "board-items" ? boardStrokesCarried(item.strokes) : [];
-      const kit = editors.get(today)?.inkKit;
+    async put(item, at = null) {
+      if (item.kind === "photo") return putPhoto(item, at);
+      if (item.kind === "text") {
+        const put = putWords(item, at);
+        // The recordings hidden in the words come after them, from the room they are kept in.
+        const files = (item.atts || []).filter(([, , a]) => a.kind === "sound").map(([, , a]) => a.file);
+        if (put && files.length && item.room && item.room !== session.roomId) session.commit("files", await fileOpsFrom(app, item.room, files));
+        return;
+      }
+      const clips = item.kind === "song-clip" ? [item] : item.kind === "song-clips" ? item.clips.slice().sort((a, b) => a.dx - b.dx) : [];
+      for (const c of clips) await insertSound({ ...soundFromCard(cardFromClip(c)), from: { room: item.room } }, at);
+      const cards = item.kind === "board-items" ? (item.items || []).slice().sort((a, b) => a.dy - b.dy || a.dx - b.dx) : [];
+      for (const c of cards) {
+        if (c.kind === "note" && (c.data?.text || "").trim()) putWords({ text: c.data.text }, at);
+        else if (c.kind === "photo") await putPhoto({ src: c.data.src, w: c.data.w, h: c.data.h }, at);
+        else if (c.kind === "song") await insertSound({ ...soundFromCard({ ...c.data, name: c.data.name || "노래" }), from: { room: item.room } }, at);
+      }
+      // Drawings land on the page in view, held by the 올가미 to be taken where they should go.
+      const strokes = item.kind === "ink" ? item.strokes : item.kind === "frames" ? item.frames.find((f) => f.length) : cards.length || item.strokes ? boardStrokesCarried(item.strokes) : [];
+      const kit = (at && landing(at)?.ed.inkKit) || editors.get(here())?.inkKit;
       if (strokes?.length && kit) {
         setTool("lasso");
-        landInk(kit, strokes);
+        landInk(kit, strokes, at);
       }
     },
+    undo, stepBack: () => step("undo"),
   };
 }
 

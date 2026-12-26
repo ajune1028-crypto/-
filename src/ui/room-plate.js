@@ -40,18 +40,21 @@ export function plateChip(id, sign, name, label, onclick) {
  * kind: the kind of room (a kind whose title was pushed up opens so the next time).
  * Returns { el, top, here(), drawTitle(), drawPeople(), drawStatus(), fold(on), close() }.
  */
-export function roomPlate({ app, session, memberId, calls, games = null, kind = "" }) {
+export function roomPlate({ app, session, memberId, calls, games = null, kind = "", nameOf = null }) {
   const title = h("h1", { id: "room-title" });
   const status = h("span", { class: "plate-off", id: "status", role: "status" });
   const people = h("button", { class: "plate-people", id: "people", type: "button", onclick: () => pressPeople() });
+  // (A note is mine alone: nobody to show; what stands there is where it is put away.)
+  const save = calls.save && h("button", { class: "plate-save", id: "note-save", type: "button", onclick: calls.save }, icon("folder"), h("span", { text: "저장" }));
   const bar = h("div", { class: "bar" },
     iconButton("back", "back", "홈으로", calls.home),
     h("div", { class: "plate-name" }, title, status),
-    people,
+    calls.people && people,
+    save,
     // (On the title, always in sight: "게임은 어디 갔어?".)
     games?.button,
     calls.reference && iconButton("room-reference", "book", "비서 (나만 보기)", calls.reference),
-    iconButton("room-settings", "more", "방 설정", calls.settings));
+    iconButton("room-settings", "more", calls.people ? "방 설정" : "종이", calls.settings));
   // What is left in sight of the title once it is pushed up: its name and who is here, small.
   const band = h("button", { class: "plate-band", id: "plate-band", type: "button", tabindex: "-1", "aria-label": "방 제목 다시 보기 (꾹 눌러 아래로)" });
   const piece = h("div", { class: "plate-title", id: "plate-title" }, bar, band);
@@ -69,7 +72,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     }
   };
   const drawTitle = () => {
-    title.textContent = session.room.meta("name") || "방";
+    title.textContent = nameOf ? nameOf() : session.room.meta("name") || "방";
     fit();
     drawBand();
   };
@@ -254,7 +257,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
   });
 
   return {
-    el, top, here, drawTitle, drawPeople, drawStatus, fold, open,
+    save, el, top, here, drawTitle, drawPeople, drawStatus, fold, open,
     close() {
       closePop();
       letGo();

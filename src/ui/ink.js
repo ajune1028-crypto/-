@@ -2959,15 +2959,15 @@ export function boardStrokesCarried(strokes) {
  * of it, at the size they were seen at, and held by the 올가미 so the finger takes them where they
  * should go (one undo). The room turns its 올가미 on first. Returns whether anything landed.
  */
-export function landInk({ ink, doc, clock, by, commit }, carried) {
+export function landInk({ ink, doc, clock, by, commit }, carried, at = null) {
   if (!carried?.length) return false;
   const r = ink.host.getBoundingClientRect();
   const left = Math.max(r.left, 0);
   const right = Math.min(r.right, innerWidth);
   const top = Math.max(r.top, 0);
   const bottom = Math.min(r.bottom, innerHeight);
-  const mx = right > left ? (left + right) / 2 : r.left + r.width / 2;
-  const my = bottom > top ? (top + bottom) / 2 : r.top + r.height / 2;
+  const mx = at ? at.x : right > left ? (left + right) / 2 : r.left + r.width / 2;
+  const my = at ? at.y : bottom > top ? (top + bottom) / 2 : r.top + r.height / 2;
   const [cx, cy] = ink.point({ clientX: mx, clientY: my, pointerType: "mouse", pressure: 0 });
   const unit = ink.unitsPerPx();
   const made = landStrokesOps(clock, doc(), carried, unit, cx, cy, by, ink.fixedInk ? fixedInk : (c) => c);

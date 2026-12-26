@@ -8,9 +8,13 @@ import { FirebaseTransport, serverFrom } from "./sync/firebase.js";
 import { applyTheme, applyAccent, applyTextScale, applyTintAmount, fitScale, guardZoom } from "./ui/theme.js";
 import { showHome } from "./ui/home.js";
 import { showRoom } from "./ui/room-shell.js";
+import { showNote } from "./ui/note-room.js";
 import { readRoomRoute, roomLink } from "./core/room.js";
 import { BlobStore } from "./sync/blobs.js";
 import { startMyPlace } from "./sync/me-place.js";
+import { nearUnsent } from "./sync/near.js";
+import { openNote } from "./sync/open-note.js";
+import { noteEntry } from "./notes.js";
 import { startMySounds } from "./ui/my-sounds.js";
 import { sealedTransport } from "./sync/sealed.js";
 import { keyFromText } from "./core/lock.js";
@@ -165,10 +169,22 @@ export function boot(root) {
     if (settings.includes("textScale")) applyTextScale(now.textScale);
   });
 
+  // A note written where its place could not be reached goes there now (sync/near.js).
+  app.ready.then(async () => {
+    for (const id of nearUnsent(store).slice(0, 12)) {
+      const note = noteEntry(store, id);
+      if (!note || app.session?.roomId === id) continue;
+      const { session } = await openNote(app, note);
+      setTimeout(() => session.close(), 9000);
+    }
+  }).catch((err) => console.warn(err));
+
   let leave = null;
   function render() {
     leave?.();
     const to = readRoomRoute(route);
+    const note = /^n-([a-z0-9]{12})$/.exec(route);
+    if (note) return void (leave = showNote(app, note[1]));
     leave = to ? showRoom(app, to.room, to.invite) : showHome(app);
   }
   window.addEventListener("hashchange", () => {

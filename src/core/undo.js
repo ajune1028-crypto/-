@@ -14,6 +14,7 @@ export class UndoStack {
    */
   record(atoms, { now, typing, group = null }) {
     if (!atoms.length) return;
+    if (this.holding) group = this.holding;
     const top = this.done[this.done.length - 1];
     if ((group && top && top.group === group) || (typing && top && top.typing && now - top.at < this.mergeMs)) {
       top.atoms.push(...atoms);
@@ -23,6 +24,13 @@ export class UndoStack {
       if (this.done.length > this.limit) this.done.shift();
     }
     this.undone.length = 0;
+  }
+
+  /** All that is recorded until the returned function is called is one step (a whole note put in, a room brought over). */
+  together() {
+    const mine = {};
+    this.holding = mine;
+    return () => { if (this.holding === mine) this.holding = null; };
   }
 
   undo() {

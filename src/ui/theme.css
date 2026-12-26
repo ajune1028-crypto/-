@@ -3864,3 +3864,79 @@ canvas.fill-preview { position: absolute; z-index: 0; pointer-events: none; }
 .sky-saying .sky-window:not(.sky-over) .sheet-head h2, .sky-saying .sky-over .sheet-note { opacity: 0; }
 .toast.at-top.hangs { left: 50%; right: auto; translate: -50% 0; padding: 0.32rem 0.95rem 0.44rem; border: 1.7px solid var(--clear); border-top: 0; border-radius: 0 0 1rem 1rem; background: var(--sky-bg); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .sky-run, .sky-light, .sky-grip, .sky-body > *, .sky-window .settings-page > *, .toast.at-top, .sky-sheet .sheet-close svg { animation: none !important; } }
+
+/* ---- 비서와 노트 ----------------------------------------------------------------------------------------------
+   The things one keeps, each in a shape of its own (ui/hung.js), and the one who keeps them.
+   A pastel is my glass colour's opposite, so what I wrote straight from home stands out from every room's page. */
+:root {
+  --pastel-0: oklch(from var(--accent) 0.9 0.055 calc(h + 180)); --pastel-1: oklch(from var(--accent) 0.91 0.05 calc(h + 150)); --pastel-2: oklch(from var(--accent) 0.92 0.045 calc(h + 215));
+  --pastel-ink: oklch(from var(--accent) 0.3 0.045 calc(h + 180));
+  
+}
+:root[data-theme="dark"] { --pastel-0: oklch(from var(--accent) 0.84 0.06 calc(h + 180)); --pastel-1: oklch(from var(--accent) 0.85 0.055 calc(h + 150)); --pastel-2: oklch(from var(--accent) 0.86 0.05 calc(h + 215)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --pastel-0: oklch(from var(--accent) 0.84 0.06 calc(h + 180)); --pastel-1: oklch(from var(--accent) 0.85 0.055 calc(h + 150)); --pastel-2: oklch(from var(--accent) 0.86 0.05 calc(h + 215)); } }
+
+/* A thing 비서 keeps is a card as a room is on home (ui/thing-card.js); a note's words stand in the page's own ink. */
+.thing.note .room-preview-text span { color: inherit; }
+.thing.tone .room-thumb { --page: var(--pastel-0); --page-ink: var(--pastel-ink); } .thing.tone[data-tone="1"] .room-thumb { --page: var(--pastel-1); } .thing.tone[data-tone="2"] .room-thumb { --page: var(--pastel-2); }
+.thing-new { display: grid; place-items: center; align-content: center; gap: 0.2rem; min-height: 6rem; border: 1.5px dashed color-mix(in srgb, var(--accent-ink) 46%, transparent); border-radius: 1.12rem; background: none; color: var(--accent-ink); font: inherit; font-size: 0.82rem; font-weight: 700; } .thing-new svg { width: 1.3rem; height: 1.3rem; } .thing-new:active { scale: 0.96; }
+
+.sec-face { flex: none; display: inline-block; width: 2.1rem; height: 2.1rem; } .sec-face svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.sf-page { fill: color-mix(in srgb, var(--accent-ink) 24%, var(--page)); } .sf-spine { fill: var(--accent-ink); opacity: 0.85; } .sf-eyes rect { fill: var(--page-ink); transform-origin: 50% 46%; transform-box: view-box; animation: sf-blink 5.4s infinite; } .sf-mouth { stroke: var(--page-ink); stroke-width: 2; stroke-linecap: round; }
+@keyframes sf-blink { 0%, 95.5%, 100% { transform: none; } 97.4% { transform: scaleY(0.12); } }
+.sec-says { display: flex; align-items: center; gap: 0.5rem; min-width: 0; } .sec-bubble { margin: 0; padding: 0.42rem 0.8rem; border-radius: 1rem 1rem 1rem 0.3rem; font-size: 0.94rem; font-weight: 700; letter-spacing: -0.02em; background: color-mix(in srgb, var(--accent-ink) 13%, transparent); }
+@media (prefers-reduced-motion: reduce) { .sf-eyes rect { animation: none; } }
+
+/* The note, open. Only my own colour lies round its papers (it is neither 일상 nor 창작: it is mine). */
+.field.mynote::before { background: radial-gradient(118% 58% at -6% -10%, var(--corner-light)), radial-gradient(112% 50% at 104% 110%, var(--corner-light)); opacity: var(--field-strength); }
+.plate-save { flex: none; display: inline-flex; align-items: center; gap: 0.32rem; height: 2.15rem; padding: 0 0.8rem 0 0.62rem; border: 0; border-radius: 999px; font: inherit; font-size: 0.86rem; font-weight: 700; color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 14%, transparent); }
+.plate-save svg { width: 1.08rem; height: 1.08rem; } .plate-save.away svg { fill: color-mix(in srgb, currentColor 34%, transparent); }
+
+.sheets.book { width: calc(var(--pp-w) + 1.1rem); min-height: 0; margin: 0 auto; padding: 0.75rem 0.55rem 40vh; --day-gap: 0.95rem; }
+.book .paper { width: var(--pp-w); height: var(--pp-h); padding: var(--pp-top) var(--pp-side) var(--pp-foot); border-radius: 0.5rem; color: var(--page-ink); background: var(--rule-img, none), var(--page-tooth), var(--page); box-shadow: 0 10px 26px rgb(0 0 0 / 0.16), 0 1px 3px rgb(0 0 0 / 0.14), inset 0 0 0 1px color-mix(in srgb, var(--page-ink) 7%, transparent); }
+.book .paper::before { display: none; }
+.book.endless .paper { height: auto; min-height: 70vh; padding-bottom: 6rem; }
+.book .layers { height: 100%; font-size: var(--pp-letters); line-height: 1.75; font-weight: 560; } .book.endless .layers { min-height: 60vh; height: auto; }
+.book .draw { min-height: 100%; color: var(--page-ink); }
+.book .paper canvas.ink { left: 0; width: 100%; }
+.book[data-rule="lines"] { --rule-img: repeating-linear-gradient(180deg, transparent 0 calc(var(--pp-line) - 1px), var(--page-line) calc(var(--pp-line) - 1px) var(--pp-line)) 0 var(--pp-top) / 100% 100% no-repeat; }
+.book[data-rule="grid"] { --rule-img: repeating-linear-gradient(180deg, transparent 0 calc(var(--pp-line) - 1px), var(--page-line) calc(var(--pp-line) - 1px) var(--pp-line)) 0 var(--pp-top) / 100% 100% no-repeat, repeating-linear-gradient(90deg, transparent 0 calc(var(--pp-line) - 1px), var(--page-line) calc(var(--pp-line) - 1px) var(--pp-line)); }
+.book[data-rule="dots"] { --rule-img: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--page-ink) 22%, transparent) 0 0.055rem, transparent 0.075rem) 0 var(--pp-top) / var(--pp-line) var(--pp-line); }
+/* Which paper it is, small at its foot, once there are more than one. */
+.book .sheet:not([data-n=""])::after { content: attr(data-n); position: absolute; left: 0; right: 0; bottom: 0.42rem; text-align: center; font-size: 0.66rem; font-weight: 640; color: color-mix(in srgb, var(--page-ink) 46%, transparent); pointer-events: none; }
+.book .sheet.arrived { animation: page-put 0.42s var(--ease); } .book .sheet.arrived .paper { animation: page-lit 1.1s var(--ease); }
+@keyframes page-put { from { translate: 0 2.2rem; opacity: 0; } }
+@keyframes page-lit { 0%, 45% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-ink) 70%, transparent), 0 10px 26px rgb(0 0 0 / 0.16); } }
+.note-form .row { align-items: start; } .note-form .btn { justify-self: start; margin-top: 0.4rem; }
+
+/* A note as a small sheet: its first paper seen small (ui/mini-paper.js). */
+.mini { position: relative; display: block; border-radius: 0.24rem; color: var(--page-ink); background: var(--page-tooth), var(--page); box-shadow: 0 4px 10px rgb(0 0 0 / 0.2), 0 0 0 1px color-mix(in srgb, var(--page-ink) 9%, transparent); }
+.mini.tone { --page: var(--pastel-0); --page-ink: var(--pastel-ink); } .mini.tone[data-tone="1"] { --page: var(--pastel-1); } .mini.tone[data-tone="2"] { --page: var(--pastel-2); }
+/* (The edges of its other papers.) */
+.mini[data-pages="2"]::before, .mini[data-pages="3"]::before, .mini[data-pages="3"]::after { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--page); box-shadow: 0 0 0 1px color-mix(in srgb, var(--page-ink) 12%, transparent); translate: 0.16rem 0.18rem; } .mini[data-pages="3"]::after { z-index: -2; translate: 0.32rem 0.36rem; }
+.mini-page { position: absolute; left: 0; top: 0; display: block; transform-origin: 0 0; overflow: hidden; border-radius: 0.9rem; background: var(--rule-img, none); }
+.mini-words { display: block; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; font-weight: 560; text-align: left; } .mini-ink { position: absolute; inset: 0; background: center / 100% 100% no-repeat; }
+.mini.blank { display: grid; place-items: center; background: none; box-shadow: none; border: 1.5px dashed color-mix(in srgb, var(--accent-ink) 52%, transparent); color: var(--accent-ink); } .mini.blank svg { width: 1.3rem; height: 1.3rem; }
+.note-tile { position: relative; display: grid; justify-items: center; align-content: start; gap: 0.06rem; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; } .note-tile > .mini { isolation: isolate; margin-bottom: 0.34rem; transition: translate 0.2s var(--ease); }
+.note-tile b { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.8rem; font-weight: 680; letter-spacing: -0.02em; } .note-tile em { font-style: normal; font-size: 0.7rem; font-weight: 600; color: var(--muted); } .note-tile:active { scale: 0.97; }
+
+/* 저장: houses above, my notes below as small papers, and the one in my hand. */
+.putaway .sheet-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.putaway { display: flex; flex-direction: column; height: min(88vh, 46rem); overflow: hidden; }
+.pa-top { margin-top: -2.3rem; } .pa-top .sec-says { padding: 0.1rem 0 0 2.7rem; } .pa-chips { margin: 0.7rem 0 0.6rem; }
+.pa-view { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -0.4rem; padding: 0 0.4rem 11.5rem; scrollbar-width: none; }
+.pa-houses { display: grid; grid-auto-flow: column; grid-auto-columns: 4.7rem; gap: 0.5rem 0.2rem; overflow-x: auto; padding: 0.2rem 0 0.5rem; scrollbar-width: none; } .pa-houses.two { grid-template-rows: auto auto; }
+.pa-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.8rem, 1fr)); gap: 1rem 0.5rem; padding: 0.9rem 0 1rem; border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
+.pa-rooms { display: grid; gap: 0.4rem; } .pa-room { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.7rem; border: 0; border-radius: 1rem; font: inherit; text-align: left; color: inherit; background: color-mix(in srgb, var(--ink) 5%, transparent); } .pa-room b { font-weight: 680; } .pa-sign { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 0.6rem; background: color-mix(in srgb, var(--accent-ink) 14%, transparent); color: var(--accent-ink); } .pa-sign svg { width: 1.05rem; }
+.pa-newhouse { display: flex; gap: 0.5rem; margin-bottom: 0.7rem; } .pa-newhouse .input { flex: 1; }
+.pa-hand { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; display: grid; justify-items: center; padding-bottom: max(1rem, env(safe-area-inset-bottom)); pointer-events: none; }
+.pa-paper { pointer-events: auto; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; filter: drop-shadow(0 12px 18px rgb(0 0 0 / 0.26)); } .pa-paper.held { cursor: grabbing; filter: drop-shadow(0 20px 26px rgb(0 0 0 / 0.34)); } .pa-paper > .mini { transition: scale 0.18s var(--ease); transform-origin: 50% 30%; } .pa-paper.small > .mini { scale: 0.42; } .pa-paper.under { z-index: -1; } .pa-hand:has(.under) { z-index: -1; }
+/* A place that would take it says so: the house grows a little, a note lifts its papers, the empty sheet fills its line. */
+.pa-houses .house-shape { transition: scale 0.2s var(--ease); } .house-tile.over .house-shape, .house-tile.taking .house-shape { scale: 1.14; }
+.note-tile.over > .mini { translate: 0 -0.45rem; } .note-tile.over > .mini::before, .note-tile.taking > .mini::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--accent-ink) 34%, var(--page)); translate: 0 0.75rem; }
+.mini.blank { transition: background 0.16s; } .note-tile.blank.over .mini.blank { border-style: solid; background: color-mix(in srgb, var(--accent-ink) 14%, transparent); translate: none; } .note-tile.blank.over > .mini::before, .note-tile.filled .mini.blank svg { display: none; } .pa-room.over { background: color-mix(in srgb, var(--accent-ink) 20%, transparent); }
+.house-count.on { background: var(--pick-bg); color: var(--pick-ink); } .house-count.on svg { width: 0.8rem; height: 0.8rem; stroke-width: 3; }
+/* Smoke from the chimney: it is being worked on. */
+.smoke { position: absolute; left: 72%; top: 12%; width: 0; height: 0; } .smoke i { position: absolute; left: -0.2rem; top: -0.3rem; width: 0.42rem; height: 0.42rem; border-radius: 50%; background: color-mix(in srgb, var(--ink) 34%, var(--paper)); opacity: 0; animation: puff 1.5s ease-out infinite; } .smoke i:nth-child(2) { animation-delay: 0.5s; } .smoke i:nth-child(3) { animation-delay: 1s; } .smoke.over i { animation-iteration-count: 1; }
+@keyframes puff { 0% { transform: translate(0, 0) scale(0.45); opacity: 0; } 22% { opacity: 0.62; } 100% { transform: translate(0.5rem, -1.5rem) scale(1.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .smoke i { animation: none; opacity: 0.4; } }

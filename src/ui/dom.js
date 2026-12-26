@@ -101,6 +101,10 @@ const ICONS = {
   float: '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 9.5h16"/><circle cx="7.2" cy="7.25" r="0.6" fill="currentColor" stroke="none"/><path d="M8 13.5h8M8 16h5"/>',
   textSize: '<path d="M4 18.5L9 6l5 12.5M5.8 14h6.4"/><path d="M15.5 18.5l3-7.5 3 7.5M16.4 16.3h4.2"/>',
   // The side panel's buttons (icon above, word below).
+  // (비서와 노트: a to-do's box, a sheet of paper with a turned corner, a folder with its tab, a peg on a line.)
+  todo: '<rect x="4.5" y="4.5" width="15" height="15" rx="4"/><path d="M8.6 12.2l2.5 2.5 4.6-5.2"/>',
+  page: '<path d="M7 3.8h7l4 4v12.4H7z"/><path d="M14 3.8v4h4M12.5 11.4v5.4M9.8 14.1h5.4"/>',
+  folder: '<path d="M3.8 7.6c0-1 .8-1.800 1.800-1.800h3.600l1.900 2.200h7.300c1 0 1.800.8 1.800 1.800v6.600c0 1-.8 1.800-1.800 1.800H5.600c-1 0-1.800-.8-1.800-1.800z"/>',
   trash: '<path d="M4.5 7h15M9.5 7V5h5v2"/><path d="M6.5 7l1 12.5h9l1-12.5"/><path d="M10 11v5M14 11v5"/>',
   paste: '<rect x="5.5" y="5" width="13" height="15" rx="2.2"/><path d="M9 5V3.8h6V5"/><path d="M9 11h6M9 14.5h4"/>',
   join: '<path d="M10 14l4-4"/><path d="M8.6 16.4l-1.2 1.2a3 3 0 01-4.2-4.2l3-3a3 3 0 014.2 0"/><path d="M15.4 7.6l1.2-1.2a3 3 0 014.2 4.2l-3 3a3 3 0 01-4.2 0"/>',
@@ -289,8 +293,11 @@ export function menuTop({ above, below, left, w, h, area, others }) {
   return covers(below) < covers(above) ? below : above;
 }
 
+/** What is on `root` from now on. A notice just said there goes on over the new screen: its 되돌리기 is still needed. */
 export function mount(root, ...nodes) {
+  const told = [...root.children].find((n) => n.classList.contains("toast"));
   root.replaceChildren(...nodes.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false));
+  if (told) root.append(told);
 }
 
 /**
@@ -299,7 +306,8 @@ export function mount(root, ...nodes) {
  * 그거 설정하면 설정창 위로 가는게 있는데 그거 정상화"). What is drawn anew goes in front of them.
  */
 export function mountKeeping(root, keep, ...nodes) {
-  const kept = new Set(keep.filter(Boolean));
+  // (And a notice just said, as in mount.)
+  const kept = new Set([...keep.filter(Boolean), ...[...root.children].filter((n) => n.classList.contains("toast"))]);
   for (const child of [...root.childNodes]) if (!kept.has(child)) child.remove();
   root.prepend(...nodes.flat(Infinity).filter((n) => n !== null && n !== undefined && n !== false));
   for (const n of kept) if (n.parentNode !== root) root.append(n);

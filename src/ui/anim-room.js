@@ -20,7 +20,7 @@ import { addFrameOps, setFrameOps, removeFrameOps, moveFrameOps, setAnimOps, inv
 import { invertSongOps } from "../core/song.js";
 import { audioContext } from "../audio/engine.js";
 import { animSound } from "./anim-sound.js";
-import { strokeOps, eraseOps, invertInkOps, brushOf, widthOf, moveStrokesOps, opacityOf } from "../core/ink.js";
+import { strokeOps, eraseOps, invertInkOps, brushOf, widthOf, moveStrokesOps, landStrokesOps, opacityOf } from "../core/ink.js";
 import { PAPERS } from "../core/draw.js";
 import { ColourCount, GifWriter, gifDelays } from "../core/gif.js";
 import { UndoStack } from "../core/undo.js";
@@ -639,6 +639,28 @@ export function mountAnimRoom(body, app, session, frame) {
     flashHint("복제했어요");
   }
 
+  /** Another room's frames come in after the one being drawn, each as large as it was there; one step. */
+  function takeFrames(lists) {
+    let after = current === BG ? null : current;
+    let first = null;
+    const r = ink.host.getBoundingClientRect();
+    const [cx, cy] = ink.point({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: "mouse", pressure: 0 });
+    const done = undo.together();
+    for (const strokes of lists) {
+      if (doc.frames().length >= MAX_FRAMES) break;
+      const made = addFrameOps(session.clock, doc, { by: session.memberId, after });
+      session.commit("anim", made.ops);
+      const name = frameDocOf(made.id);
+      const drawn = landStrokesOps(session.clock, session.doc(name), strokes, ink.unitsPerPx(), cx, cy, session.memberId, fixedInk);
+      session.commit(name, drawn.ops);
+      record([...made.atoms.map((atom) => ({ ...atom, doc: "anim" })), ...drawn.atoms.map((atom) => ({ ...atom, doc: name }))]);
+      after = made.id;
+      first ||= made.id;
+    }
+    done();
+    if (first) select(first);
+  }
+
   function removeFrame(id) {
     const list = doc.frames();
     if (list.length <= 1) return;
@@ -996,14 +1018,17 @@ export function mountAnimRoom(body, app, session, frame) {
     /** 비서's 바구니: drawings (from any room, a whiteboard's too) land on the frame being drawn. */
     takes(item) {
       if (sound.takes(item)) return true;
-      return !readOnly() && !!current && ((item.kind === "ink" && !!item.strokes?.length) || (item.kind === "board-items" && !!item.strokes?.length));
+      if (readOnly() || !current) return false;
+      return ["ink", "board-items"].includes(item.kind) ? !!item.strokes?.length : item.kind === "frames" && item.frames.some((f) => f.length);
     },
-    put(item) {
+    put(item, at = null) {
       if (item.kind === "song-clip") return void sound.put(item);
       if (!current) return;
+      if (item.kind === "frames") return void takeFrames(item.frames);
       setTool("lasso");
-      landInk(inkKit, item.kind === "ink" ? item.strokes : boardStrokesCarried(item.strokes));
+      landInk(inkKit, item.kind === "ink" ? item.strokes : boardStrokesCarried(item.strokes), at);
     },
+    undo, stepBack: () => step("undo"),
     /** 비서's 녹음 → 여기에 놓기: under the frame being drawn. */
     insertSound(memo) {
       sound.insertSound(memo);

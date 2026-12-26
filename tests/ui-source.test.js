@@ -115,3 +115,26 @@ test("every source file can be read by the browser at all (a name declared twice
   await Promise.all([next(), next(), next(), next()]);
   assert.deepEqual(wrong, []);
 });
+
+// A name brought in from a module that does not give it stops the whole page from opening, and neither the linter nor the
+// bundler says so (26 December: a renamed helper, twice in one evening).
+test("every name brought in from another module is there", async () => {
+  const { readdirSync, readFileSync, existsSync } = await import("node:fs");
+  const { dirname, join, resolve } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
+  const files = readdirSync(root, { recursive: true }).filter((f) => f.endsWith(".js")).map((f) => join(root, f));
+  const given = new Map(files.map((f) => {
+    const src = readFileSync(f, "utf8");
+    return [f, new Set([...src.matchAll(/^export (?:async )?(?:function\*?|class|const|let) ([\w$]+)/gm)].map((m) => m[1]))];
+  }));
+  const wrong = [];
+  for (const f of files) {
+    for (const m of readFileSync(f, "utf8").matchAll(/^import \{([^}]*)\} from "(\.[^"]+)";/gm)) {
+      const from = resolve(dirname(f), m[2]);
+      if (!existsSync(from)) { wrong.push(`${f.slice(root.length + 1)}: no ${m[2]}`); continue; }
+      for (const name of m[1].split(",").map((n) => n.trim().split(/\s+as\s+/)[0]).filter(Boolean)) if (!given.get(from)?.has(name)) wrong.push(`${f.slice(root.length + 1)}: ${name} is not in ${m[2]}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});

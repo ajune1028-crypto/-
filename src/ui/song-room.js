@@ -1396,6 +1396,12 @@ export function mountSongRoom(body, app, session, frame) {
     originals.find(cards.map((card) => card.data.blob));
   }
 
+  /** What comes in next goes to the time and the row under a point of the screen. */
+  function landAt({ x, y }) {
+    playhead = Math.max(0, Math.round(timeline.msAt(x)));
+    selectedRow = timeline.rowAt(y);
+  }
+
   function pasteClip() {
     const item = clipboardItem(app.store, "song-clip");
     if (!item || readOnly()) return;
@@ -2043,19 +2049,22 @@ export function mountSongRoom(body, app, session, frame) {
   draw();
 
   return {
+    undo, stepBack: () => step("undo"),
     /** 비서's 바구니: what this room takes (clips, and a whiteboard's song cards as clips). */
     takes(item) {
       if (readOnly()) return false;
       return item.kind === "song-clip" || item.kind === "song-clips" || (item.kind === "board-items" && (item.items || []).some((i) => i.kind === "song"));
     },
     /** …and puts down here (it is already the newest of its kind, so 붙여넣기 takes it). */
-    put(item) {
+    put(item, at = null) {
+      if (at) landAt(at);
       if (item.kind === "song-clip") pasteClip();
       else if (item.kind === "song-clips") pasteGroup();
       else if (item.kind === "board-items") pasteCards(item.items.filter((i) => i.kind === "song").sort((a, b) => a.dx - b.dx || a.dy - b.dy));
     },
     /** 레퍼런스 → 이 방에 붙이기: a recording becomes a clip at the playhead (its sound is already on this device). */
-    insertSound(memo) {
+    insertSound(memo, at = null) {
+      if (at) landAt(at);
       if (readOnly() || !song.canAddClip()) return void toast(root, "여기에는 붙일 수 없어요");
       const { source, offset, length } = clipFromSound(memo);
       const row = song.freeRow(playhead, length, selectedRow);

@@ -1,5 +1,6 @@
 // Home: two halves side by side. 일상 on the left, 창작 on the right.
 
+import { startNote } from "./note-room.js";
 import { h, icon, iconButton, mount, mountKeeping, inputRow, openSheet, formBox, toast, toggle, placeToasts } from "./dom.js";
 import { openHouseArc, closeHouseArc } from "./house-arc.js";
 import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory, hiddenPhoto } from "./room-actions.js";
@@ -1747,7 +1748,7 @@ export function showHome(app) {
           // 녹음 and, under it, 노트 right from home: both are kept in 비서, to put into a room when wanted.
           h("div", { class: "home-quick" }, h("button", { class: "pill rec-pill", id: "home-record", type: "button", "aria-label": "녹음 (모아 두고 방으로 보내기)", onclick: () => openRef({ tab: "sounds" }) },
             h("span", { class: "dot-rec", "aria-hidden": "true" }), "녹음", refSounds(app.store).length > 0 && h("span", { class: "rec-count", text: String(refSounds(app.store).length) })),
-            h("button", { class: "pill note-pill", id: "home-note", type: "button", "aria-label": "노트 바로 쓰기 (비서에 모여요)", onclick: () => openRef({ tab: "notes", write: true }) }, icon("pen"), "노트")))));
+            h("button", { class: "pill note-pill", id: "home-note", type: "button", "aria-label": "노트 바로 쓰기 (비서에 모여요)", onclick: () => startNote(app, { quick: true }) }, icon("pen"), "노트")))));
     // (Before the lists are put back to where they were: a line of houses under a name makes its room taller.)
     seatHousesOfAll();
     for (const list of root.querySelectorAll(".half-scroll")) {
@@ -2227,7 +2228,7 @@ export function showHome(app) {
     .then((transport) => transport.listRooms().then(
       (list) => {
         // 나의 고유 코드's place is not a room to show.
-        others = list.filter((r) => r.kind !== "me");
+        others = list.filter((r) => r.kind !== "me" && r.kind !== "note");
         app.trace("rooms: " + others.length);
       },
       (err) => {

@@ -1923,9 +1923,9 @@ export function mountBoardRoom(body, app, session, frame) {
     return { x: (right.x * sx + widthOf(right) + 60) / sx, y: right.y };
   }
 
-  function placeCard(data, keep = {}) {
+  function placeCard(data, keep = {}, where = null) {
     if (readOnly()) return null;
-    const at = spotFor("song", data);
+    const at = where ? { x: Math.round(where.x - Math.min(60, songWidth(data.dur) / 2)), y: Math.round(where.y - 32), seen: true } : spotFor("song", data);
     const made = addItemOps(session.clock, board, { kind: "song", x: at.x, y: at.y, data, by: session.memberId });
     apply(made);
     // A copied clip keeps its own speed and colour (one undo still takes the card away).
@@ -2205,6 +2205,17 @@ export function mountBoardRoom(body, app, session, frame) {
     inkSoon();
     toast(root, `${items.length + strokes.length}개를 붙였어요`);
     return { atoms, items, strokes: strokes.length };
+  }
+
+  /** Lines between cards just put down, by their places in the group ([[0, 1], [1, 2]…]); one step with the group. */
+  function joinInOrder(put, pairs) {
+    if (!put?.items.length || !pairs?.length) return;
+    for (const [a, b] of pairs) {
+      const [one, two] = [put.items[a], put.items[b]];
+      const made = one && two && linkOps(session.clock, board, one.id, two.id, session.memberId);
+      if (made?.ops?.length) { session.commit("board", made.ops); record(made.atoms); }
+    }
+    draw();
   }
 
   /** 지우기 at the foot of the board: the chosen card, or in 올가미 all that is gathered (of the kind chosen there). */
@@ -3046,35 +3057,64 @@ export function mountBoardRoom(body, app, session, frame) {
   return {
     /** 비서's 바구니: a whiteboard takes everything there is (cards, clips as song cards, words as a text card, drawings). */
     takes(item) {
-      return !readOnly() && ["board-items", "song-clip", "song-clips", "text", "ink"].includes(item.kind);
+      return !readOnly() && ["board-items", "song-clip", "song-clips", "text", "ink", "photo", "frames"].includes(item.kind);
     },
-    put(item) {
-      if (item.kind === "board-items") pasteGroup(item.items || [], { strokes: item.strokes || [] });
-      else if (item.kind === "ink") {
-        // At the size it was seen at: screen px into this board's units as it is zoomed now.
+    put(item, at = null) {
+      const spot = at ? toBoard(at.x, at.y) : null;
+      const from = spot && { x: spot.x - 40, y: spot.y - 24 };
+      if (item.kind === "board-items") {
+        const put = pasteGroup(item.items || [], { strokes: item.strokes || [], at: from });
+        joinInOrder(put, item.links);
+        originals.bring(item.room, (item.items || []).filter((i) => i.kind === "song").map((i) => i.data?.blob));
+      } else if (item.kind === "ink" || item.kind === "frames") {
+        // At the size it was seen at: screen px into this board's units as it is zoomed now. (A flipbook's frames: side by side.)
         const unit = boardInk?.unitsPerPx() || INK_UNIT;
-        pasteGroup([], { strokes: (item.strokes || []).map((s) => ({ ...s, pts: s.pts.map((v, i) => (i % 3 === 2 ? v : Math.round(v * unit))) })) });
+        const lists = item.kind === "ink" ? [item.strokes || []] : item.frames.filter((f) => f.length);
+        let x = 0;
+        const strokes = lists.flatMap((list) => {
+          const left = x;
+          const wide = Math.max(...list.map((s) => Math.max(...s.pts.filter((_, i) => i % 3 === 0))));
+          x += wide + 48;
+          return list.map((s) => ({ ...s, pts: s.pts.map((v, i) => (i % 3 === 2 ? v : Math.round((i % 3 === 0 ? v + left : v) * unit))) }));
+        });
+        pasteGroup([], { strokes, at: from });
       }
       else if (item.kind === "song-clip") {
         const data = cardFromClip(item);
-        placeCard(data, keptFields("song", item, data));
+        placeCard(data, keptFields("song", item, data), spot);
         originals.bring(item.room, [data.blob]);
       } else if (item.kind === "song-clips") {
-        // One under another, in the order they stood (a loop's 순서 정리 lays them in a row).
+        // In the order they sound, in rows; a whole song room comes with its order as lines (the owner, 14 November: "노래 방에서
+        // 한 걸 화이트보드로 넘기면 재생 순서가 잇기로 표시").
         const clips = (item.clips || []).slice().sort((a, b) => a.dx - b.dx || a.dy - b.dy);
-        pasteGroup(clips.map((c, i) => {
+        let x = 0;
+        let y = 0;
+        const put = pasteGroup(clips.map((c) => {
           const data = cardFromClip(c);
-          return { kind: "song", dx: 0, dy: i * 110, data, ...keptFields("song", c, data) };
-        }));
+          const wide = songWidth(data.dur);
+          if (x && x + wide > 760) { x = 0; y += 118; }
+          const it = { kind: "song", dx: x, dy: y, data, ...keptFields("song", c, data) };
+          x += wide + 36;
+          return it;
+        }), { at: from });
+        if (item.whole) joinInOrder(put, clips.slice(1).map((_, i) => [i, i + 1]));
         originals.bring(item.room, clips.map((c) => c.source?.blob));
+      } else if (item.kind === "photo") {
+        const wide = 200;
+        const where = from || spotFor("photo", { w: item.w, h: item.h });
+        pasteGroup([{ kind: "photo", dx: 0, dy: 0, w: wide, data: { src: item.src, w: item.w, h: item.h, ...(item.file ? { file: item.file } : {}), ...(item.alpha ? { alpha: true } : {}) } }], { at: where });
       } else if (item.kind === "text") {
-        const at = spotFor("note");
-        apply(addItemOps(session.clock, board, { kind: "note", x: at.x, y: at.y, data: { text: item.text }, by: session.memberId }));
+        const where = spot ? { x: Math.round(spot.x - 20), y: Math.round(spot.y - 14) } : spotFor("note");
+        apply(addItemOps(session.clock, board, { kind: "note", x: where.x, y: where.y, data: { text: item.text.slice(0, 4000) }, by: session.memberId }));
+        // What was hidden in the words stands beside them.
+        const photos = (item.atts || []).filter(([, , a]) => a.kind === "photo");
+        photos.forEach(([, , a], i) => pasteGroup([{ kind: "photo", dx: 0, dy: 0, data: { src: a.data, w: a.w, h: a.h } }], { at: { x: where.x + i * 216, y: where.y + 24 + item.text.split("\n").length * 26 } }));
       }
     },
+    undo, stepBack: () => step("undo"),
     /** 레퍼런스 → 이 방에 붙이기, a recording: a song card (its sound is already on this device). */
-    insertSound(memo) {
-      placeCard(cardFromSound(memo));
+    insertSound(memo, at = null) {
+      placeCard(cardFromSound(memo), {}, at ? toBoard(at.x, at.y) : null);
       shareTake(app, session, memo.blob);
       originals.bring(memo.from?.room, [memo.blob]);
     },

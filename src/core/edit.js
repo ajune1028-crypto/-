@@ -235,6 +235,50 @@ export function moveTextOps(from, to, clock, { ids, after }) {
 }
 
 /**
+ * Letters taken along as they are: { kind: "text", text, marks: [[from, to, colour]], atts: [[from, to, what]] } (the
+ * highlighting, photos and recordings that lie wholly on them; places count letters). The sheet stays as it is.
+ */
+export function liftText(sheet, ids) {
+  const taken = (ids || []).filter((id) => sheet.isVisible(id));
+  const place = new Map(taken.map((id, i) => [id, i]));
+  const item = { kind: "text", text: taken.map((id) => sheet.get(id).v).join("") };
+  const spans = (list, what) => list.flatMap((r) => {
+    const on = sheet.lettersIn(r).filter((id) => sheet.isVisible(id));
+    if (!on.length || !on.every((id) => place.has(id))) return [];
+    return [[place.get(on[0]), place.get(on[on.length - 1]), what(r)]];
+  });
+  const marks = spans(sheet.marks(), (r) => r.c);
+  const atts = spans(sheet.attachments(), (r) => (r.kind === "photo" ? { kind: "photo", data: r.data, w: r.w, h: r.h } : { kind: "sound", file: r.file, dur: r.dur }));
+  if (marks.length) item.marks = marks;
+  if (atts.length) item.atts = atts;
+  return item;
+}
+
+/** Letters taken along, written after `after` as whoever puts them there. One undo takes them back. Returns { ops, atoms, ids }. */
+export function placeTextOps(sheet, clock, item, { after = ROOT, by, at = Date.now() }) {
+  const letters = String(item.text || "").split(""); // (a letter here is one unit of the text, as everywhere in the sheet)
+  if (!letters.length) return { ops: [], atoms: [], ids: [] };
+  clock.atLeast(sheet.maxN);
+  const ops = [];
+  const ids = [];
+  for (const v of letters) {
+    const id = clock.next();
+    ops.push({ t: "ins", id, after: ids.length ? ids[ids.length - 1] : after, v, by, at });
+    ids.push(id);
+  }
+  const atoms = [{ k: "ins", ids: ids.slice() }];
+  const on = (t, from, to, more) => {
+    if (!ids[from] || !ids[to]) return;
+    const op = { t, id: clock.next(), ch: ids[from], to: ids[to], by, at, ...more };
+    ops.push(op);
+    atoms.push({ k: "range", t, id: op.id });
+  };
+  for (const [from, to, c] of item.marks || []) on("mark", from, to, { c });
+  for (const [from, to, what] of item.atts || []) on("att", from, to, what);
+  return { ops, atoms, ids };
+}
+
+/**
  * Whether a change on screen touches locked words: removing any locked letter, or
  * typing between two letters of one lock. ids: the letters on screen in order;
  * index: where the change starts; del: how many letters it removes.

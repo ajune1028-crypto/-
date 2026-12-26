@@ -416,6 +416,18 @@ export function copyStrokesOps(clock, ink, ids, dx, dy, by) {
   return { ops, atoms };
 }
 
+/** Strokes of another drawing, drawn here just as they were there (a note's paper going into another note). */
+export function copyInkOps(clock, ink, strokes, by) {
+  const ops = [];
+  const atoms = [];
+  for (const s of strokes) {
+    const made = strokeOps(clock, ink, { ...drawnAs(s), pts: s.pts.slice(), by });
+    ops.push(...made.ops);
+    atoms.push(...made.atoms);
+  }
+  return { ops, atoms };
+}
+
 /** Strokes in another colour (the 올가미's 색 on 그림): each goes and comes back the same but for its colour. */
 export function recolorStrokesOps(clock, ink, ids, color, by) {
   const ops = [];

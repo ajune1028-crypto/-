@@ -527,15 +527,16 @@ export function mountDrawRoom(body, app, session, frame) {
   return {
     /** 비서's 바구니: drawings (from any room, a whiteboard's too) land on the layer being drawn on. */
     takes(item) {
-      return !readOnly() && ((item.kind === "ink" && !!item.strokes?.length) || (item.kind === "board-items" && !!item.strokes?.length));
+      return !readOnly() && (["ink", "board-items"].includes(item.kind) ? !!item.strokes?.length : item.kind === "frames" && item.frames.some((f) => f.length));
     },
-    put(item) {
+    put(item, at = null) {
       const layer = doc.layers().find((l) => l.id === active);
       if (!layer) return;
       const entry = layerHost(layer);
       setTool("lasso");
-      landInk(entry.kit, item.kind === "ink" ? item.strokes : boardStrokesCarried(item.strokes));
+      landInk(entry.kit, item.kind === "ink" ? item.strokes : item.kind === "frames" ? item.frames.find((f) => f.length) : boardStrokesCarried(item.strokes), at);
     },
+    undo, stepBack: () => step("undo"),
     close() {
       alive = false;
       stopOutside?.();

@@ -188,7 +188,7 @@ export function ledgerOf(items) {
 
 /** The registers read back as rooms, houses, profiles, stars and settings; a forgotten room leaves its house and its star. */
 export function viewOf(items) {
-  const out = { rooms: [], houses: [], profiles: [], stars: [], settings: {} };
+  const out = { rooms: [], houses: [], profiles: [], notes: [], stars: [], settings: {} };
   for (const it of items) {
     if (it.gone) continue;
     const cut = it.key.indexOf(":");
@@ -197,10 +197,11 @@ export function viewOf(items) {
     if (kind === "room") out.rooms.push({ ...it.v, id });
     else if (kind === "house") out.houses.push({ ...it.v, id });
     else if (kind === "prof") out.profiles.push({ ...it.v, id });
+    else if (kind === "note") out.notes.push({ ...it.v, id });
     else if (kind === "star") out.stars.push(id);
     else if (kind === "set") out.settings[id] = it.v;
   }
-  const gone = new Set(items.filter((it) => it.gone && it.key.startsWith("room:")).map((it) => it.key.slice(5)));
+  const gone = new Set(items.filter((it) => it.gone && /^(room|note):/.test(it.key)).map((it) => it.key.slice(5)));
   out.houses = out.houses.map((h) => ({ ...h, rooms: (h.rooms || []).filter((r) => !gone.has(r)) }));
   out.stars = out.stars.filter((id) => !gone.has(id));
   return out;

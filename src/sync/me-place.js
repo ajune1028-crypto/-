@@ -17,7 +17,7 @@ export const SHARED_SETTINGS = ["theme", "accent", "textScale", "tintAmount", "c
   "soundEffects", "haptics", "lineColors", "animOnion", "boardText", "roomView", "homePreview", "songTiles", "homeSplit", "face", "profile", "whoWrote"];
 
 /** Whether this version has a use for a thing kept under my code; what it does not know it leaves as it is. */
-export const knows = (key) => /^(room|house|prof|star):/.test(key) || (key.startsWith("set:") && SHARED_SETTINGS.includes(key.slice(4)));
+export const knows = (key) => /^(room|house|prof|star|note):/.test(key) || (key.startsWith("set:") && SHARED_SETTINGS.includes(key.slice(4)));
 const ROOM_FIELDS = ["id", "kind", "name", "memberId", "at", "key"];
 /** What a later version of the app keeps of a room beside these, or null. */
 function moreOf(v) {
@@ -48,6 +48,8 @@ export function thingsOf(store) {
   }
   // 내 프로필 (src/profiles.js), each a thing of its own: they are many, and a photo is long.
   for (const p of store.get("profiles", []) || []) if (p && typeof p.id === "string") things.set("prof:" + p.id, { ...p, id: undefined });
+  // 내 노트 (src/notes.js): which there are and the key each is opened with; its papers come from its own place.
+  for (const n of store.get("notes", []) || []) if (n && typeof n.id === "string") things.set("note:" + n.id, { ...n, id: undefined, ink: undefined, page: undefined });
   for (const id of store.get("homeStars", [])) if (typeof id === "string") things.set("star:" + id, true);
   const raw = store.get("settings", {}) || {};
   for (const k of SHARED_SETTINGS) if (raw[k] !== undefined) things.set("set:" + k, raw[k]);
@@ -79,6 +81,12 @@ export function putOn(store, view, { keep = false } = {}) {
   const profs = new Map((keep ? store.get("profiles", []) || [] : []).map((p) => [p.id, p]));
   for (const v of view.profiles || []) profs.set(v.id, { ...v });
   if (profs.size || (store.get("profiles", []) || []).length) store.set("profiles", [...profs.values()]);
+
+  const mine = new Map((store.get("notes", []) || []).map((n) => [n.id, n]));
+  const noted = new Map(keep ? mine : []);
+  // (What its paper looks like stays from here while nothing newer was written on it.)
+  for (const v of view.notes || []) { const w = mine.get(v.id); noted.set(v.id, w && w.at >= (v.at || 0) ? { ...v, ...w } : { ...v }); }
+  if (noted.size || mine.size) store.set("notes", [...noted.values()]);
 
   const stars = new Set([...(keep ? store.get("homeStars", []) : []), ...view.stars]);
   store.set("homeStars", [...stars]);

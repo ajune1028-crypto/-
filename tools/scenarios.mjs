@@ -14213,3 +14213,102 @@ scenario("방 정보: a room cut out in a shape stands so in its window from the
     await pause(250);
   }
 });
+
+// ---- 내 노트, 저장 (26 December) ----
+
+scenario("노트: home's 노트 is a blank paper with the caret on it at once; nothing to save, all of it there after leaving; an empty one leaves nothing; a full paper brings the next, and two quick flicks a new one after the one I was on", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 735, mobile: true });
+  await page.waitFor(q("#home-note"));
+  await click(page, "#home-note");
+  await page.waitFor(`document.activeElement?.classList.contains("typing")`);
+  await click(page, "#back");
+  await page.waitFor(q("#home-note"));
+  assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 0, "an empty one leaves nothing");
+  await click(page, "#home-note");
+  await page.waitFor(`document.activeElement?.classList.contains("typing")`);
+  await page.type("오늘 산 책");
+  await page.waitFor(`document.querySelector(".plate-title")?.textContent.includes("오늘 산 책")`);
+  // Left in the middle of a word, by the browser's own back.
+  await page.eval(`history.back()`);
+  await page.waitFor(q("#home-note"));
+  const [kept] = await page.eval(`window.__app.store.get("notes", [])`);
+  assert.equal(kept.title, "오늘 산 책");
+  await page.eval(`location.hash = "n-${kept.id}"`);
+  await page.waitFor(`document.querySelector(".book .typing")?.value === "오늘 산 책"`);
+  // A paper that is full: what does not fit goes on the next one, no letter lost.
+  const long = Array.from({ length: 34 }, (_, i) => `${i + 1}번째 줄`).join("\n");
+  await page.eval(`(() => { const t = document.querySelector(".book .typing"); t.focus(); t.value += "\\n" + ${JSON.stringify(long)}; t.setSelectionRange(t.value.length, t.value.length); t.dispatchEvent(new InputEvent("input", { bubbles: true })); return 1; })()`);
+  await page.waitFor(`document.querySelectorAll(".book .paper").length >= 2`);
+  await pause(300);
+  const papers = await page.eval(`[...document.querySelectorAll(".book .typing")].map((t) => t.value)`);
+  assert.equal(papers.join("\n").replace(/\n+/g, "\n"), "오늘 산 책\n" + long, "every line, in its order");
+  await page.shot(out("note-pages.png"));
+  // Two quick flicks down: a new paper after the one that was in view.
+  const before = await page.eval(`document.querySelectorAll(".book .paper").length`);
+  await page.eval(`(() => { document.activeElement?.blur(); document.getElementById("room-body").scrollTop = 0; return 1; })()`);
+  await pause(200);
+  for (let i = 0; i < 2; i++) {
+    await page.touch("start", [[190, 560]]);
+    for (const y of [500, 420, 330]) { await page.touch("move", [[190, y]]); await pause(16); }
+    await page.touch("end");
+    await pause(120);
+  }
+  await page.waitFor(`document.querySelectorAll(".book .paper").length === ${before + 1}`, 3000);
+  const order = await page.eval(`[...document.querySelectorAll(".book .typing")].map((t) => t.value.trim() ? 1 : 0)`);
+  assert.equal(order[1], 0, "right after the first: " + JSON.stringify(order));
+});
+
+scenario("저장: the paper I wrote on becomes a small one in my hand; drawn onto a house it goes in and 되돌리기 takes it out; onto another note it becomes its next paper, and 되돌리기 brings it back; beside them it stays its own", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 735, mobile: true });
+  await page.waitFor(q("#home-note"));
+  await page.eval(`(() => { window.__app.store.set("houses", [{ id: "h1", name: "가족", color: "yellow", icon: "heart", rooms: [], at: 1 }, { id: "h2", name: "학교", color: "green", icon: "book", rooms: [], at: 2 }]); return 1; })()`);
+  const write = async (words) => {
+    await page.waitFor(q("#home-note"));
+    await click(page, "#home-note");
+    await page.waitFor(`document.activeElement?.classList.contains("typing")`);
+    await page.type(words);
+    await page.waitFor(`window.__app.store.get("notes", [])[0]?.title === ${JSON.stringify(words)}`);
+  };
+  await write("여름 계획");
+  await click(page, "#back");
+  await write("오늘 산 책");
+  const held = () => page.eval(`(() => { const r = document.querySelector("#putaway-paper .mini").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const middle = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await click(page, "#note-save");
+  await page.waitFor(q("#putaway-paper"));
+  await pause(620);
+  await page.shot(out("putaway.png"));
+  // By a finger, onto the second house.
+  const from = await held();
+  const to = await middle("#putaway-houses .house-tile:nth-child(2) .house-shape");
+  await page.touch("start", [from]);
+  for (let i = 1; i <= 8; i++) { await page.touch("move", [[from[0] + ((to[0] - from[0]) * i) / 8, from[1] + ((to[1] + 40 - from[1]) * i) / 8]]); await pause(24); }
+  await page.waitFor(`document.querySelector("#putaway-houses .house-tile:nth-child(2)").classList.contains("over")`, 2000);
+  await page.shot(out("putaway-over.png"));
+  await page.touch("end");
+  const houseHolds = () => page.eval(`window.__app.store.get("houses", []).map((h) => h.rooms.length)`);
+  await page.waitFor(`!document.querySelector("#putaway-paper")`, 4000);
+  assert.deepEqual(await houseHolds(), [0, 1]);
+  await click(page, ".toast-act");
+  assert.deepEqual(await houseHolds(), [0, 0], "되돌리기 takes it out again");
+  // By a press, under the other note's papers.
+  await click(page, "#note-save");
+  await page.waitFor(q("#putaway-notes .note-tile:not(.blank)"));
+  await pause(520);
+  await click(page, "#putaway-notes .note-tile:not(.blank)");
+  await page.waitFor(`document.querySelector(".plate-title")?.textContent.includes("여름 계획") && document.querySelectorAll(".book .paper").length === 2`, 8000);
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll(".book .typing")].map((t) => t.value)`), ["여름 계획", "오늘 산 책"]);
+  assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 1);
+  await click(page, ".toast-act");
+  await page.waitFor(`document.querySelector(".plate-title")?.textContent.includes("오늘 산 책")`, 6000);
+  assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 2, "its own again");
+  // Thrown away, it stays away once its screen is closed; 되돌리기 brings it back.
+  await click(page, "#room-settings");
+  await page.waitFor(q("#note-drop"));
+  await click(page, "#note-drop");
+  await page.waitFor(q("#home-note"));
+  await pause(700);
+  assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 1);
+  await click(page, ".toast-act");
+  assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 2);
+});
