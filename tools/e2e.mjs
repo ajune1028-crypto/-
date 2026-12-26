@@ -154,6 +154,8 @@ for (const { name, run } of scenarios) {
     failed++;
     const line = /scenarios\.mjs:(\d+)/.exec(err.stack || "")?.[1];
     console.log(`FAIL ${name}\n     ${String(err.message).split("\n").join("\n     ")}${line ? `\n     at tools/scenarios.mjs:${line}` : ""}`);
+    // What every screen of it showed then, to look at: out/fail/<line>-<page>.png.
+    for (const [i, page] of pages.entries()) await Promise.race([page.shot(join(root, "out", "fail", `${line || "x" + seq}-${i + 1}.png`)), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
   }
   // Every scenario runs in its own space (?ns=), but they all share one origin, whose localStorage holds
   // about 5 MB: what one leaves (a song's shared original, a filled drawing) is cleared before the

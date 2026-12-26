@@ -61,8 +61,9 @@ export function roomHand({ id = null, cls = "", steps = [], tools = [], tail = [
       it.setAttribute("role", "menuitem");
     });
     fan.append(...items);
-    // What is chosen closes it (a file's own chooser opens from the label's click, which goes on first).
-    fan.addEventListener("click", (e) => { if (e.target.closest?.(".hand-tool")) setTimeout(closeFan, 0); });
+    // What is chosen closes it (a file's own chooser opens from the label's click, which goes on first). Heard on the way down:
+    // a tool keeps its click to itself (toolsIn), and a fan left open took the next press for its own.
+    fan.addEventListener("click", (e) => { if (e.target.closest?.(".hand-tool")) setTimeout(closeFan, 0); }, true);
     el.append(fan);
     plus.setAttribute("aria-expanded", "true");
     plus.querySelector(".hand-add-name").textContent = "닫기";
