@@ -8,6 +8,7 @@
 // So nothing floats between the nameplate and this bar, and what is chosen is never covered by its own tools.
 
 import { h, icon, setIcon, swallowPress } from "./dom.js";
+import { callLines } from "./string-line.js";
 
 /**
  * The tools of one row, each kept by its id from draw to draw (a press belongs to the element it began on).
@@ -65,6 +66,9 @@ export function roomHand({ id = null, cls = "", steps = [], tools = [], tail = [
     // a tool keeps its click to itself (toolsIn), and a fan left open took the next press for its own.
     fan.addEventListener("click", (e) => { if (e.target.closest?.(".hand-tool")) setTimeout(closeFan, 0); }, true);
     el.append(fan);
+    // (What can be put in: the line goes to each, up from the button.)
+    const b = plus.getBoundingClientRect();
+    callLines(items, { from: { x: b.left + b.width / 2, y: b.top }, wait: 90, step: 45, pull: 4 });
     plus.setAttribute("aria-expanded", "true");
     plus.querySelector(".hand-add-name").textContent = "닫기";
     window.addEventListener("pointerdown", away, true);

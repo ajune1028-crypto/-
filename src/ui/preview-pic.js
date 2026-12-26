@@ -81,6 +81,47 @@ export function pagePicture(strokes, wide, high, px = 176) {
   return encode(c);
 }
 
+const cuts = new Map(); // what was cut out lately
+/**
+ * A drawing cut out round its lines, a little larger than it is: { img, w, h } (px as shown `wide` px wide; never higher than
+ * it is wide by half). rim: with the white edge scissors leave.
+ */
+export function cutInk(strokes, { wide = 208, rim = false } = {}) {
+  const box = strokes?.length ? inkBox([strokes]) : null;
+  if (!box) return null;
+  const last = strokes[strokes.length - 1];
+  const key = [strokes.length, wide, rim, last.pts.length, ...last.pts.slice(-3), ...strokes[0].pts.slice(0, 3), ...box].join();
+  const had = cuts.get(key);
+  if (had) return had;
+  const edge = rim ? 9 : 5;
+  const k = Math.min((wide - 2 * edge) / Math.max(1, box[2] - box[0]), (wide * 1.5 - 2 * edge) / Math.max(1, box[3] - box[1]), 1);
+  const w = wide;
+  const high = Math.round((box[3] - box[1]) * k + 2 * edge);
+  const c = canvasOf(w, high);
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const left = (w - (box[2] - box[0]) * k) / 2;
+  paintLayers(g, [{ strokes }], w, high, [k, 0, 0, k, left - box[0] * k, edge - box[1] * k], fixedInk);
+  let out = c;
+  if (rim) {
+    // Its own shape in white, moved round it, and it on top.
+    const white = canvasOf(w, high);
+    const e = white.getContext("2d");
+    e.drawImage(c, 0, 0);
+    e.globalCompositeOperation = "source-in";
+    e.fillStyle = "#fff";
+    e.fillRect(0, 0, w, high);
+    out = canvasOf(w, high);
+    const o = out.getContext("2d");
+    for (let i = 0; i < 16; i++) o.drawImage(white, Math.cos((i * Math.PI) / 8) * 6, Math.sin((i * Math.PI) / 8) * 6);
+    o.drawImage(c, 0, 0);
+  }
+  const made = { img: encode(out), w, h: high };
+  cuts.set(key, made);
+  if (cuts.size > 80) cuts.delete(cuts.keys().next().value);
+  return made;
+}
+
 /** A few strokes on their own (a drawing taken along), as large as they fit a card's page. */
 export function cutPicture(strokes) {
   return strokes?.length ? drawingPicture([{ strokes }], null) : null;

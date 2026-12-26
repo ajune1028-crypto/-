@@ -1,7 +1,7 @@
 // A room's edge on home and the fuller parts of that same line (ui/tile-edge.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { edgeLine, fuller, partOf, pointOn } from "../src/ui/tile-edge.js";
+import { comesBy, edgeLine, fuller, partOf, pointOn } from "../src/ui/tile-edge.js";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.02, `${msg}: ${a} ≠ ${b}`);
 
@@ -59,4 +59,22 @@ test("a place along the line, all the way round", () => {
   const at = (name) => pointOn(box, e.at[name]).map((v) => Math.round(v * 100) / 100);
   assert.deepEqual([at("t"), at("r"), at("b"), at("l")], [[60, 20], [110, 50], [60, 80], [10, 50]]);
   assert.deepEqual(pointOn(box, e.length + e.at.t), pointOn(box, e.at.t), "round again it is the same place");
+});
+
+// The owner, 26 December: the handle a size is drawn by comes with the line, as one thing that swings.
+test("pulled like a string its sides bow out by as much, and its places stay where they are along it", () => {
+  const box = { x: 0, y: 0, w: 160, h: 100, r: 18 };
+  const [flat, out] = [edgeLine(box), edgeLine(box, 6)];
+  assert.match(out.d, /^M 18 0 q 62 -12 124 0 a 18 18 0 0 1 18 18 q 12 32 0 64 /, "the top bows up by 6 px, the side out by 6");
+  assert.ok(out.length > flat.length && out.length < flat.length + 5, "hardly longer: " + (out.length - flat.length));
+  assert.ok(out.at.br > flat.at.br && out.at.br - flat.at.br < 2.5, "the corner's place counts the bow before it");
+  const ring = { x: 0, y: 0, w: 60, h: 60, r: 30 };
+  near(edgeLine(ring, 6).length, edgeLine(ring).length, "a round thing has no side to pull");
+});
+
+test("its light runs quick at first; every place is passed in its turn, the far side last", () => {
+  assert.equal(comesBy(0), 0);
+  near(comesBy(1), 0.32, "all the way round");
+  const turns = [0.1, 0.3, 0.5, 0.8, 1].map(comesBy);
+  assert.ok(turns.every((t, i) => !i || t > turns[i - 1]) && turns[2] < 0.16, "half of it in less than half the time: " + turns);
 });

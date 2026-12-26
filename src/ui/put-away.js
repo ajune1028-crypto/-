@@ -8,6 +8,7 @@
 // where it belongs, and one 되돌리기 takes it back.
 
 import { h, icon, mount, openSheet, segmented, toast } from "./dom.js";
+import { callLines } from "./string-line.js";
 import { houseShape, housePlan } from "./house.js";
 import { secretarySays } from "./secretary-face.js";
 import { miniPaper, noteTile, blankTile } from "./mini-paper.js";
@@ -76,6 +77,12 @@ export function openPutAway(app, { note, session, book, from = null, done = () =
       const b = paper.getBoundingClientRect();
       if (a.width && b.width) paper.animate([{ transform: `translate(${a.left + a.width / 2 - b.left - b.width / 2}px, ${a.top - b.top}px) scale(${a.width / b.width})`, transformOrigin: "50% 0" }, { transform: "none", transformOrigin: "50% 0" }], { duration: 460, easing: EASE });
     }
+
+    // Where it can go: the line runs from the paper to each place in turn, the nearest first.
+    requestAnimationFrame(() => {
+      const p = paper.getBoundingClientRect();
+      if (p.width) callLines([...view.querySelectorAll("[data-to]")].slice(0, 12), { from: { x: p.left + p.width / 2, y: p.top }, wait: 260, step: 45, pull: 4 });
+    });
 
     // ---- drawn by a finger ----
     let grab = null;

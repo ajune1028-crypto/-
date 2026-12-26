@@ -19,6 +19,7 @@
 // shows between the houses. The houses are the very ones of 햇살's window (ui/house.js), + the same dashed plot.
 // Where things stand is ui/house-arc-geometry.js.
 
+import { swing, springTo, SETTLE } from "./string-line.js";
 import { h, icon, swallowPress } from "./dom.js";
 import { houseShape, housePlan } from "./house.js";
 import { planet, slotAngle, snapTurn, spotAt, seen, shownAt } from "./house-arc-geometry.js";
@@ -39,9 +40,9 @@ export function closeHouseArc() {
  * +); follow() is the held room's finger (near an end, the planet turns; onSpin() then runs so the house under it is
  * read again); pick() is the house that takes the room there (null for none); among() says whether a finger is where
  * the houses stand, eaves() how far down the screen is clear of them; wait(on): the room is out of the hand (true) or
- * in it again; close() sinks it away.
+ * in it again; close() draws its lines in again. from: where on the screen's width the finger is: the line is pulled there.
  */
-export function openHouseArc({ houses, holds = new Set() }) {
+export function openHouseArc({ houses, holds = new Set(), from = null }) {
   current?.close();
   const w = innerWidth;
   const hgt = innerHeight;
@@ -102,20 +103,31 @@ export function openHouseArc({ houses, holds = new Set() }) {
     return { tile, slot };
   });
   const more = slots.length > seen(g);
+  // The rim is a string (ui/string-line.js): as the planet comes its middle is pushed up and swings to rest, and what stands
+  // on it goes with it. It comes a touch toward the finger, and leaning that way, no more: begun right under the finger, it
+  // looked like something running from one side to the other (the owner, 26 December: "가운데부터인데… 그 방향 쪽으로 아주 약간만
+  // 조금 틀어져서 그쪽부터 나오는… 행성이 뭔가 좀 나오는 이런 가능성").
+  const toward = Math.max(-1, Math.min(1, ((from ?? g.cx) - g.cx) / (w / 2)));
+  const pulledAt = Math.asin((0.14 * toward * (w / 2)) / g.r);
+  let bump = 0;
+  let low = 0; // px it still lies under its place,
+  let lean = 0; // and how far round it still leans, rad
+  const lift = (a) => (bump ? bump * Math.exp(-(((a - pulledAt) / 0.32) ** 2)) : 0);
   /** Every house where the turn puts it, standing up from the ground; past the visible rim it fades. */
   function place() {
     for (const { tile, slot } of slots) {
-      const a = slotAngle(g, slot, turn);
+      const a = slotAngle(g, slot, turn) + lean;
       const p = spotAt(g, a);
       const fade = shownAt(g, a);
+      const up = lift(a);
       // It stands square on the line, its foot on it; its name upright right under it.
-      tile.style.transform = `translate(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px) rotate(${a.toFixed(4)}rad)`;
+      tile.style.transform = `translate(${(p.x + up * Math.sin(a)).toFixed(2)}px, ${(p.y - up * Math.cos(a) + low).toFixed(2)}px) rotate(${a.toFixed(4)}rad)`;
       tile.style.opacity = fade.toFixed(3);
       tile.style.setProperty("--a", a.toFixed(4) + "rad");
       tile.classList.toggle("far", fade < 0.5);
     }
     for (const { rib, slot } of ribs) {
-      const a = slotAngle(g, slot, turn);
+      const a = slotAngle(g, slot, turn) + lean;
       rib.setAttribute("transform", `rotate(${((a * 180) / Math.PI).toFixed(3)} ${g.cx} ${g.cy})`);
       rib.style.opacity = shownAt(g, a).toFixed(3); // (with its house, and without it no line)
     }
@@ -123,27 +135,60 @@ export function openHouseArc({ houses, holds = new Set() }) {
   place();
   document.body.append(box);
 
-  if (!reduced && box.animate) {
-    sky.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: "ease-out" });
-    glass.animate([{ transform: `translateY(${g.cap * 0.5}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "ease-out" });
-    // The lines open like a fan, from the innermost out to the rim, each from the top to both sides.
-    const last = rings.at(-1).i;
-    for (const { path, i } of rings) {
-      path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 620, delay: (last - i) * 70, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)", fill: "backwards" });
+  /**
+   * It comes up out of the ground as a world does (the owner, 26 December: "애초에 선인데", "한 세계가 나오듯 그 선들이 나오면서
+   * 원형이 나오는데… 촤라라락 펼쳐지듯이"; "그 선 약간 튕기고… 행성도 그런 것처럼"): its middle swells first and its rim, a string,
+   * runs out from there to both sides while all of it rises into its place; the lines under it follow one after another, and
+   * where the light passes a house stands up, its own line running down under it. All of it within six tenths of a second.
+   */
+  function enter() {
+    const edge = Math.acos(Math.max(-1, Math.min(1, (g.cy - hgt - 4) / g.r)));
+    const at = (a) => { const r = g.r + lift(a); return `${(g.cx + r * Math.sin(a)).toFixed(2)} ${(g.cy - r * Math.cos(a)).toFixed(2)}`; };
+    const run = (a, z) => { const n = Math.max(2, Math.ceil(Math.abs(z - a) / 0.05)); return Array.from({ length: n + 1 }, (_, i) => at(a + ((z - a) * i) / n)).join(" L "); };
+    const rim = rings.filter((r) => r.i === 0).map((r) => r.path);
+    const rest = rim.map((p) => p.getAttribute("d"));
+    // The ground under the string while it swings (the disc itself lies still, unseen until then).
+    const ground = el("path", { class: "arc-ground" });
+    svg.prepend(ground);
+    glass.style.opacity = "0";
+    sky.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+    ground.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 170, easing: "ease-out" });
+    const OUT = "cubic-bezier(0.22, 0.8, 0.24, 1)";
+    for (const { path, i } of rings) path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: i ? 330 : 280, delay: i ? 40 + 42 * i : 0, easing: OUT, fill: "backwards" });
+    // When the light of the rim is at an angle: by then what stands there comes.
+    const passes = (a) => 30 + 250 * Math.min(1, Math.abs(a - pulledAt) / (edge + Math.abs(pulledAt))) ** 0.85;
+    const length = 0.94 * g.cap;
+    const strings = ribs.map(({ rib, slot }) => ({ rib, at: passes(slotAngle(g, slot, turn)) + 70 }));
+    for (const { rib, at: t } of strings) rib.animate([{ strokeDasharray: `0 ${length}` }, { strokeDasharray: `${length} 0` }], { duration: 340, delay: t, easing: OUT, fill: "backwards" });
+    for (const { tile, slot } of slots) {
+      const delay = passes(slotAngle(g, slot, turn));
+      tile.querySelector(".dock-body").animate([{ transform: "scaleY(0.04)", opacity: 0 }, { transform: "scaleY(1.15)", opacity: 1, offset: 0.52 }, { transform: "scaleY(0.95)", offset: 0.78 }, { transform: "none" }], { duration: 330, delay, easing: "ease-out", fill: "backwards" });
+      tile.querySelector(".dock-name").animate([{ opacity: 0, transform: "translateY(-5px)" }, { opacity: 1, transform: "none" }], { duration: 200, delay: delay + 110, fill: "backwards" });
     }
-    // And the houses' own lines run down into it.
-    ribs.forEach(({ rib, slot }) => {
-      const length = 0.94 * g.cap;
-      rib.animate([{ strokeDasharray: `0 ${length}` }, { strokeDasharray: `${length} 0` }], { duration: 520, delay: 180 + 60 * Math.min(6, Math.abs(slotAngle(g, slot, turn)) / g.step), easing: "cubic-bezier(0.2, 0.7, 0.2, 1)", fill: "backwards" });
-    });
-    // Built up out of the ground, from the middle out, as if the world were laid out under them.
-    const order = slots.map((t, i) => [Math.abs(slotAngle(g, t.slot, turn)), i]).sort((a, b) => a[0] - b[0]);
-    order.forEach(([, i], n) => {
-      const { tile } = slots[i];
-      const delay = 250 + n * 55;
-      tile.querySelector(".dock-body").animate([{ transform: "scaleY(0.05)", opacity: 0 }, { transform: "scaleY(1.12)", opacity: 1, offset: 0.62 }, { transform: "scaleY(0.97)", offset: 0.84 }, { transform: "none", opacity: 1 }], { duration: 520, delay, easing: "cubic-bezier(0.3, 0.7, 0.3, 1)", fill: "backwards" });
-      tile.querySelector(".dock-name").animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 300, delay: delay + 200, fill: "backwards" });
-    });
+    const born = performance.now();
+    const PULL = 0.07 * g.r;
+    const RISE = 1.6 * rem; // px it comes up
+    const LEAN = 0.052 * toward; // rad it leans at first
+    const top = g.cy - g.r;
+    (function swinging(now) {
+      if (closed) return;
+      const t = (now - born) / 1000;
+      const over = t >= SETTLE + 0.45;
+      bump = over ? 0 : swing(t, PULL);
+      low = over ? 0 : RISE * (1 - springTo(1.15 * t));
+      lean = over ? 0 : LEAN * (1 - springTo(0.85 * t));
+      svg.style.transform = over ? "" : `translateY(${low.toFixed(2)}px)`;
+      rim.forEach((p, k) => p.setAttribute("d", bump ? "M " + run(pulledAt, k ? -edge : edge) : t < SETTLE ? "M " + run(pulledAt, k ? -edge : edge) : rest[k]));
+      ground.setAttribute("d", `M ${run(-edge, edge)} V ${hgt + 40} H ${g.cx - g.r * Math.sin(edge)} Z`);
+      for (const { rib, at: from } of strings) {
+        const b = over ? 0 : swing(t - from / 1000, 3.2);
+        rib.setAttribute("d", b ? `M ${g.cx} ${top} Q ${(g.cx + 2 * b).toFixed(2)} ${(top + length * 0.42).toFixed(2)} ${g.cx} ${(top + length).toFixed(2)}` : `M ${g.cx} ${top} V ${(top + length).toFixed(2)}`);
+      }
+      place();
+      if (!over) return void requestAnimationFrame(swinging);
+      glass.style.opacity = "";
+      ground.remove();
+    })(born);
   }
 
   // ---- turning ------------------------------------------------------------------------------------
@@ -263,8 +308,18 @@ export function openHouseArc({ houses, holds = new Set() }) {
     box.classList.add("leaving");
     api.onClose?.();
     if (reduced || !box.animate) return void box.remove();
-    box.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${Math.round(g.cap * 0.4)}px)` }], { duration: 220, easing: "ease-in", fill: "forwards" })
-      .finished.then(() => box.remove(), () => box.remove());
+    // The way it came, quicker: the houses sit down into the ground and the lines run in again.
+    glass.style.opacity = "";
+    const go = { duration: 170, easing: "ease-in", fill: "forwards" };
+    for (const { path } of rings) path.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: 1 }], go);
+    for (const { rib } of ribs) rib.animate([{ opacity: rib.style.opacity || 1 }, { opacity: 0 }], { ...go, duration: 110 });
+    for (const { tile } of slots) {
+      tile.querySelector(".dock-body").animate([{ transform: "none", opacity: 1 }, { transform: "scaleY(0.05)", opacity: 0 }], { ...go, duration: 140 });
+      tile.querySelector(".dock-name").animate([{ opacity: 1 }, { opacity: 0 }], { ...go, duration: 90 });
+    }
+    glass.animate([{ opacity: 1 }, { opacity: 0 }], go);
+    svg.querySelector(".arc-ground")?.animate([{ opacity: 1 }, { opacity: 0 }], go);
+    sky.animate([{ opacity: 1 }, { opacity: 0 }], { ...go, duration: 190 }).finished.then(() => box.remove(), () => box.remove());
   }
   /**
    * The house (or +) the held room is brought to at (x, y): the nearest one seen, within about a house
@@ -402,6 +457,11 @@ export function openHouseArc({ houses, holds = new Set() }) {
    */
   function choose(onPick, { pass = null, mine = null } = {}) {
     if (closed) return;
+    // (They hop one after another from the middle out, and no two sway together.)
+    for (const { tile, slot } of slots) {
+      tile.style.setProperty("--hop", Math.round(90 + (55 * Math.abs(slotAngle(g, slot, turn))) / g.step) + "ms");
+      tile.style.setProperty("--beat", (0.8 + 0.05 * ((slot * 3) % 5)).toFixed(2) + "s");
+    }
     box.classList.add("choosing");
     unpick();
     let pressed = false;
@@ -445,5 +505,6 @@ export function openHouseArc({ houses, holds = new Set() }) {
       });
     }
   }
+  if (!reduced && box.animate) enter();
   return api;
 }

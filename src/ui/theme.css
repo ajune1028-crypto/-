@@ -394,9 +394,9 @@ h1, h2, p { margin: 0; }
   --page-rule: color-mix(in srgb, var(--tint) 17%, transparent); --page-dot: color-mix(in srgb, var(--tint) 26%, rgb(30 40 70 / 0.1));
   --page-tooth: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90' viewBox='0 0 180 180'><filter id='p' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'><feTurbulence type='fractalNoise' baseFrequency='0.42 0.62' numOctaves='3' seed='8' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.36 0 0 0 0 0.36 0 0 0 0 0.42 0 0 0 2.2 -1.02'/></filter><rect width='180' height='180' filter='url(%23p)' opacity='0.055'/></svg>");
 }
-:root[data-theme="dark"] { --page: #191a1f; --page-ink: #eeeff4; --page-soft: #a6a9b6; --page-line: rgb(255 255 255 / 0.09); --page-dip: rgb(0 0 0 / 0.5); --page-lip: rgb(255 255 255 / 0.05); --rim: color-mix(in srgb, var(--tint) 16%, #dfe2ea);
+:root[data-theme="dark"] { --page: #191a1f; --page-ink: #eeeff4; --page-soft: #a6a9b6; --page-line: rgb(255 255 255 / 0.09); --page-dip: rgb(0 0 0 / 0.5); --page-lip: rgb(255 255 255 / 0.05); --rim: rgb(255 255 255 / 0.3);
   --page-rule: color-mix(in srgb, var(--accent-ink) 17%, transparent); --page-dot: color-mix(in srgb, var(--accent-ink) 26%, transparent); --page-tooth: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90' viewBox='0 0 180 180'><filter id='p' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'><feTurbulence type='fractalNoise' baseFrequency='0.42 0.62' numOctaves='3' seed='8' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.9 0 0 0 0 0.9 0 0 0 0 0.95 0 0 0 2.2 -1.02'/></filter><rect width='180' height='180' filter='url(%23p)' opacity='0.035'/></svg>"); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --page: #191a1f; --page-ink: #eeeff4; --page-soft: #a6a9b6; --page-line: rgb(255 255 255 / 0.09); --page-dip: rgb(0 0 0 / 0.5); --page-lip: rgb(255 255 255 / 0.05); --rim: color-mix(in srgb, var(--tint) 16%, #dfe2ea);
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --page: #191a1f; --page-ink: #eeeff4; --page-soft: #a6a9b6; --page-line: rgb(255 255 255 / 0.09); --page-dip: rgb(0 0 0 / 0.5); --page-lip: rgb(255 255 255 / 0.05); --rim: rgb(255 255 255 / 0.3);
   --page-rule: color-mix(in srgb, var(--accent-ink) 17%, transparent); --page-dot: color-mix(in srgb, var(--accent-ink) 26%, transparent); --page-tooth: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90' viewBox='0 0 180 180'><filter id='p' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'><feTurbulence type='fractalNoise' baseFrequency='0.42 0.62' numOctaves='3' seed='8' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.9 0 0 0 0 0.9 0 0 0 0 0.95 0 0 0 2.2 -1.02'/></filter><rect width='180' height='180' filter='url(%23p)' opacity='0.035'/></svg>"); } }
 .room-cell { container: door / inline-size; }
 .room-row {
@@ -627,9 +627,16 @@ h1, h2, p { margin: 0; }
 .room-thumb.pieced .page-in { display: grid; place-items: center; border: 0; background: none; box-shadow: none; overflow: visible; }
 .room-thumb.pieced .page-in::after { display: none; }
 .piece { position: relative; display: block; }
-.piece-rim { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1.5px 3px color-mix(in srgb, var(--tint) 30%, rgb(20 30 60 / 0.24))); }
-.piece-rim path { fill: var(--rim); stroke: var(--rim); stroke-width: 4.6px; stroke-linejoin: round; }
-.home-board .tile-icon .piece-rim path { stroke-width: 3.6px; }
+/* It is let into its room exactly as the plain page is (.room-thumb::after): a fine line, a little shade inside its upper edge
+   and a lip of light under it - nothing thrown outside it (the owner, 26 December: "네모는 그 방에 딱 있는 느낌인데… 바깥엔 그라데이션
+   진해가지고… 더러워 보여"). */
+.piece-rim { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.piece-rim path { fill: var(--page-lip); transform: translateY(1px); }
+.piece-dip { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; overflow: visible; }
+.piece-dip path { fill: none; stroke: color-mix(in srgb, var(--page-dip) 21%, transparent); transform: translateY(1px); } .piece-dip path:nth-child(1) { stroke-width: 7px; } .piece-dip path:nth-child(2) { stroke-width: 4.4px; } .piece-dip path:nth-child(3) { stroke-width: 2.4px; }
+.piece-dip path:last-child { stroke: var(--page-line); stroke-width: 2px; transform: none; }
+/* (On the smallest, a third of the size, the shade is that much finer too.) */
+.tile-icon .piece-dip path:nth-child(1) { stroke-width: 3px; } .tile-icon .piece-dip path:nth-child(2) { stroke-width: 1.9px; } .tile-icon .piece-dip path:nth-child(3) { stroke-width: 1.1px; }
 .piece-in { position: absolute; inset: 0; overflow: hidden; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; }
 .piece-page { position: absolute; inset: 0; display: block; background: var(--lines, none), var(--page-tooth), var(--page); }
 /* (In px: it is cut from one and the same page, whatever the card's size and the letters' setting.) */
@@ -2575,6 +2582,12 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    own, so it never sits on the other's words; no plate behind the two (the owner, 24 December: "다른 쪽으로 가면… 드럽고"). */
 .home-board .room-cell.piled.tile-icon > .room-row { background: none; }
 .home-board .room-cell.piled.tile-icon .room-thumb { box-shadow: inset 0 0 0 1px var(--glass-edge), var(--laid); }
+/* (One cut out in a shape lies there as that shape: shadow and edge are its own, no square behind it.) */
+.home-board > .room-cell:is(.piled, .going, .picked).tile-icon .room-thumb.pieced { box-shadow: none; }
+.home-board .tile-icon .piece { filter: drop-shadow(0 1px 2.4px color-mix(in srgb, var(--tint) 10%, rgb(20 30 60 / 0.12))); }
+.home-board > .room-cell.piled.tile-icon .piece { filter: drop-shadow(0 2px 3px rgb(20 30 50 / 0.2)); }
+.home-board > .room-cell.going.tile-icon .piece { filter: drop-shadow(0 7px 10px rgb(20 30 50 / 0.24)); }
+.home-board > .room-cell:is(.going, .picked).tile-icon .piece-rim path { fill: none; stroke: color-mix(in srgb, var(--accent-ink) 78%, transparent); stroke-width: 3px; transform: none; }
 .home-board .room-cell.piled.tile-icon .room-name { padding: 0.02rem 0.34rem 0.06rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--paper) 90%, transparent); }
 /* Where a room from another device would stand if let go: a groove in the board of its own shape. */
 .board-spot { border-radius: 1.1rem; background: color-mix(in srgb, var(--tint) 13%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 42%, transparent), inset 0 3px 10px color-mix(in srgb, var(--tint) 26%, transparent); pointer-events: none; animation: spot-in 0.2s var(--ease); }
@@ -2595,7 +2608,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    room's own shape and is cut in three each way, its eight outer parts the handles, its middle the room's own. */
 .room-cell.picked .room-row { touch-action: none; }
 .room-cell.picked .room-row.lifted { scale: 1; }
-.tile-edge { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; overflow: visible; pointer-events: none; animation: edge-in 0.24s var(--ease); }
+.tile-edge { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 /* Wherever a size is drawn from it looks the same: the thing's own edge, fuller there, its ends melting back into it (the
    owner, 25 December, of the corner ringed in red: "내가 이런 식으로 해 달라고 했다… 다른 것들도 그렇고"): rooms here, the
    windows' corner and sides, the song room's panel, the line at the top of home. */
@@ -2606,15 +2619,16 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    December: "잘못 보면 모든 방을 내가 선택하고 있는 건지 라는 생각도 들고".) */
 .tile-edge.other .edge-line { opacity: 0; }
 .tile-edge.other stop { stop-color: color-mix(in srgb, var(--ink) 30%, var(--paper)); }
-.tile-edge.other .edge-part { stroke-width: 2.4; }
+.tile-edge.other { --full: 2.4px; }
+/* (The light that runs round it as it comes: ui/tile-edge.js play.) */
+.edge-run { stroke: var(--line-full); stroke-width: 2.2; }
 /* (Its ends melt back into the line: a round fade over them, ui/tile-edge.js.) */
-.edge-part { stroke-width: 5; animation: edge-in 0.16s ease-out; transition: opacity 0.14s ease-out; }
+.edge-part { stroke-width: calc(1.5px + (var(--full, 5px) - 1.5px) * var(--swell, 1)); transition: opacity 0.14s ease-out; }
 .tile-edge stop { stop-color: var(--line-full); }
-.tile-icon > .tile-edge .edge-part { stroke-width: 4.4; }
+.tile-icon > .tile-edge:not(.other) { --full: 4.4px; }
 .tile-edge.resting .edge-part { opacity: 0; }
 .tile-edge.bare .edge-line { opacity: 0; }
 .edge-line { transition: opacity 0.16s ease-out; }
-@keyframes edge-in { from { opacity: 0; } }
 .tile-grips { position: absolute; z-index: 3; display: grid; grid-template-columns: var(--a) 1fr var(--a); grid-template-rows: var(--b) 1fr var(--b); pointer-events: none; }
 .tile-grips[hidden], .home-all-move .tile-grips { display: none; }
 .tile-grip { pointer-events: auto; touch-action: none; }
@@ -2639,6 +2653,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-all-move .home-board > .room-cell:nth-child(even) > .room-row { animation-delay: -0.21s; }
 .home-all-move .home-board > .room-cell:nth-child(3n) > .room-row { animation-delay: -0.33s; animation-duration: 0.5s; }
 .home-all-move .home-board > .room-cell.tile-icon > .room-row { animation-name: icon-sway; }
+.room-cell.picked[data-mode="move"]:not(.going) > .room-row { animation: room-sway 0.44s ease-in-out infinite alternate; } .room-cell.tile-icon.picked[data-mode="move"]:not(.going) > .room-row { animation-name: icon-sway; }
 .home-all-move .home-board > .room-cell.going > .room-row { animation: none; }
 @keyframes room-sway { from { rotate: -0.32deg; } to { rotate: 0.32deg; } }
 @keyframes icon-sway { from { rotate: -1.6deg; } to { rotate: 1.6deg; } }
@@ -2647,33 +2662,44 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* The plate at the very top while rooms are arranged (ui/room-bar.js openTopBar): a card of glass, as a room's own title is
    one, saying which room it is about. It lies where the names and the round buttons stand (they step aside for it), never
    lower than home's head, and only fades in: nothing runs across the screen for it. */
-.top-bar { position: absolute; z-index: 62; top: 0.6rem; left: 0.6rem; right: 0.6rem; display: grid; grid-template: "room ways done" 2.95rem "sizes sizes sizes" 0rem / minmax(0, 1fr) auto auto; align-items: center; column-gap: 0.3rem; box-sizing: border-box; max-width: 32rem; margin-inline: auto; padding: 0.22rem 0.4rem 0.22rem 0.6rem; border-radius: 1.65rem; color: var(--ink); overflow: hidden; animation: top-come 0.2s ease-out; transition: grid-template-rows 0.2s var(--ease), opacity 0.16s ease-out; }
+.top-bar { position: absolute; z-index: 62; top: 0.6rem; left: 0.6rem; right: 0.6rem; display: grid; grid-template: "off ways ends" 2.95rem "sizes sizes sizes" 0rem / 1fr auto 1fr; align-items: center; box-sizing: border-box; max-width: 27rem; margin-inline: auto; padding: 0.22rem 0.42rem; border-radius: 1.7rem; color: var(--ink); overflow: hidden; animation: top-come 0.24s var(--ease); transition: opacity 0.16s ease-out; }
 .top-bar.sized { grid-template-rows: 2.95rem 2.35rem; }
 @keyframes top-come { from { opacity: 0; translate: 0 -0.6rem; } }
 .top-bar.away { opacity: 0.35; pointer-events: none; }
 .top-bar.leaving { animation: top-go 0.17s ease-in forwards; pointer-events: none; }
 @keyframes top-go { to { opacity: 0; translate: 0 -0.6rem; } }
 /* (Named one by one: "everything in the head" makes the browser work out the whole of home again.) */
-.home-topbar .half-title, .home-topbar .half-note, .home-topbar .home-top { opacity: 0; pointer-events: none; }
-.top-bar-room { grid-area: room; display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
-.top-bar-sign { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.72rem; color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 11%, transparent); }
-.top-bar-sign svg { width: 1.2rem; height: 1.2rem; }
-.top-bar-words { display: grid; min-width: 0; }
-.top-bar-line { display: flex; align-items: center; gap: 0.3rem; min-width: 0; height: 0.9rem; font-size: 0.66rem; font-weight: 640; line-height: 0.9rem; color: var(--soft); white-space: nowrap; }
-.top-bar-line .room-people { --face: 0.88rem; margin: 0; }
-.top-bar-line .room-people .face { box-shadow: 0 0 0 1.2px var(--gap); }
-.top-bar-who { min-width: 0; overflow: hidden; font-size: 1.1rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-.top-bar-who.long { font-size: 0.9rem; letter-spacing: -0.035em; }
+.home-topbar .half-title, .home-topbar .half-note, .home-topbar .home-top, .home-headless .half-title, .home-headless .half-note, .home-headless .home-top { opacity: 0; pointer-events: none; } .home-picked .half-note { opacity: 0; }
+/* What hangs from a room held and let go, and from the line at the top (ui/room-bar.js): a round button on a string from the
+   room's own edge - the string, the ring and the edge are one line - and a tiny oval, 편집. */
+.knob-box { position: fixed; inset: 0; z-index: 86; pointer-events: none; transition: opacity 0.12s ease-out; }
+.knob-box.away, .pill-box.away { opacity: 0; } .knob-box.away *, .pill-box.away * { pointer-events: none !important; }
+.knob-string { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.knob-line { fill: none; stroke: var(--clear); stroke-width: 1.5; stroke-linecap: round; opacity: 0.85; }
+.room-knob { position: absolute; left: 0; top: 0; display: grid; place-items: center; box-sizing: border-box; width: 2.5rem; height: 2.5rem; border: 1.5px solid color-mix(in srgb, var(--clear) 85%, transparent); border-radius: 50%; color: var(--ink); background: color-mix(in srgb, var(--clear) 5%, var(--paper)); pointer-events: auto; touch-action: manipulation; }
+.room-knob::after { content: ""; position: absolute; inset: -0.35rem; border-radius: 50%; }
+.room-knob svg { width: 1.35rem; height: 1.35rem; }
+.pill-box { position: absolute; z-index: 61; left: 0; right: 0; height: 0; pointer-events: none; transition: opacity 0.12s ease-out; }
+.pill-string { position: absolute; left: 0; top: -26px; width: 100%; height: 52px; overflow: visible; }
+.pill-run { fill: none; stroke: var(--clear); stroke-width: 1.7; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.home-plucked .half-head { border-bottom-color: transparent; }
+.all-pill { position: absolute; left: 50%; top: 0; display: grid; place-items: center; box-sizing: border-box; width: 2.9rem; height: 1.3rem; margin: -0.65rem 0 0 -1.45rem; padding: 0; border: 1.5px solid color-mix(in srgb, var(--clear) 85%, transparent); border-radius: 999px; color: var(--ink); background: color-mix(in srgb, var(--clear) 5%, var(--paper)); font-size: 0.72rem; font-weight: 720; letter-spacing: -0.01em; line-height: 1; white-space: nowrap; pointer-events: auto; touch-action: manipulation; }
+.all-pill::after { content: ""; position: absolute; inset: -0.8rem -0.6rem; }
 .top-bar-ways { grid-area: ways; display: flex; gap: 0.1rem; padding: 0.16rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .top-bar-way { display: inline-flex; align-items: center; justify-content: center; gap: 0.26rem; box-sizing: border-box; width: 3.75rem; height: 2.1rem; padding: 0 0.15rem 0 0; border-radius: 999px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; transition: background-color 0.18s var(--ease), color 0.18s var(--ease); }
 .top-bar-way svg { width: 1.1rem; height: 1.1rem; }
 .top-bar-way[aria-pressed="true"] { color: var(--pick-ink); background: var(--pick-bg); box-shadow: var(--pick-shadow); }
-.top-bar-done { grid-area: done; height: 2.4rem; padding: 0 0.45rem; border-radius: 999px; font-size: 0.86rem; font-weight: 750; color: var(--accent-ink); }
+.top-bar-ends { grid-area: ends; display: flex; justify-content: flex-end; gap: 0.2rem; }
+.top-bar-end { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; transition: opacity 0.16s ease-out; }
+.top-bar-end svg { width: 1.3rem; height: 1.3rem; stroke-width: 2.1; }
+.top-bar-end:disabled { opacity: 0; pointer-events: none; }
+#top-bar-off { grid-area: off; }
+#top-bar-done { color: var(--pick-ink); background: var(--pick-bg); box-shadow: var(--pick-shadow); }
 .top-bar .room-bar-shapes { grid-area: sizes; align-self: start; display: flex; gap: 0.3rem; height: 2.2rem; opacity: 0; visibility: hidden; transition: opacity 0.16s ease-out, visibility 0s 0.16s; }
 .top-bar.sized .room-bar-shapes { opacity: 1; visibility: visible; transition: opacity 0.2s 0.05s ease-out; }
 /* The bar over it (ui/room-bar.js), its first line the room's own, its second what can be done. It speaks as the place at
    the top does: the same paper within a line of my colour, no shadow. */
-.room-bar { position: fixed; z-index: 86; display: grid; gap: 0.3rem; max-width: calc(100vw - 1rem); padding: 0.42rem 0.42rem 0.36rem; border: 1.7px solid var(--clear); border-radius: 1.25rem; color: var(--ink); background: color-mix(in srgb, var(--clear) 5%, var(--paper));
+.room-bar { position: fixed; z-index: 86; display: grid; gap: 0.3rem; max-width: calc(100vw - 1rem); padding: 0.42rem 0.42rem 0.36rem; border: 1px solid var(--glass-edge); border-radius: 1.25rem; color: var(--ink); background: color-mix(in srgb, var(--clear) 5%, var(--paper));
   transform-origin: var(--from, 50%) 100%; animation: bar-up 0.3s cubic-bezier(0.22, 1.2, 0.36, 1); transition: opacity 0.14s ease-out, scale 0.18s var(--ease); }
 .room-bar[data-side="under"] { transform-origin: var(--from, 50%) 0; }
 @keyframes bar-up { from { opacity: 0; transform: translateY(0.7rem) scale(0.82); } }
@@ -2681,7 +2707,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .room-bar.leaving { animation: bar-gone 0.17s ease-in forwards; pointer-events: none; }
 @keyframes bar-gone { to { opacity: 0; transform: translateY(0.3rem) scale(0.94); } }
 /* (Its tail: a corner of the same paper, at the room it is about.) */
-.room-bar-tail { position: absolute; left: var(--from, 50%); bottom: calc(-0.42rem - 1px); width: 0.82rem; height: 0.82rem; border: solid var(--clear); border-width: 0 1.7px 1.7px 0; border-radius: 0 0 0.26rem 0; background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--clear) 5%, var(--paper)) 50%); translate: -50% 0; rotate: 45deg; }
+.room-bar-tail { position: absolute; left: var(--from, 50%); bottom: calc(-0.42rem - 1px); width: 0.82rem; height: 0.82rem; border: solid var(--glass-edge); border-width: 0 1px 1px 0; border-radius: 0 0 0.26rem 0; background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--clear) 5%, var(--paper)) 50%); translate: -50% 0; rotate: 45deg; }
 .room-bar-tail::before { content: ""; position: absolute; inset: 0; background: linear-gradient(135deg, transparent 38%, color-mix(in srgb, var(--clear) 5%, var(--paper)) 38%); }
 .room-bar[data-side="under"] > .room-bar-tail { top: calc(-0.42rem - 1px); bottom: auto; rotate: 225deg; }
 .room-bar.on > .room-bar-tail { display: none; }
@@ -2721,23 +2747,26 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .look-much::-moz-range-thumb { width: 1.35rem; height: 1.35rem; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(20 30 60 / 0.1), 0 2px 6px rgb(20 30 60 / 0.26); }
 .shape-icon { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 8; stroke-linejoin: round; }
 /* The cutting board (ui/look-cutter.js): the room's page, what is cut out of it bright, the rest under a veil. */
-.cut-board { display: grid; justify-items: center; gap: 0.6rem; }
-.cut-tools { display: flex; gap: 0.2rem; }
-.cut-tool { display: grid; justify-items: center; gap: 0.16rem; min-width: 3.4rem; padding: 0.42rem 0.3rem 0.36rem; border-radius: 0.95rem; color: var(--soft); font-size: 0.68rem; font-weight: 700; }
-.cut-tool svg { width: 1.45rem; height: 1.45rem; }
-.cut-tool[aria-pressed="true"] { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 13%, transparent); }
-.cut-stage { position: relative; width: min(100%, 25rem); aspect-ratio: 4 / 3; overflow: hidden; border-radius: 1.1rem; box-shadow: 0 0 0 1px var(--page-line), 0 8px 24px color-mix(in srgb, var(--tint) 18%, transparent); touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+/* The room's page, large, to be cut; under it the same page cut in every way there is (ui/look-cutter.js). */
+.panel.plain .sheet-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.cut-board { display: grid; justify-items: center; gap: 1rem; padding-bottom: 0.4rem; }
+.cut-stage { position: relative; width: min(100%, 25rem); aspect-ratio: 4 / 3; overflow: hidden; border-radius: 1.1rem; box-shadow: 0 1px 0 var(--page-lip); touch-action: none; user-select: none; -webkit-user-select: none; }
+.cut-stage::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--page-line), inset 0 1px 3px var(--page-dip); pointer-events: none; }
 .cut-stage > .cut-page { position: absolute; left: 0; top: 0; display: block; width: 320px; height: 240px; transform-origin: 0 0; transform: scale(var(--fit, 1)); pointer-events: none; }
-.cut-stage .piece, .cut-stage .piece-page { position: absolute; left: 0; top: 0; width: 320px; height: 240px; }
+:is(.cut-stage, .cut-small) .piece, :is(.cut-stage, .cut-small) .piece-page { position: absolute; left: 0; top: 0; width: 320px; height: 240px; }
 .cut-over { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.cut-dim { fill: color-mix(in srgb, var(--paper) 78%, transparent); }
-.cut-rim { fill: none; stroke: #fff; stroke-width: 5; stroke-linejoin: round; filter: drop-shadow(0 1.5px 3px rgb(20 30 60 / 0.35)); }
-.cut-line { fill: none; stroke: var(--accent-ink); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
-.cut-grip { fill: #fff; stroke: var(--accent-ink); stroke-width: 3; }
-.cut-hint { min-height: 1.3em; margin: 0; color: var(--muted); font-size: 0.8rem; text-align: center; }
-.cut-foot { display: flex; gap: 0.5rem; margin-top: 0.8rem; }
-.cut-foot .btn { flex: 1; }
-@media (prefers-reduced-motion: reduce) { .tile-edge, .edge-part, .room-bar, .room-bar.leaving, .top-bar, .top-bar.leaving, .board-line, .home-all-move .home-board > .room-cell > .room-row { animation: none; } }
+.cut-dim { fill: color-mix(in srgb, var(--sheet-bg, var(--paper)) 84%, transparent); }
+.cut-rim { fill: none; stroke: var(--clear); stroke-width: 1.8; stroke-linejoin: round; }
+.cut-line { fill: none; stroke: var(--clear); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.cut-way { fill: none; stroke: var(--clear); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 1; animation: cut-way 2.6s ease-in-out infinite; }
+@keyframes cut-way { 0% { stroke-dashoffset: 1; opacity: 1; } 48% { stroke-dashoffset: 0; opacity: 1; } 72%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+.cut-grip { fill: var(--paper); stroke: var(--clear); stroke-width: 2.4; }
+.cut-tools { display: flex; justify-content: space-between; width: min(100%, 25rem); }
+.cut-tool { position: relative; display: grid; place-items: center; width: 3.4rem; height: 3.9rem; border-radius: 1rem; opacity: 0.62; transition: opacity 0.16s; } .cut-tool[aria-pressed="true"] { opacity: 1; }
+.cut-small { position: relative; display: block; width: 46px; height: 46px; } .cut-small > .cut-page { position: absolute; left: 0; top: 0; display: block; width: 320px; height: 240px; max-height: none; transform-origin: 0 0; pointer-events: none; }
+.cut-ring { position: absolute; inset: 0; width: 46px; height: 46px; overflow: visible; } .cut-ring path { fill: none; stroke: color-mix(in srgb, var(--ink) 26%, transparent); stroke-width: 1.2px; vector-effect: non-scaling-stroke; transform-origin: 0 0; } .cut-tool[aria-pressed="true"] .cut-ring path { stroke: var(--clear); stroke-width: 2px; }
+@media (prefers-reduced-motion: reduce) { .cut-way { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .room-bar, .room-bar.leaving, .top-bar, .top-bar.leaving, .board-line, .home-all-move .home-board > .room-cell > .room-row { animation: none; } }
 /* Motion on what exists (ui/motion.js), in my colour: my colour blooms in a chosen mode's name (the words
    never change), a count rolls in out of my colour, a check draws itself in it, a star pops with a ring of
    it. Light here blooms where it is, as it does on film, with a little neon round it; it never sweeps
@@ -2942,6 +2971,10 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* The planet is lines: fine ones of my colour, clear, the rim the fullest. */
 .arc-ring { fill: none; stroke: var(--clear); stroke-width: 1.1; stroke-dasharray: 1; stroke-linecap: round; opacity: var(--o, 0.3); }
 .arc-ring.rim { stroke-width: 1.7; }
+.arc-ground { fill: var(--ground); stroke: none; }
+/* The line sent to each thing that can be chosen (ui/string-line.js). */
+.call-lines { position: fixed; inset: 0; z-index: 96; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.call-line path { fill: none; stroke: var(--clear); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 1; }
 /* A house on the planet: its foot on the ground, standing out from the middle like a house on a small
    world; its name on the ground under it. Held over, it grows and lights up to take the room in. */
 .house-arc .dock-house { position: absolute; left: 0; top: 0; display: block; width: 0; height: 0; padding: 0; border: 0; background: none; color: var(--ink); pointer-events: auto; transform-origin: 0 0; transition: none; }
@@ -2955,6 +2988,13 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .house-arc { --ground: color-mix(in srgb, var(--clear) 4%, var(--paper)); }
 .house-arc .dock-body { position: absolute; left: 0; bottom: 0; display: block; width: var(--hw); translate: -50% calc(var(--hw) * var(--s) * 0.082 - 0.85px); scale: calc(var(--s) * (1 + 0.06 * var(--near, 0))); transform-origin: 50% 100%; transition: scale 0.16s cubic-bezier(0.3, 1.4, 0.5, 1); }
 .house-arc .house-shape { filter: none; }
+/* The room let go, they can be pressed: each hops once, from the middle outwards, then sways on its foot, every one in its
+   own time, as the apps of a phone do when they can be handled (the owner, 26 December: "그 집들이 약간 일렁이는… 진짜 귀엽고").
+   Their names keep still, to be read; and all of it keeps still while a room is carried, which has to be aimed at them. */
+.house-arc.choosing:not(.leaving) .dock-house:not(.far) .dock-body { animation: house-hop 0.5s var(--hop, 0ms) ease-out, house-sway var(--beat, 0.86s) calc(var(--hop, 0ms) + 0.5s) ease-in-out infinite; }
+@keyframes house-hop { 0%, 100% { transform: none; } 20% { transform: scale(1.09, 0.86); } 48% { transform: translateY(-5px) scale(0.95, 1.07); } 74% { transform: scale(1.05, 0.95); } }
+@keyframes house-sway { 0%, 50%, 100% { rotate: 0deg; } 25% { rotate: -2.4deg; } 75% { rotate: 2.4deg; } }
+@media (prefers-reduced-motion: reduce) { .house-arc.choosing .dock-body { animation: none !important; } }
 /* The plot for a new one, its foot on the line too. */
 .house-arc .house-plan { scale: 0.82; transform-origin: 50% 100%; translate: 0 calc(var(--hw) * -0.082); background: color-mix(in srgb, var(--paper) 60%, transparent); }
 /* A house the held room is in already says so where the window's houses count their rooms: ✓; brought to it again, −. */

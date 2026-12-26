@@ -1,6 +1,7 @@
 // Home: two halves side by side. 일상 on the left, 창작 on the right.
 
 import { startNote } from "./note-room.js";
+import { callLines, callOrder } from "./string-line.js";
 import { h, icon, iconButton, mount, mountKeeping, inputRow, openSheet, formBox, toast, toggle, placeToasts } from "./dom.js";
 import { openHouseArc, closeHouseArc } from "./house-arc.js";
 import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory, hiddenPhoto } from "./room-actions.js";
@@ -23,7 +24,7 @@ import { glide, boxesOf } from "./glide.js";
 import { createEdge } from "./tile-edge.js";
 import { carryMarble } from "./carry.js";
 import { openSkySheet, skySay } from "./sky.js";
-import { openRoomBar, openTopBar } from "./room-bar.js";
+import { openRoomKnob, openAllPill, openRoomBar, openTopBar } from "./room-bar.js";
 import { roomKeyFrom, keyText, validRoomPassword } from "../core/lock.js";
 import { sealedTransport } from "../sync/sealed.js";
 import { refSounds } from "../reference.js";
@@ -175,7 +176,10 @@ export function showHome(app) {
   }
   const savedSpots = () => app.store.get("homeBoard", {}) || {};
   function keepSpots(layout) {
-    app.store.set("homeBoard", { ...savedSpots(), ...keptSpots(layout) });
+    const was = savedSpots();
+    const now = { ...was, ...keptSpots(layout) };
+    app.store.set("homeBoard", now);
+    if (JSON.stringify(was) !== JSON.stringify(now)) picked?.laid(was);
   }
   /** The board of a half as it stands: its rooms in their order, its columns, their spots. */
   function boardOfHalf(side, also = null) {
@@ -206,6 +210,12 @@ export function showHome(app) {
    */
   function settleBoard(board, layout, { placed = null, ms } = {}) {
     const was = boardBoxes();
+    layBoard(board, layout);
+    placed?.();
+    glideBoard(was, ms);
+  }
+  /** Its rooms put where `layout` says, and kept there. */
+  function layBoard(board, layout) {
     const layers = paintOrder(layout);
     const all = [...layout];
     for (const cell of board.el.querySelectorAll(":scope > .room-cell")) {
@@ -216,8 +226,6 @@ export function showHome(app) {
     board.el.style.setProperty("--rows", String(boardRows(layout)));
     board.layout = layout;
     keepSpots(layout);
-    placed?.();
-    glideBoard(was, ms);
   }
   /** Fine lines where a room on the board has come into line with others (core/home-board.js inLine); none: gone. */
   function showLines(board, lines, m) {
@@ -402,7 +410,7 @@ export function showHome(app) {
       const here = picked?.takes(cell) ? picked : null;
       if (!here) picked?.done();
       const floats = !!(panelCtl?.isOpen() && panelCtl.floating);
-      lift = { x: start.x, y: start.y, moved: false, over: null, ghost: null, here, dock: here ? here.lend(cell) : floats ? null : houseArc(room) };
+      lift = { x: start.x, y: start.y, moved: false, over: null, ghost: null, here, dock: here ? here.lend(cell) : floats ? null : houseArc(room, start.x) };
       if (lift.dock) lift.dock.onSpin = () => { if (lift?.moved && lift.at) overAt(...lift.at); };
       // Where it was taken hold of within its cell, read before anything scrolls.
       if (spot) lift.grabAt = cell.getBoundingClientRect();
@@ -639,7 +647,7 @@ export function showHome(app) {
         // Let go on the board: it stands there (on others too, the last put on top); whatever it would hide glides aside.
         buzz(app, 8);
         settleBoard(board, moveSpot(board.layout, room.id, to.x, to.y, board.cols));
-        if (here) here.back("move");
+        if (here) here.back(true);
         else shine(room.id, "put-glow", 1000);
         return;
       }
@@ -912,7 +920,7 @@ export function showHome(app) {
       if (board) showLines(board, []);
     }
     return {
-      cell, trace, size, now,
+      cell, trace, size, now, play: edge.play,
       busy: () => !!drag || !!from,
       /** In a hand itself: only its line stays, nothing takes a finger round it. */
       rest(on) {
@@ -951,34 +959,36 @@ export function showHome(app) {
   }
 
   /** A room's page, large, to be cut as I like it (ui/look-cutter.js); what is cut is on the board at once. */
-  function openCutter(room) {
+  function openCutter(room, { lasso = true } = {}) {
     const own = app.store.get("homeLooks", {})?.[room.id] || {};
     const page = roomPage(room, { pic: pictureFor(room), door: own.w === "door" ? doorOf(app.store, room.id)?.img : null, piano: !!getSettings(app.store).piano });
     if (!page) return;
     const seen = overallOf(getSettings(app.store).homePreview) === "none" ? false : undefined;
     closeSheet?.();
     closeWindows("sheet");
-    closeSheet = openSheet(root, "보이는 만큼 자르기", (panel, close) => {
-      panel.append(
-        cutter({ page, cut: own.s === "cut" ? own.cut : null, onCut: (cut) => setLook(room.id, { s: "cut", cut, off: seen }), onTouch: (made) => { if (made) buzz(app, 8); } }),
-        h("div", { class: "cut-foot" },
-          h("button", { type: "button", class: "btn quiet", id: "cut-back", text: "자르지 않기", onclick: () => { setLook(room.id, { s: "page", cut: undefined }); close(); } }),
-          h("button", { type: "button", class: "btn", id: "cut-done", text: "다 됐어요", onclick: () => close() })));
+    closeSheet = openSheet(root, "모양", (panel) => {
+      panel.closest(".panel").classList.add("plain");
+      const board = cutter({ page, look: own, onLook: (change) => setLook(room.id, { ...change, off: seen }), onTouch: (made) => { if (made) buzz(app, 8); } });
+      panel.append(board);
+      // (Asked for by its lasso: what was drawn round here before is back at once.)
+      if (lasso) board.take("cut");
     });
   }
 
   /**
-   * A room held and let go where it was is picked: its edge is drawn in my colour and a small bar rises over it, while
-   * the planet waits for a house (`dock`) and another bar comes down at the very top (ui/room-bar.js). The owner, 25
-   * December: "그거를 잘 서로 어떻게 할지가 관건이고. 꾹 누르고서 바로 놓으면 위에 바 같은 게 올라오고, 거기에 이동 아니면 크기 바꾸기
-   * 그런 거 넣자", "맨 위에, 정말 맨 위에… 그 방만 움직이고 그런 게 아니라 그냥 그런 모드를 할 수 있게끔", "지금 것도 좀 좋아서… 둘 다
-   * 가능하게". Before, the planet and eight handles came up together and lay over one another. So one thing at a time:
-   *   nothing chosen    its edge can be drawn right away (the planet goes then); drawn itself it is carried, a house takes it;
-   *   이동 / 크기 over it   the planet goes; this room goes with a finger at once, or its size changes: by its edge, by two
-   *                     fingers, or at a tap on one of five shapes;
-   *   이동 / 크기 at the top the same for every room of both boards, whichever is touched, until 완료.
-   * In the other views a room has no place or size of its own: 별표 and 더보기, and no bar at the top. A tap on bare ground
-   * (or, with one room picked, on any room) only puts all of it away. Sets `picked`.
+   * A room held and let go where it was is picked, and what can be done comes out as choices, each hanging where it belongs
+   * (ui/room-bar.js; the owner, 26 December: "거기서 손을 떼면 그 집들이 약간 일렁이고… 어떤 한 개의 버튼이 그 방 위에 동그랗게… 맨 위에
+   * 가로선, 거기에 작고 작은 타원형", "선택지를 주는 느낌, 여기 가면 이것도 가능"). One line does it: it runs round the room, the handle
+   * its size is drawn by growing out of it at the corner, leaps up into the round button, and the line at the top gives the
+   * tiny oval, while the houses hop up and sway (`dock`, the planet that rose when it was held).
+   *   the room itself   drawn, it is carried again: to a house, or anywhere on the board
+   *   its handle        its size, right away (the planet goes then)
+   *   a house           a tap puts it in
+   *   the round button  the planet goes and this room's own window unfolds: 이동, 크기, 꾸미기, 더보기 - for this room alone
+   *   the oval          the planet goes and the plate unfolds at the very top: 이동, 크기 for every room of both boards,
+   *                     whichever is touched, with one step back, off (all as it was) and done
+   * In the other views a room has no place or size of its own: 별표 and 더보기, and no oval. A tap on bare ground (or, with
+   * one room picked, on any room) only puts all of it away. Sets `picked`.
    */
   function pickRoom(id, dock = null) {
     picked?.done();
@@ -988,32 +998,49 @@ export function showHome(app) {
     if (!cell || !room) return void dock?.close();
     const onBoard = !!cell.closest(".home-board");
     const lists = [...root.querySelectorAll(".half-scroll")];
-    let mode = null; // "move", "size" or nothing chosen
-    let here = id; // the room it is about now (while rooms are arranged: the one touched last)
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let mode = null; // "move", "size" or "dress" of this room; "move" or "size" of every room
+    let all = false; // every room is arranged (from the oval at the top), or only this one (from its own button)
+    let here = id; // the room it is about now (while all are arranged: the one touched last)
     let gone = false;
     let pressed = false; // a press since it was picked (the click of the letting go is none)
     let spent = false; // the press now down has done its work (a pull, two fingers): its click is none
-    const arranging = () => mode === "move" || mode === "size";
+    let knob = null; // the round button over it,
+    let pill = null; // the oval on the top line,
+    let bar = null; // the window the first opens
+    let top = null; // and the plate the second does
+    let before = null; // the board as it was when all began to be arranged,
+    const steps = []; // and before each step since
     const frames = new Map(); // room id → its frame: the picked room's, or every room's while they are sized
     const cols = (k) => Number(cellOf(k)?.closest(".home-board")?.dataset.cols) || 3;
     const choices = (k) => sizeChoices(cols(k));
 
+    // The corner a room is sized by, as it is seen: the lower right one, or where the planet or the screen's foot hides that,
+    // the upper right (the owner, 26 December: "행성이 가려져서… 만약에 안 보이면은 오른쪽에 위에다가 그거 해줘").
+    const corners = new Map();
+    const readCorner = (c) => {
+      const r = c.getBoundingClientRect();
+      const list = c.closest(".half-scroll")?.getBoundingClientRect();
+      const floor = Math.min(list?.bottom ?? innerHeight, innerHeight - 6, dock ? dock.eaves(r.right - 12) : innerHeight);
+      const at = r.bottom > floor - 4 && r.top > (list?.top ?? 0) - 6 && r.top < floor - 24 ? "tr" : "br";
+      const was = corners.get(c.dataset.room);
+      corners.set(c.dataset.room, at);
+      return was !== undefined && was !== at;
+    };
     const frameFor = (k, c) => {
       const f = frameOf(c, {
-        parts: () => (!onBoard || mode === "move" ? [] : ["br"]),
+        parts: () => (!onBoard || mode === "move" ? [] : [corners.get(k) || "br"]),
         whole: () => k === here,
         wide: () => mode === "size",
-        every: () => arranging(),
+        every: () => all,
         begin: () => {
           letPlanetGo();
           about(k);
           look();
         },
-        end: (sized) => {
+        end: () => {
           spent = true;
-          // Its size was changed: from here that is what is chosen.
-          if (sized && mode !== "size") choose("size");
-          else look();
+          look();
         },
       });
       frames.set(k, f);
@@ -1032,6 +1059,7 @@ export function showHome(app) {
       }
       frames.get(was)?.trace();
       frames.get(k)?.trace();
+      frames.get(k)?.play();
     }
     const shape = (to) => {
       const c = choices(here).find((x) => x.id === to);
@@ -1049,88 +1077,100 @@ export function showHome(app) {
       cut: () => { done(); openCutter(room); },
     }));
     const box = boxOf(cell);
+    /** The room as it is seen: the smallest is its page or its marble, the rest of its cell is only its name's. */
+    const seenAs = (c) => ((c.dataset.look === "icon" && c.querySelector(".room-thumb")) || c).getBoundingClientRect();
 
-    // ---- the two bars ----
-    const isStarred = starred(app.store).has(id);
-    const bar = openRoomBar({
-      name: room.name,
-      when: whenShort(workedAt(room)),
-      said: !onBoard,
-      dress: () => dress().el,
-      items: [
-        ...(onBoard ? [
-          { id: "move", name: "이동", icon: "move", onPick: () => choose("move") },
-          { id: "size", name: "크기", icon: "resize", onPick: () => choose("size") },
-        ] : [
-          { id: "star", name: isStarred ? "별표 빼기" : "별표", icon: "star", onPick: () => {
-            const on = toggleStar(app.store, id);
-            done();
-            draw();
-            toast(root, on ? "별표: 맨 위에 둘게요" : "별표를 뺐어요", 1600);
-          } },
-        ]),
-        ...(cell.querySelector(".room-thumb") ? [{ id: "dress", name: "꾸미기", icon: "dress", mode: true, onPick: () => choose("dress") }] : []),
-        { id: "more", name: "더보기", icon: "more", onPick: () => { done(); roomMenu(room); } },
-      ],
-    });
-    if (onBoard) root.classList.add("home-topbar");
-    // What the plate says of a room: its sign and its name; its day and whoever is in it (a room as small as an icon says neither).
-    const signed = (k) => {
-      const r = allRooms().find((x) => x.id === k) || room;
-      return { id: r.id, name: r.name, icon: kindInfo(r.kind)?.icon || "lines", when: whenShort(workedAt(r)), people: roomFaces(r, facesOf(app.store), 3.4) };
-    };
-    const top = onBoard ? openTopBar(root, { room: signed(id), shapes: choices(id), onShape: shape, onMode: choose, onDone: () => done() }) : null;
-    /** Both bars as things stand now: over the room, clear of the planet's houses; gone while the room is in a hand or out of its list's sight. */
-    function look() {
-      if (gone) return;
-      const f = frames.get(here);
-      if (onBoard && f && mode === "size") {
-        const s = f.now();
-        top?.shape(choices(here).find((c) => Math.abs(c.w - s.w) < 0.06 && Math.abs(c.h - s.h) < 0.06)?.id || null);
-      }
-      top?.about(signed(here));
-      if (arranging()) return void bar.away(true);
-      const c = cell.getBoundingClientRect();
-      const list = cell.closest(".half-scroll")?.getBoundingClientRect();
-      bar.away(!!holding || !!f?.busy() || (!dock && !!list && (c.bottom < list.top + 6 || c.top > list.bottom - 6)));
-      const mid = c.left + c.width / 2;
-      bar.place(c, { floor: dock ? Math.min(dock.eaves(mid - 90), dock.eaves(mid), dock.eaves(mid + 90)) : innerHeight - 8, ceiling: top ? top.bottom() : 0 });
+    // ---- from the round button: this room's own window ----
+    function openOwn() {
+      if (gone || bar) return;
+      const from = knob?.box();
+      const isStarred = starred(app.store).has(id);
+      letPlanetGo();
+      pill?.close();
+      pill = null;
+      bar = openRoomBar({
+        name: room.name,
+        when: whenShort(workedAt(room)),
+        said: !onBoard,
+        pages: { dress: () => dress().el },
+        shapes: onBoard ? choices(id) : null,
+        onShape: shape,
+        items: [
+          ...(onBoard ? [
+            { id: "move", name: "이동", icon: "move", mode: true, onPick: () => choose("move") },
+            { id: "size", name: "크기", icon: "resize", mode: true, onPick: () => choose("size") },
+          ] : [
+            { id: "star", name: isStarred ? "별표 빼기" : "별표", icon: "star", onPick: () => {
+              const on = toggleStar(app.store, id);
+              done();
+              draw();
+              toast(root, on ? "별표: 맨 위에 둘게요" : "별표를 뺐어요", 1600);
+            } },
+          ]),
+          ...(cell.querySelector(".room-thumb") ? [{ id: "dress", name: "꾸미기", icon: "dress", mode: true, onPick: () => choose("dress") }] : []),
+          { id: "more", name: "더보기", icon: "more", onPick: () => { done(); roomMenu(room); } },
+        ],
+      });
+      look();
+      bar.unfold(from);
+      knob?.close(true);
+      knob = null;
+      callLines(bar.el.querySelectorAll(".room-bar-item"), { from: from && { x: from.left + from.width / 2, y: from.top }, wait: calm ? 0 : 170, step: 52, pull: 4 });
+      buzz(app, 6);
     }
-    function letPlanetGo() {
-      const d = dock;
-      dock = null;
-      if (!d) return;
-      d.onClose = null;
-      d.close();
-    }
-    /**
-     * What is done from now on: 이동 or 크기, begun at the small window or at the plate alike - rooms are arranged then, any of
-     * them, the one touched last being the one the plate names - or 꾸미기, which is this room's own (chosen again, closed).
-     */
+    /** What this room's window is on: 이동 (it sways: a finger takes it at once), 크기 or 꾸미기; chosen again, none. */
     function choose(m) {
-      if (mode === m && m !== "dress") return;
       mode = mode === m ? null : m;
-      const all = arranging();
+      cell.dataset.mode = mode || "";
+      bar.choose(mode);
+      const f = frames.get(id);
+      f?.trace();
+      if (mode === "size") f?.play();
+      if (mode === "dress") dress().show();
+      look();
+      buzz(app, 6);
+    }
+
+    // ---- from the oval: every room ----
+    function openAll() {
+      if (gone || all) return;
+      const from = pill?.box();
+      all = true;
+      before = { ...savedSpots() };
+      letPlanetGo();
+      knob?.close();
+      knob = null;
+      root.classList.add("home-topbar", "home-arranging");
+      cell.classList.remove("picked");
+      delete cell.dataset.mode;
+      top = openTopBar(root, { shapes: choices(here), onShape: shape, onMode: arrange, onUndo: stepBack, onOff: off, onDone: () => done(), from });
+      pill?.close(true);
+      pill = null;
+      arrange("move");
+      callLines(top.el.querySelectorAll(".top-bar-way, .top-bar-end:enabled"), { from: from && { x: from.left + from.width / 2, y: from.top }, wait: calm ? 0 : 260, step: 52, pull: 4 });
+    }
+    /** What is done with every room from now on: 이동 or 크기, any of them, the one touched last having its line in full. */
+    function arrange(m) {
+      if (mode === m) return;
+      mode = m;
       // The frames there should be: every room's to size them; only the one it is about to move them. All that is read is
       // read before anything is changed, so the whole costs one layout.
       const want = mode === "size" ? [...root.querySelectorAll(".home-board > .room-cell")] : [cellOf(here) || cell];
       const boxes = new Map(want.map((c) => [c, boxOf(c)]));
-      const seen = (c) => { const r = c.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+      const at = new Map(want.map((c) => [c, c.getBoundingClientRect()]));
+      const seen = (c) => at.get(c).bottom > 0 && at.get(c).top < innerHeight;
       const later = want.filter((c) => !frames.has(c.dataset.room) && !seen(c));
-      letPlanetGo();
-      root.classList.toggle("home-arranging", all);
+      if (mode === "size") want.forEach(readCorner);
       root.classList.toggle("home-all-move", mode === "move");
       root.classList.toggle("home-all-size", mode === "size");
-      if (!all) here = id;
-      cell.classList.toggle("picked", !all);
-      cell.dataset.mode = all ? "" : mode || "";
       for (const [k, f] of [...frames]) {
         if (want.includes(f.cell)) continue;
         frames.delete(k);
         f.remove();
       }
       const draw = (c) => (frames.get(c.dataset.room) || frameFor(c.dataset.room, c)).trace(boxes.get(c));
-      for (const c of want) if (!later.includes(c)) draw(c);
+      const near = want.filter((c) => !later.includes(c));
+      near.forEach(draw);
       // (Those out of sight a few at a time.)
       const rest = () => {
         if (gone || mode !== "size" || !later.length) return;
@@ -1138,11 +1178,69 @@ export function showHome(app) {
         requestAnimationFrame(rest);
       };
       if (later.length) requestAnimationFrame(rest);
-      bar.choose(all ? null : mode);
-      top?.choose(all ? mode : null);
-      if (mode === "dress") dress().show();
+      top.choose(mode);
+      // Every room can be drawn larger or smaller now: the line goes round one after another, its handle growing out of it.
+      const mid = at.get(cellOf(here)) || { left: innerWidth / 2, top: 0, width: 0, height: 0 };
+      if (mode === "size") callOrder(near.map((c) => { const r = at.get(c); return { x: r.left, y: r.top, w: r.width, h: r.height }; }), { x: mid.left + mid.width / 2, y: mid.top + mid.height / 2 }).forEach((n, k) => frames.get(near[n].dataset.room)?.play({ wait: k * 46 }));
       look();
       buzz(app, 6);
+    }
+    /** The board laid as it was at `spots`: every room glides back there. */
+    let laying = false;
+    function layAgain(spots) {
+      const was = boardBoxes();
+      app.store.set("homeBoard", { ...spots });
+      laying = true;
+      for (const half of ["daily", "creative"]) {
+        const b = boardOfHalf(half);
+        if (b) layBoard(b, b.layout);
+      }
+      laying = false;
+      glideBoard(was);
+      for (const f of frames.values()) f.rest(false);
+      buzz(app, 6);
+    }
+    function stepBack() {
+      if (!steps.length) return;
+      layAgain(steps.pop());
+      top?.steps(steps.length);
+      look();
+    }
+    /** ✕: as if nothing had been moved. */
+    function off() {
+      if (steps.length) layAgain(before);
+      done();
+    }
+
+    /** All of it as things stand now: over the room, clear of the planet's houses; gone while the room is in a hand or out of its list's sight. */
+    function look() {
+      if (gone) return;
+      const f = frames.get(here);
+      if (onBoard && mode !== "move") for (const [k, x] of frames) if (readCorner(x.cell) && !x.busy()) frames.get(k).trace();
+      if (onBoard && f && mode === "size") {
+        const s = f.now();
+        (top || bar)?.shape(choices(here).find((c) => Math.abs(c.w - s.w) < 0.06 && Math.abs(c.h - s.h) < 0.06)?.id || null);
+      }
+      if (all) return;
+      const c = seenAs(cell);
+      const list = cell.closest(".half-scroll")?.getBoundingClientRect();
+      const hidden = !!holding || !!f?.busy() || (!!list && (c.bottom < list.top + 6 || c.top > list.bottom - 6));
+      const mid = c.left + c.width / 2;
+      const roofs = (reach) => (dock ? Math.min(dock.eaves(mid - reach), dock.eaves(mid), dock.eaves(mid + reach)) : innerHeight - 8);
+      knob?.away(hidden);
+      knob?.place(c, { floor: roofs(24) });
+      if (!bar) return;
+      bar.away(hidden);
+      const at = bar.place(c, { floor: roofs(90) });
+      // (Where it reaches up over the names, they step aside: nothing is cut across.)
+      root.classList.toggle("home-headless", !hidden && at.top < list.top - 8);
+    }
+    function letPlanetGo() {
+      const d = dock;
+      dock = null;
+      if (!d) return;
+      d.onClose = null;
+      d.close();
     }
 
     // ---- two fingers, and presses elsewhere ----
@@ -1152,8 +1250,8 @@ export function showHome(app) {
       const [a, b] = [...touches.values()];
       return Math.max(24, Math.hypot(a[0] - b[0], a[1] - b[1]));
     };
-    // (The bar at the top is no card: its empty part, below its row of buttons, is the ground like any other.)
-    const inBars = (e) => bar.el.contains(e.target) || (!!top?.el.contains(e.target) && e.target !== top.el);
+    // (The plate at the top is no card: its empty part is the ground like any other.)
+    const inBars = (e) => [knob, pill, bar].some((x) => x?.el.contains(e.target)) || (!!top?.el.contains(e.target) && e.target !== top.el);
     const down = (e) => {
       pressed = true;
       if (e.isPrimary) spent = false;
@@ -1204,7 +1302,7 @@ export function showHome(app) {
         e.preventDefault();
       }
       if (end) return;
-      if (arranging() && other) {
+      if (all && other) {
         about(other.dataset.room);
         look();
         return;
@@ -1226,45 +1324,49 @@ export function showHome(app) {
       dressed?.stop();
       cell.classList.remove("picked");
       delete cell.dataset.mode;
-      root.classList.remove("home-arranging", "home-all-move", "home-all-size", "home-topbar");
-      bar.close();
-      top?.close();
+      root.classList.remove("home-picked", "home-headless", "home-arranging", "home-all-move", "home-all-size", "home-topbar");
+      for (const x of [knob, pill, bar, top]) x?.close();
       letPlanetGo();
       drawWaiting();
     }
     const me = {
       done,
       /** Whether this room goes with a finger at once: the picked one, or any while rooms are moved. */
-      takes: (c) => (arranging() ? mode === "move" && !!c.closest(".home-board") : c === cell),
+      takes: (c) => (all ? mode === "move" && !!c.closest(".home-board") : c === cell),
       /** Every room is being arranged: a room held does nothing else. */
-      every: () => arranging(),
-      /** This one goes into a hand: the bars step aside, and the planet that waits (if any) goes along to take it. */
+      every: () => all,
+      /** The board was laid another way (`was`: as it had been): a step that can be taken back. */
+      laid(was) {
+        if (!all || laying || gone) return;
+        steps.push(was);
+        top?.steps(steps.length);
+      },
+      /** This one goes into a hand: all of it steps aside, and the planet that waits (if any) goes along to take it. */
       lend(c) {
         pressed = false;
         about(c.dataset.room);
-        top?.about(signed(here));
-        bar.away(true);
-        top?.away(true);
+        for (const x of [knob, bar, top]) x?.away(true);
         frames.get(here)?.rest(true);
         dock?.wait(false);
         return dock;
       },
-      /** Out of the hand again; moved about the board by itself, 이동 is what is chosen. */
-      back(as = null) {
+      /** Out of the hand again. Put elsewhere on the board (`moved`), that is what was wanted: the planet need not wait. */
+      back(moved = false) {
         if (gone) return;
         top?.away(false);
+        if (moved) letPlanetGo();
         dock?.wait(true);
         frames.get(here)?.rest(false);
-        if (as && !arranging()) choose(as);
-        else look();
+        look();
       },
     };
     picked = me;
     cell.classList.add("picked");
     cell.dataset.mode = "";
-    // It gives a little shake: this is the one (3 December: "그 원래 방이 반짝이고 좀 흔들리거나").
-    if (cell.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) cell.animate([{ rotate: "0deg" }, { rotate: "-1.6deg" }, { rotate: "1.2deg" }, { rotate: "-0.6deg" }, { rotate: "0deg" }], { duration: 420, easing: "ease-in-out" });
-    frameFor(id, cell).trace(box);
+    root.classList.add("home-picked");
+    if (onBoard) readCorner(cell);
+    const frame = frameFor(id, cell);
+    frame.trace(box);
     if (dock) {
       const waiting = dock;
       dock.onClose = () => {
@@ -1273,7 +1375,7 @@ export function showHome(app) {
         done();
       };
       dock.choose((to) => putRoom(room, to, { onPlanet: true }), {
-        // The room itself, its edge and the bars are not elsewhere: they answer while the planet waits.
+        // The room itself, its edge and what hangs from it are not elsewhere: they answer while the planet waits.
         mine: (e) => inBars(e) || cell.contains(e.target),
         // Another room pressed meanwhile closes it and goes on as that room's press (held: the planet for it).
         pass: (e) => {
@@ -1284,6 +1386,10 @@ export function showHome(app) {
         },
       });
     }
+    // The line runs round the room from its foot, meets at its top and leaps up into the button; then the top line gives.
+    const round = frame.play({ pull: 7 }) || 0;
+    knob = openRoomKnob({ name: room.name, onPick: openOwn, wait: round - 40 });
+    if (onBoard) pill = openAllPill(root, { onPick: openAll, wait: round + 150 });
     look();
   }
 
@@ -1338,8 +1444,8 @@ export function showHome(app) {
   }
 
   /** The world of houses that rises while a room is held (ui/house-arc.js). */
-  function houseArc(room) {
-    return openHouseArc({ houses: houses(app.store), holds: new Set(housesOf(app.store, room.id).map((x) => x.id)) });
+  function houseArc(room, from = null) {
+    return openHouseArc({ from, houses: houses(app.store), holds: new Set(housesOf(app.store, room.id).map((x) => x.id)) });
   }
   /**
    * A room put into the house `to` too ("new": one is built for it first). onPlanet: it was the planet that took it, where
@@ -1995,6 +2101,8 @@ export function showHome(app) {
           h("span", { class: "kind-icon" }, icon(k.icon)),
           h("span", { class: "kind-name" }, k.name, h("span", { class: "kind-note", text: k.note })),
           !k.mount && h("span", { class: "soon", text: "준비 중" })))));
+      // One of these: the line goes to each in turn, as they are read (ui/string-line.js).
+      requestAnimationFrame(() => callLines(panel.querySelectorAll(".kind:enabled .kind-icon"), { ordered: true, wait: 230, step: 55, pull: 4 }));
     }, { half: side, note: madeIn(side) });
   }
   const madeIn = (side) => (side === "daily" ? "일상" : "창작") + "에 만들어요";

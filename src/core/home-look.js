@@ -31,7 +31,12 @@ export function validLook(v) {
   if (!v || typeof v !== "object") return null;
   const out = {};
   if (SHAPES.includes(v.s) && v.s !== "page") out.s = v.s;
-  if (Array.isArray(v.cut) && v.cut.length >= 8 && v.cut.length <= MAX_POINTS * 2 && v.cut.length % 2 === 0 && v.cut.every((n) => inside(n, -50, 1050))) out.cut = v.cut.map(Math.round);
+  const loop = (c) => (Array.isArray(c) && c.length >= 8 && c.length <= MAX_POINTS * 2 && c.length % 2 === 0 && c.every((n) => inside(n, -50, 1050)) ? c.map(Math.round) : null);
+  if (loop(v.cut)) out.cut = loop(v.cut);
+  // What I drew round by hand stays, whatever it is cut in since (the owner, 26 December: "올가미는 옛날에 이 방에 해 놓은 게
+  // 있으면 그거로 저장되어서 하트로 바꾸고 돌아와도 되게끔"); and which shape was laid where.
+  if (loop(v.l)) out.l = loop(v.l);
+  if (SHAPE_PATHS[v.t] && Array.isArray(v.at) && v.at.length === 3 && v.at.every((n) => inside(n, -400, 700))) Object.assign(out, { t: v.t, at: v.at.map((n) => Math.round(n)) });
   if (out.s === "cut" && !out.cut) delete out.s;
   if (inside(v.b, 0, 100)) out.b = Math.round(v.b);
   if (inside(v.k, 0, 100)) out.k = Math.round(v.k);

@@ -21,6 +21,7 @@
 //   tap:<what>  twice:<what>  hold:<what>[@ms]  let  drag:<what>-><what or dx,dy>[@ms held first]  carry:…(not let go)
 //   swipe:x,y->x,y[@ms]  pinch:<what>@<times>  type:<words>  key:<Enter Escape …>  scroll:<what>@dy  room:<name>
 //   home  wait:<ms>  see:<js> (prints it)  run:<file.js> (in the page)  shot[:<name>]
+//   freeze  press:<what>  lift  film:<n>@<ms>  go (how something moves: its clock stopped, n pictures <ms> apart)
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -133,6 +134,7 @@ async function helper() {
     const v = viewOf(name);
     const shots = [];
     const said = [];
+    let filmed = 0; // ms since the clock was stopped
     page.errors.length = 0;
     const spot = async (what) => {
       for (let i = 0; i < 15; i++) {
@@ -208,6 +210,35 @@ async function helper() {
         } else if (what === "see") { const got = await page.eval(arg); if (got !== 1) said.push(`${name}: ${JSON.stringify(got)}`); }
         else if (what === "run") { await page.eval(`(async () => { ${readFileSync(arg, "utf8")} })()`); await pause(100); await rest(); }
         else if (what === "shot") await shoot(arg);
+        // How something moves, picture by picture: `freeze` stops the page's own clock (its frames, its timers, every
+        // animation), `press:<what>` and `lift` put a finger down and up, `film:<n>@<ms>` goes on <ms> and takes a picture,
+        // n times; `go` lets the clock run again. (Every picture is of exactly that moment, however slow taking it is.)
+        else if (what === "freeze") {
+          await page.send("Animation.enable");
+          await page.send("Animation.setPlaybackRate", { playbackRate: 0 });
+          await page.eval(`(() => { const w = window; const c = w.__clock ||= { now: performance.now.bind(performance), raf: requestAnimationFrame.bind(w), wait: setTimeout.bind(w), drop: clearTimeout.bind(w) };
+            if (c.on) return 1;
+            c.on = true; c.at = c.now(); c.due = new Map(); c.next = 1e9;
+            performance.now = () => c.at;
+            w.requestAnimationFrame = (f) => c.raf(() => f(c.at));
+            w.setTimeout = (f, ms = 0, ...a) => { c.due.set(++c.next, { at: c.at + ms, f: () => f(...a) }); return c.next; };
+            w.clearTimeout = (id) => { if (!c.due.delete(id)) c.drop(id); };
+            c.step = (ms) => { c.at += ms; for (const a of document.getAnimations()) { try { if (a.playState === "running") a.currentTime = (a.currentTime || 0) + ms; } catch { /* gone */ } }
+              for (const [id, t] of [...c.due].sort((x, y) => x[1].at - y[1].at)) if (t.at <= c.at && c.due.delete(id)) t.f();
+              return new Promise((done) => c.raf(() => c.raf(() => done(1)))); };
+            return 1; })()`);
+        } else if (what === "go") {
+          await page.eval(`(() => { const c = window.__clock; if (!c?.on) return 1; c.on = false; const behind = c.now() - c.at; performance.now = () => c.now() - behind;
+            window.requestAnimationFrame = (f) => c.raf(() => f(c.now() - behind)); window.setTimeout = c.wait; window.clearTimeout = c.drop; for (const t of c.due.values()) c.wait(t.f, Math.max(0, t.at - c.at)); c.due.clear(); return 1; })()`);
+          await page.send("Animation.setPlaybackRate", { playbackRate: 1 });
+        } else if (what === "press") { await page.touch("start", [await spot(arg)]); await pause(n ?? 0); }
+        else if (what === "lift") await page.touch("end");
+        else if (what === "film") {
+          for (let i = 1; i <= Number(arg); i++) {
+            await page.eval(`window.__clock.step(${n})`);
+            await shoot(`${(filmed += n)}ms`);
+          }
+        }
         else throw new Error("no such step: " + step);
       }
       if (!shots.length) await shoot("");
@@ -223,6 +254,9 @@ async function helper() {
   async function sheet(rows, file) {
     const tall = 720;
     const wide = (s) => Math.round((s.width / s.height) * tall);
+    // (A film goes on in rows of six, large enough to be seen.)
+    const cut = (shots) => shots.reduce((out, s, i) => { if (i % 6) out.at(-1).push(s); else out.push([s]); return out; }, []);
+    rows = rows.flatMap((r) => (r.shots.length > 7 ? cut(r.shots).map((shots) => ({ ...r, shots })) : [r]));
     const width = Math.max(...rows.map((r) => r.shots.reduce((w, s) => w + wide(s) + 14, 14)));
     const height = rows.length * (tall + 34) + 6;
     const { page } = await windowOf("sheet");

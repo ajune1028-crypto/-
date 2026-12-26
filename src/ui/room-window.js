@@ -95,7 +95,8 @@ function pieceView(look, el) {
   const room = SHAPE_ROOM[look.s];
   return h("span", { class: "piece", data: { shape: look.s, box: view, k: String(look.k) }, style: room ? { "--rx": room[0] + "%", "--ry": room[1] + "%", "--rw": room[2] + "%", "--rh": room[3] + "%" } : {} },
     svg("svg", { class: "piece-rim", viewBox: view, preserveAspectRatio: "none", "aria-hidden": "true" }, svg("path", { d, "vector-effect": "non-scaling-stroke" })),
-    h("span", { class: "piece-in", style: { maskImage: mask, webkitMaskImage: mask } }, h("span", { class: "piece-page" }, el)));
+    h("span", { class: "piece-in", style: { maskImage: mask, webkitMaskImage: mask } }, h("span", { class: "piece-page" }, el),
+      svg("svg", { class: "piece-dip", viewBox: view, preserveAspectRatio: "none", "aria-hidden": "true" }, ...[0, 1, 2, 3].map(() => svg("path", { d, "vector-effect": "non-scaling-stroke" })))));
 }
 
 function pageFace(room, pic, piano) {
@@ -226,6 +227,9 @@ function boardView(p, pic, small = 0) {
   return el;
 }
 
+/** A shape on a one-square room stands a little over its square, so each looks as large as the squares beside it. */
+const ON_ICON = { circle: 1.06, heart: 1.1, star: 1.2, cloud: 1.2 };
+
 /**
  * Fits what is on these rooms' pages to the pages as they stand now: words that run past the foot melt there (those that
  * fit stand whole), a drawing fills its page whatever the page's shape, and under it stand as many of its people as the
@@ -241,7 +245,7 @@ export function fitPages(cells) {
     if (!on?.clientWidth) continue;
     const [x, y, w, high] = piece.dataset.box.split(" ").map(Number);
     const rim = 0.2 * rem;
-    cuts.push([piece, x, y, w, pieceSize(w, high, on.clientWidth - 2 * rim, on.clientHeight - 2 * rim, cell.dataset.look === "icon" || cell.dataset.look === "line" ? 100 : Number(piece.dataset.k))]);
+    cuts.push([piece, x, y, w, pieceSize(w, high, on.clientWidth - 2 * rim, on.clientHeight - 2 * rim, cell.dataset.look === "icon" ? 100 * (ON_ICON[piece.dataset.shape] || 1) : cell.dataset.look === "line" ? 100 : Number(piece.dataset.k))]);
   }
   for (const [piece, x, y, w, size] of cuts) {
     Object.assign(piece.style, { width: size.width + "px", height: size.height + "px" });

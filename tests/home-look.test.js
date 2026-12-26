@@ -111,3 +111,14 @@ test("every shape is a closed path within its square", () => {
     assert.ok(nums.every((v) => v >= 0 && v <= 105), s + " " + nums.filter((v) => v < 0 || v > 105));
   }
 });
+
+// The owner, 26 December: "올가미는 옛날에 이 방에 해 놓은 게 있으면 그거로 저장되어서 하트로 바꾸고 돌아와도 되게끔 해 줘".
+test("what I drew round by hand is kept beside whatever it is cut in since", () => {
+  const loop = [100, 100, 300, 90, 420, 300, 250, 520, 80, 330];
+  const heart = [200, 200, 400, 190, 520, 400, 350, 620, 180, 430];
+  const now = validLook({ s: "cut", cut: heart, l: loop, t: "heart", at: [40.4, 10, 210] });
+  assert.deepEqual(now, { s: "cut", cut: heart, l: loop, t: "heart", at: [40, 10, 210] });
+  assert.deepEqual(validLook({ s: "page", l: loop }), { l: loop }, "the plain page again: still kept");
+  assert.equal(validLook({ l: [1, 2, 3] }), null, "no loop, nothing");
+  assert.equal(validLook({ s: "heart", t: "triangle", at: [1, 2, 3] }).t, undefined);
+});

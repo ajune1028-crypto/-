@@ -16,31 +16,14 @@
 
 import { h, icon, swallowPress } from "./dom.js";
 import { bloomLabel } from "./motion.js";
+import { swing, stringPath, SETTLE } from "./string-line.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const REACH = 26; // px kept above and below the line for its swing
-const SETTLE = 0.85; // s, by when it hangs still again
 const IN = { duration: 440, easing: "cubic-bezier(0.2, 0.86, 0.24, 1)" };
 const OUT = { duration: 280, easing: "cubic-bezier(0.4, 0.1, 0.3, 1)" };
 const HALVES = ["daily", "creative"];
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** How far from its rest a line pulled `pull` px stands `t` seconds after it was let go: a swing and a half. */
-export function swing(t, pull) {
-  return t <= 0 || t >= SETTLE ? 0 : 1.9 * pull * Math.exp(-5.2 * t) * Math.sin(11.5 * t);
-}
-
-/**
- * The line from (0, 0) to (w, 0) held `b` px off its rest at x, as path data: its two halves, each from x to its end
- * (so a colour can run along them from there), and what lies between it and its rest.
- */
-export function stringPath(w, x, b) {
-  const n = (v) => String(Math.round(v * 100) / 100);
-  const left = `C ${n(x * 0.55)} ${n(b)} ${n(x * 0.45)} 0 0 0`;
-  const right = `C ${n(x + (w - x) * 0.45)} ${n(b)} ${n(x + (w - x) * 0.55)} 0 ${n(w)} 0`;
-  const back = `C ${n(x * 0.45)} 0 ${n(x * 0.55)} ${n(b)} ${n(x)} ${n(b)}`;
-  return { left: `M ${n(x)} ${n(b)} ${left}`, right: `M ${n(x)} ${n(b)} ${right}`, under: `M 0 0 ${back} ${right} Z` };
-}
 
 /** The line itself: { el, size(w), at(x), pluck(px) }. */
 function createLine() {
