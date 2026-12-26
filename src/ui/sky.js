@@ -405,8 +405,9 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
   window.addEventListener("pointerdown", elsewhere, true);
   closers.push(() => window.removeEventListener("pointerdown", elsewhere, true));
   document.addEventListener("keydown", onKey);
-  build(body, close, (fn) => closers.push(fn));
+  // It stands on the screen before it is filled: what fits itself to its place there (a room's page) can measure it.
   root.append(scrim);
+  build(body, close, (fn) => closers.push(fn));
   place.enter();
   if (note) bloomLabel(name);
   // Whatever lies over the screen and is not a window of home steps aside (햇살 out of an edge).

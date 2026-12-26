@@ -14,28 +14,39 @@ test("whoever is in a room is written on its card: faces, then names where they 
   // With a house beside them: two faces and how many more, never a face under the house.
   assert.deepEqual(saidPeople(5, 3, names), { faces: 2, named: 0, more: 3 });
   assert.deepEqual(saidPeople(3, 2.7, names), { faces: 3, named: 0, more: 0 });
-  assert.deepEqual(saidPeople(4, 1.2), { faces: 1, named: 0, more: 3 });
+  // On the narrowest cards beside a house: no face with its count cut off, but how many there are in a face's place; or nothing.
+  assert.deepEqual(saidPeople(4, 1.6), { faces: 0, named: 0, more: 4 });
+  assert.deepEqual(saidPeople(1, 1.2), { faces: 1, named: 0, more: 0 });
+  assert.deepEqual(saidPeople(2, 1.9), { faces: 2, named: 0, more: 0 });
+  assert.deepEqual(saidPeople(2, 1.7), { faces: 0, named: 0, more: 2 });
+  assert.deepEqual(saidPeople(4, 0.9), { faces: 0, named: 0, more: 0 });
   // Long names: as many as are whole.
   assert.deepEqual(saidPeople(2, 8.7, [4.2, 9.5]), { faces: 2, named: 0, more: 0 });
   assert.deepEqual(saidPeople(0, 9), { faces: 0, named: 0, more: 0 });
   // Wider, never fewer of them; nobody is lost; what is said fits.
-  for (const said of [names, []]) for (let n = 1; n < 9; n++) for (let w = 2.1, had = 0; w < 24; w += 0.25) {
+  for (const said of [names, []]) for (let n = 1; n < 9; n++) for (let w = 1.1, had = 0; w < 24; w += 0.25) {
     const { faces, named, more } = saidPeople(n, w, said);
     assert.ok(faces + named >= had && (named || faces) + more === n, JSON.stringify([n, w, faces, named, more]));
-    assert.ok(facesWide(faces) + (named ? 0.36 + said[named - 1] : 0) + (more && faces > 1 ? 1 : 0) <= w + 1e-9, JSON.stringify([n, w, faces, named, more]));
+    assert.ok((faces ? facesWide(faces) + (more ? 1 : 0) : facesWide(1)) + (named ? 0.36 + said[named - 1] : 0) <= w + 1e-9, JSON.stringify([n, w, faces, named, more]));
     had = faces + named;
   }
 });
 
-test("a day on a line of its own is whole: its weekday beside it while there is room, never cut", () => {
-  // "12월 21일" (4.6 ems) and "월" (0.95) on a low card's 4.4 rem: both, filling the line.
-  const low = daySize(4.6, 0.95, 4.4);
-  assert.ok(low.tail && low.size > 0.7 && low.size < 0.78, JSON.stringify(low));
-  assert.deepEqual(daySize(1.9, 0, 4.4), { size: 0.78, tail: false });
-  assert.equal(daySize(4.6, 0.95, 3.3).tail, false);
-  for (let day = 1; day < 8; day += 0.3) for (const tail of [0, 0.95, 2.4]) for (let room = 2; room < 9; room += 0.2) {
-    const d = daySize(day, tail, room);
-    assert.ok(day * d.size + (d.tail ? tail * d.size + 0.26 : 0) <= room + 1e-9 && d.size <= 0.78, JSON.stringify([day, tail, room, d]));
+test("a day fits its card's width: as large as the line lets it be, in figures only where it would be too small, never cut", () => {
+  const [day, figures] = [4.9, 3.2]; // "12월 20일" and "12. 20."
+  // A wide card: as large as days are, and the line has room to run at its sides.
+  assert.deepEqual(daySize(day, figures, 9), { size: 0.82, brief: false, lines: true });
+  // A narrow one: it fills the line, and no stub of a line stands beside it.
+  const narrow = daySize(day, figures, 3.6);
+  assert.ok(!narrow.brief && !narrow.lines && narrow.size > 0.72 && narrow.size < 0.74, JSON.stringify(narrow));
+  assert.equal(daySize(day, figures, 2.6).brief, true);
+  // A low card's lines end at the right: one long line, or none.
+  assert.equal(daySize(day, figures, 6, { most: 0.78, sides: 1, line: 1.5 }).lines, true);
+  assert.equal(daySize(day, figures, 5, { most: 0.78, sides: 1, line: 1.5 }).lines, false);
+  assert.deepEqual(daySize(1.9, 0, 1.2), { size: 0.631, brief: false, lines: false });
+  for (let d = 1; d < 8; d += 0.3) for (const f of [0, d * 0.6]) for (let room = 1; room < 14; room += 0.2) {
+    const r = daySize(d, f, room);
+    assert.ok((r.brief ? f : d) * r.size <= room + 1e-9 && r.size <= 0.82, JSON.stringify([d, f, room, r]));
   }
 });
 

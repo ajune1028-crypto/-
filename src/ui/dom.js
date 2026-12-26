@@ -504,8 +504,9 @@ export function openSheet(root, title, build, { side = false } = {}) {
     close();
   });
   document.addEventListener("keydown", onKey);
-  build(panel, close, (fn) => closers.push(fn));
+  // It stands on the screen before it is filled: what fits itself to its place there (a room's page) can measure it.
   root.append(scrim);
+  build(panel, close, (fn) => closers.push(fn));
   // Whatever lies over the screen and is not a sheet steps aside (찾기와 집 out of an edge).
   document.dispatchEvent(new CustomEvent("sheet-open"));
   return close;

@@ -19,7 +19,6 @@ import { validPreview, nearBoard, nearCards } from "../core/preview.js";
 import { saidName } from "../core/face.js";
 import { factsText } from "../core/room-facts.js";
 import { saidPeople, daySize, nameSize, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
-import { WORK_KINDS } from "../core/room.js";
 import { lookOf, beadOf, cutPath, pieceSize, SHAPE_PATHS, SHAPE_ROOM, PAGE_W, PAGE_H } from "../core/home-look.js";
 import { houseShape } from "./house.js";
 import { nameWidth, textWidth, HOUSE } from "./room-houses.js";
@@ -53,8 +52,7 @@ export function roomWindow(room, { pic = null, door = null, piano = false, when 
     h("span", { class: "page-head" },
       h("span", { class: "page-day" },
         h("span", { class: "room-logo", role: "img", "aria-label": name, title: name }, icon(kind?.icon || "lines")),
-        when && h("span", { class: "room-when" + (when.fresh ? " fresh" : "") }, h("b", { text: when.day, data: when.short ? { short: when.short, long: when.day } : {} }), when.tail && h("span", { text: when.tail }), when.clock && h("span", { class: "room-clock", text: when.clock }))),
-      madeBy(room.last)),
+        when && h("span", { class: "room-when" + (when.fresh ? " fresh" : "") }, h("b", { text: when.day, data: when.short ? { short: when.short, long: when.day } : {} })))),
     h("span", { class: "page-in" }, cut ? pieceView(look, (look.s !== "cut" && !hung && locketView(room.preview, pic)) || face.el) : face?.el));
 }
 
@@ -323,45 +321,32 @@ export function fitPages(cells) {
       const said = look === "tall" ? [] : people.names.slice(0, 4).map((_, i, names) => (textWidth(names.slice(0, i + 1).join(" · "), cs) / rem) * 1.02);
       todo.push(() => seat(people, room, said));
     }
+    // Its day: a line of the page, the same in every room - the day in the middle, as large as its line lets it be, and the
+    // line running from it to both edges (on a low card, whose lines end at the right, to the left).
     const head = cell.querySelector(".page-head");
     const day = head?.querySelector(".room-when");
-    if (!day || look === "icon") continue;
+    if (!day || look === "icon" || (!low && !day.offsetParent)) continue;
     const word = day.querySelector("b");
-    if (low) {
-      // Its day has a line of its own between the name and the last one, and fills it.
-      const tail = day.querySelector("b + span:not(.room-clock)");
-      // (As it stands: its figures are all of one width, which a measure of the letters alone does not know.)
-      const wide = word.dataset.long && word.textContent !== word.dataset.long ? ems(word) * 2 : (word.offsetWidth + 0.5) / parseFloat(getComputedStyle(word).fontSize);
-      const { size, tail: both } = daySize(wide, tail ? ems(tail) : 0, line);
-      const short = wide * size + (both ? ems(tail) * size + 0.26 : 0) < line - 0.8;
-      todo.push(() => {
-        head.style.setProperty("--day", size.toFixed(3) + "rem");
-        tail?.classList.toggle("away", !both);
-        head.classList.toggle("ruled", short);
-        if (word.dataset.long && word.textContent !== word.dataset.long) word.textContent = word.dataset.long;
-      });
-      continue;
-    }
-    if (!day.offsetParent) continue;
-    const cs = getComputedStyle(head);
-    const inner = head.clientWidth - parseFloat(cs.paddingRight) - parseFloat(cs.paddingLeft);
-    const mark = day.previousElementSibling;
-    const before = mark.offsetParent && getComputedStyle(mark).position !== "absolute" ? mark.offsetWidth + parseFloat(getComputedStyle(day.parentElement).columnGap || 0) : 0;
-    // The day in full; where there is no room even for it, in figures.
-    const said = word.dataset.long && word.textContent !== word.dataset.long ? Number(word.dataset.wide) : word.offsetWidth;
-    const brief = !!word.dataset.long && before + said > inner + 0.5;
-    if (word.dataset.long) {
-      const text = brief ? word.dataset.short : word.dataset.long;
-      todo.push(() => { word.dataset.wide = String(said); if (word.textContent !== text) word.textContent = text; });
-    }
+    const ds = getComputedStyle(word);
+    const px = parseFloat(ds.fontSize);
+    // (As it stands: its figures are all of one width, which a measure of the letters alone does not know. In figures now, what
+    // it was in full is remembered; as large as the place lets a day be: --day-most.)
+    if (!word.dataset.long || word.textContent === word.dataset.long) word.dataset.ems = String(((word.offsetWidth + 0.5) / px).toFixed(3));
+    const full = Number(word.dataset.ems) || emWidth(word.textContent);
+    const most = parseFloat(ds.getPropertyValue("--day-most")) || 0.82;
+    const hs = getComputedStyle(head);
+    const mark = head.querySelector(".room-logo");
+    const beside = mark?.offsetParent && getComputedStyle(mark).position !== "absolute" ? mark.offsetWidth / rem + 0.34 : 0;
+    const room = low ? line : (head.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight)) / rem - beside;
+    const { size, brief, lines } = daySize(full, word.dataset.short ? emWidth(word.dataset.short) : 0, room - (low ? 0 : 0.5), low ? { most, sides: 1, line: 1.5 } : { most });
+    todo.push(() => {
+      head.style.setProperty("--day", size.toFixed(3) + "rem");
+      head.classList.toggle("ruled", lines);
+      const text = word.dataset.long && (brief ? word.dataset.short : word.dataset.long);
+      if (text && word.textContent !== text) word.textContent = text;
+    });
   }
   for (const go of todo) go();
-}
-
-/** Who made what in it last, at the end of the day's line where a card is wide enough: { n: name, c: colour, h: own colour, k: what }. */
-function madeBy(last) {
-  if (!last || typeof last.n !== "string" || !last.n) return null;
-  return h("span", { class: "room-by" }, h("b", { style: { "--c": personColor({ color: last.c, hex: last.h }, currentTheme()) }, text: last.n }), WORK_KINDS.includes(last.k) ? " " + (last.k === "애니" ? "애니메이션" : last.k) : "");
 }
 
 /**
@@ -401,7 +386,8 @@ function seat(el, room, said = []) {
   // (Rooms from before names were kept have only colours: the count says the rest.)
   const known = el.names.slice(0, named);
   put(".room-names", known.join(" · "));
-  put(".room-more", more > 0 && (known.length || !named) ? "+" + more : "");
+  put(".room-more", more > 0 && (known.length || !named) ? (faces ? "+" : "") + more : "");
+  el.querySelector(".room-more").classList.toggle("alone", !faces);
 }
 
 /**
@@ -409,9 +395,10 @@ function seat(el, room, said = []) {
  * December: "목록은 그냥 이미지 없이 정보를 주는 형식으로… 완전 빽빽하고 잘"). First what every room has - its kind and name,
  * what it holds, when it was made - and at the right what only some have: who is in it with me, my houses it is in; when
  * it was last touched stands at the end of its name. On a wide half all of it is one line of a table.
- * when, made: in words; inside: my houses it is in; starred: whether it leads the list.
+ * when, made: in words (whenShort, madeShort: in figures, for a narrow half, so that a name keeps its room: it comes first);
+ * inside: my houses it is in; starred: whether it leads the list.
  */
-export function roomLine(room, { when = "", made = "", madeShort = "", inside = [], starred = false } = {}) {
+export function roomLine(room, { when = "", whenShort = "", made = "", madeShort = "", inside = [], starred = false } = {}) {
   const kind = kindInfo(room.kind);
   const name = kind?.name || "새 버전의 방";
   const who = (Array.isArray(room.who) ? room.who : []).filter((p) => typeof p?.n === "string" && p.n);
@@ -422,7 +409,7 @@ export function roomLine(room, { when = "", made = "", madeShort = "", inside = 
       h("span", { class: "room-name", text: room.name }),
       starred && h("span", { class: "line-star", role: "img", "aria-label": "별표" }, icon("star"))),
     h("span", { class: "line-holds", text: factsText(room.kind, room.facts).join(" · ") || name }),
-    h("span", { class: "room-when", text: when }),
+    h("span", { class: "room-when", "aria-label": when }, h("span", { class: "made-long", text: when }), h("span", { class: "made-short", "aria-hidden": "true", text: whenShort || when })),
     // Whoever was here last, whole; the others by name too where there is room, else only how many.
     h("span", { class: "line-foot" },
       h("span", { class: "line-made", "aria-label": made && made + " 만듦" }, made && [h("span", { class: "made-long", text: made }), h("span", { class: "made-short", "aria-hidden": "true", text: madeShort || made }), " 만듦"]),

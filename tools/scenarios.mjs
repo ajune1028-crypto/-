@@ -14187,3 +14187,29 @@ scenario("설정 창: while its line is pushed up, and while it opens, the rooms
   assert.ok(Math.abs(after[0] - before[0]) <= 1, JSON.stringify([before, after]));
   whole(await foot(), "closed");
 });
+
+// ---- team: doer ----
+
+// Found by hand on 26 December: 방 정보 of a room dressed as a heart, a circle, a star… opened with an empty box where its page
+// should be (a window's contents were made before the window stood on the screen, so what fits itself to its page measured 0).
+scenario("방 정보: a room cut out in a shape stands so in its window from the moment it opens, as large as its page lets it, with what it holds fitted in it; a plain page's words too", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 735, mobile: true });
+  const LOOKS = ["heart", "circle", "star", "cloud"];
+  await homeWith(page, LOOKS.length + 1, { setup: `s.set("rooms", rooms.map((r) => ({ ...r, ${WORDS_SEEN} }))); s.set("homeLooks", ${JSON.stringify(Object.fromEntries(LOOKS.map((s, i) => [`home${i}zzzzzzz`, { s }])))}); s.set("settings", { ...(s.get("settings", {}) || {}), roomView: "cards" });` });
+  for (const [i, shape] of [...LOOKS, "page"].entries()) {
+    // (Its name near the top of the list, clear of the buttons at the foot.)
+    await page.eval(`(() => { const l = document.querySelector(".half.daily .half-scroll"), c = document.querySelector('.room-cell[data-room="home${i}zzzzzzz"]'); l.scrollTop += c.getBoundingClientRect().top - l.getBoundingClientRect().top - 20; return 1; })()`);
+    await pause(120);
+    await twoFingerTap(page, `.room-cell[data-room="home${i}zzzzzzz"] .room-row`);
+    await page.waitFor(q("#room-open"));
+    await pause(420);
+    const seen = await page.eval(`(() => { const page = document.querySelector("#room-open .page-in").getBoundingClientRect(); const piece = document.querySelector("#room-open .piece"); const r = piece?.getBoundingClientRect(); const words = document.querySelector("#room-open .room-preview-text")?.getBoundingClientRect(); return { page: [page.width, page.height], shape: piece?.dataset.shape || "page", piece: r ? [r.width, r.height] : null, words: words ? [words.width, words.height] : null }; })()`);
+    assert.equal(seen.shape, shape);
+    if (seen.piece) assert.ok(Math.max(seen.piece[0] / seen.page[0], seen.piece[1] / seen.page[1]) > 0.85, shape + " fills its page: " + JSON.stringify(seen));
+    assert.ok(seen.words && seen.words[0] > 30 && seen.words[1] > 12, shape + ": its words are seen: " + JSON.stringify(seen));
+    if (i === 0) await page.shot(out("room-info-heart.png"));
+    await page.key("Escape");
+    await page.waitFor(`!document.querySelector(".scrim")`, 3000);
+    await pause(250);
+  }
+});

@@ -10,7 +10,8 @@ const PLUS = 1; // rem: "+3" and the gap before it
  * Of n people in a room, how many faces and how many names are written on `room` rem of its card, and how many more there
  * are than are said: { faces, named, more }. said: how wide the first name, the first two, … are together, in rem (none:
  * no names there). Three faces at most lap one behind the other; names once two of them (or the only one) have room beside
- * the faces; what does not fit is counted, never cut.
+ * the faces; what does not fit is counted, never cut; and where not even one face has its count beside it, how many there are
+ * stands in one face's place (faces 0, more: all of them).
  */
 export function saidPeople(n, room, said = []) {
   if (!(n > 0) || !(room > 0)) return { faces: 0, named: 0, more: 0 };
@@ -22,18 +23,22 @@ export function saidPeople(n, room, said = []) {
   if (named) return { faces: all, named, more: n - named };
   let faces = all;
   while (faces > 1 && facesWide(faces) + (n > faces ? PLUS : 0) > room) faces--;
-  return { faces, named: 0, more: n - faces };
+  if (n > faces && facesWide(faces) + PLUS > room) faces = 0;
+  return facesWide(Math.max(1, faces)) > room + 0.02 ? { faces: 0, named: 0, more: 0 } : { faces, named: 0, more: n - faces };
 }
 
 /**
- * How large a day is written that has a line of its own, `room` rem long: { size, tail }. day, tail: how wide the day
- * ("12월 21일") and its weekday are, in ems. The two fill the line, or as much of it as they do at their largest; the weekday
- * is left out where they would be too small for it. Never cut (the owner, 26 December: "날짜가 좀 잘리는데?").
+ * How a day is written on `room` rem of a card's line: { size, brief, lines }. day, figures: how wide "12월 21일" and "12. 21."
+ * are, in ems. The same in every room (the owner, 26 December, of a weekday that hung behind it in some and not in others:
+ * "그 방 가로 크기에 맞춰서 그것도 맞추게"): the day alone, as large as `most` and as its line let it be, in figures (brief) only
+ * where it would be too small to read; and never cut. What is left of the line at its sides is drawn as one (lines) where it
+ * is long enough to be seen as a line. sides: at how many of its sides that is.
  */
-export function daySize(day, tail, room, { most = 0.78, least = 0.6, gap = 0.26 } = {}) {
-  const both = tail > 0 ? (room - gap) / (day + tail) : 0;
-  if (both >= least) return { size: Math.min(most, both), tail: true };
-  return { size: Math.min(most, room / Math.max(0.1, day)), tail: false };
+export function daySize(day, figures, room, { most = 0.82, least = 0.56, gap = 0.4, sides = 2, line = 0.7 } = {}) {
+  const fit = (ems) => Math.min(most, Math.floor((room / Math.max(0.1, ems)) * 1000) / 1000);
+  const brief = figures > 0 && figures < day && fit(day) < least;
+  const size = fit(brief ? figures : day);
+  return { size, brief, lines: (room - size * (brief ? figures : day)) / sides - gap >= line };
 }
 
 /**

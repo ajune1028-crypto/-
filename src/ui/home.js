@@ -362,7 +362,7 @@ export function showHome(app) {
       }
       app.go("r-" + room.id);
     } },
-      packed ? roomLine(room, { when, made: whenShort(room.made), madeShort: dateShort(room.made), inside, starred: isStarred }) : [
+      packed ? roomLine(room, { when, whenShort: dateShort(workedAt(room)), made: whenShort(room.made), madeShort: dateShort(room.made), inside, starred: isStarred }) : [
         // The name at the very top (the owner: "방이름은 맨위에"); under it the room's page: its day and what it holds; on the
         // last line where it belongs at the left, whoever is in it at the right (ui/room-window.js, ui/room-houses.js).
         h("span", { class: "room-title" }, h("span", { class: "room-name" }, room.name)),
