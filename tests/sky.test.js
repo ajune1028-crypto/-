@@ -1,3 +1,4 @@
+import { bendOf } from "../src/ui/dip-line.js";
 // The line at the top of home (ui/sky.js): it gives once like a string where it was pulled, and hangs still again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -159,4 +160,15 @@ test("home's line let go: thrown up it is shut from anywhere, let go slowly it s
     assert.deepEqual(letGo(120, 0, { drawing: true }), { gone: true });
   }
   assert.ok(FOOT >= 26, "above where a phone's own gestures begin");
+});
+
+test("a line under a finger: drawn down it hangs, more and more slowly; turned back, what hangs is taken up first, and it never hangs on the way up", () => {
+  assert.ok(Math.abs(bendOf(0, 55) - 14 * (1 - Math.exp(-1))) < 1e-9);
+  assert.ok(Math.abs(bendOf(bendOf(0, 20), 35) - bendOf(0, 55)) < 1e-9, "in one go or in several");
+  const down = bendOf(0, 400);
+  assert.ok(down > 13.9 && down <= 14);
+  assert.ok(Math.abs(bendOf(down, -5) - (down - 5)) < 1e-9, "as the finger goes, so it comes up");
+  assert.ok(bendOf(down, -down - 20) < -3, "then it is bent upward");
+  assert.ok(Math.abs(bendOf(bendOf(down, -9), -40) - bendOf(down, -49)) < 1e-9);
+  assert.equal(bendOf(5, 0), 5);
 });

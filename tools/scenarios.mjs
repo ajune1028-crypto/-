@@ -15008,3 +15008,55 @@ scenario("설정 창의 선: drawn down and then up again, it never hangs down u
   await page.shot(out("line-up.png"));
   await page.touch("end");
 });
+
+// "내 프로필이 있는데 방에 들어갈 때는 내 프로필로 안 들어가죠. 그러니까 거기서 막 닉네임을 설정하라 이러고 거기서 또 새로운 닉네임 추가하기 막 이런 것도" (the
+// owner, 27 December).
+scenario("방의 문: who has a profile comes in as that with one press, no name asked; another of mine by its face; or a new name written right there, which is a profile of mine from then on. A room that is made asks no name either", async ({ open, out }) => {
+  const a = await open({ dev: "a" });
+  const id = await createRoom(a, { name: "가람" });
+  const go = async (dev, own) => {
+    const p = await open({ dev, width: 384, height: 686, mobile: true });
+    await p.eval(`(() => { const s = window.__app.store; s.set("profiles", ${JSON.stringify(own)}); s.set("settings", { ...s.get("settings", {}), profile: "me" }); location.hash = "#r-${id}"; })()`);
+    await p.waitFor(q("#enter"));
+    await pause(500);
+    return p;
+  };
+  const mine = [{ id: "me", name: "나래", face: null, color: null, at: 0 }, { id: "p2", name: "회사 나래", face: null, color: 3, at: 2 }];
+  const b = await go("b", mine);
+  await b.shot(out("door-1.png"));
+  assert.equal(await b.eval(`document.querySelector("#join-name").getClientRects().length`), 0, "no name is asked");
+  assert.match(await b.eval(`document.querySelector("#enter").textContent`), /나래로 들어가기$/);
+  await click(b, "#enter");
+  await b.waitFor(TODAY);
+  assert.deepEqual(await b.eval(`(({ name, prof }) => ({ name, prof }))(window.__app.session.room.member(window.__app.session.me.id))`), { name: "나래", prof: "me" });
+  const c = await go("c", mine);
+  await click(c, '#profiles [data-profile="p2"]');
+  assert.match(await c.eval(`document.querySelector("#enter").textContent`), /회사 나래로 들어가기$/);
+  await click(c, "#enter");
+  await c.waitFor(TODAY);
+  assert.equal(await c.eval(`window.__app.session.room.member(window.__app.session.me.id).prof`), "p2");
+  const d = await go("d", [mine[0]]);
+  await click(d, "#profile-add");
+  await d.waitFor(`document.activeElement && document.activeElement.id === "join-name"`);
+  await d.type("다온");
+  await pause(200);
+  await d.shot(out("door-2.png"));
+  assert.match(await d.eval(`document.querySelector("#enter").textContent`), /다온으로 들어가기$/);
+  await click(d, "#enter");
+  await d.waitFor(TODAY);
+  const kept = await d.eval(`window.__app.store.get("profiles").map((p) => p.name)`);
+  assert.deepEqual(kept, ["나래", "다온"], "it is one of mine now");
+  assert.equal(await d.eval(`window.__app.session.room.member(window.__app.session.me.id).name`), "다온");
+  // A room of one's own.
+  await d.eval(`window.__app.go("")`);
+  await click(d, "#add-daily");
+  await click(d, '.kind[data-kind="daily-text"]');
+  await d.waitFor(q("#room-name"));
+  assert.equal(await d.eval(`document.querySelector("#my-name").getClientRects().length`), 0, "no name is asked there either");
+  await pause(500);
+  await d.shot(out("door-3.png"));
+  await fill(d, "#room-name", "내 방");
+  await click(d, "#create-room");
+  await d.waitFor(TODAY);
+  assert.equal(await d.eval(`window.__app.session.room.member(window.__app.session.me.id).name`), "나래");
+});

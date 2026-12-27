@@ -9,7 +9,7 @@ import { diagnostics } from "./room-shell.js";
 import { homeSettings } from "./home-settings.js";
 import { myThingsPage } from "./my-things.js";
 import { settingsPages } from "./settings-pages.js";
-import { profilesPage, asPerson, comingAs } from "./profile-picker.js";
+import { profilesPage, asPerson, comingAs, broughtBy } from "./profile-picker.js";
 import { mainProfile, profiles } from "../profiles.js";
 import { rememberRoom, forgetRoom } from "../identity.js";
 import { boardLayout, boardRows, moveSpot, resizeSpot, pullEdges, pullIcon, pinchSpot, inLine, fitSpot, sizeChoices, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
@@ -2359,15 +2359,14 @@ export function showHome(app) {
     sheet("새 " + kindName + " 방", (panel, close) => {
       const last = app.store.get("last", {});
       const room = inputRow("room-name", "방 이름", { maxLength: 30, placeholder: "예: 우리 둘" });
-      const me = inputRow("my-name", "내 별명", { maxLength: 20, value: mainProfile(app.store).name || last.name || "" });
-      const as = comingAs({ app, name: me.input });
+      const as = comingAs({ app, inputId: "my-name", words: "이 방의 나", given: last.name || "" });
       const pin = inputRow("my-pin", "개인 식별 코드 (숫자 5자리, 안 정해도 돼요)", { maxLength: 5, inputMode: "numeric", value: last.pin || "" });
       // 방 비밀번호 (the owner, 21 November: "들어갈 때 비밀번호도 정할 수 있게"): a real lock (core/lock.js).
       const password = inputRow("room-password", "방 비밀번호 (안 정해도 돼요)", { type: "password", maxLength: 64, autocomplete: "new-password", placeholder: "4자 이상" });
       const error = h("p", { class: "error", id: "form-error", role: "alert" });
       const status = h("p", { class: "help", id: "form-status", role: "status" });
       const button = h("button", { class: "btn", id: "create-room", type: "button", text: "방 만들기", onclick: submit });
-      panel.append(formBox(submit, room.row, as.el, me.row, pin.row,
+      panel.append(formBox(submit, room.row, as.el, pin.row,
         h("p", { class: "help", text: "코드가 있으면 다른 기기에서도 같은 사람, 같은 색으로 들어올 수 있어요." }),
         password.row,
         h("p", { class: "help", text: "정하면 주소만으로는 들어올 수 없고, 들어올 때 이 비밀번호를 물어요. 방에 쓴 것은 비밀번호로 잠겨서 오가요." }),
@@ -2390,10 +2389,9 @@ export function showHome(app) {
       async function submit() {
         if (button.disabled) return;
         const roomName = room.input.value.trim();
-        const myName = me.input.value.trim();
         const code = pin.input.value.trim();
         if (!roomName) return void (error.textContent = "방 이름을 적어 주세요.");
-        if (!myName) return void (error.textContent = "내 별명을 적어 주세요.");
+        if (!as.now().name) return void (error.textContent = "내 별명을 적어 주세요.");
         if (code && !validPin(code)) return void (error.textContent = "개인 식별 코드는 숫자 5자리예요.");
         const pw = password.input.value;
         if (pw.trim() && !validRoomPassword(pw)) return void (error.textContent = "방 비밀번호는 4자 이상이에요.");
@@ -2429,12 +2427,13 @@ export function showHome(app) {
             session = await make(app.local(), id, roomName, key);
           }
           const memberId = newMemberId();
+          const me = as.take();
           session.commit("room", createRoomOps(session.clock, {
-            kind, name: roomName, tz: localZone(), now: Date.now(), memberId, memberName: myName,
-            pin: code ? await makeVerifier(code) : null, color: { ...(myOwnColor(getSettings(app.store), as.profile().color) || { color: 0 }), own: true }, more: as.fields(myName),
+            kind, name: roomName, tz: localZone(), now: Date.now(), memberId, memberName: me.name,
+            pin: code ? await makeVerifier(code) : null, color: { ...(myOwnColor(getSettings(app.store), me.color) || { color: 0 }), own: true }, more: broughtBy(me),
           }));
           rememberRoom(app.store, { id, kind, name: roomName, memberId, local, made: Date.now(), ...(keyKept ? { key: keyKept } : {}) });
-          app.store.set("last", { name: myName, pin: code });
+          app.store.set("last", { name: me.name, pin: code });
           app.handoff = session;
           app.fresh = local ? null : id;
           close();

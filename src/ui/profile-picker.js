@@ -16,21 +16,28 @@ import { profiles, profileOf, mainProfile, setMainProfile, saveProfile, addProfi
 export const asPerson = (store, p) => ({ name: p.name || "나", face: p.face, ...(myOwnColor(getSettings(store), p.color) || { color: 0, hex: null }) });
 
 /**
- * The row: chosen() is the id of the one marked (or null); onPick(id); onAdd() for the seat at the end (none: no seat).
- * look(p): how a face is shown when not as the profile has it (the one worn in a room may have another colour there).
+ * The row: chosen() is the id of the one marked (or null); onPick(id); onAdd() for the seat at the end (none: no seat), adds: its name.
+ * look(p): how a face is shown when not as the profile has it (the one worn in a room may have another colour there). all(): which of
+ * mine. seat(): who sits in the last seat by now (one that is being named), or null.
  */
-export function profileRow({ store, chosen, onPick, onAdd = null, look = null }) {
+export function profileRow({ store, chosen, onPick, onAdd = null, look = null, all = () => profiles(store), adds = "새 프로필", seat = () => null }) {
+  const shown = (p) => faceOf(look?.(p) || asPerson(store, p), "", { letters: 2 });
   const el = h("div", { class: "profiles", id: "profiles", role: "group", "aria-label": "내 프로필" });
+  const last = () => {
+    const by = seat();
+    const b = h("button", { class: "profile free", type: "button", id: "profile-add", "aria-pressed": by ? "true" : null, onclick: onAdd }, by?.name ? shown(by) : h("span", { class: "profile-seat" }, icon("plus")), h("span", { text: by?.name || adds }));
+    return b;
+  };
   const redraw = () => {
     const now = chosen();
     const kept = new Map([...el.children].map((b) => [b.dataset.profile, b]));
-    mount(el, profiles(store).map((p) => {
+    mount(el, all().map((p) => {
       // (The same button from draw to draw: a finger may be on it.)
       const b = kept.get(p.id) || h("button", { class: "profile", type: "button", data: { profile: p.id }, onclick: () => onPick(p.id) });
-      mount(b, faceOf(look?.(p) || asPerson(store, p), "", { letters: 2 }), h("span", { text: p.name || "이름 없음" }));
+      mount(b, shown(p), h("span", { text: p.name || "이름 없음" }));
       b.setAttribute("aria-pressed", String(p.id === now));
       return b;
-    }), onAdd && h("button", { class: "profile free", type: "button", id: "profile-add", onclick: onAdd }, h("span", { class: "profile-seat" }, icon("plus")), h("span", { text: "새 프로필" })));
+    }), onAdd && last());
   };
   redraw();
   return { el, redraw, show: () => el.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "center" }) };
@@ -104,29 +111,47 @@ export function profilesPage({ app, onChange }) {
 }
 
 /**
- * Who I come into a room as, for a form with a field for my name (a room made, a door): the row of my faces when I have
- * several; the name goes with the one chosen unless another was typed. Returns { el (or null), profile(), fields(typed) }.
+ * Who I come into a room as - its door, or a room that is being made: my faces in a row, the one I go by marked, and at its end a place
+ * for another name, written right there (the owner, 27 December: "내 프로필이 있는데 방에 들어갈 때는 내 프로필로 안 들어가죠. 그러니까 거기서
+ * 막 닉네임을 설정하라 이러고 거기서 또 새로운 닉네임 추가하기"). Who has no name yet writes it, and that is my first profile. words: over the
+ * row. given: the name to begin with where there is none. look(p): how a face is shown here (it may have another colour in that room).
+ * onChange(): it would be somebody else now. Returns { el, input, now(): the one it would be ({ id, name, face, color }), take(): the
+ * same, kept as a profile of mine if it was none yet; null while it has no name }.
  */
-export function comingAs({ app, name, onPick = () => {} }) {
+export function comingAs({ app, inputId, words, given = "", look = null, onChange = () => {} }) {
   const { store } = app;
-  let id = mainProfile(store).id;
-  const profile = () => profileOf(store, id) || mainProfile(store);
-  const row = profiles(store).length > 1 ? profileRow({ store, chosen: () => id, onPick: (next) => {
-    const was = profile().name;
-    id = next;
-    row.redraw();
-    if (!name.value.trim() || name.value.trim() === was) name.value = profile().name;
-    onPick();
-  } }) : null;
+  const named = () => profiles(store).filter((p) => p.name);
+  const none = !named().length;
+  let id = (named().find((p) => p.id === mainProfile(store).id) || named()[0] || mainProfile(store)).id;
+  let naming = none;
+  const typed = () => name.input.value.trim();
+  const now = () => (naming ? { id: none ? id : "", name: typed(), face: none ? mainProfile(store).face : null, color: none ? mainProfile(store).color : null } : profileOf(store, id));
+  const draw = () => {
+    row?.redraw();
+    name.row.hidden = !naming;
+    onChange();
+  };
+  const name = inputRow(inputId, none ? "내 별명" : "새 닉네임", { maxLength: 20, value: none ? given : "", placeholder: "친구에게 보일 이름", oninput: draw });
+  const row = none ? null : profileRow({ store, look, all: named, adds: "새 닉네임", chosen: () => (naming ? "" : id), seat: () => (naming ? now() : null),
+    onPick: (next) => { naming = false; id = next; draw(); },
+    onAdd: () => { naming = true; draw(); row.show(); name.input.focus(); } });
+  name.row.hidden = !naming;
   return {
-    el: row && h("div", { class: "row" }, h("span", { class: "label", text: "어떤 모습으로 들어갈까요?" }), row.el),
-    profile,
-    /** What I bring with me under the name typed: which profile it is, its photo, whether the name is this room's only. */
-    fields(typed) {
-      const p = profile();
-      // (The first name I ever give is my profile's.)
-      if (!p.name) saveProfile(store, p.id, { name: typed });
-      return { prof: p.id, alias: !!p.name && p.name !== typed, ...(p.face ? { face: p.face } : {}) };
+    el: h("div", { class: "coming-as" }, row && h("div", { class: "row" }, h("span", { class: "label", text: words }), row.el), name.row),
+    input: name.input,
+    now,
+    take() {
+      if (!naming) return now();
+      if (!typed()) return null;
+      if (none) {
+        saveProfile(store, id, { name: typed() });
+        return profileOf(store, id);
+      }
+      const made = named().find((p) => p.name === typed()) || addProfile(store, { name: typed() });
+      if (!made) toast(app.root, "프로필은 60개까지예요");
+      return made;
     },
   };
 }
+/** What one of my profiles brings into a room with it, beside its name and colour. */
+export const broughtBy = (p) => ({ prof: p.id, alias: false, ...(p.face ? { face: p.face } : {}) });

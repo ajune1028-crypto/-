@@ -5,21 +5,23 @@ import { h, iconButton, mount, inputRow, segmented, formBox } from "./dom.js";
 import { currentTheme, colorInRoom, myOwnColor } from "./theme.js";
 import { getSettings } from "../identity.js";
 import { mainProfile, saveProfile } from "../profiles.js";
-import { comingAs } from "./profile-picker.js";
+import { comingAs, broughtBy } from "./profile-picker.js";
+import { josa } from "../core/josa.js";
 import { alikeColors, personColor } from "../core/paint.js";
 import { faceOf } from "./face.js";
 import { Attempts, newMemberId, makeVerifier, checkVerifier, validPin, joinOps, inviteDoneOps } from "../core/room.js";
 
 /** invite: the code of the 초대장 the address was made out with, or null. */
 export function showJoin(app, session, onDone, invite = null) {
-  // My own colour; where somebody here has it, another one drawn at random (core/paint.js beginColor), drawn again only when
-  // somebody who has that one comes in meanwhile.
-  let color = null;
-  const myColor = () => {
-    if (!color || session.room.members().some((m) => alikeColors(m, color))) color = colorInRoom(getSettings(app.store), session.room, as?.profile().color);
-    return color;
+  // Each of my profiles' own colour; where somebody here has it, another one drawn at random (core/paint.js beginColor), drawn again only
+  // when somebody who has that one comes in meanwhile.
+  const colors = new Map();
+  const colorOf = (p) => {
+    const kept = colors.get(p.id);
+    if (!kept || session.room.members().some((m) => alikeColors(m, kept))) colors.set(p.id, colorInRoom(getSettings(app.store), session.room, p.color));
+    return colors.get(p.id);
   };
-  let as = null; // which of my profiles I come in as
+  let as = null; // who I would come in as
   const root = app.root;
   const attempts = new Attempts();
   const last = app.store.get("last", {}) || {};
@@ -32,26 +34,33 @@ export function showJoin(app, session, onDone, invite = null) {
   const body = h("div");
 
   const dot = (c) => h("span", { class: "dot", style: { background: personColor(c, currentTheme()) } });
-  /** What my words will look like here, and why when that is not my own colour. */
-  const colorLine = () => {
-    const mine = myColor();
-    const own = myOwnColor(getSettings(app.store), as?.profile().color);
+  /** What my words will look like here: said to who comes in for the first time, and where it is not my own colour, with why. */
+  const colorLine = (p, first) => {
+    const mine = colorOf(p);
+    const own = myOwnColor(getSettings(app.store), p.color);
     const who = own && !mine.own ? session.room.members().find((m) => alikeColors(m, own)) : null;
+    if (!who && !first) return null;
     return h("p", { class: "preview", id: "join-color" }, dot(mine),
       who ? `${who.name} 님이 내 색을 쓰고 있어서, 이 방에서는 이 색으로 써져요. 들어온 뒤에 바꿀 수 있어요.` : "내 글은 이 색으로 써져요. 들어온 뒤에 바꿀 수 있어요.");
   };
 
   function newForm() {
-    const name = inputRow("join-name", "별명", { maxLength: 20, value: typed.name, oninput: () => { typed.name = name.input.value; } });
     const pin = inputRow("join-pin", "개인 식별 코드 (숫자 5자리, 안 정해도 돼요)", { maxLength: 5, inputMode: "numeric", value: typed.pin, oninput: () => { typed.pin = pin.input.value; } });
-    // Another of my profiles brings its name and its colour.
-    as = comingAs({ app, name: name.input, onPick: () => { typed.name = name.input.value; color = null; line.replaceWith((line = colorLine())); } });
-    let line = colorLine();
-    return formBox(enterNew, as.el, name.row,
-      line,
-      pin.row,
-      h("p", { class: "help", text: "코드가 있으면 다른 기기에서도 같은 사람, 같은 색으로 들어올 수 있어요." }),
-      error, h("button", { class: "btn", id: "enter", type: "button", text: "들어가기", onclick: enterNew }));
+    const line = h("div", {});
+    const enter = h("button", { class: "btn", id: "enter", type: "button", onclick: enterNew });
+    const first = !mainProfile(app.store).name;
+    // Who I go by is there already: one press and I am in as that one.
+    as = comingAs({ app, inputId: "join-name", words: "누구로 들어갈까요?", given: typed.name, look: (p) => ({ name: p.name, face: p.face, ...colorOf(p) }), onChange: () => {
+      if (!as) return;
+      const p = as.now();
+      typed.name = p.name;
+      mount(line, colorLine(p, first));
+      mount(enter, p.name && !first ? [faceOf({ name: p.name, face: p.face, ...colorOf(p) }), h("span", { text: josa(p.name, "으로", "로") + " 들어가기" })] : "들어가기");
+    } });
+    const form = formBox(enterNew, as.el, line, error, enter, pin.row,
+      h("p", { class: "help", text: "코드가 있으면 다른 기기에서도 같은 사람, 같은 색으로 들어올 수 있어요." }));
+    as.input.dispatchEvent(new Event("input"));
+    return form;
   }
 
   function backForm() {
@@ -71,18 +80,20 @@ export function showJoin(app, session, onDone, invite = null) {
   }
 
   async function enterNew() {
-    const name = typed.name.trim();
     const pin = typed.pin.trim();
-    if (!name) return void (error.textContent = "별명을 적어 주세요.");
+    if (!as.now().name) return void (error.textContent = "별명을 적어 주세요.");
     if (pin && !validPin(pin)) return void (error.textContent = "개인 식별 코드는 숫자 5자리예요.");
+    const color = colorOf(as.now());
+    const me = as.take();
+    if (!me) return;
     const memberId = newMemberId();
     const verifier = pin ? await makeVerifier(pin) : null;
     const taken = asked();
-    session.commit("room", joinOps(session.clock, session.room, { memberId, name, pin: verifier, now: Date.now(), color: myColor(),
-      more: { ...as.fields(name), via: taken?.by ? "by:" + taken.by : app.cameBy === "code" ? "code" : "link" } }));
+    session.commit("room", joinOps(session.clock, session.room, { memberId, name: me.name, pin: verifier, now: Date.now(), color,
+      more: { ...broughtBy(me), via: taken?.by ? "by:" + taken.by : app.cameBy === "code" ? "code" : "link" } }));
     app.cameBy = null;
     if (taken) session.commit("room", inviteDoneOps(session.clock, session.room, taken.code, memberId));
-    app.store.set("last", { name, pin });
+    app.store.set("last", { name: me.name, pin });
     onDone(memberId);
   }
 

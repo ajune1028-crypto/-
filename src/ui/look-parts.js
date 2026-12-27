@@ -4,7 +4,7 @@
 import { h, icon } from "./dom.js";
 import { getSettings, setSetting } from "../identity.js";
 import { applyTheme, applyAccent, applyTextScale, applyTintAmount, tintAmount, ACCENTS } from "./theme.js";
-import { spreadFrom, readySand } from "./spread.js";
+import { spreadFrom, readySpread } from "./spread.js";
 import { chime, ready } from "./chime.js";
 
 /** Returns change(key, value): kept, and seen at once everywhere. */
@@ -135,7 +135,7 @@ export function colourSwatches(app, change) {
   const wrap = holder(accents);
   if (typeof ResizeObserver === "function") new ResizeObserver(() => wrap(false)).observe(accents);
   slideAlong(accents, wear);
-  readySand();
+  readySpread();
   return accents;
 }
 
