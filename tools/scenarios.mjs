@@ -14872,3 +14872,34 @@ scenario("설정 창의 선: its lowest is as far from the foot of a phone as of
     await page.close?.();
   }
 });
+
+// "처음. 이럴때는 소리가 효과음이 나는데 여러 번이나 두 번째부터 해서는 소리가 안 나는 버그가 있어" (the owner, 26 December, a held room and its houses).
+scenario("행성 · 소리: a held room put into one house after another, and taken out again, sounds every time, however many it is in already", async ({ open }) => {
+  const page = await open({ width: 384, height: 735, mobile: true });
+  await homeWith(page, 2, { board: true, setup: `s.set("houses", [0, 1, 2, 3].map((i) => ({ id: "h" + i, name: "집 " + i, icon: "home", color: ["#4a8df0", "#e0a030", "#e05298", "#48b070"][i], rooms: [], at: i + 1 })));` });
+  await page.eval(`(() => {
+    window.__made = 0;
+    const make = BaseAudioContext.prototype.createOscillator;
+    BaseAudioContext.prototype.createOscillator = function () { window.__made++; return make.call(this); };
+  })()`);
+  await pause(300);
+  const press = async (id) => {
+    const cell = await page.eval(`(() => { const r = document.querySelector(".half.daily .room-cell").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await page.touch("start", [cell]);
+    await pause(620);
+    await page.touch("end");
+    await page.waitFor(q(`#house-dock [data-house="${id}"] .dock-body`), 3000);
+    await pause(750);
+    const before = await page.eval("window.__made");
+    const at = await page.eval(`(() => { const r = document.querySelector('#house-dock [data-house="${id}"] .dock-body').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await page.touch("start", [at]);
+    await page.touch("end");
+    await page.waitFor(`!document.querySelector("#house-dock .dock-house")`, 3000);
+    await pause(500);
+    return (await page.eval("window.__made")) - before;
+  };
+  for (const id of ["h0", "h1", "h2"]) assert.equal(await press(id), 1, "into " + id + ": one sound");
+  assert.equal(await page.eval(`window.__app.store.get("houses").filter((x) => (x.rooms || []).length).length`), 3, "it is in three");
+  assert.equal(await press("h1"), 1, "out of one again: one sound");
+  assert.equal(await press("h1"), 1, "and in again");
+});

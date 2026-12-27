@@ -89,12 +89,14 @@ export function seatRoomHouses(cell, { app = null, live = false } = {}) {
 
 /**
  * A house the room was just put into comes up beside the ones it had: the others stand as they did, it pops up next to the last
- * of them, and where there is no room for one more they come together at once.
+ * of them, and where there is no room for one more they come together at once. Its sound is that of a house going in, every time,
+ * whatever moves for it (the owner, 26 December: "여러 번이나 두 번째부터 해서는 소리가 안 나는 버그"; it was that of two running together).
  */
 export function welcomeHouse(cell, id, app) {
   const box = cell.querySelector(".room-houses");
   const chip = box?.querySelector(`[data-house="${CSS.escape(id)}"]`);
-  if (!chip || still()) return;
+  const sound = (ms = 0) => setTimeout(() => pop(app, { up: true }), ms);
+  if (!chip || still()) return void sound();
   // (On 목록 they stand in the line's own place for them, and none ever shares.)
   const alone = box.children.length === 1 || !box.closest(".room-foot");
   if (!alone) {
@@ -108,11 +110,11 @@ export function welcomeHouse(cell, id, app) {
     Object.assign(chip.style, { left: last.offsetLeft + last.offsetWidth * 1.17 + "px", top: last.offsetTop + "px" });
     chip.part0 = [0, 1, 0, 1];
     chip.many = 1;
-    seatRoomHouses(cell, { app, live: true });
-    if (chip.many > 1) return;
+    seatRoomHouses(cell, { live: true });
+    if (chip.many > 1) return void sound(CONTACT - 10);
   }
   chip.animate([{ scale: 0 }, { scale: "1.3 0.88", offset: 0.45 }, { scale: "0.92 1.1", offset: 0.7 }, { scale: "1 1" }], { duration: 420, easing: "ease-out", fill: "backwards" });
-  pop(app, { up: true });
+  sound();
 }
 
 // Where the picture's house begins and ends (ui/house.js, in hundredths of it): its walls across, and from the top of its

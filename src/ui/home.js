@@ -52,7 +52,7 @@ import { lookOf, overallOf, validLook } from "../core/home-look.js";
 const PANEL_MODE = "homePanelMode";
 import { glowEdge, aimMarker } from "./edge-glow.js";
 import { VelocityTracker, throwOf, throwMeant, throwReach } from "../core/fling.js";
-import { buzz, chime } from "./chime.js";
+import { buzz, chime, pop } from "./chime.js";
 import { segmented } from "./dom.js";
 import { memberColor } from "../core/paint.js";
 import { currentTheme, myOwnColor } from "./theme.js";
@@ -1627,6 +1627,7 @@ export function showHome(app) {
     const when = putAt(house, room.id);
     takeOutOfHouse(app.store, room.id, house.id);
     buzz(app, 8);
+    pop(app, { up: false });
     after();
     toast(root, `'${house.name}'에서 뺐어요`, 4000, { label: "되돌리기", run: () => { putInHouse(app.store, room.id, house.id, when || 1); after(); } });
   }

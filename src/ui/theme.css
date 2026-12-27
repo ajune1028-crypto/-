@@ -3371,7 +3371,6 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .layer-eye[aria-pressed="false"] { opacity: 0.5; }
 .layer-controls { grid-column: 1 / -1; display: grid; gap: 0.4rem; padding: 0.3rem 0.2rem 0.1rem; }
 .layer-label { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.4rem; font-size: 0.74rem; font-weight: 700; color: var(--soft); }
-.layer-opacity { width: 100%; accent-color: var(--accent); }
 .layer-pct { font-variant-numeric: tabular-nums; }
 .layer-blend { height: 2.2rem; padding: 0 0.6rem; font-size: 0.8rem; }
 .layer-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; }
@@ -3624,11 +3623,12 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 /* 색 세기: a slider beside how much it is, and 원래대로 once it is moved. */
 .tint-amount-row { display: flex; align-items: center; gap: 0.6rem; }
 /* How strong the colour is: full of it as far as it is pulled, a pale line further on. No shading. */
-.tint-amount { -webkit-appearance: none; appearance: none; flex: 1; display: block; min-width: 0; width: 100%; height: 1.5rem; margin: 0; background: none; cursor: pointer; --track: linear-gradient(90deg, var(--accent) var(--v, 100%), color-mix(in srgb, var(--accent) 20%, transparent) var(--v, 100%)); }
-.tint-amount::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: var(--track); }
-.tint-amount::-moz-range-track { height: 3px; border-radius: 3px; background: var(--track); }
-.tint-amount::-webkit-slider-thumb { -webkit-appearance: none; width: 1rem; height: 1rem; margin-top: calc(1.5px - 0.5rem); border: 0; border-radius: 50%; background: var(--accent); }
-.tint-amount::-moz-range-thumb { width: 1rem; height: 1rem; border: 0; border-radius: 50%; background: var(--accent); }
+/* What is made stronger or clearer: the bar itself grows paler to the left (the owner, 27 December: "왼쪽으로 갈수록 연해지고… 그런 거 좋았는데"). */
+:is(.tint-amount, .layer-opacity) { -webkit-appearance: none; appearance: none; flex: 1; display: block; min-width: 0; width: 100%; height: 1.5rem; margin: 0; background: none; cursor: pointer; --track: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, transparent), var(--accent)); }
+:is(.tint-amount, .layer-opacity)::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: var(--track); }
+:is(.tint-amount, .layer-opacity)::-moz-range-track { height: 3px; border-radius: 3px; background: var(--track); }
+:is(.tint-amount, .layer-opacity)::-webkit-slider-thumb { -webkit-appearance: none; width: 1rem; height: 1rem; margin-top: calc(1.5px - 0.5rem); border: 0; border-radius: 50%; background: var(--accent); }
+:is(.tint-amount, .layer-opacity)::-moz-range-thumb { width: 1rem; height: 1rem; border: 0; border-radius: 50%; background: var(--accent); }
 .tint-amount-text { min-width: 2.6rem; text-align: right; font-size: 0.85rem; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* 옆 패널 again (the owner on an iPad): its width by its inner edge like a split screen, a small dark
