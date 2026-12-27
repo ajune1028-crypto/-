@@ -21,12 +21,11 @@
 import { h, icon, swallowPress } from "./dom.js";
 import { bloomLabel } from "./motion.js";
 import { callLines, handWay } from "./string-line.js";
+import { FOOT, letGoAt } from "./sky-stops.js";
 import { dipLine, giveOf } from "./dip-line.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const REACH = 26; // px kept above and below the line for its swing
-const FOOT = 12; // px left under the line at the foot of the screen, so that it is seen whole
-const THROWN = 0.3; // px/ms: let go faster than this it was thrown (put down where it is wanted, a finger hardly moves)
 const IN = { duration: 440, easing: "cubic-bezier(0.2, 0.86, 0.24, 1)" };
 const OUT = { duration: 280, easing: "cubic-bezier(0.4, 0.1, 0.3, 1)" };
 const HALVES = ["daily", "creative"];
@@ -85,7 +84,12 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     Object.assign(inside.style, byHand ? { height: h + "px", maxHeight: "none" } : { height: "", maxHeight: "" });
     tall = byHand ? h : measure();
     say();
+    line.point(atFoot() ? -1 : 1);
   };
+  /** At its lowest there is only up from there: its tip says so (the owner: "맨끝까지 내렸을때는. 이렇게 되는건 인정할게"). */
+  const atFoot = () => tall >= me.most() - 2;
+  /** Where home's own tip stands, from this one's left. */
+  const homeTip = () => pillarOf(root) - (el.getBoundingClientRect().left - root.getBoundingClientRect().left);
   /** The line goes from `a` px off its place to `z` px off; what is inside stands still meanwhile. */
   const glide = (a, z, how, keep = false) => {
     moving.forEach(cancelGlides);
@@ -115,6 +119,8 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     row: () => row,
     height: () => tall,
     line: () => begins + tall,
+    /** Where on the screen its tip is. */
+    tip: () => el.getBoundingClientRect().left + line.x(),
     rest: () => rest,
     /** Where on the screen the line is now, on its way or at rest. */
     lineNow: () => mover.getBoundingClientRect().bottom,
@@ -135,6 +141,7 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
       // Whatever was there (or is just leaving) goes at once and this one starts from where its line is: the window
       // changes. (The other half's own goes back up by itself.)
       const others = [...document.querySelectorAll(".sky")].filter((n) => n !== el && !(side && n.dataset.side && n.dataset.side !== side));
+      const tip = open.get(root)?.tip();
       const lowest = Math.max(0, ...others.map((n) => (n.querySelector(".sky-move") || n).getBoundingClientRect().bottom - box.top));
       open.get(root)?.drop();
       others.forEach((n) => n.remove());
@@ -147,7 +154,7 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
         for (const [name, value] of Object.entries(vars)) el.style.setProperty(name, value);
         fit();
         open.set(root, me);
-        root.classList.add("sky-open");
+        root.classList.add("sky-open", "sky-tip");
         if (side) root.dataset.skySide = side;
         else delete root.dataset.skySide;
         if (over) root.dataset.skyOver = side || "both";
@@ -156,7 +163,10 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
       }
       const r = el.getBoundingClientRect();
       const x = (from ?? r.left + r.width / 2) - r.left;
-      line.at(x);
+      // One tip, that of home's own line (or of the window before): it comes down with this one and goes back up with it (the owner,
+      // 27 December: "하나에서 잘 나오는 그런 느낌이여야… 저 화살표가 여기에도 나오는").
+      if (shut) line.at(x);
+      else line.from(tip === undefined ? homeTip() : tip - r.left);
       el.style.setProperty("--x", ((100 * x) / Math.max(1, r.width)).toFixed(1) + "%");
       if (!shut) {
         const was = (lowest || begins + rest) - begins;
@@ -194,11 +204,10 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
       put(Math.max(rest, at));
       return tall;
     },
-    /** Under the finger; past the foot of the screen it only gives a little. */
+    /** Under the finger, no lower than its lowest. */
     to(h) {
       if (gone) return;
-      const most = me.most();
-      put(h > most ? most + Math.min(9, (h - most) * 0.16) : Math.max(rest, h));
+      put(Math.min(me.most(), Math.max(rest, h)));
     },
     /** Let go: on to a height of its own, or (own) to as tall as what is in it. */
     go(h, { own = false } = {}) {
@@ -218,7 +227,11 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     /** The line gives a little (a notice came while it is open). */
     nudge: () => line.pluck(6),
     /** A finger has the line at x (on the screen), so far off its rest; letGo: no longer. */
-    held: (x, s, way) => line.hold(x - el.getBoundingClientRect().left, s, 7, way),
+    held(x, s, way) {
+      // Where it can go no further it lies flat: it does not swell round the finger (the owner, 27 December: "튀어나온 거… 제한된다는 느낌").
+      const free = Math.max(0, Math.min(1, (s < 0 ? tall - rest : me.most() - tall) / 40));
+      line.hold(x - el.getBoundingClientRect().left, s * free, s < 0 ? 0 : 7 * free, atFoot() ? -1 : tall <= rest + 1 ? 1 : way);
+    },
     letGo: (up) => line.free(up),
     /** Another comes in its stead: this one is no longer what is open. */
     drop() {
@@ -240,9 +253,10 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
         delete root.dataset.skyOver;
       }
       const anim = glide(at, rest - tall, OUT, true);
-      line.pluck(-6);
+      line.back(homeTip());
       const end = () => {
         el.remove();
+        if (!open.get(root)) root.classList.remove("sky-tip");
         done();
       };
       if (anim) anim.finished.then(end, end);
@@ -293,8 +307,8 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
     scrim.inert = true;
     place.leave(() => scrim.remove());
   }
-  // Its line under a finger. What was let go lands: thrown it goes on to the next place that way, let go slowly it stays
-  // where it is (close to one of its places it goes there); not far enough out, or pushed well up, it is gone.
+  // Its line under a finger. What was let go lands: thrown down it goes on to the next place that way, thrown up it is
+  // gone, let go slowly it stays where it is (ui/sky-stops.js).
   let taken = 0;
   let woken = null; // looks again at what the line has passed
   let hand = null; // which way the finger goes
@@ -310,21 +324,18 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
       // The cord gives first, where the finger is; the paper comes after it.
       const give = giveOf(dy);
       hand = handWay(hand, dy);
-      place.held(x, give, hand.way);
       place.to(taken + dy - Math.max(0, give));
+      place.held(x, give, hand.way);
       woken?.();
     },
     letGo(v) {
       if (closing) return;
       const [h, first, most, shutAt] = [place.height(), place.first(), place.most(), place.rest()];
-      const drawing = taken <= shutAt + 1;
-      const gone = (v < -THROWN && !(taken > first + 10 && h > first * 0.72)) || (!drawing ? h < first * 0.72 && v <= THROWN : h < shutAt + 34 && v <= THROWN);
-      place.letGo(gone && hand?.way < 0);
-      if (gone) return close();
+      const to = letGoAt({ h, v, first, most, shut: shutAt, drawing: taken <= shutAt + 1 });
+      place.letGo(!!to.gone && hand?.way < 0);
+      if (to.gone) return close();
       for (const ms of [30, 140, 260, 380]) setTimeout(() => woken?.(), ms);
-      if (v > THROWN) return h < first - 10 || first > most - 20 ? place.go(first, { own: true }) : place.go(most);
-      if (v < -THROWN || Math.abs(h - first) < 26 || (drawing && h < first)) return place.go(first, { own: true });
-      place.go(h > most - 34 ? most : h);
+      place.go(to.to, { own: !!to.own });
     },
   };
   holdLine(grip, () => (closing ? null : line));

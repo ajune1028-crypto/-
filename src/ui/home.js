@@ -2346,8 +2346,8 @@ export function showHome(app) {
           h("span", { class: "kind-icon" }, icon(k.icon)),
           h("span", { class: "kind-name" }, k.name, h("span", { class: "kind-note", text: k.note })),
           !k.mount && h("span", { class: "soon", text: "준비 중" })))));
-      // One of these: the line goes to each in turn, as they are read (ui/string-line.js).
-      requestAnimationFrame(() => callLines(panel.querySelectorAll(".kind:enabled .kind-icon"), { ordered: true, wait: 230, step: 55, pull: 4 }));
+      // One of these: the line that comes down goes round each as it passes it (ui/sky.js), as with 설정's.
+      return { wake: [...panel.querySelectorAll(".kind:enabled .kind-icon")] };
     }, { half: side, note: madeIn(side) });
   }
   const madeIn = (side) => (side === "daily" ? "일상" : "창작") + "에 만들어요";

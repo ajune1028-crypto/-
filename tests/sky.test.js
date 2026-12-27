@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { springTo, swing, stringPath, dipPath, cordStep, handWay, edgeHalves, callOrder } from "../src/ui/string-line.js";
+import { FOOT, letGoAt } from "../src/ui/sky-stops.js";
 
 test("a pulled line swings about as far as it was pulled, a little back, and is still within a second", () => {
   let most = 0;
@@ -126,4 +127,36 @@ test("what springs out on the end of the line goes a little past its place once,
   const most = Math.max(...way);
   assert.ok(most > 1.05 && most < 1.25, "past it by a tenth or two: " + most);
   assert.ok(way.slice(60).every((v) => Math.abs(v - 1) < 0.03), "still from six tenths of a second on");
+});
+
+test("a line with a tip: its halves begin at the tip's corners, none runs across under it; at the very end of the line one half is left", () => {
+  const nums = (d) => (d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+  const flat = dipPath(360, { x: 180, deep: 0, half: 44, s: 0, gap: 8.6 });
+  assert.deepEqual(nums(flat.left).slice(0, 2), [171.4, 0]);
+  assert.deepEqual(nums(flat.right).slice(0, 2), [188.6, 0]);
+  const dipped = dipPath(360, { x: 180, deep: 15, half: 44, s: 0, gap: 8.6 });
+  assert.ok(Math.abs(nums(dipped.left)[1] - dipped.low(171.4)) < 0.02, "it begins on the line itself");
+  assert.ok(nums(dipped.under).includes(180), "what is under it still goes down to the middle of the dip");
+  const edge = dipPath(200, { x: 0, deep: 0, half: 44, s: 0, gap: 8.6 });
+  assert.equal(edge.left, "");
+  assert.deepEqual(nums(edge.right).slice(0, 2), [8.6, 0]);
+});
+
+test("home's line let go: thrown up it is shut from anywhere, let go slowly it stays, and its lowest is as far from the foot of every screen", () => {
+  const phone = { shut: 100, first: 420, most: 700 - FOOT };
+  const pad = { shut: 100, first: 420, most: 1180 - FOOT };
+  for (const at of [phone, pad]) {
+    const letGo = (h, v = 0, more = {}) => letGoAt({ h, v, ...at, ...more });
+    for (const h of [at.most, 420, 200]) assert.deepEqual(letGo(h, -0.6), { gone: true }, "thrown up from " + h);
+    assert.deepEqual(letGo(260), { to: 260 }, "slowly it stays there");
+    assert.deepEqual(letGo(170), { to: 170 }, "however far up");
+    assert.deepEqual(letGo(140), { gone: true }, "but close to its beginning it is shut");
+    assert.deepEqual(letGo(430), { to: 420, own: true }, "near the height it opens to, there");
+    assert.deepEqual(letGo(at.most - 10), { to: at.most }, "near its lowest, there");
+    assert.deepEqual(letGo(300, 0.6), { to: 420, own: true });
+    assert.deepEqual(letGo(430, 0.6), { to: at.most });
+    assert.deepEqual(letGo(200, 0, { drawing: true }), { to: 420, own: true }, "drawn out for the first time it opens");
+    assert.deepEqual(letGo(120, 0, { drawing: true }), { gone: true });
+  }
+  assert.ok(FOOT >= 26, "above where a phone's own gestures begin");
 });

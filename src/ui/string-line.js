@@ -45,18 +45,19 @@ const through = (pts) => pts.reduce((d, [x, y], i) => {
  * left, right: from x to its ends, so a colour can run along them from there; under: what lies between it and the flat edge over it
  * (y 0); y: how low it is at x, low(u): and anywhere else.
  */
-export function dipPath(w, { x, deep, half = 44, s = 0 }) {
+export function dipPath(w, { x, deep, half = 44, s = 0, gap = 0 }) {
   const low = (u) => (s < 0 ? -s : 0) + s * soft(u <= x ? u / Math.max(1, x) : (w - u) / Math.max(1, w - x)) + deep * soft(1 - Math.abs(u - x) / half);
   const way = (end) => {
-    const to = Math.sign(end - x) || 1;
+    const to = end > x ? 1 : -1;
     const far = Math.abs(end - x);
     const pts = [];
-    for (let k = 0; k < far; k += k < half ? 2.75 : 13) pts.push([x + to * k, low(x + to * k)]);
+    if (gap && far <= gap) return pts;
+    for (let k = gap; k < far; k += k < half ? 2.75 : 13) pts.push([x + to * k, low(x + to * k)]);
     pts.push([end, low(end)]);
     return pts;
   };
   const [left, right] = [way(0), way(w)];
-  return { left: through(left), right: through(right), under: `M 0 0 L ${[...left.slice().reverse(), ...right.slice(1)].map(([u, v]) => n(u) + " " + n(v)).join(" L ")} L ${n(w)} 0 Z`, y: Number(n(low(x))), low };
+  return { left: through(left), right: through(right), under: `M 0 0 L ${[...left.slice().reverse(), ...(gap ? [[x, low(x)], ...right] : right.slice(1))].map(([u, v]) => n(u) + " " + n(v)).join(" L ")} L ${n(w)} 0 Z`, y: Number(n(low(x))), low };
 }
 
 /**
@@ -170,6 +171,8 @@ export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ord
   const frame = (now) => {
     raf = 0;
     let going = false;
+    // The window they were called in goes: they go with it, nothing of them is left standing (the owner, 27 December: "잔모양이 남는다").
+    if (list[0].closest(".closing, .leaving") || !list.some((el) => el.isConnected)) return layer.remove();
     if (foot) layer.style.clipPath = `inset(0 0 ${Math.max(0, innerHeight - foot()).toFixed(1)}px 0)`;
     for (const l of lines) {
       if (gate && !l.open) {

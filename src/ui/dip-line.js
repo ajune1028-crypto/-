@@ -34,6 +34,8 @@ export function dipLine({ hair = false, plain = false } = {}) {
   const tip = plain ? null : add("path", { class: "dip-in" });
   // (Its two halves, so that my colour runs along them from where it is taken hold of.)
   const lines = hair ? [add("path", { class: "hair-line" }), add("path", { class: "hair-line" })] : [add("path", run), add("path", run)];
+  // (While its tip is away with a window, home's line is whole there: css shows this then.)
+  const whole = hair ? add("path", { class: "hair-line hair-whole" }) : null;
   let mine = null;
   let fade = null;
   if (hair) {
@@ -52,7 +54,9 @@ export function dipLine({ hair = false, plain = false } = {}) {
   const draw = () => {
     if (!w) return;
     const s = Math.max(-TALL + 2, Math.min(TALL - 24, c.s));
-    const d = dipPath(w, { x: c.x, deep: Math.max(0, c.d), half: HALF, s });
+    // (Its halves begin at the corners of the tip and go on into its sides: no line runs across under it. The owner, 27 December:
+    // "저게 선이 있으면 안 돼. 저기에서는".)
+    const d = dipPath(w, { x: c.x, deep: Math.max(0, c.d), half: HALF, s, gap: mark ? TIP[0] : 0 });
     under?.setAttribute("d", d.under);
     [d.left, d.right].forEach((p, i) => {
       lines[i].setAttribute("d", p);
@@ -71,6 +75,7 @@ export function dipLine({ hair = false, plain = false } = {}) {
       const sides = `M${p(-half, d.low(c.x - half))}L${p(-1.5, d.y + to * 0.84)}Q${p(0, d.y + to * 1.06)} ${p(1.5, d.y + to * 0.84)}L${p(half, d.low(c.x + half))}`;
       mark.setAttribute("d", sides);
       tip.setAttribute("d", sides + "Z");
+      whole?.setAttribute("d", `M${p(-half, d.low(c.x - half))}L${p(half, d.low(c.x + half))}`);
     }
   };
   const step = (now) => {
@@ -111,6 +116,24 @@ export function dipLine({ hair = false, plain = false } = {}) {
       c.x = within(x);
       c.vx = 0;
       draw();
+      go();
+    },
+    /** Its tip comes out of another's, that stood at x: from there it goes to its own place. */
+    from(x) {
+      c.x = x;
+      c.vx = 0;
+      draw();
+      go();
+    },
+    /** And back to x, where that one takes over again. */
+    back(x) {
+      Object.assign(goal, { x, s: 0, d: 0, t: 1, held: true });
+      go();
+    },
+    /** Which way its tip points while nobody holds it: 1 down, -1 up. */
+    point(way) {
+      if (goal.held || goal.t === way) return;
+      goal.t = way;
       go();
     },
     /** A finger has it at x, `s` px off its rest, and it gives `give` px round there; way: 1 down, -1 it is being pushed up. */

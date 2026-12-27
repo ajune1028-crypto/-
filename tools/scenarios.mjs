@@ -14730,14 +14730,15 @@ scenario("설정 · 선: drawn out of the line under 일상 and 창작 by a fing
     for (let i = 1; i <= n; i++) { await page.touch("move", [[x, y + ((y2 - y) * i) / n]]); await pause(quick ? 10 : 18); }
     if (rest) await pause(140);
     // (Nothing is asked of the page between the last move and letting go of what is thrown: that would be holding it still.)
-    const there = quick ? null : await at();
+    // (Under the finger is the line itself: it gives there first, and the paper comes after it.)
+    const there = quick ? null : await page.eval(`Math.max(...[...document.querySelectorAll(".sky .sky-run")].map((p) => p.getBoundingClientRect().bottom), 0)`);
     await page.touch("end");
     await pause(520);
     return there;
   };
   // Anywhere along it, a little: it comes out under the finger, and on to where it stands by itself.
   const under = await draw(70, line, line + 120);
-  assert.ok(Math.abs(under - (line + 120)) < 4, "under the finger: " + JSON.stringify([line, under]));
+  assert.ok(under - (line + 120) > -3 && under - (line + 120) < 10, "under the finger: " + JSON.stringify([line, under]));
   await page.waitFor(`!document.querySelector(".set-tile.asleep:not(.set-door, .set-sun, .set-recent, .set-hands, .set-lamp, .set-colour)")`, 1500);
   const first = await at();
   assert.ok(first > 640 * 0.7 && first < 640 * 0.86, "as far as in the photo: " + first);
@@ -14745,24 +14746,129 @@ scenario("설정 · 선: drawn out of the line under 일상 and 창작 by a fing
   await page.shot(out("settings-line.png"));
   // To the very foot.
   await draw(180, first, 634);
-  assert.ok((await at()) > 640 - 18 && (await at()) <= 640, "to the foot of the screen: " + (await at()));
+  assert.ok(Math.abs((await at()) - (640 - 30)) <= 1, "to its lowest, 30 px from the foot of the screen: " + (await at()));
   await page.shot(out("settings-foot.png"));
-  // Anywhere between, let go slowly it stays; thrown up it goes back to where it opens, thrown again it is gone.
+  // Anywhere between, let go slowly it stays; thrown up it is shut (the owner, 27 December: "확 닫으면은 다 닫히고").
   await draw(180, await at(), 570);
   assert.ok(Math.abs((await at()) - 570) < 5, "it stays where it is let go: " + (await at()));
-  await draw(180, await at(), 520, { quick: true });
-  assert.ok(Math.abs((await at()) - first) < 2, "thrown up, to its first place: " + JSON.stringify([await at(), first]));
-  await draw(180, await at(), first - 60, { quick: true });
+  await draw(180, await at(), 510, { quick: true });
   await page.waitFor(`!document.querySelector(".sky, .scrim")`, 1500);
   // Thrown down from the first place, to the foot at once.
   await click(page, "#home-settings");
   await pause(800);
   assert.ok(Math.abs((await at()) - first) < 2, "pressed, it opens as far");
   await draw(180, first, first + 95, { quick: true });
-  assert.ok((await at()) > 640 - 18, "thrown down: " + (await at()));
+  assert.ok(Math.abs((await at()) - (640 - 30)) <= 1, "thrown down: " + (await at()));
   // A hair of a pull is no opening.
   await click(page, ".sky-sheet .sheet-close");
   await page.waitFor(`!document.querySelector(".sky, .scrim")`, 1500);
   await draw(180, line, line + 16);
   await page.waitFor(`!document.querySelector(".sky, .scrim")`, 1500);
+});
+
+// The owner, 27 December, a pad with 새 방 open: half a tip left standing at the names' line and another at the window's foot, both circled:
+// "하나에서 잘 나오는 그런 느낌이여야… 저 화살표가 여기에도 나오는 그런 느낌"; and of the window going: "선 좋은데 그걸 뺏을때 저렇게, 잔모양이 남는다".
+scenario("새 방: there is one arrow, home's own - it comes down with the window's line and goes back up with it, never two and never half a one; and what lines were running round its kinds go with it", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 700, mobile: true });
+  await homeWith(page, 3, { board: true });
+  await pause(300);
+  await page.eval(`(() => {
+    window.__tips = [];
+    const seen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    const look = () => {
+      const tips = [...document.querySelectorAll(".dip-sign")].filter(seen).map((s) => { const r = s.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top)]; });
+      window.__tips.push({ tips, going: !!document.querySelector(".sky-sheet.closing"), left: !!document.querySelector(".call-lines path[d]") });
+      requestAnimationFrame(look);
+    };
+    look();
+  })()`);
+  const took = () => page.eval(`(() => { const all = window.__tips; window.__tips = []; return all; })()`);
+  const pillar = await page.eval(`Math.round(document.querySelector(".half.creative").getBoundingClientRect().left)`);
+  const one = (all, what) => {
+    const odd = all.findIndex((s) => s.tips.length !== 1);
+    assert.ok(odd < 0, what + ": one arrow in every picture: " + JSON.stringify([odd, all.length, all.slice(Math.max(0, odd - 2), odd + 3)]));
+    for (let i = 1; i < all.length; i++) assert.ok(Math.hypot(all[i].tips[0][0] - all[i - 1].tips[0][0], all[i].tips[0][1] - all[i - 1].tips[0][1]) < 190, what + ": it goes there, it does not jump: " + JSON.stringify([all[i - 1], all[i]]));
+  };
+  await took();
+  await click(page, ".half.creative .add");
+  await pause(900);
+  const down = await took();
+  one(down, "opening");
+  const [from, to] = [down[0].tips[0], down.at(-1).tips[0]];
+  assert.ok(Math.abs(from[0] - pillar) <= 3, "it begins as home's own, where the halves meet: " + JSON.stringify([from, pillar]));
+  assert.ok(Math.abs(to[0] - (pillar + (390 - pillar) / 2)) <= 3 && to[1] > from[1] + 200, "and comes to the middle of the window's foot: " + JSON.stringify([from, to]));
+  await page.shot(out("one-arrow-open.png"));
+  // Shut again while lines are still running round its kinds: they go with it.
+  await click(page, ".sky-sheet .sheet-close");
+  await page.waitFor(`!document.querySelector(".sky-sheet")`, 3000);
+  await took();
+  await click(page, ".half.creative .add");
+  await pause(330);
+  await click(page, ".sky-sheet .sheet-close");
+  await page.waitFor(`!document.querySelector(".sky-sheet")`, 3000);
+  await pause(200);
+  const back = await took();
+  one(back, "opened and shut");
+  assert.ok(back.some((s) => s.left), "(lines were running)");
+  const after = back.slice(back.findIndex((s) => s.going) + 2);
+  assert.ok(after.length > 4 && after.every((s) => !s.left), "nothing of them is left once it goes");
+  const end = back.at(-1).tips[0];
+  assert.ok(Math.abs(end[0] - pillar) <= 2 && Math.abs(end[1] - from[1]) <= 2, "it is back where it was: " + JSON.stringify([from, end]));
+});
+
+// "핸드폰에서랑 패드에서… 다르거든… 거기서 더 아래로 내려갈 수는 없게 만들어 줘… 확 닫으면은 다 닫히고… 쪼끔만 천천히 닫으면은 고정된대 거기서… 일정한 거리를 유지하게",
+// and of the top: "내가 손으로 갔는데 안 떼고 있고… 튀어나온 거. 저거 너무 개킹받고… 제한된다는 느낌".
+scenario("설정 창의 선: its lowest is as far from the foot of a phone as of a pad and it goes no lower, its arrow up only there; slowly up it stays where it is let go, thrown up it is shut from anywhere; held at the very top it lies flat", async ({ open, out }) => {
+  for (const [width, height] of [[360, 640], [820, 1100]]) {
+    const page = await open({ width, height, mobile: true });
+    await homeWith(page, 3, { board: true });
+    const label = width + "x" + height;
+    const at = () => page.eval(`(() => { const r = document.querySelector(".sky-grip").getBoundingClientRect(), m = document.querySelector(".sky-move").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, line: innerHeight - m.bottom }; })()`);
+    const tip = () => page.eval(`(() => { const s = document.querySelector(".sky .sky-line"), t = s.querySelector(".dip-sign").getBBox(), r = s.querySelector(".sky-run").getBBox(); return t.y + t.height / 2 > r.y + r.height / 2 ? "down" : "up"; })()`);
+    const pull = async (dys, ms = 45) => {
+      const g = await at();
+      await page.touch("start", [[g.x, g.y]]);
+      for (const dy of dys) { await page.touch("move", [[g.x, Math.max(2, Math.min(height - 2, g.y + dy))]]); await pause(ms); }
+      return g;
+    };
+    await click(page, "#home-settings");
+    await pause(800);
+    assert.equal(await tip(), "down", label + ": open, it points down");
+    await pull([60, 200, 420, 700, 1100, 1100, 1100]);
+    await pause(250);
+    const low = await at();
+    assert.ok(Math.abs(low.line - 30) <= 1, label + ": 30 px from the foot, no lower: " + low.line);
+    assert.equal(await tip(), "up", label + ": there is only up from there");
+    await page.touch("end");
+    await pause(450);
+    assert.ok(Math.abs((await at()).line - 30) <= 1, label + ": and it rests there");
+    // Slowly up, and held a moment: there it stays.
+    await pull([-40, -90, -150, -170, -172, -172, -172], 70);
+    await pause(160);
+    const held = await at();
+    await page.touch("end");
+    await pause(450);
+    const rests = await at();
+    assert.ok(Math.abs(rests.line - held.line) <= 3 && rests.line > 150, label + ": it stays where it was let go: " + JSON.stringify([held.line, rests.line]));
+    assert.equal(await tip(), "down", label + ": and points down");
+    // To the very top without letting go: its line is home's own again, flat.
+    await pull([-80, -200, -500, -900, -1100, -1100], 60);
+    await pause(350);
+    const flat = await page.eval(`(() => { const r = [...document.querySelectorAll(".sky .sky-run")].map((p) => p.getBBox()); return Math.max(...r.map((b) => b.height)); })()`);
+    assert.ok(flat < 1.2, label + ": it does not swell round the finger: " + flat);
+    await page.shot(out("held-at-the-top-" + width + ".png"));
+    await page.touch("end");
+    await page.waitFor(`!document.querySelector(".sky-sheet")`, 3000);
+    // Thrown up from its lowest.
+    await click(page, "#home-settings");
+    await pause(700);
+    await pull([200, 700, 1100, 1100]);
+    await pause(160);
+    await page.touch("end");
+    await pause(450);
+    await pull([-40, -130, -260], 24);
+    await page.touch("end");
+    await page.waitFor(`!document.querySelector(".sky-sheet")`, 3000);
+    await page.close?.();
+  }
 });

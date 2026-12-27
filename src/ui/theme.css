@@ -3263,8 +3263,11 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .hair-stop { stop-color: var(--accent-ink); }
 .dip-in { fill: #fff; } :root[data-theme="dark"] .dip-in { fill: color-mix(in srgb, #fff 88%, var(--accent)); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dip-in { fill: color-mix(in srgb, #fff 88%, var(--accent)); } }
-.dip-sign { fill: none; stroke: var(--accent-ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.2s var(--ease); }
+.dip-sign { fill: none; stroke: var(--accent-ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sky-line:not(.hair) .dip-sign { stroke: var(--clear); }
+/* While a window is out its tip is home's own, gone down with it: there is only ever one. */
+.sky-tip .home-line :is(.dip-in, .dip-sign, .hair-mine) { opacity: 0; transition: none; }
+.hair-whole { opacity: 0; } .sky-tip .hair-whole { opacity: 1; }
 /* (With the window out the handle is the window's; while a room is held or all of them are moved, the line is for that.) */
 .sky-open:not([data-sky-side]) .home-line { transition: none; }
 .sky-open:not([data-sky-side]) .home-line, .home-picked .home-line, .home-plucked .home-line, .home-headless .home-line, .home-topbar .home-line { opacity: 0; pointer-events: none; }
