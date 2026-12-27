@@ -60,8 +60,20 @@ export function dipPath(w, { x, deep, half = 44, s = 0 }) {
 }
 
 /**
- * One moment (dt, in s) of that line. c: { x, s, d } as it is, with their speeds vx, vs, vd; goal: { x, s, d, held }. Held it goes
- * after the finger; let go it springs back to its place and swings out. Returns whether it is still.
+ * Which way a hand goes along: 1 down, -1 up. It has turned once it has come a few px back from the farthest it was. was: what this
+ * gave for the last place of it, or null (it begins as going down).
+ */
+export function handWay(was, y, turn = 6) {
+  if (!was) return { way: 1, y };
+  const on = (y - was.y) * was.way;
+  if (on >= 0) return { way: was.way, y };
+  return -on > turn ? { way: -was.way, y } : was;
+}
+
+/**
+ * One moment (dt, in s) of that line. c: { x, s, d, t } as it is, with their speeds vx, vs, vd, vt; goal: { x, s, d, t, held }; t is
+ * the way its tip points (1 down, -1 up). Held it goes after the finger; let go it springs back to its place and swings out. Returns
+ * whether it is still.
  */
 export function cordStep(c, goal, dt) {
   const [kx, bx, ks, bs] = goal.held ? [760, 50, 900, 54] : [230, 20, 430, 13];
@@ -72,12 +84,16 @@ export function cordStep(c, goal, dt) {
     c.vx += ((goal.x - c.x) * kx - c.vx * bx) * h;
     c.vs += ((goal.s - c.s) * ks - c.vs * bs) * h;
     c.vd += ((goal.d - c.d) * 420 - c.vd * 24) * h;
+    if (goal.t !== undefined) {
+      c.vt += ((goal.t - c.t) * 620 - c.vt * 38) * h;
+      c.t += c.vt * h;
+    }
     c.x += c.vx * h;
     c.s += c.vs * h;
     c.d += c.vd * h;
   }
-  const still = Math.abs(goal.x - c.x) < 0.25 && Math.abs(goal.s - c.s) < 0.12 && Math.abs(goal.d - c.d) < 0.12 && Math.abs(c.vx) < 4 && Math.abs(c.vs) < 3 && Math.abs(c.vd) < 3;
-  if (still) Object.assign(c, { x: goal.x, s: goal.s, d: goal.d, vx: 0, vs: 0, vd: 0 });
+  const still = Math.abs(goal.x - c.x) < 0.25 && Math.abs(goal.s - c.s) < 0.12 && Math.abs(goal.d - c.d) < 0.12 && Math.abs(c.vx) < 4 && Math.abs(c.vs) < 3 && Math.abs(c.vd) < 3 && (goal.t === undefined || (Math.abs(goal.t - c.t) < 0.02 && Math.abs(c.vt) < 0.3));
+  if (still) Object.assign(c, { x: goal.x, s: goal.s, d: goal.d, vx: 0, vs: 0, vd: 0, ...(goal.t === undefined ? {} : { t: goal.t, vt: 0 }) });
   return still;
 }
 

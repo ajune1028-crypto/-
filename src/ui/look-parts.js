@@ -126,8 +126,10 @@ export function colourSwatches(app, change) {
     accents.append(b);
   }
   const well = h("input", { type: "color", id: "accent-own", value: current === "clear" ? "#3a3d46" : current, "aria-label": "직접 고르기",
-    oninput: () => { last = null; change("accent", well.value); well.parentElement.dataset.accent = well.value; paint(well.value); wrap(); } });
-  accents.append(h("span", { class: "swatch own", data: { accent: ACCENTS.some(([, , hex]) => hex === current) ? "" : current }, title: "직접 고르기" }, well));
+    oninput: () => { last = null; change("accent", well.value); well.parentElement.dataset.accent = well.value; well.parentElement.style.setProperty("--well", well.value); paint(well.value); wrap(); } });
+  // (In its middle the colour I chose by hand, or the one I wear.)
+  const byHand = !ACCENTS.some(([, , hex]) => hex === current);
+  accents.append(h("span", { class: "swatch own", data: { accent: byHand ? current : "" }, title: "직접 고르기", style: byHand ? { "--well": current } : {} }, well));
   paint(current);
   const wrap = holder(accents);
   if (typeof ResizeObserver === "function") new ResizeObserver(() => wrap(false)).observe(accents);

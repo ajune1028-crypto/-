@@ -2,7 +2,8 @@
 // under it, edged in my colour, a little of which goes along the line to either side (the owner, 26 December: "거의 삼각형만 있다는 생각으로",
 // "가로줄이 있는데… 삼각형 안에가 흰색인 느낌으로", "안에 있다는 그런 게 있고"). Under a finger the line gives there as a cord does and the tip goes
 // along ("내가 막 어떻게 이렇게 터치하느냐에 따라서"): 설정 is drawn down out of it. The same line is at the foot of every window that comes down
-// there, all of it in my colour, its tip up: it is pushed up again (ui/sky.js).
+// there, all of it in my colour (ui/sky.js). Its tip points down; only while a hand pushes the line up it turns over and points up
+// ("위로 가는거는 그사람이 위로 보냈을때밖에 안그러게").
 
 import { dipPath, cordStep } from "./string-line.js";
 
@@ -15,10 +16,10 @@ const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 let ids = 0;
 
 /**
- * hair: it is the thin line under the names too, only about its tip in my colour. sign: "down" (its tip under it), "up" (over it, in the
- * paper) or null (a plain line). Returns { el, size(w, rest: where its tip is at rest), at(x), hold(x, s, give), free(), pluck(px), x() }.
+ * hair: it is the thin line under the names too, only about its tip in my colour. plain: a line without a tip. Returns { el, size(w,
+ * rest: where its tip is at rest), at(x), hold(x, s, give), free(), pluck(px), x() }.
  */
-export function dipLine({ hair = false, sign = null } = {}) {
+export function dipLine({ hair = false, plain = false } = {}) {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("class", "sky-line" + (hair ? " hair" : ""));
   svg.setAttribute("aria-hidden", "true");
@@ -30,7 +31,7 @@ export function dipLine({ hair = false, sign = null } = {}) {
   };
   const run = { class: "sky-run", pathLength: "1" };
   const under = hair ? null : add("path", { class: "sky-under" });
-  const tip = sign && add("path", { class: "dip-in" });
+  const tip = plain ? null : add("path", { class: "dip-in" });
   // (Its two halves, so that my colour runs along them from where it is taken hold of.)
   const lines = hair ? [add("path", { class: "hair-line" }), add("path", { class: "hair-line" })] : [add("path", run), add("path", run)];
   let mine = null;
@@ -41,11 +42,11 @@ export function dipLine({ hair = false, sign = null } = {}) {
     for (const [at, a] of [[0, 0], [0.26, 1], [0.74, 1], [1, 0]]) add("stop", { offset: at, "stop-opacity": a, class: "hair-stop" }, fade);
     mine = [0, 1].map(() => add("path", { class: "hair-mine", stroke: `url(#${id})` }));
   }
-  const mark = sign && add("path", { class: "dip-sign" });
+  const mark = plain ? null : add("path", { class: "dip-sign" });
   let w = 0;
   let rest = 0;
-  const c = { x: 0, s: 0, d: 0, vx: 0, vs: 0, vd: 0 };
-  const goal = { x: 0, s: 0, d: 0, held: false };
+  const c = { x: 0, s: 0, d: 0, t: 1, vx: 0, vs: 0, vd: 0, vt: 0 };
+  const goal = { x: 0, s: 0, d: 0, t: 1, held: false };
   let raf = 0;
   let last = 0;
   const draw = () => {
@@ -65,7 +66,7 @@ export function dipLine({ hair = false, sign = null } = {}) {
     }
     if (mark) {
       const [half, out] = TIP;
-      const to = sign === "down" ? out : -out;
+      const to = out * Math.max(-1.12, Math.min(1.12, c.t));
       const p = (dx, y) => `${(c.x + dx).toFixed(2)} ${y.toFixed(2)}`;
       const sides = `M${p(-half, d.low(c.x - half))}L${p(-1.5, d.y + to * 0.84)}Q${p(0, d.y + to * 1.06)} ${p(1.5, d.y + to * 0.84)}L${p(half, d.low(c.x + half))}`;
       mark.setAttribute("d", sides);
@@ -82,7 +83,7 @@ export function dipLine({ hair = false, sign = null } = {}) {
   };
   const go = () => {
     if (still()) {
-      Object.assign(c, { x: goal.x, s: goal.held ? goal.s : 0, d: goal.d, vx: 0, vs: 0, vd: 0 });
+      Object.assign(c, { x: goal.x, s: goal.held ? goal.s : 0, d: goal.d, t: goal.t, vx: 0, vs: 0, vd: 0, vt: 0 });
       return draw();
     }
     if (raf) return;
@@ -112,15 +113,15 @@ export function dipLine({ hair = false, sign = null } = {}) {
       draw();
       go();
     },
-    /** A finger has it at x, `s` px off its rest, and it gives `give` px round there. */
-    hold(x, s = 0, give = 7) {
-      Object.assign(goal, { x: within(x), s, d: give, held: true });
+    /** A finger has it at x, `s` px off its rest, and it gives `give` px round there; way: 1 down, -1 it is being pushed up. */
+    hold(x, s = 0, give = 7, way = 1) {
+      Object.assign(goal, { x: within(x), s, d: give, t: way, held: true });
       go();
     },
-    /** Let go. */
-    free() {
+    /** Let go. (up: it goes up and away: its tip stays as it is.) */
+    free(up = false) {
       if (!goal.held) return;
-      Object.assign(goal, { x: within(rest), s: 0, d: 0, held: false });
+      Object.assign(goal, { x: within(rest), s: 0, d: 0, t: up ? -1 : 1, held: false });
       go();
     },
     /** It gives once, about px far, and swings out. */

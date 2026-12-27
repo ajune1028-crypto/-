@@ -1481,7 +1481,7 @@ export function mountBoardRoom(body, app, session, frame) {
       rainbow: { background: `linear-gradient(90deg, ${ORDER_COLORS.slice(0, 7).join(", ")})` },
       pastel: { background: `linear-gradient(90deg, ${PASTEL_COLORS.slice(0, 7).join(", ")})` },
       mine: { background: colorOf(session.memberId) },
-      own: own ? { "--well": own } : {},
+      own: { "--well": own || colorOf(session.memberId) },
     };
     const choose = (style) => {
       close();

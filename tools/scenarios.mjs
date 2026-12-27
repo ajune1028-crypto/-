@@ -14274,6 +14274,8 @@ scenario("설정 창: while its line is pushed up, and while it opens, the rooms
     const seen = (side) => { const list = document.querySelector(".half." + side + " .half-scroll"); return Math.round(list.getBoundingClientRect().bottom); };
     return { daily: seen("daily"), creative: seen("creative"), all: innerHeight, line: Math.round((document.querySelector(".sky-move") || document.querySelector(".half-head")).getBoundingClientRect().bottom) };
   })()`);
+  // Its tip: under the line it points down, over it up (the owner: "위로 가는거는 그사람이 위로 보냈을때밖에 안그러게").
+  const tip = () => page.eval(`(() => { const s = document.querySelector(".sky .sky-line"), [t, r] = [s.querySelector(".dip-sign").getBBox(), s.querySelector(".sky-run").getBBox()]; return t.y + t.height / 2 > r.y + r.height / 2 + 1 ? "down" : t.y + t.height / 2 < r.y + r.height / 2 - 1 ? "up" : "flat"; })()`);
   const whole = (f, when) => assert.ok(f.daily >= f.all - 1 && f.creative >= f.all - 1, when + ": " + JSON.stringify(f));
   const before = await page.eval(`(() => { const r = document.querySelector(".half.daily .room-cell").getBoundingClientRect(); return [r.top, r.left]; })()`);
   await click(page, "#home-settings");
@@ -14284,6 +14286,7 @@ scenario("설정 창: while its line is pushed up, and while it opens, the rooms
   await pause(500);
   const open1 = await foot();
   whole(open1, "open");
+  assert.equal(await tip(), "down", "open, it points down");
   const grip = await page.eval(`(() => { const r = document.querySelector(".sky-grip").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
   await page.touch("start", [grip]);
   for (const dy of [12, 30, 55, 80]) {
@@ -14293,6 +14296,8 @@ scenario("설정 창: while its line is pushed up, and while it opens, the rooms
   }
   // What the rooms stand at follows the line; something of theirs is seen right above the buttons at the foot.
   const held = await foot();
+  await pause(260);
+  assert.equal(await tip(), "up", "pushed up, it points up");
   assert.ok(Math.abs(open1.line - 80 - held.line) <= 3, "the line is under the finger: " + JSON.stringify([open1, held]));
   await page.shot(out("settings-pushed-up.png"));
   const low = await page.eval(`(() => { const on = document.elementsFromPoint(innerWidth * 0.12, innerHeight - 150); return on.some((e) => e.closest(".half-scroll")); })()`);
@@ -14302,6 +14307,7 @@ scenario("설정 창: while its line is pushed up, and while it opens, the rooms
   await pause(500);
   const left = await foot();
   assert.ok(Math.abs(left.line - held.line) <= 3, "it stays where it was let go: " + JSON.stringify([held, left]));
+  assert.equal(await tip(), "down", "let go, it points down again");
   const again = await page.eval(`(() => { const r = document.querySelector(".sky-grip").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
   await page.touch("start", [again]);
   for (const dy of [20, 45, 80]) { await page.touch("move", [[again[0], again[1] + dy]]); await pause(40); }

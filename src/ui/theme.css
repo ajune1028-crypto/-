@@ -339,8 +339,8 @@ h1, h2, p { margin: 0; }
   min-height: 0;
   overflow: hidden;
   overflow: clip;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.4rem, #000 calc(100% - 7rem), transparent calc(100% - 4.4rem));
-  mask-image: linear-gradient(to bottom, transparent 0, #000 1.4rem, #000 calc(100% - 7rem), transparent calc(100% - 4.4rem));
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.4rem, #000 calc(100% - 7.2rem), transparent calc(100% - 3.2rem));
+  mask-image: linear-gradient(to bottom, transparent 0, #000 1.4rem, #000 calc(100% - 7.2rem), transparent calc(100% - 3.2rem));
 }
 .half-scroll {
   box-sizing: border-box;
@@ -706,7 +706,7 @@ h1, h2, p { margin: 0; }
 .add {
   position: absolute;
   left: 50%;
-  bottom: 1.45rem;
+  bottom: 3.5rem;
   display: grid;
   place-items: center;
   width: 3.25rem;
@@ -832,8 +832,10 @@ h1, h2, p { margin: 0; }
 .swatches { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .swatch { width: 2rem; height: 2rem; border-radius: 50%; border: 2px solid var(--paper); box-shadow: 0 0 0 1px var(--line); }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
-/* A colour of your own: the colour well looks like one more swatch. */
-.swatch.own { position: relative; overflow: hidden; background: conic-gradient(#ff5f5f, #ffcf4a, #5fd17a, #4ab8ff, #8a6bff, #ff5fae, #ff5f5f); }
+/* Wherever a colour of one's own is chosen: a ring of every colour, a white one in it, and in the middle the colour chosen (the owner's
+   own picture, 26 December: "색깔 선택해서 하는거 그거에 이거로 쓰자"; its measures and colours are the picture's). --well: that colour. */
+:is(.swatch.own, .line-swatch.own, .ink-color.more) { --any: conic-gradient(rgb(244 193 114), rgb(241 226 143) 30deg, rgb(199 247 161) 60deg, rgb(160 227 183) 90deg, rgb(125 189 224) 120deg, rgb(96 129 236) 150deg, rgb(96 87 230) 180deg, rgb(117 64 234) 210deg, rgb(148 61 202) 240deg, rgb(189 78 146) 270deg, rgb(227 101 104) 300deg, rgb(236 153 103) 330deg, rgb(244 193 114)); --any-colour: radial-gradient(circle closest-side, var(--well, var(--accent)) 65%, #fff 67.5% 83%, transparent 85.5%), var(--any); }
+.swatch.own { position: relative; overflow: hidden; background: var(--any-colour); }
 .swatch.own input { position: absolute; inset: -0.5rem; width: 3rem; height: 3rem; border: 0; padding: 0; opacity: 0; cursor: pointer; }
 
 /* ---- bottom sheet --------------------------------------------------------- */
@@ -1907,8 +1909,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .line-colors .line-style { display: flex; align-items: center; gap: 0.5rem; padding: 0.42rem 0.8rem 0.42rem 0.55rem; text-align: left; }
 .line-colors .line-style[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-ink); }
 .line-swatch { flex: none; position: relative; width: 1.7rem; height: 0.45rem; border-radius: 999px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08); }
-.line-swatch.own { width: 0.95rem; height: 0.95rem; margin: 0 0.375rem; box-shadow: none; background: conic-gradient(from 0deg, #ff4d4d, #ffb33b, #f4e04d, #45d36b, #3bc1ff, #4d6bff, #b44dff, #ff4d4d); }
-.line-swatch.own::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--well, var(--paper)); }
+.line-swatch.own { width: 0.95rem; height: 0.95rem; margin: 0 0.375rem; box-shadow: none; background: var(--any-colour); }
 .rail-btn { display: grid; place-items: center; align-content: center; gap: 0.05rem; width: 2.9rem; height: 2.9rem; border: 1px solid var(--glass-edge); border-radius: 0.95rem; background: var(--glass-bg); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); color: var(--ink); }
 .rail-btn svg { width: 1.15rem; height: 1.15rem; }
 .rail-text { font-size: 0.82rem; font-weight: 800; line-height: 1; }
@@ -3263,6 +3264,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .dip-in { fill: #fff; } :root[data-theme="dark"] .dip-in { fill: color-mix(in srgb, #fff 88%, var(--accent)); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dip-in { fill: color-mix(in srgb, #fff 88%, var(--accent)); } }
 .dip-sign { fill: none; stroke: var(--accent-ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.2s var(--ease); }
+.sky-line:not(.hair) .dip-sign { stroke: var(--clear); }
 /* (With the window out the handle is the window's; while a room is held or all of them are moved, the line is for that.) */
 .sky-open:not([data-sky-side]) .home-line { transition: none; }
 .sky-open:not([data-sky-side]) .home-line, .home-picked .home-line, .home-plucked .home-line, .home-headless .home-line, .home-topbar .home-line { opacity: 0; pointer-events: none; }
@@ -3386,10 +3388,7 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .loupe::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgb(0 0 0 / 0.18); }
 .loupe.bare { background: linear-gradient(180deg, color-mix(in srgb, var(--paper) 92%, transparent) 50%, var(--cur, #000) 50%); }
 /* 색 원판: the well at the end of the colours (a rainbow rim; the chosen colour of my own inside, or a +). */
-.ink-color.more { position: relative; padding: 0; background: conic-gradient(from 0deg, #ff4d4d, #ffb33b, #f4e04d, #45d36b, #3bc1ff, #4d6bff, #b44dff, #ff4d4d); }
-.ink-color.more::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--well, var(--paper)); }
-.ink-color.more:not(.has)::before { content: ""; position: absolute; z-index: 1; left: 50%; top: 50%; width: 0.6rem; height: 0.6rem; transform: translate(-50%, -50%); opacity: 0.75;
-  background: linear-gradient(var(--ink), var(--ink)) center / 100% 2px no-repeat, linear-gradient(var(--ink), var(--ink)) center / 2px 100% no-repeat; }
+.ink-color.more { position: relative; padding: 0; background: var(--any-colour); }
 .color-wheel { position: fixed; z-index: 72; display: grid; justify-items: center; gap: 0.6rem; padding: 0.75rem; border: 1px solid var(--glass-edge); border-radius: 1.3rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 82%, transparent); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); animation: pop-in 0.22s var(--ease); touch-action: none; user-select: none; -webkit-user-select: none; }
 .cw-disc { position: relative; touch-action: none; }
 .cw-ring { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
@@ -3981,7 +3980,7 @@ button.set-tile { cursor: pointer; } button.set-tile:active { scale: 0.98; }
 #accents .swatch { flex: 1 1 0; position: relative; z-index: 1; width: auto; min-width: 0; height: 2.4rem; border: 0; border-radius: 0; background: none !important; box-shadow: none; } #accents .swatch:active { scale: none; } #accents .swatch[aria-pressed="true"] { box-shadow: none; }
 #accents .swatch::before { content: ""; position: absolute; left: 50%; top: 50%; width: var(--dot, 1.25rem); height: var(--dot, 1.25rem); border-radius: 50%; background: var(--c); translate: calc(-50% + var(--aside, 0) * 0.16rem) -50%; scale: calc(1 + 0.5 * var(--near, 0)); transition: scale 0.18s var(--ease), translate 0.34s cubic-bezier(0.3, 1.4, 0.5, 1); } #accents.sliding .swatch::before { transition-duration: 0.06s, 0.2s; }
 #accents .swatch.clear { --c: color-mix(in srgb, var(--ink) 34%, transparent); } #accents .swatch.clear::before { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
-#accents .swatch.own::before { background: conic-gradient(#f28b82, #f7cf6b, #8fd19e, #7fc4f2, #ab97ea, #f09ac4, #f28b82); } #accents .swatch.own input { inset: 0; width: 100%; height: 100%; }
+#accents .swatch.own::before { background: var(--any-colour); } #accents .swatch.own input { inset: 0; width: 100%; height: 100%; }
 /* What holds the chosen one: one clean sheet of glass in its colour, as wide on every side (the owner, 26 December: "그거를 감싸고 있는 거를
    만들라는 소리였어", "그라데이션 같은 거 뭐 이상한 거 넣으면 안 되고", of shading, a rim and a shadow: "이거 약간 뭔가 드럽지 않니??"). It runs bare to the
    next colour and takes that colour there (ui/look-parts.js holder). */

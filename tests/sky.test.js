@@ -1,7 +1,7 @@
 // The line at the top of home (ui/sky.js): it gives once like a string where it was pulled, and hangs still again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { springTo, swing, stringPath, dipPath, cordStep, edgeHalves, callOrder } from "../src/ui/string-line.js";
+import { springTo, swing, stringPath, dipPath, cordStep, handWay, edgeHalves, callOrder } from "../src/ui/string-line.js";
 
 test("a pulled line swings about as far as it was pulled, a little back, and is still within a second", () => {
   let most = 0;
@@ -77,6 +77,27 @@ test("held, it goes after the finger; let go, it springs back to its place, swin
   // However long a frame took, it never runs away.
   for (let i = 0; i < 20; i++) cordStep(c, { x: 20, s: 14, d: 18, held: true }, 0.4);
   assert.ok(Math.abs(c.x - 20) < 1 && Math.abs(c.s - 14) < 1);
+});
+
+test("the way a hand goes: down until it has gone a few px up, and up until it has gone a few px down again; a trembling hand turns nothing", () => {
+  let was = null;
+  const go = (...ys) => ys.map((y) => (was = handWay(was, y)).way);
+  assert.deepEqual(go(0, 10, 60, 57, 61, 58), [1, 1, 1, 1, 1, 1], "drawn down, a little back is nothing");
+  assert.deepEqual(go(50, 20, 24, 18), [-1, -1, -1, -1], "pushed up");
+  assert.deepEqual(go(30, 80), [1, 1], "and down again");
+  was = null;
+  assert.deepEqual(go(0, -4, -9, -40), [1, 1, -1, -1], "pushed up from where it stood");
+});
+
+test("its tip turns over to the other side of the line only when it is told to, and comes back", () => {
+  const c = { x: 180, vx: 0, s: 0, vs: 0, d: 0, vd: 0, t: 1, vt: 0 };
+  for (let t = 0; t < 0.4; t += 1 / 60) cordStep(c, { x: 180, s: 8, d: 7, t: 1, held: true }, 1 / 60);
+  assert.ok(c.t > 0.98, "drawn down it points down: " + c.t);
+  for (let t = 0; t < 0.4; t += 1 / 60) cordStep(c, { x: 180, s: -8, d: 7, t: -1, held: true }, 1 / 60);
+  assert.ok(c.t < -0.95, "pushed up it points up: " + c.t);
+  let still = false;
+  for (let t = 0; t < 1.4 && !still; t += 1 / 60) still = cordStep(c, { x: 180, s: 0, d: 0, t: 1, held: false }, 1 / 60);
+  assert.ok(still && c.t === 1, "let go it points down again");
 });
 
 test("a thing's edge comes as two halves that meet across from where they began, whichever side that is", () => {

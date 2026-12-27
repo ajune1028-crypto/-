@@ -2834,7 +2834,7 @@ export function drawInkTools(panel, { pen, setTool, store, layout = "rail", unit
   // drawing (스포이트), fills it while it is the pen's.
   function inkWell() {
     const well = h("button", { class: "ink-color more" + (own ? " has" : ""), id: "ink-more", type: "button", "aria-label": own ? "고른 색 " + pen.color + " · 색 원판" : "색 더 고르기 (색 원판)",
-      "aria-pressed": String(own && !erasing), style: own ? { "--well": pen.color } : {},
+      "aria-pressed": String(own && !erasing), style: { "--well": shown(pen.color) },
       onclick: () => {
         const anchor = colorNow.isConnected ? colorNow : inRail("#ink-color-now") || well;
         closeInkPop();

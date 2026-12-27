@@ -16,7 +16,7 @@ export function colorChoice({ app, now, people = [], onPick }) {
   const swatch = (key, c, label, onclick) => {
     const who = whose(c);
     return h("button", { class: "swatch" + (key === "own" ? " own" : ""), type: "button", data: { color: key }, "aria-label": label + (who ? `, ${who.name} 님이 쓰는 색` : ""), title: who ? `${who.name} 님이 쓰는 색` : label,
-      style: { background: key === "own" && !c.hex ? "" : personColor(c, currentTheme()) }, onclick }, who && faceOf(who));
+      style: { [key === "own" ? "--well" : "background"]: personColor(c, currentTheme()) }, onclick }, who && faceOf(who));
   };
   function redraw() {
     const mine = now();
@@ -35,7 +35,7 @@ export function colorChoice({ app, now, people = [], onPick }) {
         const c = { color: nearestPeopleColor(hex) ?? mine.color, hex: hex.toLowerCase() };
         // (While a finger moves on the wheel the button it belongs to stays.)
         onPick(c, done);
-        anchor.style.background = personColor(c, currentTheme());
+        anchor.style.setProperty("--well", personColor(c, currentTheme()));
         for (const b of el.children) b.setAttribute("aria-pressed", String(b === anchor));
         if (done && !anchor.isConnected) redraw();
       },

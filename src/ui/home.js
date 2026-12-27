@@ -1707,7 +1707,7 @@ export function showHome(app) {
    */
   /** The line under the names: it dips in the middle, and 설정 is drawn down out of it wherever it is taken hold of (ui/dip-line.js). */
   function settingsLine() {
-    const cord = dipLine({ hair: true, sign: "down" });
+    const cord = dipLine({ hair: true });
     const knob = h("button", { class: "home-line-knob", id: "home-settings", type: "button", "aria-label": "설정 (아래로 내리기)" });
     const line = h("div", { class: "home-line" }, cord.el, knob);
     const wasPull = holdLine(line, () => {

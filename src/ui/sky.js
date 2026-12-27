@@ -20,7 +20,7 @@
 
 import { h, icon, swallowPress } from "./dom.js";
 import { bloomLabel } from "./motion.js";
-import { callLines } from "./string-line.js";
+import { callLines, handWay } from "./string-line.js";
 import { dipLine, giveOf } from "./dip-line.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -61,7 +61,7 @@ const cancelGlides = (n) => { for (const a of n?.getAnimations?.() || []) if (a.
  * rest(), row(), height(), line(), nudge(), side }: h is how far down the line stands, in px from where the place begins.
  */
 export function skyPlace(root, inside, { side = null, from = null, kind = "", over = false } = {}) {
-  const line = dipLine({ sign: "up" });
+  const line = dipLine();
   const clip = h("div", { class: "sky-clip" }, inside);
   const mover = h("div", { class: "sky-move" }, h("span", { class: "sky-light", "aria-hidden": "true" }), clip, line.el);
   // Its paper goes down with the line, but begins softly under the names, and that beginning stands still.
@@ -218,8 +218,8 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     /** The line gives a little (a notice came while it is open). */
     nudge: () => line.pluck(6),
     /** A finger has the line at x (on the screen), so far off its rest; letGo: no longer. */
-    held: (x, s) => line.hold(x - el.getBoundingClientRect().left, s),
-    letGo: () => line.free(),
+    held: (x, s, way) => line.hold(x - el.getBoundingClientRect().left, s, 7, way),
+    letGo: (up) => line.free(up),
     /** Another comes in its stead: this one is no longer what is open. */
     drop() {
       gone = true;
@@ -297,9 +297,11 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
   // where it is (close to one of its places it goes there); not far enough out, or pushed well up, it is gone.
   let taken = 0;
   let woken = null; // looks again at what the line has passed
+  let hand = null; // which way the finger goes
   const line = {
     take(x) {
       taken = place.take();
+      hand = handWay(null, 0);
       if (x !== undefined) place.held(x, 0);
       return !closing;
     },
@@ -307,17 +309,18 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
       if (closing) return;
       // The cord gives first, where the finger is; the paper comes after it.
       const give = giveOf(dy);
-      place.held(x, give);
+      hand = handWay(hand, dy);
+      place.held(x, give, hand.way);
       place.to(taken + dy - Math.max(0, give));
       woken?.();
     },
     letGo(v) {
-      place.letGo();
       if (closing) return;
       const [h, first, most, shutAt] = [place.height(), place.first(), place.most(), place.rest()];
       const drawing = taken <= shutAt + 1;
-      if (v < -THROWN && !(taken > first + 10 && h > first * 0.72)) return close();
-      if (!drawing ? h < first * 0.72 && v <= THROWN : h < shutAt + 34 && v <= THROWN) return close();
+      const gone = (v < -THROWN && !(taken > first + 10 && h > first * 0.72)) || (!drawing ? h < first * 0.72 && v <= THROWN : h < shutAt + 34 && v <= THROWN);
+      place.letGo(gone && hand?.way < 0);
+      if (gone) return close();
       for (const ms of [30, 140, 260, 380]) setTimeout(() => woken?.(), ms);
       if (v > THROWN) return h < first - 10 || first > most - 20 ? place.go(first, { own: true }) : place.go(most);
       if (v < -THROWN || Math.abs(h - first) < 26 || (drawing && h < first)) return place.go(first, { own: true });
@@ -494,7 +497,7 @@ export function skySay(root, el, ms, side = "daily") {
   if (over || now?.side === side) now.nudge();
   else {
     // The half's own line, where it is at rest: only the colour runs, and a little light.
-    const line = dipLine();
+    const line = dipLine({ plain: true });
     const place = h("div", { class: "sky sky-said", style: { left: half.left - box.left + "px", width: half.width + "px", right: "auto", top: row.from + "px", "--sky-rest": row.line - row.from + "px" } }, h("div", { class: "sky-move" }, h("span", { class: "sky-light", "aria-hidden": "true" }), line.el));
     root.append(place);
     line.size(place.clientWidth);
