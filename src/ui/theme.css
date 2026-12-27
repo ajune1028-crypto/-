@@ -2104,8 +2104,12 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* 녹음 on home: the takes are kept in 레퍼런스's 녹음, to send to a room when wanted. */
 /* 녹음 over 노트 (the owner, 25 December: "녹음을 위에 두고 아래에 노트"), as wide as each other, on the line between the halves
    and between their two pluses: the three make one low row, and the rooms have what stood under the pluses. */
-.home-quick { display: grid; grid-auto-columns: 1fr; gap: 0.34rem; }
+/* (The microphone as wide as itself, and on one line with the two ＋ (their middle: 5.125rem from the foot); 노트 where the one button of the foot
+   has always been. The owner, 27 December: "옛날거보다 좀 더 이상하지 않니? 위치라던가", "아이콘저거 공백 없애주고"; its shape after the picture of theirs, a rounded square, "우리랑 맞게. 좀더
+   세로가 낮은".) */
+.home-quick { display: grid; justify-items: center; gap: 0.7rem; }
 .home-quick .pill { box-sizing: border-box; justify-content: center; min-width: 5.3rem; height: 2.3rem; padding-block: 0; }
+.home-quick .rec-pill { min-width: 0; width: 3.2rem; height: 2.45rem; padding: 0; border-radius: 0.92rem; }
 .rec-pill, .note-pill { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 800; }
 .rec-pill svg { width: 1.42rem; height: 1.42rem; color: var(--accent-ink); }
 .note-pill svg { width: 0.95rem; height: 0.95rem; margin-left: -0.1rem; color: var(--accent-ink); }
@@ -3989,13 +3993,16 @@ button.set-tile { cursor: pointer; } button.set-tile:active { scale: 0.98; }
    next colour and takes that colour there (ui/look-parts.js holder). */
 .worn { position: absolute; z-index: 0; width: 1.94rem; height: 1.94rem; border-radius: 50%; translate: -50% -50%; --bare-glass: color-mix(in srgb, var(--ink) 9%, transparent); pointer-events: none; } .worn[hidden] { display: none; }
 .worn > i { --c: #b4bdcc; position: absolute; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--c) 24%, transparent); }
-/* The house turns grain by grain to its new look (ui/spread.js, which also sees to it that a finger coming meanwhile is not lost). */
-@property --spread { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --from-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --from-y { syntax: "<length>"; inherits: false; initial-value: 0px; }
-::view-transition-old(root), ::view-transition-new(root), ::view-transition-new(light), ::view-transition-group(light) { animation: none; mix-blend-mode: normal; }
-::view-transition-new(root) { -webkit-mask: var(--sand-disc, none) no-repeat; mask: var(--sand-disc, none) no-repeat; }
-.light-run { position: fixed; inset: 0; z-index: 999; pointer-events: none; view-transition-name: light; background: radial-gradient(circle at var(--from-x) var(--from-y), transparent calc(var(--spread) - 11rem), color-mix(in oklab, var(--light) 11%, transparent) calc(var(--spread) - 3.4rem), rgb(255 255 255 / 0.26) calc(var(--spread) - 1.4rem), transparent var(--spread)); }
+/* The house turns grain by grain to its new look (ui/spread.js). */
+.light-run { position: fixed; z-index: 999; pointer-events: none; transform-origin: center; will-change: transform, opacity; }
+/* What lies under it all, while it turns: as it was; the round in which it is as it is now, that grows (what is in it is scaled back by as
+   much, so it stays in its place); and the sand round its edge. A window's paper begins softly there as it does itself (.sky-back). */
+.ground-turn { position: absolute; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; contain: strict; }
+.ground-turn i { position: absolute; display: block; } .ground-turn .was, .ground-turn i > i { inset: 0; }
+.ground-turn .round { overflow: hidden; border-radius: 50%; will-change: transform; } .ground-turn .is { will-change: transform; }
+.ground-turn canvas { position: absolute; will-change: transform; }
+.ground-turn.of-sky { z-index: 0; inset: 0 0 auto; height: var(--sky-tall, 0px); } .ground-turn.of-sky :is(.was, .is) { background: linear-gradient(to bottom, transparent var(--soft-from, 0px), var(--turn) var(--soft-to, 0px)); }
+.light-hit { position: fixed; z-index: 999; width: 26rem; height: 26rem; margin: -13rem 0 0 -13rem; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, color-mix(in oklab, var(--light) 34%, transparent), color-mix(in oklab, var(--light-2) 26%, transparent) 38%, rgb(255 255 255 / 0.34) 60%, transparent 70%); }
 .tint-back { width: 1.5rem; height: 1.5rem; flex: none; margin-block: -0.2rem; } .tint-back[hidden] { display: none; } .tint-back svg { width: 0.9rem; height: 0.9rem; }
 /* What is on: its sign in my colour. */
 .set-lamps { display: grid; grid-template-columns: repeat(4, 1fr); padding-inline: 0.3rem; } .set-lamp { position: relative; display: grid; justify-items: center; gap: 0.3rem; min-width: 0; cursor: pointer; }

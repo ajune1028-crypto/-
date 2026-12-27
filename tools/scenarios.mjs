@@ -14873,16 +14873,42 @@ scenario("설정 창의 선: its lowest is as far from the foot of a phone as of
   }
 });
 
-// "처음. 이럴때는 소리가 효과음이 나는데 여러 번이나 두 번째부터 해서는 소리가 안 나는 버그가 있어" (the owner, 26 December, a held room and its houses).
-scenario("행성 · 소리: a held room put into one house after another, and taken out again, sounds every time, however many it is in already", async ({ open }) => {
-  const page = await open({ width: 384, height: 735, mobile: true });
+// "처음. 이럴때는 소리가 효과음이 나는데 여러 번이나 두 번째부터 해서는 소리가 안 나는 버그가 있어" (the owner, 26 December, a held room and its houses), and
+// the day after, of what had been called mended: "소리 안고쳐짐.. 너 했다고 생각하고 안고친게 얼마나 많은거야". That check had counted the sounds that
+// were made. This one listens at the speaker, and the speaker is a phone's: it sleeps once it has been open and quiet for a while.
+const PHONE_SPEAKER = `(() => {
+  const Real = window.AudioContext;
+  const out = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, "destination").get;
+  window.__heard = 0;
+  window.AudioContext = window.webkitAudioContext = class extends Real {
+    constructor(o) {
+      super(o);
+      const [gate, ear] = [new GainNode(this), new AnalyserNode(this, { fftSize: 2048 })];
+      let last = performance.now(); // (heard, or opened)
+      gate.connect(ear);
+      ear.connect(out.call(this));
+      this.__gate = gate;
+      const wave = new Float32Array(2048);
+      let quiet = true;
+      const watch = setInterval(() => {
+        if (this.state === "closed") return clearInterval(watch);
+        if (performance.now() - last > 3400) gate.gain.value = 0;
+        ear.getFloatTimeDomainData(wave);
+        const loud = wave.some((v) => Math.abs(v) > 0.012);
+        if (loud) last = performance.now();
+        if (loud && quiet) window.__heard++;
+        quiet = !loud;
+      }, 15);
+    }
+    get destination() { return this.__gate || out.call(this); }
+  };
+})()`;
+for (const framed of [false, true]) scenario("소리" + (framed ? " · in the Claude app" : "") + ": put into one house after another and taken out again, a held room is heard every time at a phone's speaker, which sleeps in between; so is each colour that is chosen", async ({ open }) => {
+  const page = await open({ width: 384, height: 735, mobile: true, framed });
   await homeWith(page, 2, { board: true, setup: `s.set("houses", [0, 1, 2, 3].map((i) => ({ id: "h" + i, name: "집 " + i, icon: "home", color: ["#4a8df0", "#e0a030", "#e05298", "#48b070"][i], rooms: [], at: i + 1 })));` });
-  await page.eval(`(() => {
-    window.__made = 0;
-    const make = BaseAudioContext.prototype.createOscillator;
-    BaseAudioContext.prototype.createOscillator = function () { window.__made++; return make.call(this); };
-  })()`);
+  await page.eval(PHONE_SPEAKER);
   await pause(300);
+  const heard = () => page.eval("window.__heard");
   const press = async (id) => {
     const cell = await page.eval(`(() => { const r = document.querySelector(".half.daily .room-cell").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
     await page.touch("start", [cell]);
@@ -14890,16 +14916,95 @@ scenario("행성 · 소리: a held room put into one house after another, and ta
     await page.touch("end");
     await page.waitFor(q(`#house-dock [data-house="${id}"] .dock-body`), 3000);
     await pause(750);
-    const before = await page.eval("window.__made");
+    const before = await heard();
     const at = await page.eval(`(() => { const r = document.querySelector('#house-dock [data-house="${id}"] .dock-body').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
     await page.touch("start", [at]);
     await page.touch("end");
     await page.waitFor(`!document.querySelector("#house-dock .dock-house")`, 3000);
-    await pause(500);
-    return (await page.eval("window.__made")) - before;
+    await pause(700);
+    return (await heard()) - before;
   };
-  for (const id of ["h0", "h1", "h2"]) assert.equal(await press(id), 1, "into " + id + ": one sound");
+  for (const id of ["h0", "h1", "h2"]) assert.equal(await press(id), 1, "into " + id + ": heard once");
   assert.equal(await page.eval(`window.__app.store.get("houses").filter((x) => (x.rooms || []).length).length`), 3, "it is in three");
-  assert.equal(await press("h1"), 1, "out of one again: one sound");
+  assert.equal(await press("h1"), 1, "out of one again: heard");
   assert.equal(await press("h1"), 1, "and in again");
+  await click(page, "#home-settings");
+  await pause(4000); // (long enough for the speaker to go to sleep)
+  for (const key of ["green", "blue", "orange"]) {
+    const before = await heard();
+    await click(page, `#accents [data-key="${key}"]`);
+    await pause(4000);
+    assert.ok((await heard()) > before, key + ": heard");
+  }
+});
+
+// The owner's phone, 27 December: while a colour spread, all it had not reached yet was the app's black. Things turn by themselves now, each when
+// it is reached ("본질적인것부터 바뚸야해"); and "파란색이 그쪽부터 다시 파란색이 먹고… 부딪히고 막 잠식당하고".
+scenario("색이 번질 때: what the new colour has not reached yet keeps its own, what it has is new, nothing is laid over the page; another chosen meanwhile eats both, and all of it is that one in the end", async ({ open, out }) => {
+  for (const theme of ["light", "dark"]) {
+    const page = await open({ width: 384, height: 735, mobile: true });
+    await homeWith(page, 9, { board: true, setup: `s.set("settings", { ...s.get("settings", {}), roomView: "board", theme: "${theme}", accent: "#e05298" });` });
+    await click(page, "#home-settings");
+    await pause(1500);
+    const ink = () => page.eval(`[document.querySelector('#accents [data-key="green"]'), document.querySelector(".half.creative .add svg"), document.querySelector(".half.daily .add svg")].map((n) => getComputedStyle(n).color)`);
+    const [, pink] = await ink();
+    await page.eval(`(() => { window.__film = []; const t0 = performance.now(); const look = () => { window.__film.push([Math.round(performance.now() - t0), getComputedStyle(document.querySelector(".half.creative .add svg")).color, document.querySelectorAll(".ground-turn").length, document.querySelectorAll(".light-hit").length]); requestAnimationFrame(look); }; look(); })()`);
+    await click(page, '#accents [data-key="green"]');
+    await page.waitFor(`document.querySelector(".light-run")`, 2500);
+    await pause(170);
+    await page.shot(out("spread-" + theme + "-1.png"));
+    await page.waitFor(`!document.querySelector(".light-run")`, 3000);
+    const [, green] = await ink();
+    assert.notEqual(green, pink, theme + ": the last thing has turned too");
+    const film = await page.eval("window.__film");
+    const from = film.findIndex((f) => f[2]);
+    assert.ok(from > 0 && film[from + 2][1] === pink, theme + ": the far button keeps its colour at first: " + JSON.stringify(film.slice(from, from + 4)));
+    // Two, one after another.
+    await click(page, '#accents [data-key="red"]');
+    await page.waitFor(`document.querySelector(".light-run")`, 2500);
+    await click(page, '#accents [data-key="blue"]');
+    await page.waitFor(`document.querySelectorAll(".light-run").length === 2 || !document.querySelector(".light-run")`, 2500);
+    await pause(60);
+    await page.shot(out("spread-" + theme + "-2.png"));
+    await page.waitFor(`!document.querySelector(".light-run, .ground-turn") && !document.querySelector('[class*="was-"]')`, 3000);
+    await pause(400);
+    const [, blue] = await ink();
+    assert.ok(blue !== green && blue !== pink, theme + ": in the end all of it is the last one: " + blue);
+    assert.equal(await page.eval(`getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()`), await page.eval(`document.querySelector('#accents [aria-pressed="true"]').dataset.accent`), theme + ": the one that is worn");
+    await page.shot(out("spread-" + theme + "-3.png"));
+    await page.close?.();
+  }
+});
+
+// "이렇게 위로 가고 있는데도 이렇게 꼬다리가 좀 나오는 그런 버그가 있거든", "처음에 내리다가 위로 올라가면 저렇게 돼" (the owner, 27 December).
+scenario("설정 창의 선: drawn down and then up again, it never hangs down under the finger on the way up; pushed on, it is higher there than beside it", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true });
+  await homeWith(page, 6, { board: true });
+  await click(page, "#home-settings");
+  await pause(1300);
+  // How much lower the line is under the finger than far from it (px; up: less than nothing).
+  const hangs = (x) => page.eval(`(() => {
+    const ps = [...document.querySelectorAll(".sky .sky-line .sky-run")].flatMap((p) => { const n = p.getTotalLength(); return Array.from({ length: 60 }, (_, i) => p.getPointAtLength((n * i) / 59)); });
+    const left = document.querySelector(".sky .sky-line").getBoundingClientRect().left;
+    const near = ps.reduce((a, b) => (Math.abs(a.x + left - ${x}) < Math.abs(b.x + left - ${x}) ? a : b));
+    const far = ps.filter((p) => Math.abs(p.x + left - ${x}) > 110).map((p) => p.y);
+    return near.y - far.reduce((a, b) => a + b, 0) / far.length;
+  })()`);
+  let [x, y] = await page.eval(`(() => { const r = document.querySelector(".sky-grip").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.touch("start", [[x, y]]);
+  const go = async (by, steps) => { for (let i = 0; i < steps; i++) { y += by / steps; await page.touch("move", [[x, y]]); await pause(16); } };
+  await go(-150, 12);
+  await go(90, 9);
+  await pause(120);
+  assert.ok(await hangs(x) > 3, "drawn down it hangs from the finger");
+  await go(-34, 6);
+  await pause(60);
+  await page.shot(out("line-back-up.png"));
+  const back = await hangs(x);
+  assert.ok(back < 1.5, "a little way back up: nothing hangs down (" + back.toFixed(1) + " px)");
+  await go(-60, 8);
+  await pause(60);
+  assert.ok(await hangs(x) < -1, "pushed on: higher there than beside it");
+  await page.shot(out("line-up.png"));
+  await page.touch("end");
 });

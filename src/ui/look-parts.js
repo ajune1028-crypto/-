@@ -5,7 +5,7 @@ import { h, icon } from "./dom.js";
 import { getSettings, setSetting } from "../identity.js";
 import { applyTheme, applyAccent, applyTextScale, applyTintAmount, tintAmount, ACCENTS } from "./theme.js";
 import { spreadFrom, readySand } from "./spread.js";
-import { chime } from "./chime.js";
+import { chime, ready } from "./chime.js";
 
 /** Returns change(key, value): kept, and seen at once everywhere. */
 export const lookChanger = (app) => (key, value) => {
@@ -109,6 +109,7 @@ export function colourSwatches(app, change) {
   let last = null;
   const lay = (b, key, hex) => {
     if (b.getAttribute("aria-pressed") === "true") return;
+    ready(app);
     paint(hex);
     const value = key === "blue" ? null : hex;
     setSetting(app.store, "accent", value); // (kept at once, whatever becomes of the movement)

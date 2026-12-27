@@ -156,5 +156,14 @@ export function dipLine({ hair = false, plain = false } = {}) {
   };
 }
 
-/** How far the line itself gives while a finger draws it dy px: at first with it, then the paper comes after. */
-export const giveOf = (dy) => Math.sign(dy) * 14 * (1 - Math.exp(-Math.abs(dy) / 55));
+const BEND = 14; // px, at most
+/**
+ * How far the line is bent under a finger (down +, up -) once that has gone `by` px on: at first with it, then the paper comes after. Where
+ * the finger turns back, what hangs is taken up before anything else: a line that is pushed up never hangs down (the owner, 27 December:
+ * "이렇게 위로 가고 있는데도 이렇게 꼬다리가", "처음에 내리다가 위로 올라가면 저렇게 돼").
+ */
+export function bendOf(was, by) {
+  const taken = was * by < 0 ? Math.sign(by) * Math.min(Math.abs(was), Math.abs(by)) : 0;
+  const full = Math.sign(by) * BEND;
+  return by === taken ? was + taken : full + (was + taken - full) * Math.exp(-Math.abs(by - taken) / 55);
+}

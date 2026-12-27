@@ -22,7 +22,7 @@ import { h, icon, swallowPress } from "./dom.js";
 import { bloomLabel } from "./motion.js";
 import { callLines, handWay } from "./string-line.js";
 import { FOOT, letGoAt } from "./sky-stops.js";
-import { dipLine, giveOf } from "./dip-line.js";
+import { dipLine, bendOf } from "./dip-line.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const REACH = 26; // px kept above and below the line for its swing
@@ -230,7 +230,7 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     held(x, s, way) {
       // Where it can go no further it lies flat: it does not swell round the finger (the owner, 27 December: "튀어나온 거… 제한된다는 느낌").
       const free = Math.max(0, Math.min(1, (s < 0 ? tall - rest : me.most() - tall) / 40));
-      line.hold(x - el.getBoundingClientRect().left, s * free, s < 0 ? 0 : 7 * free, atFoot() ? -1 : tall <= rest + 1 ? 1 : way);
+      line.hold(x - el.getBoundingClientRect().left, s * free, s < 0 || way < 0 ? 0 : 7 * free, atFoot() ? -1 : tall <= rest + 1 ? 1 : way);
     },
     letGo: (up) => line.free(up),
     /** Another comes in its stead: this one is no longer what is open. */
@@ -312,20 +312,24 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
   let taken = 0;
   let woken = null; // looks again at what the line has passed
   let hand = null; // which way the finger goes
+  let went = 0; // how far it had gone, and how far the line was bent then
+  let bend = 0;
   const line = {
     take(x) {
       taken = place.take();
       hand = handWay(null, 0);
+      went = bend = 0;
       if (x !== undefined) place.held(x, 0);
       return !closing;
     },
     move(dy, x) {
       if (closing) return;
       // The cord gives first, where the finger is; the paper comes after it.
-      const give = giveOf(dy);
+      bend = bendOf(bend, dy - went);
+      went = dy;
       hand = handWay(hand, dy);
-      place.to(taken + dy - Math.max(0, give));
-      place.held(x, give, hand.way);
+      place.to(taken + dy - Math.max(0, bend));
+      place.held(x, bend, hand.way);
       woken?.();
     },
     letGo(v) {

@@ -54,10 +54,14 @@ export function findChrome({ platform = process.platform, env = process.env, exi
   return found;
 }
 
-export async function launch({ port = 9333, args = [] } = {}) {
+/**
+ * phone: it draws as a phone does, on a graphics chip (here a program that stands for one), its layers put together there; else in plain
+ * software, which is quicker and draws some things that a phone does not (a mask that is moving, 27 December).
+ */
+export async function launch({ port = 9333, args = [], phone = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "hamkke-chrome-"));
   const proc = spawn(findChrome(), [
-    "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--disable-extensions",
+    "--headless=new", "--no-sandbox", ...(phone ? ["--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] : ["--disable-gpu"]), "--hide-scrollbars", "--no-first-run", "--disable-extensions",
     "--disable-background-networking", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
     "--disable-backgrounding-occluded-windows", "--disable-dev-shm-usage", "--proxy-server=127.0.0.1:9", "--proxy-bypass-list=127.0.0.1", ...args, `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, "about:blank",
   ], { stdio: ["ignore", "ignore", "pipe"] });
@@ -99,13 +103,16 @@ export async function launch({ port = 9333, args = [] } = {}) {
     socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
 
-  async function page(target, { width = 360, height = 760, dark = false, reducedMotion = false, init = null, scale = 2, mobile = false } = {}) {
+  async function page(target, { width = 360, height = 760, dark = false, reducedMotion = false, init = null, scale = 2, mobile = false, framed = false } = {}) {
     const { targetId } = await send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const s = (method, params) => send(method, params, sessionId);
     const errors = [];
+    // framed: the app stands in another page's frame, as in the Claude app; what is asked of the page is asked of it there.
+    let frame;
     listeners.add((msg) => {
       if (msg.sessionId !== sessionId) return;
+      if (framed && msg.method === "Runtime.executionContextCreated" && msg.params.context.origin.startsWith("http://127.") && msg.params.context.auxData?.isDefault) frame = msg.params.context.id;
       if (msg.method === "Runtime.exceptionThrown") errors.push(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text);
       if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") errors.push(msg.params.args.map((a) => a.value ?? a.description).join(" "));
     });
@@ -121,7 +128,7 @@ export async function launch({ port = 9333, args = [] } = {}) {
     if (init) await s("Page.addScriptToEvaluateOnNewDocument", { source: init });
 
     const evaluate = async (expression) => {
-      const r = await s("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+      const r = await s("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, ...(framed ? { contextId: frame ?? -1 } : { userGesture: true }) });
       if (r.exceptionDetails) throw new Error("in page: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text) + "\n  expr: " + expression.slice(0, 200));
       return r.result.value;
     };
@@ -246,7 +253,16 @@ export async function launch({ port = 9333, args = [] } = {}) {
       },
       close: () => send("Target.closeTarget", { targetId }).catch(() => {}),
     };
-    await api.goto(target);
+    if (framed) {
+      // (Another name for the same computer is another site to the browser.)
+      const other = new URL(target);
+      other.hostname = "localhost";
+      await s("Page.navigate", { url: other.origin + "/empty-page" });
+      await sleep(250);
+      frame = undefined;
+      await s("Runtime.evaluate", { expression: `document.body.innerHTML = ${JSON.stringify(`<iframe src="${target}" allow="clipboard-write" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`)}` });
+      await waitFor("location.hostname === '127.0.0.1' && document.readyState === 'complete'", 9000);
+    } else await api.goto(target);
     return api;
   }
 

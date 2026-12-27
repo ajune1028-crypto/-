@@ -123,7 +123,12 @@ const firebase = await startFakeFirebase();
 fixtures.server = firebase.url;
 fixtures.firebase = firebase;
 
-const browser = await launch({ port: Number(process.env.E2E_CDP_PORT) || 9333, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=" + fixtures.mic, "--autoplay-policy=no-user-gesture-required"] });
+// (E2E_PHONE=1: drawn as a phone draws, see launch.)
+const browser = await launch({ phone: !!process.env.E2E_PHONE, port: Number(process.env.E2E_CDP_PORT) || 9333, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=" + fixtures.mic, "--autoplay-policy=no-user-gesture-required"] });
+// A second one, with the rule for sound of an app's own page view (the Claude app on a phone): only within a press. (Until 27 December every
+// check ran without it; what the owner did not hear was "heard" here.)
+let strict = null;
+const strictly = async () => (strict ||= await launch({ port: (Number(process.env.E2E_CDP_PORT) || 9333) + 700, args: ["--autoplay-policy=user-gesture-required", "--disable-site-isolation-trials", "--disable-features=IsolateOrigins,site-per-process"] }));
 let seq = 0;
 let failed = 0;
 const started = Date.now();
@@ -139,7 +144,7 @@ for (const { name, run } of scenarios) {
   const ns = "e2e" + Date.now().toString(36) + ++seq;
   const pages = [];
   const open = async ({ dev = "a", hash = "", sandbox = false, query = "", ...view } = {}) => {
-    const page = await browser.page(`http://127.0.0.1:${PORT}/index.html?ns=${ns}&dev=${dev}${sandbox ? "&sandbox=1" : ""}${query ? "&" + query : ""}${hash ? "#" + hash : ""}`, view);
+    const page = await (view.framed ? await strictly() : browser).page(`http://127.0.0.1:${PORT}/index.html?ns=${ns}&dev=${dev}${sandbox ? "&sandbox=1" : ""}${query ? "&" + query : ""}${hash ? "#" + hash : ""}`, view);
     pages.push(page);
     await page.waitFor("window.__app && window.__app.booted");
     return page;
@@ -166,6 +171,7 @@ for (const { name, run } of scenarios) {
 }
 
 await browser.close();
+await strict?.close();
 server.close();
 await firebase.close();
 console.log(`${failed ? "FAILED" : "PASSED"}: ${failed} failed (${Math.round((Date.now() - started) / 100) / 10} s)`);

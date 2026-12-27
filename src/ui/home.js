@@ -52,7 +52,7 @@ import { lookOf, overallOf, validLook } from "../core/home-look.js";
 const PANEL_MODE = "homePanelMode";
 import { glowEdge, aimMarker } from "./edge-glow.js";
 import { VelocityTracker, throwOf, throwMeant, throwReach } from "../core/fling.js";
-import { buzz, chime, pop } from "./chime.js";
+import { buzz, chime, pop, ready } from "./chime.js";
 import { segmented } from "./dom.js";
 import { memberColor } from "../core/paint.js";
 import { currentTheme, myOwnColor } from "./theme.js";
@@ -998,6 +998,7 @@ export function showHome(app) {
    */
   function pickRoom(id, dock = null) {
     picked?.done();
+    ready(app);
     const cellOf = (k) => root.querySelector(`.room-cell[data-room="${CSS.escape(k)}"]`);
     const cell = cellOf(id);
     const room = allRooms().find((r) => r.id === id);
@@ -1575,6 +1576,7 @@ export function showHome(app) {
     document.body.append(ball);
     tile.classList.add("open");
     buzz(app, 6);
+    ready(app);
     // Thrown up a little and then down into it: the higher, the further it goes.
     const up = Math.min(from[1], end[1]) - 26 - 0.12 * Math.hypot(end[0] - from[0], end[1] - from[1]);
     const at = (t) => {
