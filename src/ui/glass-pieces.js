@@ -9,7 +9,7 @@
 // set says so: a brush held means something else). While it is there its own place keeps it, faintly: that is where it belongs,
 // and what belongs there (the same day, of an empty dashed box in the bar at the foot: "거기에 뭐 넣는것인지 뭐하는것인지"); the
 // spot it will stand at shows under it, and a glass it comes near opens a place for it. Let go, it is done.
-// The tab tapped or held, or a piece held and let go where it was: every piece comes loose (they part a little and sway, as
+// The tab tapped or held: every piece comes loose (they part a little and sway, as
 // icons do when a phone's home screen is being arranged), a finger simply draws one off, and a glass standing by itself has
 // 돌리기 (a quarter clockwise, the icons stay upright) and 제자리로 (back in one press) at its end. 다 됐어요, or a tap anywhere
 // else, and they are tools again. Out of arranging only the tab listens (and a piece held), so drawing never moves a piece.
@@ -455,9 +455,9 @@ export class GlassPieces {
       end();
       if (g.drag) {
         if (g.moved) return void this.drop(g.drag);
-        // Held and let go where it was: it is back, and all of them are loose.
-        this.back(g.drag);
-        return void this.arrange(true, this.thing(g.drag.names[0])?.closest("[data-stack]"));
+        // Held and let go where it was: it is back, and nothing opens (the owner, 26 December: "맨 끝에 있는 꼬다리… 를 꾹 누르는 게
+        // 아니라 그냥 꾹 누르면은 바로 뭐 변경 가능하게 뭐가 나오는데… 버그인 것 같아"). Only the tab loosens them.
+        return void this.back(g.drag);
       }
       // A tap on the tab: loose, or tools again. A tap on what stands in its place meanwhile.
       if (g.act) this.act(el, g.act);

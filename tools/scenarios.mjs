@@ -16715,3 +16715,17 @@ scenario("여덟이 한 방에: one plays a song, one moves the board, one zooms
   });
   assert.ok(took.seen >= 5 && took.p95 < 50, JSON.stringify(took));
 });
+
+scenario("모드를 꾹: held and let go where it is, a mode opens nothing and the bar stays as it was", async ({ open }) => {
+  const a = await open({ dev: "a", width: 390, height: 844, mobile: true });
+  await createBoard(a);
+  await pause(300);
+  const [x, y] = await a.eval(`(() => { const r = ${q("#mode-move")}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await a.touch("start", [[x, y]]); await pause(1500); await a.touch("end"); await pause(500);
+  assert.equal(await a.eval(`!!document.querySelector("#ink-arrange, .piece-act, .scrim") || document.querySelector(".room").classList.contains("pieces-loose")`), false);
+  // The tab still loosens them all.
+  const tab = await a.eval(`(() => { const r = document.querySelector(".room-top .ink-tab").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await a.tap(...tab); await a.waitFor(q("#ink-arrange-done")); await click(a, "#ink-arrange-done"); await pause(400);
+  assert.equal(await a.eval(`document.querySelectorAll(".room-top .mode-btn").length`), 6);
+  await a.shot("out/mode-held.png");
+});
