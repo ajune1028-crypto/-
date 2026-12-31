@@ -12,7 +12,7 @@ import { glowEdge, aimMarker } from "./edge-glow.js";
 import { buzz } from "./chime.js";
 import { VelocityTracker, gripThrow } from "../core/fling.js";
 import { segmented } from "./dom.js";
-import { kindInfo } from "./kinds.js";
+import { kindInfo, sideOf } from "./kinds.js";
 import { houseShape, housePlan } from "./house.js";
 import { getSettings } from "../identity.js";
 import { rankByName, snippet, findMatch } from "../core/search.js";
@@ -771,7 +771,7 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
               h("button", { class: "search-hit", type: "button", onclick: () => goRoom(r.id) },
                 h("span", { class: "hit-name", text: r.name || "방" }),
                 h("span", { class: "hit-meta" }, icon(kind?.icon || "lines"), kind?.name || "방")),
-              h("button", { class: "chip", type: "button", data: { takeOut: r.id }, text: "꺼내기", onclick: () => { takeOutOfHouse(store, r.id, house.id); changed(); draw(); toast(root, `'${r.name || "방"}'${particle(r.name || "방", "을", "를")} 꺼냈어요`); } }));
+              h("button", { class: "chip", type: "button", data: { takeOut: r.id }, text: "꺼내기", onclick: () => { takeOutOfHouse(store, r.id, house.id); changed(); draw(); toast(root, `'${r.name || "방"}'${particle(r.name || "방", "을", "를")} 꺼냈어요`, 2600, null, sideOf(r.kind)); } }));
           }))
           : h("p", { class: "help", id: "house-empty", text: "아직 빈 집이에요. 홈에서 방을 꾹 눌러 끌어다 넣어요." }),
         actions);
@@ -801,7 +801,7 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
         const made = addHouse(store, draft);
         if (view.room) {
           putInHouse(store, view.room, made.id);
-          toast(root, `'${made.name}'에 넣었어요`);
+          toast(root, `'${made.name}'에 넣었어요`, 2600, null, sideOf((store.get("rooms", []) || []).find((r) => r.id === view.room)?.kind));
         }
         changed();
         view = view.room ? { name: "main" } : { name: "house", id: made.id };

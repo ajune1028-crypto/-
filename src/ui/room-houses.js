@@ -58,7 +58,7 @@ export function seatRoomHouses(cell, { app = null, live = false } = {}) {
   } else {
     const fs = getComputedStyle(foot);
     const people = foot.querySelector(".room-people");
-    const beside = foot.clientWidth - px(fs, "paddingLeft") - px(fs, "paddingRight") - (people ? people.offsetWidth + px(fs, "columnGap") : 0);
+    const beside = foot.clientWidth - px(fs, "paddingLeft") - px(fs, "paddingRight") - (people?.wide ? people.wide * rem + px(fs, "columnGap") : 0);
     plan = seatHouses({ n, size, gap, beside, width: 0, rows: 0, smallest: SMALLEST, before: box.plan });
     size *= plan.scale;
     gap *= plan.scale;

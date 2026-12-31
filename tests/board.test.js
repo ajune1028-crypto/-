@@ -638,3 +638,14 @@ test("a short word drawn round is gathered (by its words, not by the wide card t
   const other = commit(lassoOps(clock, board, [-10, 390, 210, 390, 210, 500, -10, 500], "m1"));
   assert.deepEqual(itemsInLoop(board, other.id).map((i) => i.id), [long.id]);
 });
+
+// "이거 터치가 안돼" (the owner, 27 December): a three minute song, whose middle lies far off the screen, could never be gathered.
+test("a finger's loop takes what it goes round of the part in view: by its middle, or by a third of it; a brush past is no taking", async () => {
+  const { loopTakes } = await import("../src/core/board.js");
+  const loop = [0, 0, 300, 0, 300, 100, 0, 100];
+  assert.ok(loopTakes(loop, [40, 20, 280, 80]), "all of it");
+  assert.ok(loopTakes(loop, [150, 20, 500, 80]), "its nearer part: the middle is out, but more than a third is in");
+  assert.ok(!loopTakes(loop, [280, 20, 700, 80]), "just its beginning");
+  assert.ok(!loopTakes(loop, [320, 20, 500, 80]), "beside it");
+  assert.ok(!loopTakes(loop, [40, 20, 40, 80]), "nothing of it is in view");
+});

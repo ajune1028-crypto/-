@@ -11,24 +11,27 @@
 // "애니메이션도 안부드럽고". So: no mask, no picture, nothing that has to be ready in time.)
 
 import { h } from "./dom.js";
-import { along, stepsOf, whereMet, reachedAt } from "./wave.js";
-import { sandOf, readySand } from "./sand.js";
+import { stepsOf, whereMet, reachedAt } from "./wave.js";
+import { sandOf, readySand, wayOf } from "./sand.js";
 
 const MS = 640;
-const BAND = 40; // ms: what is reached within it turns together
+const TURNS = 4; // in so many goes the things turn (each has the whole page looked at again)
 const RIM = 0.9; // of the edge's half: there the round ends
 const root = document.documentElement;
 
+/** A colour as the page works it out: [red, green, blue]. (Read from the style, not from a picture: that would have to come back from the graphics chip.) */
+function rgbOf(probe, colour) {
+  probe.style.color = colour;
+  const said = getComputedStyle(probe).color;
+  const n = (said.match(/-?[\d.]+(?:e-?\d+)?/g) || [0, 0, 0]).map(Number);
+  return (said.startsWith("color(") ? n.slice(0, 3).map((v) => v * 255) : n.slice(0, 3)).map((v) => Math.round(Math.min(255, Math.max(0, v))));
+}
 /** What is new thins out into what was: laid round the round. Smooth all through, so it may be made as large as one likes. */
-function edgeOf(ground) {
+function edgeOf([red, green, blue]) {
   const n = 256;
   const el = h("canvas", { width: n, height: n });
   const c = el.getContext("2d");
   // (Its own red, green and blue all through: a colour that thins out into "transparent" goes grey on the way.)
-  c.fillStyle = ground;
-  c.fillRect(0, 0, 1, 1);
-  const [red, green, blue] = c.getImageData(0, 0, 1, 1).data;
-  c.clearRect(0, 0, 1, 1);
   const thin = (a) => `rgba(${red}, ${green}, ${blue}, ${a.toFixed(3)})`;
   const g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
   for (const [at, a] of [[0, 0], [RIM - 0.04, 0], [RIM - 0.008, 1]]) g.addColorStop(at, thin(a));
@@ -67,6 +70,9 @@ function lookNames() {
   names = [...found];
   return names;
 }
+/** A colour is about to spread: its sand is made now, before anything moves. */
+export const readyFor = (light) => { if (!matchMedia("(prefers-reduced-motion: reduce)").matches) sandOf(light, isDark()); };
+const isDark = () => getComputedStyle(root).colorScheme.includes("dark") || root.dataset.theme === "dark";
 /** Made before it is wanted, when there is nothing else to do. */
 export const readySpread = () => (window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => { lookNames(); readySand(); });
 
@@ -81,12 +87,20 @@ function holdLook() {
   // (Whatever has a rule of its own for one of these keeps to that; of two old looks the older is worn.)
   held.sheet.insertRule(`:where(.${name}) { ${all.map(([n, v]) => n + ":" + v).join(";")} }`, 0);
   const rule = held.sheet.cssRules[0];
+  const mine = [rule];
   return {
     name,
     ink: (colour) => rule.style.setProperty("color", colour),
+    /** A movement that goes with it, by a css rule. */
+    move(css) {
+      held.sheet.insertRule(css, held.sheet.cssRules.length);
+      mine.push(held.sheet.cssRules[held.sheet.cssRules.length - 1]);
+    },
     drop() {
-      const at = [...(held?.sheet?.cssRules || [])].indexOf(rule);
-      if (at >= 0) held.sheet.deleteRule(at);
+      for (const r of mine) {
+        const at = [...(held?.sheet?.cssRules || [])].indexOf(r);
+        if (at >= 0) held.sheet.deleteRule(at);
+      }
     },
   };
 }
@@ -115,7 +129,7 @@ function things(x, y) {
   return found;
 }
 
-/** What lies under it all: each { into, read(): how it is painted now, edge(that): the one colour nearest to it }. */
+/** What lies under it all: each { into, read(): how it is painted now, edge(that): the one colour nearest to it, line(): of a window, how far down it is }. */
 function grounds() {
   const found = [];
   const app = document.getElementById("app");
@@ -128,7 +142,7 @@ function grounds() {
   for (const s of document.querySelectorAll(".sky")) {
     const [back, paper] = [s.querySelector(".sky-back"), s.querySelector(".sky-paper")];
     // (Its paper begins softly, behind a mask: nothing that moves is put in there. It is painted the same before it.)
-    if (paper) found.push({ into: s, kind: " of-sky", after: back, read: () => ({ "--turn": getComputedStyle(paper).backgroundColor }), edge: (is) => is["--turn"] });
+    if (paper) found.push({ into: s, kind: " of-sky", after: back, read: () => ({ "--turn": getComputedStyle(paper).backgroundColor }), edge: (is) => is["--turn"], line: () => s.querySelector(".sky-move").getBoundingClientRect().bottom });
   }
   return found;
 }
@@ -160,21 +174,28 @@ export function spreadFrom(el, apply, light) {
   const on = things(x, y);
   const theme = root.dataset.theme;
   const ink = getComputedStyle(document.body).color;
-  const look = holdLook();
-  for (const [t] of on) t.classList.add(look.name);
-  apply();
-  if (root.dataset.theme !== theme) look.ink(ink);
-  const are = lying.map((g) => g.read());
-
   const before = going.at(-1);
   const at = performance.now();
   const ms = before ? Math.max(300, (before.at + before.ms - at) * 0.85) : MS;
-  const w = { x, y, at, ms, begin: Math.max(8, b.width * 0.6), end: Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) * 1.06 + 24, colour: light, turns: [], sands: [], timers: [] };
+  const w = { x, y, at, ms, begin: Math.max(8, b.width * 0.6), end: Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) * 1.06 + 24, colour: light, turns: [], timers: [] };
   const steps = stepsOf(w);
+  const look = holdLook();
+  // (Every rule goes in before the look changes: the page is worked out anew once, not twice.)
+  const ride = "ride-" + look.name;
+  look.move(wayOf(ride, steps.map((s) => ({ far: s.size * w.end, offset: s.offset }))));
+  // (Each turns at once: no colour of its own fades over besides, at every moment anew.)
+  for (const [t] of on) t.classList.add(look.name, "turns");
+  apply();
+  if (root.dataset.theme !== theme) look.ink(ink);
+  const are = lying.map((g) => g.read());
+  const probe = h("i", { hidden: true });
+  document.body.append(probe);
+  const edges = lying.map((g, i) => rgbOf(probe, g.edge(are[i])));
+  probe.remove();
+
   const grow = (n, whole = 1) => n.animate(steps.map((s) => ({ transform: `scale(${(s.size * whole).toFixed(5)})`, offset: s.offset })), { duration: ms, fill: "both" });
-  const dark = getComputedStyle(root).colorScheme.includes("dark") || root.dataset.theme === "dark";
+  const dark = isDark();
   const sand = sandOf(light, dark);
-  const k = Math.min(2, devicePixelRatio || 1);
   lying.forEach((g, i) => {
     const r = boxes[i];
     const [px, py] = [x - r.left, y - r.top];
@@ -188,29 +209,31 @@ export function spreadFrom(el, apply, light) {
     const inner = painted("is", are[i]);
     Object.assign(inner.style, { left: w.end - px + "px", top: w.end - py + "px", width: r.width + "px", height: r.height + "px", transformOrigin: `${px}px ${py}px` });
     const round = h("i", { class: "round", style: out }, inner);
-    const ring = edgeOf(g.edge(are[i]));
+    const ring = edgeOf(edges[i]);
     Object.assign(ring.style, out);
-    // The sand: a picture as large as what is seen of the ground, drawn anew as it goes.
-    const seen = [Math.max(0, -r.left), Math.max(0, -r.top)];
-    const [width, height] = [Math.min(r.right, innerWidth) - r.left - seen[0], Math.min(r.bottom, innerHeight) - r.top - seen[1]];
-    const over = width > 1 && height > 1 ? h("canvas", { class: "sand", width: Math.round(width * k), height: Math.round(height * k), style: { left: seen[0] + "px", top: seen[1] + "px", width: width + "px", height: height + "px" } }) : null;
-    turn.append(round, ring, over || "");
+    // (Where a window lies over it nothing of it is seen: no sand is sent there.)
+    const seen = { left: Math.max(0, r.left), top: Math.max(0, r.top), right: Math.min(innerWidth, r.right), bottom: Math.min(innerHeight, r.bottom) };
+    const lids = g.kind ? [] : boxes.filter((b, n) => lying[n].kind && b.left <= seen.left + 1 && b.right >= seen.right - 1).map((b) => ({ top: b.top, bottom: lying[boxes.indexOf(b)].line() }));
+    let open = [seen];
+    for (const lid of lids) open = open.flatMap((o) => [{ ...o, bottom: Math.min(o.bottom, lid.top) }, { ...o, top: Math.max(o.top, lid.bottom) }]);
+    open = open.filter((o) => o.bottom - o.top > 2 && o.right - o.left > 2).map((o) => ({ left: o.left - r.left, right: o.right - r.left, top: o.top - r.top, bottom: o.bottom - r.top }));
+    const over = h("i", { class: "sands" }, sand({ x: px, y: py, open, ride, ms, many: g.kind ? 15 : 24 }));
+    turn.append(round, ring, over);
     grow(round);
     grow(ring, 1 / RIM);
-    if (over) w.sands.push({ pen: over.getContext("2d"), over, at: { x: px - seen[0], y: py - seen[1], width, height, k } });
     inner.animate(steps.map((s) => ({ transform: `scale(${(1 / s.size).toFixed(5)})`, offset: s.offset })), { duration: ms, fill: "both" });
-    w.turns.push({ turn, layers: [round, ring, over].filter(Boolean) });
+    w.turns.push({ turn, layers: [round, ring, over] });
   });
   // The things turn as it comes to them.
   const bands = new Map();
+  const reach = Math.max(1, ...on.map(([, far]) => reachedAt(w, far)));
   for (const [t, far] of on) {
-    const when = Math.round(reachedAt(w, far) / BAND) * BAND;
+    const when = Math.round(((Math.floor(Math.min(0.999, reachedAt(w, far) / reach) * TURNS) + 0.5) / TURNS) * reach);
     if (!bands.has(when)) bands.set(when, []);
     bands.get(when).push(t);
   }
   const older = () => going.slice(0, going.indexOf(w) + 1).map((o) => o.look.name);
   const worn = (list) => { const off = older(); for (const t of list) t.classList.remove(...off); };
-  for (const [when, list] of bands) w.timers.push(setTimeout(worn, when, list));
   w.look = look;
   w.done = () => { worn(on.map(([t]) => t)); look.drop(); };
   // (The light keeps with its edge, over all.)
@@ -220,21 +243,15 @@ export function spreadFrom(el, apply, light) {
   const run = grow(w.light, 1.06);
   w.light.animate([{ opacity: 1 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }], { duration: ms, fill: "both" });
   going.push(w);
-  const ride = () => {
+  // (The front sets out with its first picture, which may take the graphics chip a moment: all the rest is counted from there.)
+  run.ready.then(() => {
     if (!going.includes(w)) return;
-    // (Where the round will be when this is seen.)
-    const t = Math.min(1, ((run.currentTime || 0) + (run.playState === "running" ? 9 : 0)) / ms);
-    const far = w.begin + (w.end - w.begin) * along(t);
-    for (const { pen, over, at: where } of w.sands) {
-      pen.setTransform(1, 0, 0, 1, 0, 0);
-      pen.clearRect(0, 0, over.width, over.height);
-      if (t < 1) sand.draw(pen, { ...where, far });
-    }
-    requestAnimationFrame(ride);
-  };
-  ride();
-  const met = before && whereMet(before, w);
-  if (met) w.timers.push(setTimeout(() => { if (going.includes(before)) meet(met, before.colour, light); }, met.at - at));
+    w.at = performance.now() - Math.max(0, (document.timeline.currentTime ?? 0) - (run.startTime ?? 0));
+    const after = (when, f) => w.timers.push(setTimeout(f, Math.max(0, w.at + when - performance.now())));
+    for (const [when, list] of bands) after(when, () => worn(list));
+    const met = before && going.includes(before) && whereMet(before, w);
+    if (met) after(met.at - w.at, () => { if (going.includes(before)) meet(met, before.colour, light); });
+  }, () => {});
   const end = () => {
     if (!going.includes(w)) return;
     // It has eaten all that came before it; and if no other has set out since, all of it is as it is now.
@@ -244,7 +261,10 @@ export function spreadFrom(el, apply, light) {
       o.light.remove();
       for (const { layers } of o.turns) if (o !== w || going.at(-1) === w) for (const l of layers) l.remove();
     }
-    if (going.at(-1) === w) for (const { turn } of w.turns) turn.remove();
+    if (going.at(-1) === w) {
+      for (const { turn } of w.turns) turn.remove();
+      for (const t of document.querySelectorAll(".turns")) t.classList.remove("turns");
+    }
     else for (const { layers } of w.turns) for (const l of layers.slice(1)) l.remove();
     const rest = going.slice(going.indexOf(w) + 1);
     going = rest;

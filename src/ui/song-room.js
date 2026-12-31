@@ -87,6 +87,8 @@ export function mountSongRoom(body, app, session, frame) {
   const timeline = new Timeline({
     seek: (ms) => seek(ms),
     tapEmpty: (ms, row) => {
+      // Gathered clips are let go by an empty place, as a chosen one is: that touch does only that.
+      if (letGroupGo()) return void draw();
       selectedRow = Math.min(row, Math.max(0, song.rowCount() - 1));
       select(null);
       seek(ms);
@@ -95,6 +97,7 @@ export function mountSongRoom(body, app, session, frame) {
     // stopped, the playhead comes to where the clip was touched, unless it already stood
     // inside that clip (put there on the time bar first). A tap on the chosen clip aims again.
     select: (id, ms) => {
+      letGroupGo();
       if (ms != null && !rec && !player?.playing && (selected === id || !insideClip(id))) seek(ms);
       select(id);
     },
@@ -106,6 +109,12 @@ export function mountSongRoom(body, app, session, frame) {
       if (!group.size) toast(root, "둘러싼 클립이 없어요. 클립들을 크게 둘러 주세요", 2400);
       select(null);
       draw();
+    },
+    // Touched instead: that clip is gathered, touched again let go, and the 올가미 stays for the next one. An empty place puts it off.
+    lassoTap: (id) => {
+      if (!id) return void setLasso(false);
+      if (!group.delete(id)) group.add(id);
+      select(null);
     },
     canMove: (id) => !readOnly() && !song.clip(id)?.locked,
     zoomed: () => {},
@@ -124,11 +133,11 @@ export function mountSongRoom(body, app, session, frame) {
   beatLabel.id = "beat-label";
   const zoomOut = plateChip("zoom-out", "minus", null, "좁게 보기", () => timeline.setZoom(timeline.pps / 1.4, playhead));
   const zoomIn = plateChip("zoom-in", "plus", null, "넓게 보기", () => timeline.setZoom(timeline.pps * 1.4, playhead));
-  const lassoButton = plateChip("song-lasso", "lasso", "올가미", "올가미 (둘러서 여러 클립 고르기)", () => setLasso(!timeline.lassoOn));
+  const lassoButton = plateChip("song-lasso", "lasso", "올가미", "올가미 (두르거나 눌러서 여러 클립 고르기)", () => setLasso(!timeline.lassoOn));
   function setLasso(on) {
     timeline.setLasso(on);
     lassoButton.setAttribute("aria-pressed", String(!!on));
-    if (on) toast(root, "클립들을 손가락으로 둘러 그리세요", 1800);
+    if (on) toast(root, "둘러 그리거나 눌러서 고르세요", 1800);
   }
   const modeSwitch = segmented([["original", "원본", "mode-original"], ["piano", "피아노", "mode-piano"], ["both", "둘 다", "mode-both"]], settings().songMode, (mode) => setMode(mode), "mode");
   modeSwitch.classList.add("mode-switch");
@@ -1257,6 +1266,14 @@ export function mountSongRoom(body, app, session, frame) {
     ];
     hand.hold(groupMenu, () => setChildren(groupMenu, tools.filter(Boolean)));
     hand.say(h("span", { class: "group-count", text: `클립 ${clips.length}개` }));
+  }
+
+  /** The gathered clips are let go (what they were playing alone stops). Says whether there were any. */
+  function letGroupGo() {
+    if (!group.size) return false;
+    group = new Set();
+    if (alone?.group) stopAlone();
+    return true;
   }
 
   /** The same change to every gathered clip, as one undo step. */

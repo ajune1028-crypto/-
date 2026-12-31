@@ -625,7 +625,8 @@ let toastTimer = null;
  * A short notice at the foot that goes by itself. action { label, run }: one small button in it (a
  * GIF just saved: 보내기); only that button takes a tap, the rest of the notice never stands in the way.
  */
-export function toast(root, text, ms = 2600, action = null) {
+/** about: whose it is where the screen has more than one place for notices (home: its half, "daily" or "creative"). */
+export function toast(root, text, ms = 2600, action = null, about = null) {
   root.querySelector(".toast")?.remove();
   clearTimeout(toastTimer);
   const el = action
@@ -635,14 +636,14 @@ export function toast(root, text, ms = 2600, action = null) {
   root.append(el);
   const stay = action ? Math.max(ms, 6000) : ms;
   toastTimer = setTimeout(() => el.remove(), stay);
-  if (toastPlace?.(root, el, stay)) return;
+  if (toastPlace?.(root, el, stay, about)) return;
   // Above the bars and tool rows lying along the bottom, never over them (the owner, 12 December: a notice
   // came up over the whiteboard's tools, "아래에 … 나오는데 개 드러워").
   const lift = clearOfBottom(root);
   if (lift > 0) el.style.bottom = `${Math.ceil(lift) + 10}px`;
 }
 
-/** A screen with a place of its own for notices (home: its top, ui/sky.js) puts them there: place(root, el, ms) → done. */
+/** A screen with a place of its own for notices (home: its top, ui/sky.js) puts them there: place(root, el, ms, about) → done. */
 let toastPlace = null;
 export function placeToasts(place) {
   toastPlace = place;

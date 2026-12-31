@@ -55,7 +55,7 @@ import { VelocityTracker, throwOf, throwMeant, throwReach } from "../core/fling.
 import { buzz, chime, pop, ready } from "./chime.js";
 import { segmented } from "./dom.js";
 import { memberColor } from "../core/paint.js";
-import { currentTheme, myOwnColor } from "./theme.js";
+import { currentTheme, myOwnColor, onThemeChange } from "./theme.js";
 
 const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
@@ -101,7 +101,9 @@ export function showHome(app) {
   root.addEventListener("pointerdown", notePress, { capture: true, passive: true });
   // A notice is said by the half one was pressing in.
   const pressedSide = () => (pressedAt != null && pressedAt > (root.querySelector(".half.creative")?.getBoundingClientRect().left ?? Infinity) ? "creative" : "daily");
-  placeToasts((to, el, ms) => to === root && alive && skySay(root, el, ms, pressedSide()));
+  placeToasts((to, el, ms, about) => to === root && alive && skySay(root, el, ms, about || pressedSide()));
+  /** Said by the half the room is in, wherever the finger was last (the owner, 27 December: "오른쪽거를 창작방을 넣었는데. 완쪽에 나타나는건 좀.."). */
+  const sayOf = (room, text, ms = 2600, action = null) => toast(root, text, ms, action, sideOf(room.kind));
   const drawWaiting = () => {
     if (!drawLater || holding || picked) return;
     queueMicrotask(() => { if (drawLater && !holding && !picked) draw(); });
@@ -362,7 +364,7 @@ export function showHome(app) {
         buzz(app);
         draw();
         if (on) burst(root.querySelector(`.room-star[data-star="${room.id}"]`));
-        toast(root, on ? "별표: 맨 위에 둘게요" : "별표를 뺐어요", 1600);
+        sayOf(room, on ? "별표: 맨 위에 둘게요" : "별표를 뺐어요", 1600);
       } }, icon("star"));
     // Held, the room lifts and the houses come up as a small world from below (ui/house-arc.js); drawn onto a house it
     // goes in, drawn elsewhere on a board it stands there, let go where it was a small bar rises over it with what can
@@ -804,6 +806,22 @@ export function showHome(app) {
     }
     return box;
   };
+  /**
+   * The string of the round button over a room cut in a shape is tied to its outline at x, y (px on the screen); where a house stands in
+   * the way (deep in a notch) it is tied to its roof, or its foot from below: no line goes over a house.
+   */
+  function clearOfHouse(cell, x, y, under) {
+    // (As they stand over the line: the room under them may still be settling down from the hand.)
+    for (const one of (cell.querySelector(":scope > .houses-over .room-houses") || cell).querySelectorAll(".room-house:not([hidden])")) {
+      const r = one.getBoundingClientRect();
+      const u = ((x - r.left) / (r.width || 1)) * 100;
+      if (u < 8 || u > 92) continue;
+      const roof = r.top + (r.height * (15 + 0.85 * Math.abs(u - 50))) / 100;
+      const foot = r.top + r.height * 0.93;
+      if (under ? y < foot : y > roof) return under ? foot : roof;
+    }
+    return y;
+  }
   function frameOf(cell, asks) {
     const id = cell.dataset.room;
     const row = cell.querySelector(".room-row");
@@ -819,10 +837,23 @@ export function showHome(app) {
     const now = () => board.layout.get(id);
     const edge = createEdge();
     const grips = h("div", { class: "tile-grips" }, PULLS.map((pull) => h("span", { class: "tile-grip", role: "separator", data: { pull }, "aria-label": "크기 바꾸기 (끌어서)" })));
-    cell.append(edge.el, ...(onBoard ? [grips] : []));
+    // On the smallest its houses lie where the line goes (on the mark's shoulder, in the notch of a shape cut by hand). They say where
+    // the room is, so they stand on the line and are never wrapped by it (the owner, 28 December: "여기에 선이감쌀때. 집이 가려짐 집까지
+    // 감싸지말고. 집은 그 특별대우로 그 선위에 가게끔하고").
+    const over = h("span", { class: "houses-over", "aria-hidden": "true" });
+    const liftHouses = () => {
+      const own = cell.dataset.look === "icon" ? row.querySelector(".room-houses") : null;
+      const key = own ? own.dataset.key + "|" + [...own.children].map((c) => c.dataset.house + (c.hidden ? "-" : "")).join() : "";
+      if (key === over.dataset.key) return;
+      over.dataset.key = key;
+      over.replaceChildren(...(own ? [own.cloneNode(true)] : []));
+      cell.classList.toggle("house-over", !!own);
+    };
+    cell.append(edge.el, over, ...(onBoard ? [grips] : []));
     /** Its edge on the room as it is laid out now; `box`: read already (boxOf). */
     const trace = (box = boxOf(cell)) => {
       const { rem } = box;
+      liftHouses();
       // The room it is about has its line in full; every other one that can be drawn too has only a quiet mark at the
       // corner it is drawn by, so that one room is seen to be chosen and not all.
       const parts = drag ? [drag.pull] : asks.parts();
@@ -960,6 +991,11 @@ export function showHome(app) {
         if (mid) settleBoard(board, board.layout);
         grips.remove();
         edge.leave();
+        // (Once the line has gone, they are the room's own again.)
+        setTimeout(() => {
+          over.remove();
+          if (!cell.querySelector(":scope > .houses-over")) cell.classList.remove("house-over");
+        }, 190);
       },
     };
   }
@@ -1114,7 +1150,7 @@ export function showHome(app) {
               const on = toggleStar(app.store, id);
               done();
               draw();
-              toast(root, on ? "별표: 맨 위에 둘게요" : "별표를 뺐어요", 1600);
+              sayOf(room, on ? "별표: 맨 위에 둘게요" : "별표를 뺐어요", 1600);
             } },
           ]),
           ...(cell.querySelector(".room-thumb") ? [{ id: "dress", name: "꾸미기", icon: "dress", mode: true, onPick: () => choose("dress") }] : []),
@@ -1241,7 +1277,7 @@ export function showHome(app) {
       knob?.away(hidden);
       const lies = cell.getBoundingClientRect();
       const { shape } = f?.box() || {};
-      knob?.place(c, { floor: roofs(24), tie: shape && ((x, under) => { const y = shapeAt(shape, x - lies.left, under); return y === null ? null : y + lies.top; }) });
+      knob?.place(c, { floor: roofs(24), tie: shape && ((x, under) => { const y = shapeAt(shape, x - lies.left, under); return y === null ? null : clearOfHouse(cell, x, y + lies.top, under); }) });
       if (!bar) return;
       bar.away(hidden);
       const at = bar.place(c, { floor: roofs(90) });
@@ -1496,7 +1532,7 @@ export function showHome(app) {
         if (gone || !dock) return;
         const c = seenAs(cell);
         paths = null;
-        lines = linesTo({ x: c.left + c.width / 2, y: footOf(c) }, dock.doors(), { arrived: (tile) => dock?.call(tile) });
+        lines = linesTo({ x: c.left + c.width / 2, y: clearOfHouse(cell, c.left + c.width / 2, footOf(c), true) }, dock.doors(), { arrived: (tile) => dock?.call(tile) });
       }, Math.max(round * 0.6, up));
     }
     // (편집 is out at once - the owner, 26 December: "꾹 눌렀을 때 편집 빠르게 나오게 해 주고 애니메이션 그대로".)
@@ -1611,7 +1647,7 @@ export function showHome(app) {
       panelCtl?.isOpen() && panelCtl.refresh();
     };
     if ((house.rooms || []).includes(room.id)) {
-      if (!onPlanet) return void toast(root, `이미 '${house.name}'에 있어요`);
+      if (!onPlanet) return void sayOf(room, `이미 '${house.name}'에 있어요`);
       return void takeOut(room, house, again);
     }
     putInHouse(app.store, room.id, to);
@@ -1622,7 +1658,7 @@ export function showHome(app) {
     shine(room.id, "put-glow", 1000);
     const cell = root.querySelector(`.room-cell[data-room="${CSS.escape(room.id)}"]`);
     if (cell) welcomeHouse(cell, to, app);
-    toast(root, `'${house.name}'에 넣었어요`, 4000, { label: "되돌리기", run: () => { takeOutOfHouse(app.store, room.id, to); again(); } });
+    sayOf(room, `'${house.name}'에 넣었어요`, 4000, { label: "되돌리기", run: () => { takeOutOfHouse(app.store, room.id, to); again(); } });
   }
   /** A room taken out of one house, with a way back (to its place among them). */
   function takeOut(room, house, after) {
@@ -1631,7 +1667,7 @@ export function showHome(app) {
     buzz(app, 8);
     pop(app, { up: false });
     after();
-    toast(root, `'${house.name}'에서 뺐어요`, 4000, { label: "되돌리기", run: () => { putInHouse(app.store, room.id, house.id, when || 1); after(); } });
+    sayOf(room, `'${house.name}'에서 뺐어요`, 4000, { label: "되돌리기", run: () => { putInHouse(app.store, room.id, house.id, when || 1); after(); } });
   }
 
   // ---- ⋮: 찾기와 집 ---------------------------------------------------------------------------
@@ -1708,27 +1744,42 @@ export function showHome(app) {
    * 그래서 그 설정 아이콘이 빠지는 거지"): taken anywhere along it and drawn down, 설정 comes out under the finger; its small
    * handle in the middle, the very one the open window has, opens it by a press too.
    */
-  /** The line under the names: it dips in the middle, and 설정 is drawn down out of it wherever it is taken hold of (ui/dip-line.js). */
-  function settingsLine() {
-    const cord = dipLine({ hair: true });
-    const knob = h("button", { class: "home-line-knob", id: "home-settings", type: "button", "aria-label": "설정 (아래로 내리기)" });
-    const line = h("div", { class: "home-line" }, cord.el, knob);
-    const wasPull = holdLine(line, () => {
-      // (It goes on from where the line is by now.)
-      pressedAt = root.getBoundingClientRect().left + cord.x();
-      openSettings({ drawn: true });
-      return closeSheet?.line;
-    }, { down: true, feel: {
-      press: (x) => cord.hold(x - root.getBoundingClientRect().left, 0, 4),
-      slide: (x, dy) => cord.hold(x - root.getBoundingClientRect().left, Math.max(0, dy), 4),
-      free: () => cord.free(),
-    } });
-    knob.addEventListener("click", (e) => {
+  let cord = null; // home's line as it is drawn now
+  /** `el` takes hold of the line: drawn down from there, 설정 comes. answers: the line gives as soon as it is touched. Returns whether the last press was a pull. */
+  const takesLine = (el, answers = true) => holdLine(el, () => {
+    // (It goes on from where the line is by now.)
+    pressedAt = root.getBoundingClientRect().left + cord.x();
+    openSettings({ drawn: true });
+    return closeSheet?.line;
+  }, { down: true, feel: {
+    press: (x) => answers && cord.hold(x - root.getBoundingClientRect().left, 0, 4),
+    slide: (x, dy) => cord.hold(x - root.getBoundingClientRect().left, Math.max(0, dy), 4),
+    free: () => cord.free(),
+  } });
+  /** The same by a touch: 설정 comes, its tip from where the finger was. */
+  function opensLine(el) {
+    const wasPull = takesLine(el);
+    el.addEventListener("click", (e) => {
       if (wasPull()) return;
       if (e.clientX) pressedAt = root.getBoundingClientRect().left + cord.x();
       openSettings();
     });
+    return el;
+  }
+  /**
+   * The free strip over the line, from under the names and the round buttons on, is the line's too (the owner, 27 December: "한이쯤 부터
+   * 터치하거나 누르면 저거 켜지게해줘. 약간 사용성이 떨어져서"). It lies in each half's head, under what else stands there: a list's head, a
+   * notice's 되돌리기 and a window that is out keep their own presses.
+   */
+  const lineStrip = () => opensLine(h("span", { class: "line-strip", "aria-hidden": "true" }));
+  /** The line under the names: it dips in the middle, and 설정 is drawn down out of it wherever it is taken hold of (ui/dip-line.js). */
+  function settingsLine() {
+    cord = dipLine({ hair: true });
+    const knob = h("button", { class: "home-line-knob", id: "home-settings", type: "button", "aria-label": "설정 (아래로 내리기)" });
+    const line = opensLine(h("div", { class: "home-line" }, cord.el, knob));
     new ResizeObserver(() => cord.size(line.clientWidth, pillarOf(root))).observe(line);
+    // (The thin line between the halves is seen a pixel further along in the dark: its tip goes with it.)
+    const watched = onThemeChange(() => (line.isConnected ? cord.size(line.clientWidth, pillarOf(root)) : watched()));
     onSplit = () => cord.size(line.clientWidth, pillarOf(root));
     // To one who is new here it shows once that it gives.
     if (isNew && !app.lineShown) {
@@ -1851,7 +1902,7 @@ export function showHome(app) {
         page,
         facts && h("p", { class: "info-facts", text: facts }) || "",
         story,
-        h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { forgetRoom(app.store, room.id); close(); draw(); toast(root, "목록에서 뺐어요. 방은 그대로 있어요"); } }));
+        h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { forgetRoom(app.store, room.id); close(); draw(); sayOf(room, "목록에서 뺐어요. 방은 그대로 있어요"); } }));
       paintPage();
       // Its story: when it was made, who has been in, what was made together (ui/room-story.js).
       roomHistory(app, room).then((hist) => {
@@ -1885,7 +1936,7 @@ export function showHome(app) {
         // (A room only this device can open has no link to give.)
         !room.local && act("room-copy-link", "링크", "join", () => {
           const link = app.linkFor(room.id);
-          Promise.resolve().then(() => navigator.clipboard.writeText(link)).then(() => toast(root, "링크를 복사했어요"), () => toast(root, link, 8000));
+          Promise.resolve().then(() => navigator.clipboard.writeText(link)).then(() => sayOf(room, "링크를 복사했어요"), () => sayOf(room, link, 8000));
           close();
         }),
         // 보내기: what this room holds, to where it can go (the owner: "홈화면에서 꾹 누르면 보내기… 뭘 보내고").
@@ -1895,12 +1946,12 @@ export function showHome(app) {
           try {
             await duplicateRoom(app, room);
             close();
-            toast(root, "복제했어요");
+            sayOf(room, "복제했어요");
             draw();
           } catch (err) {
             console.warn(err);
             close();
-            toast(root, "복제하지 못했어요", 3200);
+            sayOf(room, "복제하지 못했어요", 3200);
           }
         }),
       ].filter(Boolean));
@@ -1913,11 +1964,11 @@ export function showHome(app) {
           try {
             const n = await put(dest);
             close();
-            toast(root, n ? `'${dest.name}'에 ${n}개를 보냈어요` : "보낼 것이 아직 없어요", 3200);
+            sayOf(room, n ? `'${dest.name}'에 ${n}개를 보냈어요` : "보낼 것이 아직 없어요", 3200);
           } catch (err) {
             console.warn(err);
             close();
-            toast(root, "보내지 못했어요. 두 방을 한 번씩 열었다가 다시 해 주세요.", 3600);
+            sayOf(room, "보내지 못했어요. 두 방을 한 번씩 열었다가 다시 해 주세요.", 3600);
           }
         } });
         return [
@@ -1972,7 +2023,7 @@ export function showHome(app) {
     // reach it (the owner, 21 November: "제목과 중요한 거 있는 부분에는 영향을 안 끼치게… 제목 근처에 갈수록
     // 그라데이션으로 안 보이게… 가로선이 있게끔").
     return h("section", { class: "half field " + side, data: { side } },
-      h("div", { class: "half-head" },
+      h("div", { class: "half-head" }, lineStrip(),
         h("h1", { class: "half-title", text: title }),
         listView() && all.length > 1 ? listHead(side) : h("p", { class: "half-note", text: note })),
       h("div", { class: "half-view" }, h("div", { class: "half-scroll" },
@@ -2000,7 +2051,7 @@ export function showHome(app) {
    */
   function listHead(side) {
     const now = listBy(side);
-    return h("div", { class: "list-by", role: "group", "aria-label": "보는 순서" }, ["day", "name", ...(houses(app.store).length ? ["house"] : [])].map((by) =>
+    const head = h("div", { class: "list-by", role: "group", "aria-label": "보는 순서" }, ["day", "name", ...(houses(app.store).length ? ["house"] : [])].map((by) =>
       h("button", { class: "list-by-one", type: "button", data: { by }, "aria-pressed": String(now.by === by), "aria-label": LIST_BY[by] + " 순" + (now.by === by ? (now.back ? ", 거꾸로" : "") : ""), onclick: () => {
         const before = listBoxes();
         const kept = getSettings(app.store).homeListBy;
@@ -2009,6 +2060,9 @@ export function showHome(app) {
         draw();
         glideList(before);
       } }, LIST_BY[by], h("span", { class: "list-way" + (now.back ? " back" : ""), "aria-hidden": "true" }, icon("down")))));
+    // (It stands in the line's strip: pulled down from here too, it is the line's.)
+    takesLine(head, false);
+    return head;
   }
   /**
    * 목록: a half's rooms as a computer lists its files (core/home-list.js), under lines that say the day as a room's page
