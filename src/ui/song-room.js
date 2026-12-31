@@ -102,6 +102,8 @@ export function mountSongRoom(body, app, session, frame) {
       select(id);
     },
     play: (id) => playClip(id),
+    // Let go on 비서's icon at the top: a copy goes to it.
+    root, give: (id) => (group.has(id) && group.size > 1 ? copyGroup() : copyClip(id)),
     move: (id, start, row) => (group.has(id) && group.size > 1 ? moveGroup(id, start, row) : moveClip(id, start, row)),
     lasso: (ids) => {
       setLasso(false);
@@ -1262,6 +1264,7 @@ export function mountSongRoom(body, app, session, frame) {
       can && tool("group-tint", "palette", "색", () => see("tints")),
       can && tool("group-mute", muted ? "muted" : "sound", "음소거", () => groupSet(() => ({ muted: !muted })), { pressed: muted }),
       tool("group-copy", "copy", "복사", () => copyGroup()),
+      can && tool("group-cut", "cut", "잘라내기", () => { copyGroup(); removeAll(); toast(root, "잘라냈어요 · 비서에게도 있어요", 2800); }),
       can && tool("group-delete", "trash", "지우기", removeAll),
     ];
     hand.hold(groupMenu, () => setChildren(groupMenu, tools.filter(Boolean)));
@@ -1650,6 +1653,7 @@ export function mountSongRoom(body, app, session, frame) {
         item(!locked, "clip-tint", { color: clipColor(clip) }, "색", () => see("tints")),
         item(!readOnly(), "clip-mute", clip.muted ? "muted" : "sound", "음소거", () => toggleMute(clip.id), { pressed: !!clip.muted }),
         item(true, "clip-copy", "copy", "복사", () => copyClip(clip.id)),
+        item(!locked, "clip-cut", "cut", "잘라내기", () => { copyClip(clip.id); deleteClip(clip.id); toast(root, "잘라냈어요 · 비서에게도 있어요", 2800); }),
         !docked && away,
         item(copiedClips(), "clip-paste", "paste", "붙이기", () => pasteCopied()),
         item(!locked && !!next && !next.locked && !busy, "clip-join", "join", "잇기", () => joinClip(clip.id)),

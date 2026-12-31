@@ -101,6 +101,8 @@ const ICONS = {
   wave: '<path d="M3 12h2.2l2-5 3 10 3-12 3 9 1.8-2H21"/>',
   scissors: '<circle cx="6.5" cy="7" r="2.4"/><circle cx="6.5" cy="17" r="2.4"/><path d="M8.6 8.3L19.5 17M8.6 15.7L19.5 7"/>',
   roll: '<rect x="4" y="4.5" width="16" height="15" rx="2.2"/><path d="M7.5 9h4M10.5 12.5h5.5M13 16h3.5"/>',
+  // 잘라내기: what is copied is gone from where it was.
+  cut: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M5 15.5V6.4c0-.8.6-1.4 1.4-1.4h9.1" stroke-dasharray="2.6 2.9"/>',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M5 15.5V6.4c0-.8.6-1.4 1.4-1.4h9.1"/>',
   book: '<path d="M5 4.5h9.5A2.5 2.5 0 0117 7v12.5H7.5A2.5 2.5 0 015 17z"/><path d="M5 17a2.5 2.5 0 012.5-2.5H17"/><path d="M9 8.5h5"/>',
   // A panel floating on its own (찾기와 집 like 레퍼런스).
@@ -109,6 +111,8 @@ const ICONS = {
   kbdown: '<rect x="3.4" y="3.8" width="17.2" height="11" rx="2.2"/><path d="M7 7.6h.01M10.3 7.6h.01M13.7 7.6h.01M17 7.6h.01M8 11.3h8"/><path d="M9.3 18.1l2.7 2.5 2.7-2.5"/>',
   dock: '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 14.5h16"/><path d="M9.5 17h5"/>',
   replay: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v3.4h3.4"/><path d="M10.4 9.3v5.4l4.4-2.7z" fill="currentColor" stroke-width="1.2"/>',
+  // The note's small window made the whole screen.
+  full: '<path d="M13.5 5H19v5.5M10.5 19H5v-5.5"/><path d="M19 5l-6 6M5 19l6-6"/>',
   float: '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 9.5h16"/><circle cx="7.2" cy="7.25" r="0.6" fill="currentColor" stroke="none"/><path d="M8 13.5h8M8 16h5"/>',
   textSize: '<path d="M4 18.5L9 6l5 12.5M5.8 14h6.4"/><path d="M15.5 18.5l3-7.5 3 7.5M16.4 16.3h4.2"/>',
   // The side panel's buttons (icon above, word below).
@@ -536,7 +540,8 @@ export function openSheet(root, title, build, { side = false } = {}) {
  * one and work in the other). It opens where it was last left (top left at first) and moves by
  * its head. pos: { get(), set({ x, y }) } keeps where it stands. Returns close().
  */
-export function openFloat(root, { id, title, pos, dock = null }, build) {
+/** esc: whether Esc closes it (not a window that stays while one works beside it). */
+export function openFloat(root, { id, title, pos, dock = null, esc = true }, build) {
   document.getElementById(id)?.close?.();
   const closers = [];
   // dock: { get, set } - on a wide screen lying down it can stand at the right edge instead
@@ -605,7 +610,7 @@ export function openFloat(root, { id, title, pos, dock = null }, build) {
     head.addEventListener("pointerup", up);
     head.addEventListener("pointercancel", up);
   });
-  const onKey = (e) => { if (e.key === "Escape") close(); };
+  const onKey = (e) => { if (esc && e.key === "Escape") close(); };
   function close() {
     if (!panel.isConnected) return;
     for (const fn of closers) fn();

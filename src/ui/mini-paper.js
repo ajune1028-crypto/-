@@ -28,7 +28,7 @@ export function miniPaper(note, { wide = 5.4, tone = null } = {}) {
 export function noteTile(note, { tone = null, wide = 5.4, onclick = null } = {}) {
   const when = sayWhen(note.at);
   return h("button", { class: "note-tile", type: "button", data: { note: note.id }, "aria-label": `노트 ${note.title || "이름 없음"}`, onclick },
-    miniPaper(note, { wide, tone }), h("b", { text: note.title || "이름 없음" }), when && h("em", { text: when }));
+    miniPaper(note, { wide, tone }), h("b", { text: note.title || "이름 없음" }), (when || tone !== null) && h("em", { text: [when, tone !== null && "정리 전"].filter(Boolean).join(" · ") }));
 }
 
 /** What the list keeps of a note's first paper for this: { paper, page, ink }. strokes: what is drawn on it. */

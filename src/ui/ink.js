@@ -11,6 +11,7 @@
 // 채우기 fills the region a tap lands in; 문지르기 pulls the paint along under the finger.
 // Used by the text room, the whiteboard, 그림 방 and 애니메이션 방.
 
+import { giveOver, giveDrop, giveOff } from "./give.js";
 import { h, icon, iconButton, closeOnOutside, mount, flashHint } from "./dom.js";
 import { getSettings, setSetting } from "../identity.js";
 import { placePieces, railParts, railBand, RAIL_TOP, RAIL_FOOT } from "./ink-pieces.js";
@@ -1133,6 +1134,7 @@ export class InkLayer {
       if (live.moving) {
         const [x, y] = this.point(e);
         this.shift = { dx: x - live.x0, dy: y - live.y0, ids: this.selection.ids };
+        if (this.onGive) giveOver(e.clientX, e.clientY, { el: c, mark: "pen", name: "그림" });
         return void this.renderSoon();
       }
       if (live.loop) {
@@ -1186,7 +1188,9 @@ export class InkLayer {
         const { dx, dy } = this.shift || { dx: 0, dy: 0 };
         this.shift = null;
         const sel = this.selection;
-        if (sel && e.type === "pointerup" && Math.hypot(dx, dy) >= 2) {
+        // Let go on 비서's icon: it gets a copy, and what was held is back where it was.
+        const given = e.type === "pointerup" && sel ? giveDrop(document.getElementById("app") || document.body, () => this.onGive([...sel.ids])) : giveOff();
+        if (sel && !given && e.type === "pointerup" && Math.hypot(dx, dy) >= 2) {
           const moved = this.onLassoMove?.([...sel.ids], Math.round(dx), Math.round(dy));
           sel.loop = sel.loop.map((v, i) => Math.round(v + (i % 2 ? dy : dx)));
           if (moved?.length) sel.ids = new Set(moved);
@@ -2981,6 +2985,7 @@ export function drawInkTools(panel, { pen, setTool, store, layout = "rail", unit
 let lassoMenuNow = null;
 export function lassoActions({ ink, doc, clock, by, commit, carry = null }) {
   let colours = false;
+  if (carry) ink.onGive = (ids) => carry(carryStrokes(doc(), ids, ink.unitsPerPx()));
   const hide = () => {
     if (lassoMenuNow?.ink === ink) {
       lassoMenuNow.el.remove();
@@ -3003,6 +3008,10 @@ export function lassoActions({ ink, doc, clock, by, commit, carry = null }) {
       } else ink.clearSelection();
     };
     const chip = (id, text, fn) => h("button", { class: "chip", id, type: "button", text, onclick: fn });
+    const removeAll = () => {
+      const all = ids.map((id) => eraseOps(clock, doc(), id));
+      keep({ ops: all.flatMap((m) => m.ops), atoms: all.flatMap((m) => m.atoms) }, false);
+    };
     const el = h("div", { class: "ink-lasso-menu", id: "ink-lasso-menu", role: "toolbar", "aria-label": "올가미로 고른 그림" },
       colours
         ? INK_COLORS.map((c) => h("button", { class: "ink-color", type: "button", data: { lassoInk: c }, "aria-label": c, style: { background: inkColor(c) },
@@ -3011,10 +3020,8 @@ export function lassoActions({ ink, doc, clock, by, commit, carry = null }) {
           chip("ink-lasso-color", "색", () => { colours = true; show(ink.selectionInfo()); }),
           chip("ink-lasso-copy", "복제", () => keep({ ...copyStrokesOps(clock, doc(), ids, 300, 300, by), copied: true }, true)),
           carry && chip("ink-lasso-carry", "복사", () => carry(carryStrokes(doc(), ids, ink.unitsPerPx()))),
-          chip("ink-lasso-delete", "지우기", () => {
-            const all = ids.map((id) => eraseOps(clock, doc(), id));
-            keep({ ops: all.flatMap((m) => m.ops), atoms: all.flatMap((m) => m.atoms) }, false);
-          }),
+          carry && chip("ink-lasso-cut", "잘라내기", () => { carry(carryStrokes(doc(), ids, ink.unitsPerPx())); removeAll(); }),
+          chip("ink-lasso-delete", "지우기", () => removeAll()),
           h("button", { class: "icon-btn", id: "ink-lasso-off", type: "button", "aria-label": "올가미 풀기", onclick: () => ink.clearSelection() }, icon("close"))]);
     lassoMenuNow?.el.remove();
     lassoMenuNow = { ink, el };

@@ -34,7 +34,17 @@ const wayTo = (page, sel) => page.eval(`(() => {
   const plus = [...document.querySelectorAll(".hand-add")].find(seen);
   return !el && plus && !document.querySelector("#hand-fan") ? at(plus) : null;
 })()`);
+const REST = new Set(["#my-songs", "#board-add-sound", "#board-pen", "#board-play", "#import", "#add-note", "#add-photo", "#add-song", "#record", "#board-order"]);
+/** What is chosen is let go by a tap on an empty spot (the bar then holds the room's own tools again). */
+const letGo = async (page) => {
+  for (let i = 0; i < 2 && (await page.eval(`!!document.querySelector("#card-menu, #clip-menu, #lasso-menu, .hand-held")`)); i++) {
+    const at = await page.eval(`(() => { const b = (document.getElementById("board") || document.getElementById("timeline")).getBoundingClientRect(); for (let y = b.bottom - 150; y > b.top + 90; y -= 24) for (let x = b.right - 60; x > b.left + 90; x -= 40) { const e = document.elementFromPoint(x, y); if (e && !e.closest(".card, .clip, button, .toolbar, .hand, .board-modes, .loop, .lasso, .bar, .room-top, #ruler, .lane-head") && e.closest("#board, #timeline")) return [x, y]; } return null; })()`);
+    if (!at) return;
+    await page.tap(...at); await pause(320);
+  }
+};
 const click = async (page, sel) => {
+  if (REST.has(sel) && (await page.eval(`(() => { const e = ${q(sel)}; return !(e && e.getClientRects().length); })()`))) await letGo(page);
   const name = sel.replace(/"/g, "'");
   for (let i = 0; i < 4; i++) {
     const way = await wayTo(page, sel);
@@ -3317,15 +3327,17 @@ scenario("text room 옮기기: chosen words are lifted and go where the next tap
   const friend = await b.eval("window.__app.session.memberId");
   // Chosen, then a frame for the row to be brought up to date (it may already be out, for other words).
   const choose = (page, from, to) => page.eval(`(async () => { const ta = ${TODAY}.querySelector("textarea"); ta.focus(); ta.setSelectionRange(${from}, ${to}); document.dispatchEvent(new Event("selectionchange")); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return true; })()`);
-  const shown = (sel) => `(${q(sel)} && !${q(sel)}.hidden)`;
+  const shown = (sel) => `(!!${q(sel)}?.getClientRects().length)`;
   // The friend's "노을이 " (with its space), lifted on my screen.
   await a.front();
   await choose(a, 7, 11);
   await a.waitFor(shown("#sel-move"));
   await click(a, "#sel-move");
-  await a.waitFor(`${shown("#move-chip")} && ${q("#sel-tools")}.hidden`);
+  await a.waitFor(`${shown("#move-chip")} && !${shown("#sel-tools")}`);
   assert.equal(await text(a, "#move-what"), "‘노을이’");
+  await pause(350);
   await a.shot(out("text-move-lifted.png"));
+  assert.ok(await a.eval(`document.querySelector("#move-chip svg").getBoundingClientRect().width < 24 && document.querySelector("#move-chip .move-say").getBoundingClientRect().height < 26`), "a small mark, and its words on one line");
   // A real tap at the very start of the writing puts them there.
   const [x, y] = await a.eval(`(() => { const r = ${TODAY}.querySelector(".draw .w").getBoundingClientRect(); return [r.left + 2, r.top + r.height / 2]; })()`);
   await a.tap(x, y);
@@ -3732,7 +3744,7 @@ scenario("song 박자: tempo and meter from the clock; bars on the ruler; tap an
   await importSound(page, fixtures.doremi);
   const song = `window.__app.session.doc("song")`;
   const tempo = () => page.eval(`JSON.stringify(${song}.tempo())`);
-  assert.equal(await text(page, "#beat-label"), "♩ 박자");
+  assert.equal(await text(page, "#beat-label"), "박자");
   await click(page, "#beat");
   await page.waitFor(q("#beat-sheet"));
   await fill(page, "#bpm-input", "120");
@@ -3912,7 +3924,7 @@ scenario("song: a locked clip cannot be deleted, cut or moved, and its locker un
   await click(page, "#clip-lock");
   await page.waitFor(`window.__app.session.doc("song").layout()[0].locked === true`);
   // A locked clip's menu has no 삭제 and no 분할 at all (what cannot be done is not shown).
-  await page.waitFor(`!${q("#clip-delete")} && !${q("#clip-split")} && ${q("#clip-lock")}.textContent === "잠금 풀기"`);
+  await page.waitFor(`!${q("#clip-delete")} && !${q("#clip-split")} && ${q("#clip-lock")}.textContent === "풀기"`);
   await click(page, "#clip-lock");
   await page.waitFor(`window.__app.session.doc("song").layout()[0].locked === false && ${q("#clip-delete")} && !${q("#clip-delete")}.disabled`);
 });
@@ -4175,17 +4187,19 @@ scenario("whiteboard song card: the first tap shows its menu (▶ first); a seco
   assert.ok(Math.abs(at - (notesBox.x + notesBox.w * 0.4)) < 3, "the line is where the finger was");
   const dur = await page.eval(`${board}.items()[0].data.dur`);
   const said = await text(page, ".card.song .card-cursor-time");
+  await page.shot(out("board-card-cursor.png"));
+  assert.ok(await page.eval(`(() => { const t = document.querySelector(".card.song .card-cursor-time").getBoundingClientRect(), h = document.querySelector(".card.song .card-head").getBoundingClientRect(); return t.top >= h.bottom - 1; })()`), "its time covers neither the number nor the length");
   assert.ok(/^\d+\.\d초$/.test(said) && Math.abs(parseFloat(said) - (dur * 0.4) / 1000) <= 0.15, "its time: " + said + " of " + dur + " ms");
   assert.ok(await page.eval(`!!${q("#card-menu")}`), "the menu is still there");
   await page.front();
   await page.shot(out("board-cursor.png"));
   // ▶ plays from the line, and the menu stays while it plays.
   await click(page, "#card-menu #card-play");
-  await page.waitFor(`${q("#card-menu #card-play")}?.textContent === "■ 멈춤"`);
+  await page.waitFor(`${q("#card-menu #card-play")}?.textContent === "멈춤"`);
   const line = await page.eval(`parseFloat(document.querySelector(".card.song .card-line")?.style.left || "-1")`);
   assert.ok(line >= 39, "played from the line, not from the start: " + line);
   await click(page, "#card-menu #card-play");
-  await page.waitFor(`${q("#card-menu #card-play")}?.textContent === "▶ 듣기"`);
+  await page.waitFor(`${q("#card-menu #card-play")}?.textContent === "듣기"`);
   // 분할 cuts at the line.
   await click(page, "#card-menu #card-cut");
   await page.waitFor(`${board}.items().filter((i) => i.kind === "song").length === 2`);
@@ -4598,7 +4612,7 @@ scenario("playing made simple: tap a card and its menu is by it; ▶ 듣기 play
   await page.waitFor(`document.querySelector(".card.song.playing .card-line")`, 4000);
   const l1 = await page.eval(`parseFloat(document.querySelector(".card-line").style.left)`);
   await page.waitFor(`parseFloat(document.querySelector(".card-line")?.style.left) > ${l1 + 5}`, 4000);
-  assert.equal(await text(page, "#card-play"), "■ 멈춤");
+  assert.equal(await text(page, "#card-play"), "멈춤");
   await click(page, "#card-play");
   await page.waitFor(`!document.querySelector(".card.playing") && !document.querySelector(".card-line")`);
   // The song room: ▶ 듣기 in the clip's menu, and what sounds glows.
@@ -4608,7 +4622,7 @@ scenario("playing made simple: tap a card and its menu is by it; ▶ 듣기 play
   await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`, 8000);
   await choose(page, ".clip[data-id]");
   await click(page, "#clip-play");
-  await page.waitFor(`document.querySelector(".clip[data-id].playing") && ${q("#clip-play")}.textContent === "■ 멈춤"`, 4000);
+  await page.waitFor(`document.querySelector(".clip[data-id].playing") && ${q("#clip-play")}.textContent === "멈춤"`, 4000);
   await click(page, "#clip-play");
   await page.waitFor(`!document.querySelector(".clip.playing")`);
   await click(page, "#to-start");
@@ -5084,8 +5098,8 @@ scenario("whiteboard photo: a see-through picture stays see-through, without a f
   await new Promise((r) => setTimeout(r, 600));
   await a.release(px, py);
   await a.waitFor(q("#card-menu #card-frame"), 3000);
-  assert.equal(await text(a, "#card-menu #card-frame"), "테두리 넣기");
-  assert.equal(await text(a, "#card-menu #card-round"), "모서리 각지게");
+  assert.equal(await text(a, "#card-menu #card-frame"), "테두리");
+  assert.equal(await text(a, "#card-menu #card-round"), "둥글게");
   assert.ok(!(await a.eval(q("#card-menu #card-tint"))), "no 색 without a frame");
   // 테두리 넣기: the glass frame comes, for the friend too, and 색 with it. The picture keeps its size and
   // place, the frame goes round it (the owner, 11 December: "테두리 넣기나 테두리 없을 때 이미지가 크기
@@ -5474,7 +5488,7 @@ scenario("song: each recording has its own 빠르기: the menu steps 1× 1.5× 2
   const w1 = await width();
   assert.ok(!(await a.eval(`document.querySelector(".clip[data-id] .speed-badge:not([hidden])")`)), "no badge at 1×");
   await choose(a, ".clip[data-id]");
-  assert.equal(await text(a, "#clip-speed"), "빠르기 1×");
+  assert.equal(await text(a, "#clip-speed"), "1×빠르기");
   await click(a, "#clip-speed");
   await a.waitFor(`${song}.layout()[0].speed === 1.5`);
   await choose(a, ".clip[data-id]");
@@ -5516,7 +5530,7 @@ scenario("whiteboard: a song card has its own 빠르기 too: it keeps its size a
   const card = await cardBox(page, 0);
   await page.tap(card.x + 30, card.y + card.h - 14);
   await page.waitFor(q("#card-menu #card-speed"));
-  assert.equal(await text(page, "#card-menu #card-speed"), "빠르기 1×");
+  assert.equal(await text(page, "#card-menu #card-speed"), "1×빠르기");
   await click(page, "#card-menu #card-speed");
   await page.waitFor(`${board}.items()[0].speed === 1.5`);
   await page.waitFor(`document.querySelector(".card.song .speed-badge")?.textContent === "1.5×"`);
@@ -5550,10 +5564,10 @@ scenario("whiteboard 화음: a voice over piano put straight onto the board is a
   const card = await cardBox(page, 0);
   await page.tap(card.x + 30, card.y + card.h - 14);
   await page.waitFor(q("#card-menu #card-chords"));
-  assert.equal(await text(page, "#card-menu #card-chords"), "화음 끄기");
+  assert.equal(await page.eval(`${q("#card-menu #card-chords")}.getAttribute("aria-pressed")`), "true");
   await click(page, "#card-menu #card-chords");
   await page.waitFor(`${board}.items()[0].chords === false && document.querySelectorAll(".card.song .note.harmony").length === 0`);
-  await page.waitFor(`${q("#card-menu #card-chords")}?.textContent === "화음 켜기"`);
+  await page.waitFor(`${q("#card-menu #card-chords")}?.getAttribute("aria-pressed") === "false"`);
   await click(page, "#card-menu #card-chords");
   await page.waitFor(`document.querySelectorAll(".card.song .note.harmony").length === ${harmony}`);
   // 색: plain dots, no letters on them (the owner took the letters for a bug).
@@ -5813,12 +5827,12 @@ scenario("song 화음: a voice over piano chords comes in as the tune with the c
   await page.shot(out("song-harmony.png"));
   // 화음 끄기: gone from the clip and from what plays; 화음 켜기 brings them back.
   await choose(page, ".clip[data-id]");
-  assert.equal(await text(page, "#clip-chords"), "화음 끄기");
+  assert.equal(await page.eval(`${q("#clip-chords")}.getAttribute("aria-pressed")`), "true");
   await click(page, "#clip-chords");
   await page.waitFor(`document.querySelectorAll(".clip[data-id] .note.harmony").length === 0 && ${song}.layout()[0].chords === false`);
   assert.deepEqual(await page.eval(`${song}.noteEvents(0, 60000).map((e) => e.p)`), [64, 67, 69, 67], "only the tune plays");
   await choose(page, ".clip[data-id]");
-  assert.equal(await text(page, "#clip-chords"), "화음 켜기");
+  assert.equal(await page.eval(`${q("#clip-chords")}.getAttribute("aria-pressed")`), "false");
   await click(page, "#clip-chords");
   await page.waitFor(`document.querySelectorAll(".clip[data-id] .note.harmony").length === ${harmony.length}`);
   // 음 편집: a harmony note made part of the tune; the rest cleared at once; one undo brings them back.
@@ -14228,6 +14242,8 @@ scenario("내 얼굴: a photo of my choice is seen whole with the circle it is c
   await pause(300);
   const inSight = `(() => { const b = document.querySelector("#face-wear").getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return hit?.id === "face-wear"; })()`;
   assert.ok(await a.eval(inSight), "이대로 can be pressed without scrolling");
+  await a.shot(out("face-crop.png"));
+  assert.ok(await a.eval(`document.querySelector(".face-hole").getBoundingClientRect().bottom <= document.querySelector("#face-cancel").getBoundingClientRect().top`), "its buttons lie under the circle, not on it");
   const lies = `(() => { const v = document.querySelector("#face-view").getBoundingClientRect(), c = document.querySelector("#face-view canvas").getBoundingClientRect(), hole = document.querySelector(".face-hole").getBoundingClientRect(); return { wide: c.width / v.width, over: c.left <= hole.left + 1 && c.right >= hole.right - 1 && c.top <= hole.top + 1 && c.bottom >= hole.bottom - 1, x: v.left + v.width / 2, y: v.top + v.height / 2, left: c.left }; })()`;
   const first = await a.eval(lies);
   assert.ok(first.over && Math.abs(first.wide - 0.86) < 0.02, "as wide as the circle: " + JSON.stringify(first));
@@ -15599,6 +15615,10 @@ scenario("쓴 노트는 비서에: written from home and left, a note says where
   await click(page, "#room-reference");
   await click(page, "#ref-tab-notes");
   await click(page, "#ref-papers .scrap[data-kind=\"note\"]:nth-child(1) .pc-face");
+  // (Beside the room, in its small window; made the whole screen, its ‹ comes back to the room.)
+  await page.waitFor(q("#note-float .typing"), 6000);
+  assert.equal(await page.eval("location.hash"), at);
+  await click(page, "#note-float-full");
   await page.waitFor(q(".mynote textarea"), 6000);
   await click(page, "#back");
   await page.waitFor(`location.hash === ${JSON.stringify(at)}`, 4000);
@@ -15684,6 +15704,57 @@ scenario("비서를 열면: my houses in one line, and under 오늘 · 어제 ·
   await page.waitFor(q('#ref-papers [data-kind="sound"].on'), 4000);
   await click(page, '#ref-papers [data-kind="sound"] .pc-face');
   await page.waitFor(`!${q('#ref-papers [data-kind="sound"].on')}`, 4000);
+});
+
+// The owner, 27 December: "어떤프로젝트로서 어떤 단어가 있는 그런곳과 찾아서 한곳으로 모은다던가".
+scenario("비서에서 찾아 모으기: a word finds the notes, recordings and rooms that hold it and shows where; all are chosen, one is left out, and they are gathered in a house of that name; one 되돌리기 takes it down; again it takes only what is new", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await createRoom(page, { room: "가족 여행" });
+  await focusEnd(page);
+  await page.type("비행기는 금요일, 제주 숙소는 아직");
+  await pause(500);
+  await click(page, "#back");
+  await page.waitFor(q("#home-reference"), 4000);
+  await page.eval(`(() => { const s = window.__app.store, now = Date.now(), day = 86400000; s.set("exampleTake", true);
+    const peaks = btoa(String.fromCharCode(...Array.from({ length: 200 }, (_, i) => 60 + Math.round(60 * Math.sin(i / 7) ** 2))));
+    const note = (id, words, at) => ({ id, me: "m-me", made: at, at, quick: false, key: "", title: words.split("\\n")[0], words, page: words, pages: 1, paper: null });
+    s.set("notes", [note("n1", "제주 먹을 것\\n고기국수", now - 1000), note("n2", "여행 갈 곳\\n강릉 바다에서 하루 자고 아침에 해를 보고 커피를 마시고 시장에 들렀다가 비행기를 타고 드디어 제주, 그다음 부산", now - day), note("n3", "읽을 책", now - day * 2)]);
+    s.set("reference-sounds", [{ id: "s1", name: "제주 바람 소리", dur: 4, notes: [], peaks, blob: "bs1", at: now - 2000 }, { id: "s2", name: "흥얼", dur: 2, notes: [], peaks, blob: "bs2", at: now - day }]);
+  })()`);
+  await click(page, "#home-reference");
+  await click(page, "#ref-find");
+  await page.waitFor(`document.activeElement === ${q("#ref-find-word")}`);
+  await page.type("제주");
+  const seen = `[...document.querySelectorAll("#ref-papers .scrap")].map((s) => s.dataset.thing.startsWith("n") || s.dataset.thing.startsWith("s") && s.dataset.kind !== "room" ? s.dataset.thing : "room").sort().join()`;
+  await page.waitFor(`${seen} === "n1,n2,room,s1"`, 3000);
+  assert.match(await page.eval(`document.querySelector('.scrap[data-kind="room"] .pc-hit').textContent`), /제주 숙소/);
+  assert.equal(await page.eval(`document.querySelector('.scrap[data-thing="n2"] .pc-hit mark').textContent`), "제주");
+  await pause(300);
+  await page.shot(out("find-found.png"));
+  assert.equal(await text(page, "#ref-gather"), "한곳에 모으기 (4)");
+  await click(page, "#ref-gather");
+  await page.waitFor(`document.querySelectorAll("#ref-papers .scrap.picked").length === 4`);
+  await click(page, '.scrap[data-thing="n2"] .pc-face');
+  assert.equal(await text(page, "#ref-gather"), "'제주' 집을 짓고 3개 모으기");
+  await pause(200);
+  await page.shot(out("find-choose.png"));
+  await click(page, "#ref-gather");
+  const held = `(window.__app.store.get("houses", []).find((x) => x.name === "제주")?.rooms || []).length`;
+  await page.waitFor(`${held} === 3 && document.querySelectorAll("#ref-papers .scrap").length === 3`);
+  await pause(400);
+  await page.shot(out("find-gathered.png"));
+  await click(page, ".toast button");
+  await page.waitFor(`window.__app.store.get("houses", []).length === 0`);
+  // Built again, then once more: only what is not in it yet.
+  const gather = async () => { await click(page, "#ref-find"); await page.waitFor(`document.activeElement === ${q("#ref-find-word")}`); await page.type("제주"); await page.waitFor(`document.querySelectorAll("#ref-papers .scrap").length === 4`); await click(page, "#ref-gather"); await page.waitFor(`document.querySelectorAll("#ref-papers .scrap.picked").length === 4`); };
+  await gather();
+  await click(page, '.scrap[data-thing="n2"] .pc-face');
+  await click(page, "#ref-gather");
+  await page.waitFor(`${held} === 3`);
+  await gather();
+  assert.equal(await text(page, "#ref-gather"), "'제주' 집에 1개 더 모으기");
+  await click(page, "#ref-gather");
+  await page.waitFor(`${held} === 4 && window.__app.store.get("houses", []).length === 1`);
 });
 
 // The owner, 26 December: "화이트보드에서 좀 멀리 있다가 갑자기 훅 확대를 한다던가 갑자기 옆으로 훅 간다던가 그러면 렉 걸리거든".
@@ -15997,4 +16068,253 @@ scenario("홈 ＋: first the name changes, in my colour; then the arrow goes alo
   await page.waitFor(`!document.querySelector(".sky-window, .sky-sheet")`, 3000);
   assert.ok(await page.eval(`(() => { const a = document.getElementById("app"); return !a.classList.contains("sky-open") && !a.classList.contains("sky-tip") && !a.dataset.skyGoing && !a.dataset.skySide && !a.dataset.skyOver; })()`), "nothing of it stays");
   await page.shot(out("plus-shut.png"));
+});
+
+// The owner, 25 December: "여러 것들에서 누르면 복사 붙여넣기. 복사및 짤라내기 라던지… 직사각 녹음 그거라던지. 사진이라던지. 막 뭐든 그리고 그거를
+// 비서에게 주는거라던지 그거를 스크롤 해서 비서 아이콘에 가져다 놓으면".
+const refIcon = (page) => page.eval(`(() => { const r = document.getElementById("room-reference").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+/** Held where it is, taken to 비서's icon and let go; half way there and on it, how the icon looks. */
+async function giveTo(page, from, hold = 560) {
+  const [x, y] = await refIcon(page);
+  await page.front();
+  await page.touch("start", [from]);
+  await pause(hold);
+  for (let i = 1; i <= 8; i++) { await page.touch("move", [[from[0] + ((x - from[0]) * i) / 8, from[1] + ((y - from[1]) * i) / 8]]); await pause(16); }
+  const look = await page.eval(`(() => { const b = document.getElementById("room-reference"); return { eyes: !!b.querySelector(".sec-face"), takes: b.classList.contains("takes") }; })()`);
+  await page.touch("end");
+  await page.waitFor(toastSays("비서에게 줬어요"), 3000);
+  assert.deepEqual(look, { eyes: true, takes: true }, "비서 opens its eyes and is ready to take it");
+  assert.deepEqual(await page.eval(`[!!document.querySelector("#room-reference .sec-face"), document.getElementById("room-reference").className.includes("looks")]`), [false, false], "and is as it was after");
+}
+const newestGiven = `window.__app.store.get("basket", [])[0]?.item`;
+
+scenario("비서에게 주기: a held recording, a whiteboard's card and a loop's cards let go on 비서's icon go into its 바구니 and stay where they were; 잘라내기 takes them off and 되돌리기 brings them back", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await createSongRoom(page);
+  await importSound(page, fixtures.doremi);
+  const mid = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width * 0.7, r.top + r.height * 0.6]; })()`);
+  const clips = () => page.eval(`JSON.stringify(window.__app.session.doc("song").layout().map((c) => [c.start, c.lane]))`);
+  const was = await clips();
+  await giveTo(page, await mid(".clip[data-id]"));
+  assert.equal(await page.eval(`${newestGiven}.kind`), "song-clip");
+  assert.equal(await clips(), was, "the clip is where it was");
+  await page.shot(out("give-song.png"));
+  // 잘라내기, and back.
+  await page.eval(`window.__app.store.set("basket", [])`);
+  if (!(await page.eval(`!!document.querySelector("#clip-cut")`))) await choose(page, ".clip[data-id]");
+  await click(page, "#clip-cut");
+  await page.waitFor(`window.__app.session.doc("song").layout().length === 0 && ${newestGiven}?.kind === "song-clip"`);
+  await click(page, "#undo");
+  await page.waitFor(`window.__app.session.doc("song").layout().length === 1`);
+  await click(page, "#back");
+  await createBoard(page, { room: "주는 보드" });
+  await click(page, "#add-note");
+  await writeMemo(page, "하나");
+  const cards = () => page.eval(`JSON.stringify(window.__app.session.doc("board").items().map((c) => [c.x, c.y]))`);
+  const stood = await cards();
+  await page.eval(`window.__app.store.set("basket", [])`);
+  await page.tap(200, 700);
+  await giveTo(page, await mid(".card[data-id]"));
+  assert.deepEqual(await page.eval(`[${newestGiven}.kind, ${newestGiven}.items.map((i) => i.data.text)]`), ["board-items", ["하나"]]);
+  assert.equal(await cards(), stood, "the card is where it was");
+  await page.shot(out("give-board.png"));
+  await page.tap(...(await mid(".card[data-id]")));
+  await page.waitFor(q("#card-cutout"));
+  await click(page, "#card-cutout");
+  await page.waitFor(`window.__app.session.doc("board").items().length === 0`);
+  await click(page, "#board-undo");
+  await page.waitFor(`window.__app.session.doc("board").items().length === 1`);
+});
+
+scenario("비서에게 주기, 사진과 그림: a photo on the paper and drawings held by the 올가미 go to 비서 the same way, and 잘라내기 takes them off", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await page.interceptChooser(true);
+  await createRoom(page);
+  await click(page, "#hand-add");
+  await page.waitFor(q("#photo"));
+  await click(page, "#photo");
+  await page.setFiles("#photo-file", [fixtures.photo]);
+  await page.waitFor(q(".pic-grip"));
+  await pause(400);
+  const box = () => page.eval(`(() => { const r = document.querySelector(".paper-pic").getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round); })()`);
+  const was = await box();
+  await giveTo(page, [was[0] + was[2] / 2, was[1] + 40], 60);
+  assert.equal(await page.eval(`${newestGiven}.kind`), "photo");
+  assert.deepEqual(await box(), was, "the photo is where it was");
+  await page.shot(out("give-photo.png"));
+  await page.eval(`window.__app.store.set("basket", [])`);
+  if (!(await page.eval(`!!document.querySelector(".pic-grip.held")`))) await click(page, ".pic-grip");
+  await click(page, '.pic-tool[data-pic="cut"]');
+  await page.waitFor(`!${q(".paper-pic")} && ${newestGiven}?.kind === "photo"`);
+  await click(page, "#back");
+  await click(page, "#add-creative");
+  await click(page, '[data-kind="creative-draw"]');
+  await fill(page, "#room-name", "그린 것");
+  await click(page, "#create-room");
+  await page.waitFor(`location.hash.startsWith("#r-") && ${q("#invite-done")}`);
+  await click(page, "#invite-done");
+  await page.waitFor(`${q("#draw-page")} && window.__app.session.doc("draw").layers().length === 1`);
+  const ink = `window.__app.session.doc("k:L" + window.__app.session.doc("draw").layers()[0].id).strokes()`;
+  const p = await page.eval(`(() => { const r = document.getElementById("draw-page").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+  const at = (u, v) => [p.x + p.w * u, p.y + p.h * v];
+  const draw = async (pts) => { await page.press(...pts[0]); for (let k = 1; k < pts.length; k++) for (let j = 1; j <= 5; j++) await page.moveTo(pts[k - 1][0] + ((pts[k][0] - pts[k - 1][0]) * j) / 5, pts[k - 1][1] + ((pts[k][1] - pts[k - 1][1]) * j) / 5); await page.release(...pts.at(-1)); };
+  await draw([at(0.35, 0.5), at(0.65, 0.52)]);
+  await page.waitFor(`${ink}.length === 1`);
+  await click(page, "#ink-lasso");
+  await draw([at(0.25, 0.42), at(0.75, 0.42), at(0.75, 0.6), at(0.25, 0.6), at(0.25, 0.425)]);
+  await page.waitFor(q("#ink-lasso-menu"), 3000);
+  const pts = await page.eval(`JSON.stringify(${ink}.map((s) => s.pts))`);
+  await giveTo(page, at(0.5, 0.51), 60);
+  assert.equal(await page.eval(`${newestGiven}.kind`), "ink");
+  assert.equal(await page.eval(`JSON.stringify(${ink}.map((s) => s.pts))`), pts, "the drawing is where it was");
+  const menu = await page.eval(`(() => { const r = document.getElementById("ink-lasso-menu").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()`);
+  assert.ok(menu, "its menu fits the screen");
+  assert.ok(await page.eval(`[...document.querySelectorAll("#ink-lasso-menu .chip")].every((c) => c.scrollHeight <= c.clientHeight + 1)`), "each word on one line");
+  await page.shot(out("give-ink.png"));
+  await click(page, "#ink-lasso-cut");
+  await page.waitFor(`${ink}.length === 0`);
+});
+
+// The owner, 26 December: "지금 엄청 전체 화면으로 되는데, 근데 그 약간 독단적 그걸로도 되게끔"; 14 November: "어떤 방에 들어가서 같이 적어도
+// 레퍼런스를 보고 복붙할 수 있거나, 레퍼런스로 거기다 먼저 작성하고서 거기다가 하거나".
+scenario("떠 있는 노트: in a room a new note from 비서 comes in a small window beside it; words chosen in it go into the room by 방에; a card held in a whiteboard and let go over it goes into the note; it stays from room to room, is moved, sized, made the whole screen and small again", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await createRoom(page);
+  await click(page, "#room-reference");
+  await page.waitFor(q("#reference"));
+  await click(page, "#ref-new-note");
+  const ta = "#note-float .typing";
+  await page.waitFor(q(ta));
+  assert.match(await page.eval("location.hash"), /^#r-/, "the room is still here");
+  await page.waitFor(`document.activeElement === ${q(ta)}`);
+  await page.type("파도 소리 녹음하기");
+  await pause(700);
+  await page.shot(out("note-float.png"));
+  assert.equal(await page.eval(`document.querySelector("#note-float .float-title").textContent`), "파도 소리 녹음하기");
+  assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 1, "kept by itself");
+  // 방에: the chosen words into the room.
+  await page.eval(`(() => { const t = ${q(ta)}; t.focus(); t.setSelectionRange(0, 5); document.dispatchEvent(new Event("selectionchange")); return 1; })()`);
+  await page.waitFor(q("#note-float #sel-room"));
+  await click(page, "#note-float #sel-room");
+  await page.waitFor(`document.querySelector(".room .sheet.today .typing").value.includes("파도 소리")`);
+  // Into another room: it is still there.
+  await page.eval(`(document.activeElement.blur(), 1)`);
+  await click(page, "#back");
+  await createBoard(page, { room: "바다 보드" });
+  assert.ok(await page.eval(`!!${q(ta)} && ${q(ta)}.value === "파도 소리 녹음하기"`), "it stays from room to room");
+  await click(page, "#add-note");
+  await writeMemo(page, "모래");
+  await pause(200);
+  await page.tap(200, 250);
+  const [c, f] = await page.eval(`["#board .card[data-id]", "#note-float"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })`);
+  await page.touch("start", [c]);
+  await pause(560);
+  for (let i = 1; i <= 6; i++) { await page.touch("move", [[c[0] + ((f[0] - c[0]) * i) / 6, c[1] + ((f[1] - c[1]) * i) / 6]]); await pause(16); }
+  await page.shot(out("note-float-take.png"));
+  await page.touch("end");
+  await page.waitFor(`document.querySelector("${ta}").value.includes("모래")`, 4000);
+  // Its corner makes it larger, its head moves it, both kept.
+  const box = () => page.eval(`(() => { const r = document.getElementById("note-float").getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()`);
+  const drag = async (sel, dx, dy) => { const p = await page.eval(`(() => { const r = document.querySelector("${sel}").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); await page.touch("start", [p]); for (let i = 1; i <= 4; i++) await page.touch("move", [[p[0] + (dx * i) / 4, p[1] + (dy * i) / 4]]); await page.touch("end"); await pause(80); };
+  const b0 = await box();
+  await drag("#note-corner", -60, -70);
+  const b1 = await box();
+  assert.ok(Math.abs(b0[2] - b1[2] - 60) < 4 && Math.abs(b0[3] - b1[3] - 70) < 4, JSON.stringify([b0, b1]));
+  await drag("#note-float .float-title", -10, -60);
+  const b2 = await box();
+  assert.ok(Math.abs(b1[1] - b2[1] - 60) < 4, JSON.stringify([b1, b2]));
+  // The whole screen, and small again.
+  await click(page, "#note-float-full");
+  await page.waitFor(`location.hash.startsWith("#n-") && !document.getElementById("note-float") && document.querySelector(".mynote .typing")?.value.includes("모래")`, 6000);
+  await page.shot(out("note-full.png"));
+  await click(page, "#note-small");
+  await page.waitFor(`location.hash.startsWith("#r-") && ${q(ta)}?.value.includes("모래")`, 6000);
+  await pause(350);
+  assert.deepEqual(await box(), b2, "where and as large as it was");
+  // The pen works there too, its tools in a row inside the window.
+  await click(page, "#note-float #pen");
+  await page.waitFor(`!document.querySelector("#note-float .ink-tools").hidden`);
+  await pause(300);
+  await page.shot(out("note-float-pen.png"));
+  assert.ok(await page.eval(`(() => { const w = document.getElementById("note-float").getBoundingClientRect(); return [...document.querySelectorAll("#note-float .ink-tools button")].filter((b) => b.getClientRects().length).every((b) => { const r = b.getBoundingClientRect(); return r.left >= w.left && r.right <= w.right && r.bottom <= w.bottom; }); })()`), "every drawing tool inside the window");
+  const [px, py] = await page.eval(`(() => { const r = document.querySelector("#note-float .note-papers").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.6]; })()`);
+  await page.touch("start", [[px - 40, py]]); for (let i = 1; i <= 5; i++) await page.touch("move", [[px - 40 + i * 16, py + i]]); await page.touch("end");
+  await page.waitFor(`document.querySelector("#note-float canvas.ink").inkLayer.ink().strokes().length === 1`);
+  await click(page, "#note-float-close");
+  await page.waitFor(`!document.getElementById("note-float")`);
+});
+
+scenario("떠 있는 노트, 방으로 끌기: a photo and a drawing held in the floating note and let go over the room lie there where the finger was; within the note they only move", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await page.interceptChooser(true);
+  await createBoard(page, { room: "바다 보드" });
+  await click(page, "#room-reference");
+  await page.waitFor(q("#ref-new-note"));
+  await click(page, "#ref-new-note");
+  await page.waitFor(q("#note-float .typing"));
+  await pause(300);
+  await click(page, "#note-float #hand-add");
+  await page.waitFor(q("#photo"));
+  await click(page, "#photo");
+  await page.setFiles("#photo-file", [fixtures.photo]);
+  await page.waitFor(q("#note-float .pic-grip"));
+  await pause(500);
+  const pics = () => page.eval(`document.querySelectorAll("#note-float .paper-pic").length`);
+  const items = () => page.eval(`window.__app.session.doc("board").items().length`);
+  const grip = () => page.eval(`(() => { const g = document.querySelector("#note-float .pic-grip").getBoundingClientRect(), n = document.querySelector("#note-float .note-papers").getBoundingClientRect(); return [g.left + g.width / 2, (Math.max(g.top, n.top) + Math.min(g.bottom, n.bottom)) / 2]; })()`);
+  const go = async (a, b, shot) => { await page.touch("start", [a]); await pause(60); for (let i = 1; i <= 10; i++) { await page.touch("move", [[a[0] + ((b[0] - a[0]) * i) / 10, a[1] + ((b[1] - a[1]) * i) / 10]]); await pause(16); } await pause(250); if (shot) await page.shot(out(shot)); await page.touch("end"); await pause(350); };
+  if (!(await page.eval(`!!document.querySelector("#note-float .pic-grip.held")`))) await click(page, "#note-float .pic-grip");
+  const g = await grip();
+  await go(g, [g[0], g[1] + 30]);
+  assert.equal(await pics(), 1, "moved about in its own note, it is not put in again");
+  if (!(await page.eval(`!!document.querySelector("#note-float .pic-grip.held")`))) await click(page, "#note-float .pic-grip");
+  await go(await grip(), [150, 230], "note-to-room.png");
+  assert.equal(await items(), 1);
+  const c = await page.eval(`(() => { const r = document.querySelector("#board .card[data-id]").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()`);
+  assert.ok(c[0] < 150 && c[2] > 150 && c[1] < 230 && c[3] > 230, "where the finger was: " + c);
+  assert.equal(await pics(), 1, "the note keeps its own");
+  assert.equal(await page.eval(`document.querySelectorAll(".room-ghost").length`), 0);
+  await page.shot(out("note-to-room-after.png"));
+  // A drawing held by the 올가미 of the note.
+  await page.tap(330, 130);
+  await click(page, "#note-float #pen");
+  const L = `document.querySelector("#note-float canvas.ink").inkLayer`;
+  await page.waitFor(`!document.querySelector("#note-float .ink-tools").hidden`);
+  await pause(300);
+  const n = await page.eval(`(() => { const r = document.querySelector("#note-float .note-papers").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.5]; })()`);
+  const rub = async (pts) => { await page.touch("start", [pts[0]]); for (let k = 1; k < pts.length; k++) for (let j = 1; j <= 5; j++) { await page.touch("move", [[pts[k - 1][0] + ((pts[k][0] - pts[k - 1][0]) * j) / 5, pts[k - 1][1] + ((pts[k][1] - pts[k - 1][1]) * j) / 5]]); await pause(8); } await page.touch("end"); await pause(150); };
+  const o = (x, y) => [n[0] + x, n[1] + y];
+  await rub([o(-40, 0), o(40, 5)]);
+  await page.waitFor(`${L}.ink().strokes().length === 1`);
+  await click(page, "#note-float #ink-lasso");
+  await rub([o(-65, -30), o(65, -30), o(65, 35), o(-65, 35), o(-65, -29)]);
+  await page.waitFor(`${L}.selection`);
+  await go(o(0, 2), [250, 330], "note-ink-to-room.png");
+  const drawn = await page.eval(`window.__app.session.doc("k:board").strokes().length`);
+  assert.equal(drawn, 1, "the drawing lies on the board");
+  assert.equal(await page.eval(`${L}.ink().strokes().length`), 1);
+  await page.shot(out("note-ink-to-room-after.png"));
+});
+
+// The owner, 26 December: "무슨 색깔을 다르게 하던데 그거 색깔 다르게 하는 기준이 뭐고 그런 걸 1도 모르겠거든".
+scenario("노트 색: a coloured note says what its colour is - written straight from home and in no house yet - and is plain once it is in a house", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  for (const words of ["장보기", "바다 가는 날"]) {
+    await page.waitFor(q("#home-note"));
+    await click(page, "#home-note");
+    await page.waitFor(`document.activeElement?.classList.contains("typing")`);
+    await page.type(words);
+    await pause(150);
+    await click(page, "#back");
+  }
+  await page.waitFor(q("#home-reference"));
+  await click(page, "#home-reference");
+  await page.waitFor(`document.querySelectorAll("#ref-papers .scrap").length >= 2`);
+  await pause(400);
+  await page.shot(out("note-colours.png"));
+  const said = () => page.eval(`[...document.querySelectorAll('#ref-papers .scrap[data-kind="note"]')].map((s) => [s.classList.contains("pc-tone"), s.querySelector(".pc-tab")?.textContent || ""])`);
+  assert.deepEqual(await said(), [[true, "정리 전"], [true, "정리 전"]]);
+  await page.eval(`(() => { const s = window.__app.store; s.set("houses", [{ id: "h1", name: "집", rooms: s.get("notes", []).map((n) => n.id), at: Date.now() }]); window.__app.events.emit("notes"); return 1; })()`);
+  await page.waitFor(`!document.querySelector("#ref-papers .scrap.pc-tone")`);
+  assert.deepEqual(await said(), [[false, ""], [false, ""]]);
 });

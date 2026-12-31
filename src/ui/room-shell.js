@@ -346,6 +346,9 @@ export function showRoom(app, roomId, invite = null) {
     const made = info?.mount ? info.mount(body, app, session, { top, reference }) : unsupported(body);
     screen = typeof made === "function" ? { close: made } : made || {};
     offs.push(() => screen.close?.());
+    // What this room takes, for a note floating beside it (ui/note-float.js).
+    const here = app.here = { roomId, takes: screen.takes || null, put: screen.put || null };
+    offs.push(() => { if (app.here === here) app.here = null; });
     drawBanner();
     const fresh = app.fresh === roomId;
     if (fresh) settings.invite();

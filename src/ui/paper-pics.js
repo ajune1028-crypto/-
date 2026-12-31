@@ -4,6 +4,7 @@
 // it goes down by as many lines as it takes, and when it leaves the empty lines close again. One 되돌리기 takes a step back.
 
 import { h, icon, toast } from "./dom.js";
+import { giveOver, giveDrop, giveOff } from "./give.js";
 import { ROOT } from "../core/crdt.js";
 import { placeTextOps, lockedEdit } from "../core/edit.js";
 import { picOps, movePicOps, dropPicOps, PIC_MIN } from "../core/paper-pics.js";
@@ -272,7 +273,7 @@ export class PaperPics {
     const button = (name, label, sign, run) => h("button", { class: "pic-tool", type: "button", data: { pic: name }, onclick: (e) => { e.stopPropagation(); run(); } }, icon(sign), h("span", { text: label }));
     const el = h("div", { class: "pic-grip", role: "button", tabindex: "0", "aria-label": "사진", data: { id } },
       ["nw", "ne", "sw", "se"].map((c) => h("i", { class: "pic-corner " + c, data: { corner: c } })),
-      h("div", { class: "pic-tools" }, this.copy && button("copy", "복사", "copy", () => this.copy(this.ink().pic(id))), button("drop", "지우기", "trash", () => this.drop(id))));
+      h("div", { class: "pic-tools" }, this.copy && button("copy", "복사", "copy", () => this.copy(this.ink().pic(id))), this.copy && button("cut", "잘라내기", "cut", () => { this.copy(this.ink().pic(id)); this.drop(id); toast(this.app.root, "잘라냈어요 · 비서에게도 있어요", 2800); }), button("drop", "지우기", "trash", () => this.drop(id))));
     el.addEventListener("click", (e) => { if (!e.target.closest(".pic-tools")) this.hold(id); });
     el.addEventListener("pointerdown", (e) => {
       if (this.held !== id || this.drag || e.button > 0 || e.target.closest(".pic-tools")) return;
@@ -302,6 +303,7 @@ export class PaperPics {
         w = Math.min(w, (up ? d.was.y + d.was.h : (most ?? Infinity) - d.was.y) / k);
         d.now = { x: left ? d.was.x + d.was.w - w : d.was.x, y: up ? d.was.y + d.was.h - w * k : d.was.y, w, h: w * k };
       } else d.now = { ...d.was, x: Math.max(0, Math.min(wide - d.was.w, d.was.x + dx)), y: Math.max(0, Math.min((most ?? Infinity) - d.was.h, d.was.y + dy)) };
+      if (!d.corner) giveOver(e.clientX, e.clientY, { el, mark: "photo", name: "사진", src: this.ink().pic(id)?.src });
       this.stand(this.els.get(id), d.now);
     });
     const up = (e) => {
@@ -309,13 +311,15 @@ export class PaperPics {
       if (!d || d.id !== id || e.pointerId !== d.by) return;
       this.drag = null;
       el.classList.remove("going");
+      if (e.type !== "pointerup") giveOff();
+      else if (giveDrop(this.app.root, () => this.copy(this.ink().pic(id)))) return void this.render();
       if (d.moved && e.type === "pointerup") this.put(id, d.was, d.now);
       else this.render();
     };
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
     // (A second finger is for looking closer: what one finger began goes back.)
-    el.addEventListener("touchstart", (e) => { if (e.touches.length > 1 && this.drag) { this.drag = null; el.classList.remove("going"); this.render(); } }, { passive: true });
+    el.addEventListener("touchstart", (e) => { if (e.touches.length > 1 && this.drag) { giveOff(); this.drag = null; el.classList.remove("going"); this.render(); } }, { passive: true });
     return el;
   }
   /** Let go at a place: the lines it lay on close, the words there make way, and it is kept. */

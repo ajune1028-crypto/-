@@ -125,11 +125,14 @@ export function originOf(t) {
  */
 export function scrap(app, t, { onclick = null, put = null, by = null, plain = false } = {}) {
   const look = bodyOf(app, t);
-  const from = plain ? null : originOf(t);
+  // A coloured note is one written straight from home that is in no house yet, and its tab says so (the owner, 26 December:
+  // "그거 색깔 다르게 하는 기준이 뭐고 그런 걸 1도 모르겠거든").
+  const loose = t.kind === "note" && t.tone !== null && t.tone !== undefined;
+  const from = plain ? null : originOf(t) || (loose ? { icon: "pen", word: "정리 전", why: "홈에서 바로 쓰고 아직 집에 안 넣은 노트예요" } : null);
   const house = plain ? null : housesOf(app.store, t.id)[0];
   const said = t.kind === "sound" ? soundTitle(t.name).title : t.name;
   return h("div", { class: "scrap " + look.cls + (t.tone === null || t.tone === undefined ? "" : " pc-tone") + (from ? " pc-tabbed" : ""), data: { thing: t.id, kind: t.kind, tone: t.tone ?? null }, style: { "--lean": (look.cls === "pc-sound" ? 0 : leanOf(t.id)) + "deg" } },
-    from && h("span", { class: "pc-tab", title: [from.file.name, from.file.at && sayWhen(from.file.at)].filter(Boolean).join(" · ") }, icon(from.icon), from.word),
+    from && h("span", { class: "pc-tab", title: from.why || [from.file.name, from.file.at && sayWhen(from.file.at)].filter(Boolean).join(" · ") }, icon(from.icon), from.word),
     h("button", { class: "pc-face", type: "button", "aria-label": said || "이름 없음", onclick }, look.body),
     by && h("span", { class: "pc-by" }, faceOf(by)),
     house && h("span", { class: "pc-house", title: house.name }, houseShape(house)),

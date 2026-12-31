@@ -53,6 +53,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     save,
     // (On the title, always in sight: "게임은 어디 갔어?".)
     games?.button,
+    calls.float && iconButton("note-small", "float", "작은 창으로", calls.float),
     calls.reference && iconButton("room-reference", "book", "비서 (나만 보기)", calls.reference),
     iconButton("room-settings", "more", calls.people ? "방 설정" : "종이", calls.settings));
   // What is left in sight of the title once it is pushed up: its name and who is here, small.

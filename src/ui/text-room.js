@@ -161,7 +161,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
   let sel = null; // { editor, ch, to } while words are chosen
   // 옮기기: while chosen words are lifted, what they are and where to put them down.
   let lifted = null; // { editor, ids }
-  const moveChip = h("div", { id: "move-chip", role: "status", "aria-live": "polite" });
+  const moveChip = h("div", { class: "move-chip", id: "move-chip", role: "status", "aria-live": "polite" });
   const mic = micSupport();
   let closeSound = null;
   let soundTarget = null;
@@ -318,7 +318,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
 
   function drawInkTools() {
     // The rail in pieces as in 그림 방 (held by its tab: pulled apart, put anywhere, turned), kept for this kind of room.
-    drawInkToolsInto(inkTools, { pen, setTool, store: app.store, lasso: true, pieces: "daily-text", restyle: () => { for (const editor of editors.values()) editor.ink?.setStyle(pen); }, units: () => editors.get(today)?.ink?.unitsPerPx() || [...editors.values()].find((e) => e.ink)?.ink.unitsPerPx() || 1 });
+    drawInkToolsInto(inkTools, { pen, setTool, store: app.store, lasso: true, ...(frame.small ? { layout: "row" } : { pieces: "daily-text" }), restyle: () => { for (const editor of editors.values()) editor.ink?.setStyle(pen); }, units: () => editors.get(today)?.ink?.unitsPerPx() || [...editors.values()].find((e) => e.ink)?.ink.unitsPerPx() || 1 });
   }
 
   function buttons() {
@@ -729,6 +729,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
       // A hidden photo or recording is taken out of the words here, never from its own view (the owner:
       // "사진 빼기는 말고 그냥 내가 내리면… 계속 보게").
       atts.length > 0 && !still && tool("sel-unattach", "takeOut", "빼기", () => unattachSel(), { label: kinds.size > 1 ? "사진·녹음 빼기" : kinds.has("sound") ? "녹음 빼기" : "사진 빼기" }),
+      frame.toRoom && tool("sel-room", "send", "방에", () => { if (sel) frame.toRoom(wordsOf(sel)); }, { label: "고른 글을 방에 놓기" }),
       !still && tool("sel-move", "move", "옮기기", () => liftSel()),
       locks.length > 0 ? freeable.length > 0 && tool("sel-unlock", "lock", "풀기", () => undoRanges("lock", freeableNow()), { label: "잠금 풀기", pressed: true }) : tool("sel-lock", "lock", "잠금", () => lockSel()),
     ];
@@ -826,7 +827,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
     moveChip.replaceChildren(
       icon("move"),
       h("span", { class: "move-what", id: "move-what", text: "‘" + (words.length > 9 ? words.slice(0, 8) + "…" : words) + "’" }),
-      h("span", { class: "move-say", text: "놓을 곳을 누르세요" }),
+      h("span", { class: "move-say", text: "놓을 곳을 톡" }),
       h("button", { class: "hand-stop", id: "move-cancel", type: "button", text: "그만", onclick: () => dropLifted() }));
     // The words stay chosen while 그만 is pressed, as with the chosen words' own row.
     moveChip.querySelector("button").addEventListener("pointerdown", (e) => e.preventDefault());
@@ -1351,6 +1352,12 @@ export function mountTextRoom(body, app, session, frame = {}) {
     list.remove();
     roomEl?.classList.remove("writes");
   };
+  /** The words from letter `ch` to letter `to`. */
+  function wordsOf({ editor, ch, to }) {
+    const chars = editor.sheet.chars();
+    const [a, b] = [ch, to].map((id) => chars.findIndex((c) => c.id === id)).sort((x, y) => x - y);
+    return a < 0 ? "" : chars.slice(a, b + 1).map((c) => c.v).join("");
+  }
   /** 방 설정 → 글: how the words are seen here (on this device; what is written stays as it is). */
   function settingsSection() {
     const s = getSettings(app.store);
@@ -1374,6 +1381,8 @@ export function mountTextRoom(body, app, session, frame = {}) {
     /** For a note's own tools (ui/note-room.js): the sheet with the caret, else the one in view; the pen; the papers. */
     editorNow: () => editors.get(here()),
     editors, step,
+    /** The window it is in was made larger or smaller. */
+    refit: () => { fitBook(); repaintSoon(); },
     zoomTo: (z) => setPageZoom(z),
     settings: settingsSection,
     settingsName: "글",
