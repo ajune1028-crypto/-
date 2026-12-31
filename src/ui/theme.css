@@ -489,11 +489,11 @@ h1, h2, p { margin: 0; }
 .guest-how { color: color-mix(in srgb, var(--accent-ink) 82%, var(--muted)); }
 /* A stamp: once in. In its person's colour, the latest (always at the right end) the strongest. */
 .stamps { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.2rem; }
-.stamp { --c: var(--ink); box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: 0.06rem; width: 3.02rem; height: 2.22rem; border-radius: 0.66rem; line-height: 1.12; font-variant-numeric: tabular-nums; color: color-mix(in oklab, var(--c) 62%, var(--muted)); background: color-mix(in srgb, var(--c) 6%, transparent); }
+.stamp { --c: var(--ink); box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: 0.06rem; width: 3.36rem; height: 2.22rem; border-radius: 0.66rem; line-height: 1.12; font-variant-numeric: tabular-nums; color: color-mix(in oklab, var(--c) 62%, var(--muted)); background: color-mix(in srgb, var(--c) 6%, transparent); }
 .stamps .stamp { --c: inherit; }
 .stamp b { font-size: 0.74rem; font-weight: 740; white-space: nowrap; }
 .stamp small { font-size: 0.56rem; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
-.stamp.long, .stamp.plain { width: 3.66rem; }
+.stamp.long, .stamp.plain { width: auto; min-width: 3.66rem; padding: 0 0.36rem; }
 .stamp.long b { font-size: 0.62rem; letter-spacing: -0.03em; }
 .stamp.last { color: color-mix(in oklab, var(--c) 86%, var(--ink)); background: color-mix(in srgb, var(--c) 17%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 26%, transparent); }
 .stamp.last b { font-weight: 800; }
@@ -1250,8 +1250,15 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .hand-steps .icon-btn svg { width: 1.3rem; height: 1.3rem; }
 .hand-steps .icon-btn:disabled { opacity: 0.3; }
 .hand-line { flex: none; width: 1px; height: 1.55rem; margin: 0 0.22rem; background: color-mix(in srgb, var(--ink) 12%, transparent); }
-.hand-mid, .hand-held { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.hand-mid, .hand-held { flex: 0 1 auto; scroll-padding-inline: 2rem; min-width: 0; display: flex; align-items: center; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .hand-mid::-webkit-scrollbar, .hand-held::-webkit-scrollbar { display: none; }
+/* More than fits: the end they go on past is faded, with an arrow that brings them. */
+:is(.hand-mid, .hand-held).goes-right { -webkit-mask-image: linear-gradient(to left, transparent 1.1rem, #000 2.5rem); mask-image: linear-gradient(to left, transparent 1.1rem, #000 2.5rem); }
+:is(.hand-mid, .hand-held).goes-left { -webkit-mask-image: linear-gradient(to right, transparent 1.1rem, #000 2.5rem); mask-image: linear-gradient(to right, transparent 1.1rem, #000 2.5rem); }
+:is(.hand-mid, .hand-held).goes-left.goes-right { -webkit-mask-image: linear-gradient(to right, transparent 1.1rem, #000 2.5rem calc(100% - 2.5rem), transparent calc(100% - 1.1rem)); mask-image: linear-gradient(to right, transparent 1.1rem, #000 2.5rem calc(100% - 2.5rem), transparent calc(100% - 1.1rem)); }
+.hand-more, .hand-less { position: absolute; z-index: 2; top: 0; bottom: 0; width: 1.9rem; padding: 0; display: grid; place-items: center; color: var(--accent-ink); background: none; }
+.hand-more svg, .hand-less svg { width: 1.05rem; height: 1.05rem; stroke-width: 2.6; }
+.hand-more svg { rotate: 180deg; }
 .hand.holding > :is(.hand-mid, .hand-add) { display: none; }
 .hand [hidden] { display: none !important; }
 /* A tool: its sign over its name. (The rooms' own buttons, the whiteboard's small tools and what is chosen's: one look.) */
@@ -3585,12 +3592,14 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .home-panel.floating.held { box-shadow: var(--glass-shine), 0 18px 40px color-mix(in srgb, var(--tint) 30%, transparent); }
 /* A narrow panel (half a phone): the search field gets its own line, 이름·내용 under it, smaller houses. */
 .home-panel-body { container-type: inline-size; }
-@container (max-width: 17rem) {
-  /* Only the field's own line makes room for 햇살; 이름·내용 under it keep the whole width. */
+@container (max-width: 27rem) {
+  /* Only the field's own line makes room for 햇살; 이름·내용·사진 under it keep the whole width. */
   .search-row { flex-wrap: wrap; padding-right: 0; padding-left: 0; }
   .search-row .search-input { flex: 1 1 100%; max-width: calc(100% - var(--sun-r, 0px) - var(--sun-l, 0px)); margin-left: var(--sun-l, 0px); }
   .search-row .search-icon { top: 1.35rem; }
   .search-row .search-modes { flex: 1; }
+}
+@container (max-width: 17rem) {
   .house-grid { grid-template-columns: repeat(auto-fill, minmax(4.2rem, 1fr)); gap: 0.8rem 0.45rem; }
 }
 .home-panel .house-tile.over { outline: 2px solid var(--accent-ink); outline-offset: 2px; scale: 1.06; }

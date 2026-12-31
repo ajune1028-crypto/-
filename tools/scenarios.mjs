@@ -52,7 +52,10 @@ const click = async (page, sel) => {
     await Promise.race([Promise.all(moving.map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 500))]);
     // What is there now (a menu may have been drawn again while it came to rest).
     const now = ${q(sel)} || el;
+    const was = now.getBoundingClientRect().left;
     now.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // (A row slid sideways: its end arrows go by its scroll event, a frame later. No finger is faster than that.)
+    if (now.getBoundingClientRect().left !== was) await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 120))]);
     const r = now.getBoundingClientRect();
     if (!r.width || !r.height) throw new Error("${name} has no size on screen");
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -10860,7 +10863,7 @@ scenario("home 꾹 again and again: held, let go and held again, the planet come
   const free = async () => {
     // A room not under the window.
     const box = await page.eval(`(() => { const r = document.getElementById("home-panel").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()`);
-    for (const name of ["방 0", "방 1", "방 3", "방 6", "방 7", "방 8"]) {
+    for (const name of ["방 0", "방 1", "방 3", "방 6", "방 7", "방 8", "방 5", "방 9"]) {
       const p = await centre(name);
       if (p[1] < box[1] - 10 || p[1] > box[3] + 10 || p[0] < box[0] - 10 || p[0] > box[2] + 10) return [name, p];
     }
@@ -14119,6 +14122,8 @@ scenario("방명록: who has been in, one line each - their last three comings i
     // Their first time is said where it is no longer among the stamps; no day stands there twice. An old day is its whole date, in one line.
     const said = await page.eval(`[...document.querySelectorAll(".guest")].map((l) => ({ day: l.querySelector(".guest-day")?.textContent || "", stamps: [...l.querySelectorAll(".stamp")].map((s) => [...s.children].map((c) => c.textContent).join(" ")), broken: [...l.querySelectorAll(".stamp b, .guest-day")].some((b) => b.getClientRects().length > 1 || b.getBoundingClientRect().height > parseFloat(getComputedStyle(b).fontSize) * 1.9) }))`);
     assert.ok(said.every((g) => !g.broken && !g.stamps.includes(g.day)), JSON.stringify(said));
+    const tight = `[...document.querySelectorAll(".stamp :is(b, small)")].map((b) => { const r = document.createRange(); r.selectNodeContents(b); const t = r.getBoundingClientRect(), s = b.closest(".stamp").getBoundingClientRect(); return { t: b.textContent, side: Math.round(Math.min(t.left - s.left, s.right - t.right) * 10) / 10 }; }).filter((x) => x.side < 4)`;
+    assert.deepEqual(await page.eval(tight), [], "a day keeps off its stamp's edges");
     assert.ok(said.some((g) => /^\d{4}년 \d+월 \d+일 [일월화수목금토]$/.test(g.day)) && said.every((g) => g.stamps.every((s) => /^(오늘|어제|그제) (오전|오후) [\d:]+$|^\d{4}년 \d+월 \d+일 [일월화수목금토]$/.test(s))), "오늘·어제·그제 with their time, older ones the whole date: " + JSON.stringify(said));
     const tidy = `(() => { const p = document.querySelector(".room-info").getBoundingClientRect(), hand = document.querySelector(".info-hand").getBoundingClientRect(); const out = [...document.querySelectorAll(".guest *, .story-day *, .info-bar *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > p.right + 0.5 || r.left < p.left - 0.5); }).map((e) => e.className); const hit = [...document.querySelectorAll(".guest")].some((l) => { const a = l.querySelector(".guest-who").getBoundingClientRect(), b = l.querySelector(".stamps").getBoundingClientRect(); return a.right > b.left + 0.5; }); return { out, hit, foot: Math.abs(hand.bottom - p.bottom) < 2 }; })()`;
     assert.deepEqual(await page.eval(tidy), { out: [], hit: false, foot: true });
@@ -15741,4 +15746,38 @@ scenario("이은 선: photos joined are seen joined as soon as the board opens, 
   // The picture holding the lines has them inside its own box, and one of its units is one of the board's.
   assert.ok(await page.eval(`(() => { const s = document.querySelector(".board-lines"), b = s.getBoundingClientRect(), p = s.querySelector("path").getBoundingClientRect(), k = b.width / s.viewBox.baseVal.width, c = document.querySelector(".card.photo").getBoundingClientRect(); return p.left >= b.left && p.right <= b.right && p.top >= b.top && p.bottom <= b.bottom && Math.abs(k - c.width / document.querySelector(".card.photo").offsetWidth) < 0.02 && Math.abs(p.top - c.bottom) < 3; })()`), "the lines lie inside their picture's own box, where the cards are");
   assert.ok(came.startsWith("M") && Math.abs(+came.split(" ")[1] - ends[0]) <= 1, "from the picture's foot: " + came + " " + ends);
+});
+
+// 31 December: with a recording chosen on a phone, the last of its tools stood past the screen's edge and nothing said so.
+scenario("song 폰: a chosen recording's tools that do not all fit show that there are more, and a press on the arrow brings the last (잠금) into the bar", async ({ open, fixtures, out }) => {
+  for (const width of [360, 390]) {
+    const page = await open({ width, height: 760, mobile: true, dev: "w" + width });
+    await createSongRoom(page);
+    await importSound(page, fixtures.doremi);
+    await choose(page, ".clip[data-id]");
+    await page.waitFor(q("#clip-lock"));
+    await pause(400);
+    const at = `(() => { const bar = document.querySelector(".toolbar.hand").getBoundingClientRect(); const seen = (id) => { const r = document.getElementById(id).getBoundingClientRect(); const x = r.left + r.width / 2; return r.left >= bar.left && r.right <= bar.right && !!document.elementFromPoint(x, r.top + r.height / 2)?.closest("#" + id); }; return { lock: seen("clip-lock"), play: seen("clip-play"), more: !!document.querySelector(".hand-more:not([hidden])"), less: !!document.querySelector(".hand-less:not([hidden])") }; })()`;
+    await page.shot(out(`song-hand-${width}.png`));
+    assert.deepEqual(await page.eval(at), { lock: false, play: true, more: true, less: false });
+    await click(page, ".hand-more");
+    await page.waitFor(`${at}.lock`);
+    await page.waitFor(`!${at}.more && ${at}.less`);
+    await page.shot(out(`song-hand-${width}-end.png`));
+    await click(page, "#clip-lock");
+    await page.waitFor(q("#clip-lock") + `.getAttribute("aria-pressed") === "true"`);
+  }
+});
+
+scenario("햇살 폰: the search field has its own line, wide enough for its hint; 이름·내용·사진 under it", async ({ open, out }) => {
+  for (const width of [360, 390]) {
+    const page = await open({ width, height: 760, mobile: true, dev: "s" + width });
+    await page.waitFor(q("#home-more"));
+    await click(page, "#home-more");
+    await page.waitFor(q("#home-search"));
+    await pause(500);
+    await page.shot(out(`sun-search-${width}.png`));
+    const cut = await page.eval(`(() => { const f = document.querySelector("#home-search"); const s = getComputedStyle(f); const c = document.createElement("canvas").getContext("2d"); c.font = s.font; return { room: f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), need: c.measureText(f.placeholder).width }; })()`);
+    assert.ok(cut.room >= cut.need, JSON.stringify(cut));
+  }
 });
