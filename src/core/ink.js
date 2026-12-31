@@ -23,7 +23,7 @@
 
 import { picOk, picPlaceOk } from "./paper-pics.js";
 import { cmpId, validId } from "./crdt.js";
-import { brushLook } from "./brush.js";
+import { brushLook, tipOf, withTip } from "./brush.js";
 
 /** Pen colours: 빨주노초파남보 and 검정 (drawn white in the dark theme). */
 export const INK_COLORS = ["red", "orange", "yellow", "green", "blue", "indigo", "violet", "black"];
@@ -82,6 +82,8 @@ export class InkDoc {
         (op.b === undefined || BRUSHES.includes(op.b)) &&
         // A style is a name; one this version does not know is drawn as its brush.
         (op.s === undefined || (typeof op.s === "string" && /^[a-z]{1,20}$/.test(op.s))) &&
+        // 촉 각도: a flat tip's angle (devices from before it draw the brush as it lies by itself).
+        (op.n === undefined || isInt(op.n, 0, 179)) &&
         (op.q === undefined || op.q === 1) &&
         (op.m === undefined || op.m === 1) &&
         (op.z === undefined || isInt(op.z, 1, GROWN_MAX * 10)) &&
@@ -94,6 +96,7 @@ export class InkDoc {
       if (op.z) stroke.z = op.z;
       if (op.o) stroke.o = op.o;
       if (op.s) stroke.s = op.s;
+      if (op.n !== undefined) stroke.n = op.n;
       if (op.q) stroke.q = 1;
       if (op.m) stroke.m = 1;
       if (op.a) stroke.a = 1;
@@ -276,7 +279,8 @@ function thinToFit(pts) {
 
 /** The brush a stroke is drawn with: its style where it has one. */
 export function brushOf(stroke) {
-  return stroke.s || stroke.b || "pen";
+  const brush = stroke.s || stroke.b || "pen";
+  return stroke.n === undefined ? brush : withTip(brush, stroke.n);
 }
 
 /** A stroke's width in px at 1 rem = 16 px: its own size, or its width's. */
@@ -291,10 +295,10 @@ export function nearestWidth(px) {
 
 /** How a stroke was drawn, as strokeOps takes it again: a move, a copy, a new colour keep all of it. */
 export function drawnAs(s) {
-  return { color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a, modelled: !!s.m, zs: s.zs || null, grown: true };
+  return { color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, nib: s.n, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a, modelled: !!s.m, zs: s.zs || null, grown: true };
 }
 
-export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.now(), brush = "pen", style, shape = false, opacity, inside = false, modelled = false, zs = null, grown = false }) {
+export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.now(), brush = "pen", style, nib, shape = false, opacity, inside = false, modelled = false, zs = null, grown = false }) {
   clock.atLeast(ink.maxN);
   // A shape's points are already few and exact (thinning would cut its corners).
   const stops = shape ? null : cleanStops(zs ?? pts.zs, pts.length / 3);
@@ -306,6 +310,11 @@ export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.n
     op.z = Math.round(Math.max(grown ? 0.1 : SIZE_MIN, Math.min(grown ? GROWN_MAX : SIZE_MAX, size)) * 10);
     op.w = nearestWidth(op.z / 10);
   }
+  const tip = tipOf(brush);
+  if (tip.angle !== null) {
+    nib = tip.angle;
+    brush = tip.base;
+  }
   // Pen strokes leave `b` out, so devices from before brushes draw them as they always did; a
   // newer brush goes as its style, with the older brush it falls back to.
   if (style === undefined && STYLES[brush]) {
@@ -314,6 +323,7 @@ export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.n
   }
   if (brush !== "pen") op.b = brush;
   if (style) op.s = style;
+  if (nib !== undefined) op.n = nib;
   if (shape) op.q = 1;
   // Smoothed as it was drawn: drawn as it is.
   else if (modelled) op.m = 1;
@@ -699,6 +709,7 @@ export function carryStrokes(ink, ids, unitsPerPx) {
     ...(s.zs ? { zs: s.zs.slice() } : {}),
     b: s.b || "pen",
     ...(s.s ? { s: s.s } : {}),
+    ...(s.n !== undefined ? { n: s.n } : {}),
     ...(s.q ? { q: 1 } : {}),
     ...(s.m ? { m: 1 } : {}),
     ...(opacityOf(s) < 1 ? { o: Math.round(opacityOf(s) * 100) } : {}),
@@ -732,7 +743,7 @@ export function landStrokesOps(clock, ink, carried, unitsPerPx, cx, cy, by, colo
   for (const s of carried) {
     if (!Array.isArray(s.pts) || s.pts.length < 3) continue;
     const pts = s.pts.map((v, i) => (i % 3 === 0 ? Math.round(ox + v * k) : i % 3 === 1 ? Math.round(oy + v * k) : v));
-    const made = strokeOps(clock, ink, { pts, color: color(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: s.o ? s.o / 100 : undefined, modelled: s.m === 1, zs: s.zs || null, grown: true });
+    const made = strokeOps(clock, ink, { pts, color: color(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, nib: s.n, shape: !!s.q, opacity: s.o ? s.o / 100 : undefined, modelled: s.m === 1, zs: s.zs || null, grown: true });
     ops.push(...made.ops);
     atoms.push(...made.atoms);
   }

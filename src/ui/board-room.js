@@ -41,7 +41,7 @@ import {
 } from "../core/board.js";
 import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps, scaleStrokesOps, drawingAt, strokeBox, boxAround, widthOf as lineWidth, GROWN_MAX } from "../core/ink.js";
 import { sizeFrame } from "./size-frame.js";
-import { InkLayer, inkColor, drawInkTools, watchPick, pickingNow } from "./ink.js";
+import { InkLayer, inkColor, penFrom, drawInkTools, watchPick, pickingNow } from "./ink.js";
 import { LiveInk } from "./live-ink.js";
 import { giveOver, giveDrop, giveOff } from "./give.js";
 import { openColorWheel } from "./color-wheel.js";
@@ -275,7 +275,7 @@ export function mountBoardRoom(body, app, session, frame) {
   // written or sung. While the pen is on, one finger draws and two fingers zoom.
   const INK_DOC = "k:board";
   const INK_UNIT = 100 / 16; // stroke units per board pixel (as on a sheet: hundredths of a 16 px rem)
-  const pen = { tool: null, color: "black", width: 2, brush: getSettings(app.store).inkBrush || "pen" };
+  const pen = penFrom(app.store, null);
   const inkTools = h("div", { class: "ink-tools", id: "board-ink-tools", hidden: true, role: "toolbar", "aria-label": "그리기 도구" });
   toolbar.before(inkTools);
   const liveInk = new LiveInk(session);
@@ -1168,7 +1168,7 @@ export function mountBoardRoom(body, app, session, frame) {
     copyItem(app.store, {
       kind: "board-items",
       items: items.map((i) => ({ kind: i.kind, dx: i.x - x0, dy: i.y - y0, data: i.kind === "note" ? { text: i.text || "" } : i.data, ...keepOf(i) })),
-      strokes: lines.map((l) => ({ pts: l.pts.map((v, k) => (k % 3 === 0 ? Math.round(v - x0 * INK_UNIT) : k % 3 === 1 ? Math.round(v - y0 * INK_UNIT) : v)), c: l.c, w: l.w, ...(l.z ? { z: l.z } : {}), b: l.b || "pen", ...(l.s ? { s: l.s } : {}), ...(l.q ? { q: 1 } : {}) })),
+      strokes: lines.map((l) => ({ pts: l.pts.map((v, k) => (k % 3 === 0 ? Math.round(v - x0 * INK_UNIT) : k % 3 === 1 ? Math.round(v - y0 * INK_UNIT) : v)), c: l.c, w: l.w, ...(l.z ? { z: l.z } : {}), b: l.b || "pen", ...(l.s ? { s: l.s } : {}), ...(l.n !== undefined ? { n: l.n } : {}), ...(l.q ? { q: 1 } : {}) })),
     }, fromHere());
     if (!quiet) toast(root, `${items.length + lines.length}개를 복사했어요 · 비서 바구니에도 있어요`, 2800);
     draw(); // 붙이기 comes up beside it
@@ -2508,7 +2508,7 @@ export function mountBoardRoom(body, app, session, frame) {
     }
     for (const l of strokes) {
       const pts = l.pts.map((v, k) => (k % 3 === 0 ? Math.round(v + at.x * INK_UNIT) : k % 3 === 1 ? Math.round(v + at.y * INK_UNIT) : v));
-      const made = strokeOps(session.clock, session.doc(INK_DOC), { pts, color: l.c, width: l.w, size: l.z ? l.z / 10 : undefined, by: session.memberId, brush: l.b || "pen", style: l.s, shape: !!l.q, grown: true });
+      const made = strokeOps(session.clock, session.doc(INK_DOC), { pts, color: l.c, width: l.w, size: l.z ? l.z / 10 : undefined, by: session.memberId, brush: l.b || "pen", style: l.s, nib: l.n, shape: !!l.q, grown: true });
       session.commit(INK_DOC, made.ops);
       atoms.push(...made.atoms.map((a) => ({ ...a, doc: INK_DOC })));
     }

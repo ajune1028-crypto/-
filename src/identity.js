@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   // 박자: clicks while playing and recording, snapping to the grid, and the grid's note value (8 = eighths).
   metronome: false, snap: true, grid: 8,
   // Drawing: the brush, and whether the eraser rubs out an area or whole strokes.
-  inkBrush: "pen", inkEraser: "area",
+  inkBrush: "pen", inkKeep: true, inkEraser: "area",
   // 채우기 and 컬러드롭: how alike a colour must be to be filled (0..255 a channel; 채우는 정도, held and slid).
   fillTol: 48,
   // 레퍼런스 (private notes) everywhere; off hides every way to it.

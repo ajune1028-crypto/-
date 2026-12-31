@@ -494,3 +494,27 @@ test("marks along a line whose size changed take that size, and their spacing wi
   const gap = (list) => (list.at(-1).x - list[0].x) / (list.length - 1);
   assert.ok(Math.abs(gap(early) - 10) < 0.5 && Math.abs(gap(late) - 20) < 1, "twice the size, twice the spacing: " + [gap(early), gap(late)]);
 });
+
+test("촉 각도: a flat tip is wide across its angle and thin along it, and the stroke keeps its angle", async () => {
+  const { brushLook, outline, strokePoints, withTip, tipOf } = await import("../src/core/brush.js");
+  const { InkDoc, strokeOps, brushOf, drawnAs } = await import("../src/core/ink.js");
+  const { Clock } = await import("../src/core/crdt.js");
+  const tall = (brush) => {
+    const look = brushLook(brush);
+    const pts = []; for (let i = 0; i <= 20; i++) pts.push(i * 50, 0, 50);
+    const o = outline(strokePoints(pts, {}), { size: 100, thinning: 0, nib: !!look.nib, nibAt: look.nibAt ?? 45 });
+    const ys = o.filter((_, i) => i % 2 === 1);
+    return Math.max(...ys) - Math.min(...ys);
+  };
+  assert.ok(tall(withTip("marker", 90)) > 3 * tall(withTip("marker", 0)));
+  assert.equal(withTip("fountain", 45), "fountain");
+  assert.equal(withTip("pencil", 30), "pencil");
+  assert.deepEqual(tipOf("fountain@30"), { base: "fountain", angle: 30 });
+  const ink = new InkDoc(); const clock = new Clock("a");
+  const { ops } = strokeOps(clock, ink, { pts: [0, 0, 50, 100, 0, 50], color: "black", width: 2, by: "a", brush: "fountain@30" });
+  assert.equal(ops[0].s, "fountain"); assert.equal(ops[0].n, 30);
+  assert.equal(ink.apply(ops[0]), "applied");
+  assert.equal(brushOf(ink.strokes()[0]), "fountain@30");
+  const again = strokeOps(clock, ink, { pts: [0, 0, 50, 100, 0, 50], by: "a", ...drawnAs(ink.strokes()[0]) });
+  assert.equal(again.ops[0].n, 30);
+});

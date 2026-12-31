@@ -82,7 +82,7 @@ export async function readRoom(session, kind, room, { papers = null } = {}) {
       const order = playOrder(board).map((i) => place.get(i.id ?? i)).filter((n) => n !== undefined);
       whole.push({
         kind: "board-items", room, items: items.map((i) => ({ kind: i.kind, dx: i.x - x0, dy: i.y - y0, w: i.w, data: i.kind === "note" ? { text: i.text || "" } : i.data, ...keepOf(i) })),
-        strokes: ink.strokes().map((s) => ({ pts: s.pts.map((v, k) => (k % 3 === 0 ? v - Math.round(x0 * INK_UNIT) : k % 3 === 1 ? v - Math.round(y0 * INK_UNIT) : v)), c: s.c, w: s.w, z: s.z, b: s.b, s: s.s, q: s.q, o: s.o })),
+        strokes: ink.strokes().map((s) => ({ pts: s.pts.map((v, k) => (k % 3 === 0 ? v - Math.round(x0 * INK_UNIT) : k % 3 === 1 ? v - Math.round(y0 * INK_UNIT) : v)), c: s.c, w: s.w, z: s.z, b: s.b, s: s.s, n: s.n, q: s.q, o: s.o })),
         links: board.links ? board.links().map((l) => [place.get(l.a), place.get(l.b)]).filter(([a, b]) => a !== undefined && b !== undefined) : [], order,
       });
     }
@@ -108,7 +108,7 @@ export async function readRoom(session, kind, room, { papers = null } = {}) {
       const item = drawn(ink);
       add(item, Math.max(0, ...ink.strokes().map((s) => s.at || 0)), f.by, `${n + 1}장`);
       // (All frames from the same corner and at the same size, so they still move as they did.)
-      return ink.strokes().map((s) => ({ pts: s.pts.map((v, i) => (i % 3 === 0 ? (v - box[0]) / k : i % 3 === 1 ? (v - box[1]) / k : v)), c: s.c, w: s.w, z: s.z, b: s.b, s: s.s, q: s.q, o: s.o }));
+      return ink.strokes().map((s) => ({ pts: s.pts.map((v, i) => (i % 3 === 0 ? (v - box[0]) / k : i % 3 === 1 ? (v - box[1]) / k : v)), c: s.c, w: s.w, z: s.z, b: s.b, s: s.s, n: s.n, q: s.q, o: s.o }));
     });
     if (frames.some((f) => f.length)) whole.push({ kind: "frames", frames });
     const song = await session.load("song");

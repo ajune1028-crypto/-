@@ -20,13 +20,13 @@ import { smudgeMask, smudgeDabs, premultiply, unpremultiply } from "../core/smud
 import { notePen, penRecently } from "./fingers.js";
 import { closeLoop, insideLoop as loopHas } from "../core/board.js";
 import { cardStamp, cardState, QUAD } from "./ink-gpu.js";
-import { brushLook, strokePoints, outline, dabs, settledMarks, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
+import { brushLook, tipOf, withTip, TIP_ANGLES, strokePoints, outline, dabs, settledMarks, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
 import { sizeFrame } from "./size-frame.js";
 import { LIGHT_MS } from "./live-ink.js";
 import { cutPieces, freshStrips } from "../core/tiles.js";
 import { fillMask, maskRings, simplifyRing, ringsToPoints, pointsToRings } from "../core/fill.js";
 import { currentTheme } from "./theme.js";
-import { INK } from "../core/paint.js";
+import { INK, PAPER, contrast } from "../core/paint.js";
 import { openColorWheel, closeColorWheel } from "./color-wheel.js";
 
 const COLORS = {
@@ -449,6 +449,7 @@ function workOut(pts, color, px, brush, shaped, alpha) {
     taperStart: shaped ? 0 : (look.taperStart || 0) * size,
     taperEnd: shaped ? 0 : (look.taperEnd || 0) * size,
     nib: !!look.nib,
+    nibAt: look.nibAt ?? 45,
     flat: !!look.flat,
   });
   return { poly, alpha: look.alpha, ink };
@@ -2652,38 +2653,43 @@ function wetPicture(live, kept, color, px, alpha = 1) {
 }
 
 /** A small line drawn with the brush, as it will look (pressure rising and falling, as a hand does). */
-function brushPreview(brush, color, width) {
+function brushPreview(brush, color, width, w = 34, ht = 16) {
   const canvas = h("canvas", { class: "ink-preview", "aria-hidden": "true" });
   const draw = () => {
-    const w = 34;
-    const ht = 16;
     const ratio = Math.min(3, window.devicePixelRatio || 1);
     canvas.width = Math.round(w * ratio);
     canvas.height = Math.round(ht * ratio);
     const g = canvas.getContext("2d");
     if (!g) return;
     // Stroke units: 100 to a rem (16 px), so 1 unit = 0.16 px.
-    const k = 0.16 * ratio;
-    g.setTransform(k, 0, 0, k, 0, 0);
+    const k = 0.16 * ratio * Math.min(w / 34, ht / 16);
+    // The broad ones a little smaller, so their whole line is in the sample.
+    const broad = brush.startsWith("highlighter") || brush === "smudge" ? 0.72 : 1;
+    g.setTransform(k * broad, 0, 0, k * broad, (w * ratio * (1 - broad)) / 2, (ht * ratio * (1 - broad)) / 2);
+    // A wider sample is a longer line of the same brush, not a stretched one.
+    const far = w / 34 / Math.min(w / 34, ht / 16);
     const pts = [];
     if (brush === "smudge") {
       // 문지르기 shows itself pulling three bars of the colour along to the right.
       for (const x of [40, 78, 116]) paintStroke(g, [x, 10, 60, x, 50, 60, x, 90, 60], color, WIDTH_PX[2], "marker");
-      for (let i = 0; i <= 12; i++) pts.push(Math.round(24 + i * 13), 50, 70);
+      for (let i = 0; i <= 12; i++) pts.push(Math.round((24 + i * 13) * far), 50, 70);
     } else if (brush === "fill") {
       // 채우기 shows a filled drop (a bucket's paint) rather than a line.
-      for (const [x, y, p] of [[60, 18, 100], [128, 18, 0], [176, 60, 0], [128, 92, 0], [60, 92, 0], [18, 55, 0]]) pts.push(x, y, p);
+      for (let i = 0; i < 28; i++) {
+        const t = (i / 28) * Math.PI * 2;
+        pts.push(Math.round(106 * far + Math.cos(t) * 62 * far), Math.round(50 + Math.sin(t) * (34 + 5 * Math.sin(t * 3 + 1))), i ? 0 : 100);
+      }
     } else if (brush === "sketch") {
       // 스케치 shows itself when rubbed back and forth (its web of faint strokes appears).
       for (let i = 0; i <= 40; i++) {
         const t = i / 40;
-        pts.push(Math.round(30 + t * 150 + Math.sin(i * 1.7) * 14), Math.round(50 + (i % 2 ? -26 : 26) * (0.6 + 0.4 * Math.sin(t * Math.PI))), 50);
+        pts.push(Math.round((30 + t * 150) * far + Math.sin(i * 1.7) * 14), Math.round(50 + (i % 2 ? -26 : 26) * (0.6 + 0.4 * Math.sin(t * Math.PI))), 50);
       }
     } else {
       const n = 24;
       for (let i = 0; i <= n; i++) {
         const t = i / n;
-        pts.push(Math.round(24 + t * 164), Math.round(50 + Math.sin(t * Math.PI * 2) * 22), Math.round(25 + 70 * Math.sin(t * Math.PI)));
+        pts.push(Math.round((24 + t * 164) * far), Math.round(50 + Math.sin(t * Math.PI * 2) * 22), Math.round(25 + 70 * Math.sin(t * Math.PI)));
       }
     }
     paintStroke(g, pts, color, WIDTH_PX[Math.min(width, 2)] || 4, brush);
@@ -2712,11 +2718,17 @@ export function drawInkTools(panel, { pen, setTool, store, layout = "rail", unit
   fillTol = clampTol(getSettings(store).fillTol ?? 48);
   keepTol = (v) => setSetting(store, "fillTol", v);
   const drawn = (c) => (fixed ? fixedInk(c) : c);
+  // A sample is there to be seen: a colour that would sink into the glass (그림 방's black on 어둡게) shows in the app's own ink.
+  const sampled = (c) => {
+    const css = shown(c);
+    return /^#[0-9a-f]{6}$/i.test(css) && contrast(css, PAPER[currentTheme()]) < 1.6 ? INK[currentTheme()] : drawn(c);
+  };
   panel.hidden = !pen.tool;
   for (const el of railParts(panel)) el.hidden = !pen.tool;
   if (pen.tool !== "pen") closeColorWheel();
   if (!pen.tool) return void closeInkPop();
   notePenColor(store, pen.color);
+  keepPen(store, pen);
   // A button of this rail wherever its piece is (the rail may be in pieces: ui/ink-pieces.js).
   const inRail = (sel) => railParts(panel).map((el) => el.querySelector(sel)).find(Boolean) || null;
   const rail = layout === "rail";
@@ -2726,12 +2738,23 @@ export function drawInkTools(panel, { pen, setTool, store, layout = "rail", unit
   const pointing = pen.tool === "laser";
   const eraserKind = () => (getSettings(store).inkEraser === "stroke" ? "eraser-stroke" : "eraser");
   const choose = (patch) => { Object.assign(pen, patch); setTool("pen"); };
+  const pickBrush = (b) => { setSetting(store, "inkBrush", b); choose({ brush: tipped(store, b) }); };
   const own = typeof pen.color === "string" && pen.color.startsWith("#");
-  const brushName = BRUSH_NAMES.find(([b]) => b === pen.brush)?.[1] || "펜";
-  const brushNow = h("button", { class: "ink-tool ink-brush-now", id: "ink-brush-now", type: "button", "aria-label": `붓: ${brushName} (눌러서 붓 고르기)`,
+  const brushName = BRUSH_NAMES.find(([b]) => b === tipOf(pen.brush).base)?.[1] || "펜";
+  const brushNow = h("button", { class: "ink-tool ink-brush-now", id: "ink-brush-now", type: "button", "aria-label": `붓: ${brushName} (눌러서 붓 고르기, 꾹 누르면 바로 전 붓)`,
     "aria-pressed": String(pen.tool === "pen"), "aria-expanded": String(inkPop?.kind === "brush"),
     onclick: () => (pen.tool !== "pen" ? setTool("pen") : togglePop("brush", brushNow)) },
-    brushPreview(pen.brush, drawn(pen.color), pen.width), h("span", { class: "ink-tool-name", text: brushName }));
+    brushPreview(pen.brush, sampled(pen.color), pen.width), h("span", { class: "ink-tool-name", text: brushName }));
+  // Held, the brush used before (the owner, 12 December: "꾹 누르면 전에쓰던 브러쉬로 바꿀 수 있개"), as the colour's.
+  wireColorButton(brushNow, {
+    colourOf: () => shown(pen.color),
+    swap: () => {
+      const before = getSettings(store).inkBrushPrev;
+      if (!before || before === tipOf(pen.brush).base) return void flashHint("붓을 한 번 바꾸면, 꾹 = 바로 전 붓");
+      pickBrush(before);
+      flashHint(`바로 전 붓 · ${BRUSH_NAMES.find(([b]) => b === before)?.[1] || "펜"}`);
+    },
+  });
   const eraserButton = iconButton("eraser", "eraser", "지우개 (다시 누르면 부분·획)", () => (erasing ? togglePop("erase", eraserButton) : setTool(eraserKind())));
   eraserButton.setAttribute("aria-pressed", String(erasing));
   const laserButton = iconButton("ink-laser", "laser", "가리키기 (친구 화면에 빛으로, 남지 않아요)", () => setTool(pointing ? "pen" : "laser"));
@@ -2903,22 +2926,92 @@ export function drawInkTools(panel, { pen, setTool, store, layout = "rail", unit
     for (const part of railParts(panel)) for (const b of part.querySelectorAll("[aria-expanded]")) b.setAttribute("aria-expanded", String(b === anchor));
   }
 
+  /**
+   * 촉 각도 of a flat-tipped brush: a small dial with the tip in it, turned with a finger (it settles on every
+   * 15° it comes near), and what it draws beside it. 마커 and 형광펜 are round until it is turned; '처음대로'.
+   */
+  function tipRow(pop, base) {
+    const now = () => tipOf(pen.brush).angle ?? TIP_ANGLES[base];
+    const tip = h("span", { class: "tip-line", "aria-hidden": "true" });
+    const dial = h("div", { class: "tip-dial", id: "tip-dial", role: "slider", tabindex: "0", "aria-label": "촉 각도", "aria-valuemin": "0", "aria-valuemax": "179" }, tip);
+    const num = h("b", { class: "tip-num" });
+    const sample = h("span", { class: "tip-sample", "aria-hidden": "true" });
+    const back = h("button", { class: "ink-chip chip", id: "tip-back", type: "button", text: "처음대로", onclick: () => { set(null); done(); } });
+    const paint = () => {
+      const a = now();
+      dial.classList.toggle("round", a === null);
+      dial.style.setProperty("--tip", `${-(a ?? 0)}deg`);
+      dial.setAttribute("aria-valuenow", String(a ?? 0));
+      dial.setAttribute("aria-valuetext", a === null ? "둥근 촉" : a + "도");
+      num.textContent = a === null ? "둥글게" : a + "°";
+      back.hidden = a === TIP_ANGLES[base];
+      sample.replaceChildren(brushPreview(pen.brush, sampled(pen.color), pen.width, 64, 24));
+    };
+    const set = (a) => {
+      setTip(store, base, a);
+      pen.brush = tipped(store, base);
+      restyle?.();
+      paint();
+    };
+    const done = () => { setTool("pen"); };
+    let held = null;
+    const turn = (e) => {
+      const r = dial.getBoundingClientRect();
+      const x = e.clientX - (r.left + r.width / 2);
+      const y = r.top + r.height / 2 - e.clientY;
+      if (Math.hypot(x, y) < 5) return;
+      const deg = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 180;
+      const near = Math.round(deg / 15) * 15;
+      set(Math.round(Math.abs(deg - near) <= 4 ? near : deg) % 180);
+    };
+    dial.addEventListener("pointerdown", (e) => {
+      if (held !== null) return;
+      e.preventDefault();
+      held = e.pointerId;
+      dial.setPointerCapture?.(held);
+      turn(e);
+    });
+    dial.addEventListener("pointermove", (e) => { if (e.pointerId === held) turn(e); });
+    for (const end of ["pointerup", "pointercancel"]) dial.addEventListener(end, (e) => {
+      if (e.pointerId !== held) return;
+      held = null;
+      done();
+    });
+    dial.addEventListener("keydown", (e) => {
+      const step = { ArrowUp: 15, ArrowRight: 15, ArrowDown: -15, ArrowLeft: -15 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      set(((now() ?? 0) + step + 180) % 180);
+      done();
+    });
+    paint();
+    return h("div", { class: "tip-row" }, dial, h("span", { class: "tip-words" }, h("span", { text: "촉 각도" }), num), sample, back);
+  }
+
   function fillPop(pop) {
     const { el, kind } = pop;
     if (kind === "brush") {
       const shapes = getSettings(store).inkShapes !== false;
       // 손떨림 보정 is off at first: it pulls a quick small letter round (6 px off at '약'); who wants it turns it on.
       const steady = Math.max(0, Math.min(3, getSettings(store).inkSteady ?? 0));
-      el.replaceChildren(
+      const keep = getSettings(store).inkKeep !== false;
+      const base = tipOf(pen.brush).base;
+      const chip = (id, on, name, title, act) => h("button", { class: "ink-chip chip", id, type: "button", "aria-pressed": String(on), title, onclick: () => { act(); pop.fill(); } }, name);
+      mount(el,
         h("div", { class: "ink-brushes", role: "group", "aria-label": "붓" },
-          ...BRUSH_NAMES.map(([b, name]) => h("button", { class: "ink-brush", type: "button", data: { brush: b }, "aria-pressed": String(pen.tool === "pen" && pen.brush === b), "aria-label": name,
-            onclick: () => { setSetting(store, "inkBrush", b); closeInkPop(); choose({ brush: b }); } },
-            brushPreview(b, drawn(pen.color), pen.width), h("span", { class: "ink-brush-name", text: name })))),
+          ...BRUSH_NAMES.map(([b, name]) => h("button", { class: "ink-brush", type: "button", data: { brush: b }, "aria-pressed": String(pen.tool === "pen" && base === b), "aria-label": name,
+            onclick: () => { closeInkPop(); pickBrush(b); } },
+            brushPreview(tipped(store, b), sampled(pen.color), pen.width, 64, 24), h("span", { class: "ink-brush-name", text: name })))),
+        base in TIP_ANGLES ? tipRow(pop, base) : null,
         h("div", { class: "ink-pop-row" },
-          h("button", { class: "ink-shapes chip", id: "ink-shapes", type: "button", "aria-pressed": String(shapes), title: "그리고 잠깐 멈추면 반듯한 선·동그라미·네모로",
-            onclick: () => { setSetting(store, "inkShapes", !shapes); pop.fill(); } }, "모양 잡기"),
-          h("button", { class: "ink-steady chip", id: "ink-steady", type: "button", "aria-pressed": String(steady > 0), "aria-label": "손떨림 보정: " + STEADY_NAMES[steady], title: "손떨림 보정: 손이 떨려도 선이 매끈하게 (누를 때마다 약·중·강·끔)",
-            onclick: () => { setSetting(store, "inkSteady", (steady + 1) % 4); pop.fill(); } }, "보정 " + STEADY_NAMES[steady])));
+          chip("ink-shapes", shapes, "모양 잡기", "그리고 잠깐 멈추면 반듯한 선·동그라미·네모로", () => setSetting(store, "inkShapes", !shapes)),
+          h("button", { class: "ink-steady ink-chip chip", id: "ink-steady", type: "button", "aria-pressed": String(steady > 0), "aria-label": "손떨림 보정: " + STEADY_NAMES[steady], title: "손떨림 보정: 손이 떨려도 선이 매끈하게 (누를 때마다 약·중·강·끔)",
+            onclick: () => { setSetting(store, "inkSteady", (steady + 1) % 4); pop.fill(); } }, "보정 " + STEADY_NAMES[steady]),
+          chip("ink-keep", keep, "쓰던 붓 기억", "다른 방에 가도 쓰던 붓·색·굵기 그대로", () => {
+            setSetting(store, "inkKeep", !keep);
+            if (!keep) keepPen(store, pen);
+            flashHint(keep ? "방마다 펜으로 시작해요" : "다른 방에 가도 이 붓·색·굵기 그대로예요");
+          })));
     } else if (kind === "color") {
       const recent = (getSettings(store).inkRecent || []).slice(0, 8);
       mount(el,
@@ -2976,7 +3069,10 @@ export function drawInkTools(panel, { pen, setTool, store, layout = "rail", unit
       const fitsRight = right + w <= innerWidth - 8;
       if (fitsRight || left >= 8) {
         pop.el.style.left = (fitsRight ? right : left) + "px";
-        pop.el.style.top = Math.max(8, Math.min(innerHeight - ht - 8, a.top + a.height / 2 - ht / 2)) + "px";
+        // Under the room's own bars where there is room for it (it lay over the title and 레이어).
+        const bars = Math.max(0, ...[...document.querySelectorAll(".room .room-top, .room-top > .bar, .room > .bar")].map((b) => b.getBoundingClientRect().bottom));
+        const least = bars + 8 + ht <= innerHeight - 8 ? bars + 8 : 8;
+        pop.el.style.top = Math.max(least, Math.min(innerHeight - ht - 8, a.top + a.height / 2 - ht / 2)) + "px";
         return;
       }
       // No room on either side (a piece put in the middle of a phone): above it or below it, never over
@@ -3255,6 +3351,43 @@ function notePenColor(store, c) {
   const s = getSettings(store);
   if (s.inkLast === c) return;
   store.set("settings", { ...s, inkPrev: s.inkLast || null, inkLast: c });
+}
+
+// 촉 각도 as this device keeps it: { brush: degrees }.
+function tipped(store, brush) {
+  return withTip(brush, getSettings(store).inkTips?.[brush]);
+}
+function setTip(store, brush, angle) {
+  const tips = { ...getSettings(store).inkTips };
+  if (angle === null) delete tips[brush];
+  else tips[brush] = angle;
+  setSetting(store, "inkTips", tips);
+}
+
+/**
+ * The pen a room begins with: the brush, colour and size used last, wherever that was (the owner, 12
+ * December: "브러쉬 내가 쓰던거 기억해서 다른것 가도 그브러쉬로 하기 기능… 설정"); with '쓰던 붓 기억' off, a plain pen.
+ */
+export function penFrom(store, tool) {
+  const s = getSettings(store);
+  const pen = { tool, brush: "pen", color: "black", width: 2 };
+  if (s.inkKeep === false) return pen;
+  const last = s.inkPen || {};
+  if (BRUSH_NAMES.some(([b]) => b === s.inkBrush)) pen.brush = tipped(store, s.inkBrush);
+  if (INK_COLORS.includes(last.color) || /^#[0-9a-f]{6}$/i.test(last.color || "")) pen.color = last.color;
+  if ([1, 2, 3].includes(last.width)) pen.width = last.width;
+  if (last.size >= SIZE_MIN && last.size <= SIZE_MAX) pen.size = last.size;
+  return pen;
+}
+/** The pen as it is now, kept for the next room; and the brush before it, for a hold on the brush button. */
+function keepPen(store, pen) {
+  const s = getSettings(store);
+  const base = tipOf(pen.brush).base;
+  const now = { color: pen.color, width: pen.width, size: pen.size || null };
+  const was = s.inkPen || {};
+  const same = was.color === now.color && was.width === now.width && (was.size || null) === now.size;
+  if (same && s.inkBrushLast === base) return;
+  store.set("settings", { ...s, inkPen: now, ...(s.inkBrushLast === base ? {} : { inkBrushPrev: s.inkBrushLast || null, inkBrushLast: base }) });
 }
 
 const PREV_HOLD_MS = 450;

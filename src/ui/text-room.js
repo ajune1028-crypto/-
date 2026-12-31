@@ -31,7 +31,7 @@ import { getSettings, setSetting, roomEntry } from "../identity.js";
 import { copyItem } from "../clipboard.js";
 import { buzz } from "./chime.js";
 import { dayJog } from "./day-jog.js";
-import { InkLayer, inkColor, drawInkTools as drawInkToolsInto, lassoActions, landInk, boardStrokesCarried, watchPick, pickingNow } from "./ink.js";
+import { InkLayer, inkColor, penFrom, drawInkTools as drawInkToolsInto, lassoActions, landInk, boardStrokesCarried, watchPick, pickingNow } from "./ink.js";
 import { LiveInk } from "./live-ink.js";
 import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps } from "../core/ink.js";
 
@@ -66,7 +66,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
   }, "사람 색");
   // Drawing: the pen button turns every sheet into a drawing surface, with its own small tool row.
   // The brush and the kind of eraser are remembered on this device.
-  const pen = { tool: null, color: "black", width: 2, brush: getSettings(app.store).inkBrush || "pen" };
+  const pen = penFrom(app.store, null);
   // Friends' lines while they draw them, and their pointer's light (같이: as it happens).
   const liveInk = new LiveInk(session);
   const penButton = iconButton("pen", "pen", "그리기", () => setTool(pen.tool ? null : "pen"), "그리기");

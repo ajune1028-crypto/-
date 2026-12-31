@@ -45,7 +45,28 @@ export const BRUSH_LOOKS = {
 };
 
 export function brushLook(brush) {
-  return BRUSH_LOOKS[brush] || BRUSH_LOOKS.pen;
+  const { base, angle } = tipOf(brush);
+  const look = BRUSH_LOOKS[base] || BRUSH_LOOKS.pen;
+  return angle === null ? look : { ...look, nib: true, nibAt: angle };
+}
+
+/**
+ * 촉 각도 (the owner, 12 December: "브러쉬의 각도조절도"): the brushes with a flat tip, and the angle each
+ * lies at when none was chosen (null: round, as wide whichever way it goes). An angle is whole degrees
+ * from 0 (level) to 179, counted the way a pen leans to the right.
+ */
+export const TIP_ANGLES = { fountain: 45, marker: null, highlighter: null };
+
+/** A brush with its tip's angle as one name ("fountain@30"), and that name taken apart again. */
+export function withTip(brush, angle) {
+  const { base } = tipOf(brush);
+  if (!(base in TIP_ANGLES) || !Number.isFinite(angle)) return base;
+  const at = ((Math.round(angle) % 180) + 180) % 180;
+  return at === TIP_ANGLES[base] ? base : base + "@" + at;
+}
+export function tipOf(brush) {
+  const m = /^([a-z]+)@(\d{1,3})$/.exec(brush || "");
+  return m && m[1] in TIP_ANGLES && Number(m[2]) < 180 ? { base: m[1], angle: Number(m[2]) } : { base: m ? m[1] : brush, angle: null };
 }
 
 /** Whether the pressures came from a pen (they vary); a finger or a mouse gives 50 throughout. */
@@ -250,16 +271,16 @@ const rot = (x, y, cx, cy, r) => {
   const py = y - cy;
   return [px * c - py * s + cx, px * s + py * c + cy];
 };
-// A flat nib held at 45° (lower left to upper right): strokes across it are wide, along it thin.
-const NIB = Math.SQRT1_2;
-const nibWidth = (vx, vy) => 0.28 + 0.72 * Math.abs(vx * -NIB - vy * NIB);
+// A flat nib held at an angle (45°: lower left to upper right): strokes across it are wide, along it thin.
+const nibWidth = (vx, vy, [c, s]) => 0.28 + 0.72 * Math.abs(vx * s + vy * c);
 
 /**
  * The shape around the line, as [x, y, x, y, …] in drawing order (fill it). Options: size (the
  * width at middle pressure), thinning, smoothing (how close outline points may be), simulate
  * (pressure from speed), taperStart/taperEnd (distances), nib, flat.
  */
-export function outline(points, { size, thinning = 0.5, smoothing = 0.5, simulate = false, taperStart = 0, taperEnd = 0, nib = false, flat = false } = {}) {
+export function outline(points, { size, thinning = 0.5, smoothing = 0.5, simulate = false, taperStart = 0, taperEnd = 0, nib = false, nibAt = 45, flat = false } = {}) {
+  const tip = nib ? [Math.cos((nibAt * Math.PI) / 180), Math.sin((nibAt * Math.PI) / 180)] : null;
   if (!points.length || !(size > 0)) return [];
   const radiusAt = (pressure) => size * (0.5 - thinning * (0.5 - pressure));
   if (points.length === 1) {
@@ -292,7 +313,7 @@ export function outline(points, { size, thinning = 0.5, smoothing = 0.5, simulat
       if (simulate) pressure = speedPressure(prevPressure, pt.sd ?? pt.d);
       radius = radiusAt(pressure);
     } else radius = size / 2;
-    if (nib) radius *= nibWidth(pt.vx, pt.vy);
+    if (nib) radius *= nibWidth(pt.vx, pt.vy, tip);
     // Where the size was changed while drawing, the width eases to the new size.
     if (pt.k !== undefined) radius *= pt.k;
     const ts = tStart && pt.run < tStart ? (pt.run / tStart) * (2 - pt.run / tStart) : 1;

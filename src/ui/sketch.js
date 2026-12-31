@@ -10,7 +10,7 @@
 
 import { h } from "./dom.js";
 import { buzz, chime } from "./chime.js";
-import { InkLayer, drawInkTools } from "./ink.js";
+import { InkLayer, penFrom, drawInkTools } from "./ink.js";
 import { LiveInk } from "./live-ink.js";
 import { strokeOps, eraseOps } from "../core/ink.js";
 import { getSettings } from "../identity.js";
@@ -31,7 +31,7 @@ export function sketchScreen(ctx) {
   // The room's live lines if it draws (the same presence), or our own.
   const ownLive = !session.liveInk;
   const live = session.liveInk || new LiveInk(session);
-  const pen = { tool: "pen", brush: getSettings(app.store).inkBrush || "pen", color: "black", width: 2 };
+  const pen = penFrom(app.store, "pen");
   const off = session.on("change", ({ doc: name }) => { if (name?.startsWith("k:G")) built?.ink?.render(); });
 
   function clear() {

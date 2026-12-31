@@ -16584,3 +16584,65 @@ scenario("화이트보드 모드 하나씩: every mode is its sign over its name
   assert.deepEqual(await both(), Array(6).fill(true));
   await a.shot(out("modes-standing.png"));
 });
+
+// The owner, 12 December: "브러쉬의 각도조절도", "브러쉬 내가 쓰던거 기억해서 다른것 가도 그브러쉬로 하기 기능… 설정", "브러쉬 누르면
+// 이상하게 4줄씩나온거 유아이 부터 고치고… 꾹 누르면 전에쓰던 브러쉬로 바꿀 수 있개".
+scenario("붓 창: two columns that read; 만년필's tip turned on its dial draws at that angle for a friend too; held, the brush button is the brush before; the next room starts with it, unless 쓰던 붓 기억 is off", async ({ open, out }) => {
+  const page = await open({ dev: "a", width: 390, height: 844, mobile: true });
+  await createBoard(page);
+  await click(page, "#mode-all");
+  await click(page, "#board-pen");
+  await page.waitFor(`${q("#ink-brush-now")}`);
+  await click(page, "#ink-brush-now");
+  await pause(300);
+  const cols = await page.eval(`new Set([...document.querySelectorAll("#ink-pop .ink-brush")].map((b) => Math.round(b.getBoundingClientRect().left))).size`);
+  assert.equal(cols, 2);
+  assert.ok(await page.eval(`[...document.querySelectorAll("#ink-pop .ink-brush-name")].every((n) => n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= document.getElementById("ink-pop").getBoundingClientRect().right)`));
+  await page.shot(out("brush-1.png"));
+  await click(page, '#ink-pop [data-brush="fountain"]');
+  await click(page, "#ink-brush-now");
+  await page.waitFor(`${q("#tip-dial")}?.getAttribute("aria-valuenow") === "45"`);
+  await pause(350);
+  const [x, y] = await page.eval(`(() => { const r = ${q("#tip-dial")}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.touch("start", [[x + 15, y - 15]]); await page.touch("move", [[x + 8, y - 18]]); await page.touch("move", [[x, y - 20]]); await page.touch("end");
+  await page.waitFor(`${q("#tip-dial")}?.getAttribute("aria-valuenow") === "90"`);
+  await pause(250);
+  await page.shot(out("brush-2.png"));
+  await click(page, "#ink-brush-now");
+  await page.touch("start", [[150, 420]]); for (let i = 1; i <= 8; i++) await page.touch("move", [[150 + i * 18, 420]]); await page.touch("end");
+  await page.waitFor(`(() => { const s = window.__app.session.doc("k:board").strokes(); return s.length === 1 && s[0].s === "fountain" && s[0].n === 90; })()`);
+  // Held: the brush before, and back.
+  const [bx, by] = await page.eval(`(() => { const r = ${q("#ink-brush-now")}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const hold = async () => { await page.touch("start", [[bx, by]]); await pause(600); await page.touch("end"); await pause(500); };
+  await hold();
+  assert.match(await page.eval(`${q("#ink-brush-now")}.getAttribute("aria-label")`), /펜/);
+  assert.equal(await page.eval(`!!${q("#ink-pop")}`), false);
+  assert.equal(await page.eval(`window.__app.store.get("settings", {}).inkBrush`), "pen");
+  await hold();
+  assert.match(await page.eval(`${q("#ink-brush-now")}.getAttribute("aria-label")`), /만년필/);
+  // Another room begins with it; with 쓰던 붓 기억 off it begins with a pen.
+  const next = async () => { await click(page, "#back"); await page.waitFor(`${q("#add-creative")}`); await pause(900); await createBoard(page, { room: "다음 방" }); await click(page, "#board-pen"); await page.waitFor(`${q("#ink-brush-now")}`); return page.eval(`${q("#ink-brush-now")}.getAttribute("aria-label")`); };
+  assert.match(await next(), /만년필/);
+  await click(page, "#ink-brush-now");
+  assert.equal(await page.eval(`${q("#tip-dial")}.getAttribute("aria-valuenow")`), "90");
+  await click(page, "#ink-keep");
+  await click(page, "#ink-brush-now"); await pause(300);
+  assert.match(await next(), /^붓: 펜/);
+});
+
+scenario("붓 창 어둡게 (그림 방): the samples are seen on dark glass though its black stays black on the paper; the window stands under the line with 레이어", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await page.eval(`window.__app.store.set("settings", { ...window.__app.store.get("settings", {}), theme: "dark" })`);
+  await page.eval(`location.reload()`); await pause(900);
+  await click(page, "#add-creative");
+  await click(page, '[data-kind="creative-draw"]');
+  await fill(page, "#room-name", "그림"); await fill(page, "#my-name", "가람");
+  await click(page, "#create-room");
+  await page.waitFor(q("#invite-done")); await click(page, "#invite-done");
+  await page.waitFor(q("#ink-brush-now")); await pause(400);
+  await click(page, "#ink-brush-now"); await pause(350);
+  const light = await page.eval(`(() => { const c = document.querySelector('#ink-pop [data-brush="pen"] canvas'); const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let m = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) m = Math.max(m, d[i]); return m; })()`);
+  assert.ok(light > 200, "seen: " + light);
+  assert.ok(await page.eval(`document.getElementById("ink-pop").getBoundingClientRect().top >= document.getElementById("draw-layers").getBoundingClientRect().bottom - 1`));
+  await page.shot(out("brush-dark.png"));
+});

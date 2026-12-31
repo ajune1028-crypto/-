@@ -13,7 +13,7 @@ import { currentTheme } from "./theme.js";
 import { watchFingerTaps, toggleBare } from "./fingers.js";
 import { pageStage } from "./page-stage.js";
 import { releasePieces } from "./ink-pieces.js";
-import { InkLayer, drawInkTools, paintStroke, pixelAt, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, paintLayers, watchPick } from "./ink.js";
+import { InkLayer, penFrom, drawInkTools, paintStroke, pixelAt, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, paintLayers, watchPick } from "./ink.js";
 import { copyItem } from "../clipboard.js";
 import { LiveInk } from "./live-ink.js";
 import { addLayerOps, setLayerOps, removeLayerOps, moveLayerOps, invertDrawOps, inkDocOf, BLEND_MODES, MAX_LAYERS, PAPERS, paperOps } from "../core/draw.js";
@@ -39,7 +39,7 @@ export function mountDrawRoom(body, app, session, frame) {
   const readOnly = () => !!session.transport.readOnly;
   let alive = true;
   let active = null; // the layer I draw on
-  const pen = { tool: "pen", brush: getSettings(app.store).inkBrush || "pen", color: "black", width: 2 };
+  const pen = penFrom(app.store, "pen");
   const hosts = new Map(); // layer id → { el, ink }
   // Friends' lines while they draw them and their pointer's light, on whichever layer they draw.
   const liveInk = new LiveInk(session);

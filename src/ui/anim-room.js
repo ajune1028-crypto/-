@@ -10,7 +10,7 @@
 import { linePieces } from "./line-pieces.js";
 import { rollTo } from "./motion.js";
 import { h, icon, iconButton, setIcon, toast, flashHint, closeOnOutside, mount } from "./dom.js";
-import { InkLayer, drawInkTools, paintStroke, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, watchPick } from "./ink.js";
+import { InkLayer, penFrom, drawInkTools, paintStroke, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, watchPick } from "./ink.js";
 import { copyItem } from "../clipboard.js";
 import { LiveInk } from "./live-ink.js";
 import { watchFingerTaps, toggleBare } from "./fingers.js";
@@ -52,7 +52,7 @@ export function mountAnimRoom(body, app, session, frame) {
   let current = null; // the frame I draw on
   let playing = null;
   let sound = null; // the 소리 줄 (anim-sound.js), made once the strip is
-  const pen = { tool: "pen", brush: getSettings(app.store).inkBrush || "pen", color: "black", width: 2 };
+  const pen = penFrom(app.store, "pen");
   const liveInk = new LiveInk(session);
   const onionOn = () => getSettings(app.store).animOnion !== false;
 
@@ -633,7 +633,7 @@ export function mountAnimRoom(body, app, session, frame) {
     const atoms = made.atoms.map((atom) => ({ ...atom, doc: "anim" }));
     const name = frameDocOf(made.id);
     for (const s of from.strokes()) {
-      const one = strokeOps(session.clock, session.doc(name), { pts: s.pts, color: fixedInk(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), by: session.memberId });
+      const one = strokeOps(session.clock, session.doc(name), { pts: s.pts, color: fixedInk(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, nib: s.n, shape: !!s.q, opacity: opacityOf(s), by: session.memberId });
       session.commit(name, one.ops);
       atoms.push(...one.atoms.map((atom) => ({ ...atom, doc: name })));
     }
