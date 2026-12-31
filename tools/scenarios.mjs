@@ -10474,7 +10474,7 @@ scenario("공유로 받기: a sound shared from the phone's recorder app (posted
 
 // 비서's 바구니 (검토 9절, the day's plan 6): every copy also piles up in the basket, and 여기에 놓기 puts
 // any of them into the room I am in, in that room's form - two steps for "the other room's thing here".
-scenario("비서 바구니: a clip copied in one song room goes into another with 여기에 놓기; words copied in a text room go into a whiteboard as a text card; newest first, each once; only what a room can take shows 여기에 놓기", async ({ open, fixtures, out }) => {
+scenario("비서 바구니: a clip copied in one song room goes into another with 여기에 놓기; words copied in a text room go into a whiteboard as a text card; newest first, each once; each room takes them in its own form", async ({ open, fixtures, out }) => {
   const page = await open();
   await pianoOn(page);
   await createSongRoom(page, { room: "첫 노래" });
@@ -10500,11 +10500,11 @@ scenario("비서 바구니: a clip copied in one song room goes into another wit
   await page.waitFor(`window.__app.session.sheet(${TODAY}.dataset.day).text() === "같이 걷던 길"`);
   await page.eval(`(() => { const t = document.querySelector(".sheet.today textarea.typing"); t.focus(); t.setSelectionRange(0, t.value.length); return document.execCommand("copy"); })()`);
   await page.waitFor(`window.__app.store.get("basket", [])[0]?.item?.text === "같이 걷던 길"`, 3000);
-  // In the text room the clip cannot go in: no 여기에 놓기 for it; the words can.
+  // A text room takes both: the words, and the clip as a recording hidden in a word.
   await click(page, "#room-reference");
   await click(page, "#ref-tab-basket");
   await page.waitFor(`document.querySelectorAll("#ref-basket .ref-basket-item").length === 2`);
-  assert.deepEqual(await page.eval(`[...document.querySelectorAll("#ref-basket .ref-basket-item")].map((el) => !!el.querySelector("[data-put-basket]"))`), [true, false], "newest first; only what this room takes can be put here");
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll("#ref-basket .ref-basket-item")].map((el) => !!el.querySelector("[data-put-basket]"))`), [true, true], "newest first; only what this room takes can be put here");
   await click(page, "#reference-close");
   await click(page, "#back");
   // A whiteboard takes both: the words become a text card.
@@ -15414,4 +15414,150 @@ scenario("옅은 색: a very pale colour in 밝게, or one nearly black in 어�
     if (accent === "#d4a514" || accent === "#3346b8") assert.equal(now.accent, accent, "one of the app's own is drawn as it is");
     await page.close?.();
   }
+});
+
+// The owner, 26 December: "막 뭐 생각나가지고 적는데 바로 들어가가지고 노트를 쓰려는 그런 거지… 정리도 자세히 잘 되고", "편하다..를.느끼고…
+// 즉 신뢰성이 좋다". A note written from home was kept but stood nowhere: 비서's 노트 did not show it, so it was as good as gone.
+scenario("쓴 노트는 비서에: written from home and left, a note says where it went and stands in 비서's 노트, newest first; a tap goes on with it; from a room, leaving it comes back to the room", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  const write = async (words) => {
+    await click(page, "#home-note");
+    await page.waitFor(`document.activeElement?.id === "sheet-i"`, 6000);
+    await page.type(words);
+    await page.waitFor(`window.__app.store.get("notes", []).some((n) => n.title === ${JSON.stringify(words)})`, 4000);
+    await page.eval("history.back()");
+    await page.waitFor(q("#home-note"), 4000);
+  };
+  await write("버스에서 생각난 가사");
+  await page.waitFor(toastSays("비서에 두었어요"), 2500);
+  await write("여행 갈 곳");
+  await click(page, "#home-reference");
+  const titles = `[...document.querySelectorAll('#ref-papers .scrap[data-kind="note"]')].map((t) => t.querySelector("b").textContent).join()`;
+  await page.waitFor(`${titles} === "여행 갈 곳,버스에서 생각난 가사"`, 3000);
+  await page.shot(out("notes-in-secretary.png"));
+  assert.ok(!(await page.eval(toastSays("비서에 두었어요"))), "비서 is open: the word about it does not show through its glass");
+  await click(page, "#ref-papers .scrap[data-kind=\"note\"]:nth-child(2)");
+  await page.waitFor(`document.querySelector(".mynote textarea")?.value === "버스에서 생각난 가사"`, 6000);
+  await page.eval("history.back()");
+  await page.waitFor(q("#home-note"), 4000);
+  // Nothing was written this time: nothing is said again.
+  await pause(400);
+  assert.ok(!(await page.eval(toastSays("비서에 두었어요"))), "said once, when it was first kept");
+  // Within a room: the same papers, and back into the room.
+  await createRoom(page, { room: "가사 방" });
+  const at = await page.eval("location.hash");
+  await click(page, "#room-reference");
+  await click(page, "#ref-tab-notes");
+  await click(page, "#ref-papers .scrap[data-kind=\"note\"]:nth-child(1) .pc-face");
+  await page.waitFor(q(".mynote textarea"), 6000);
+  await click(page, "#back");
+  await page.waitFor(`location.hash === ${JSON.stringify(at)}`, 4000);
+});
+
+// The owner, 25 December: "녹음 이제 직사각형이나 그런 것들이 나에 저장되어 있는 거랑 또 방에 뭐 있는 거랑… 서로 연결되어 있는 거랑",
+// 26 December: "녹음도 또 잘 정리도 되고. 지금 너무 개판이야".
+scenario("녹음 정리: 비서's 녹음 lie under their days, each says the room it was made in and the rooms it was sent to, and those names open the room", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createSongRoom(page, { room: "노래 방 하나" });
+  const room = await page.eval("location.hash.slice(3)");
+  await page.eval("history.back()");
+  await page.waitFor(q("#home-reference"), 4000);
+  await page.eval(`(() => { const s = window.__app.store, now = Date.now(), day = 86400000;
+    s.set("exampleTake", true);
+    const one = (id, name, at, more) => ({ id, name, dur: 2, notes: [], peaks: "", blob: "b" + id, at, ...more });
+    s.set("reference-sounds", [one("s1", "오늘 것", now), one("s2", "어제 것", now - day, { from: { room: ${JSON.stringify(room)}, name: "노래 방 하나", kind: "creative-song" } }), one("s3", "옛날 것", now - 9 * day)]); })()`);
+  await click(page, "#home-reference");
+  await click(page, "#ref-tab-sounds");
+  await page.waitFor(q('.ref-sound[data-id="s1"]'));
+  const lines = await page.eval(`[...document.querySelectorAll("#ref-sounds .ref-day, #ref-sounds .ref-sound .pick-name")].map((e) => e.textContent)`);
+  assert.deepEqual([lines[0], lines[1], lines[2], lines[3], lines[5]], ["오늘", "오늘 것", "어제", "어제 것", "옛날 것"]);
+  assert.match(lines[4], /^20\d\d년 \d+월 \d+일 [월화수목금토일]$/);
+  // Sent to a room: it says so from then on.
+  await click(page, '[data-send-sound="s1"]');
+  await page.waitFor(q(`[data-send-to="${room}"]`));
+  await click(page, `[data-send-to="${room}"]`);
+  await page.waitFor(`document.querySelector('.ref-sound[data-id="s1"] .ref-from')?.textContent === "'노래 방 하나'에 보냈어요"`, 6000);
+  // What is said of it does not run through 비서's own name.
+  assert.ok(await page.eval(`(() => { const t = document.querySelector(".toast"); if (!t) return true; const a = t.getBoundingClientRect(), b = document.getElementById("reference").getBoundingClientRect(); return a.top >= b.bottom || a.bottom <= b.top; })()`), "the notice stands clear of 비서");
+  await page.shot(out("sounds-by-day.png"));
+  // The name opens the room.
+  await click(page, `.ref-sound[data-id="s2"] [data-open-room]`);
+  await page.waitFor(`location.hash === "#r-${room}"`, 4000);
+});
+
+// The owner, 26 December: "비서는 그방들을 저렇게 내가 준 이미지로 정렬하는 그런 느낌인거지" (집 줄, 그 아래 오늘 · 어제 · 날짜),
+// "비서 버튼을 눌렀는데 뭐 이상해. 옛날 거랑 똑같아".
+scenario("비서를 열면: my houses in one line, and under 오늘 · 어제 · the date what I wrote, sang, and the rooms of that day, all of one width; a house shows only its own; a recording plays there; in a room ＋ puts a note's words in", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createSongRoom(page, { room: "노래 방 하나" });
+  await page.eval("history.back()");
+  await page.waitFor(q("#home-reference"), 4000);
+  await page.eval(`(() => { const s = window.__app.store, now = Date.now(), day = 86400000;
+    s.set("exampleTake", true);
+    const peaks = btoa(String.fromCharCode(...Array.from({ length: 200 }, (_, i) => 60 + Math.round(60 * Math.sin(i / 7) ** 2))));
+    const note = (id, words, at, quick) => ({ id, me: "m-me", made: at, at, quick, key: "", title: words.split("\\n")[0], words, page: words, pages: 1, paper: null });
+    s.set("notes", [note("n1", "버스에서 생각난 가사\\n달빛이 창가에 앉아\\n너를 부르는 밤", now - 1000, true), note("n2", "여행 갈 곳\\n제주, 강릉, 부산", now - day, true), note("n3", "읽을 책", now - 9 * day, false)]);
+    s.set("reference-sounds", [{ id: "s1", name: "흥얼", dur: 4, notes: [], peaks, blob: "bs1", at: now - 2000 }, { id: "s2", name: "어제 부른 것", dur: 2, notes: [], peaks, blob: "bs2", at: now - day - 5000 }]);
+    s.set("houses", [{ id: "h1", name: "가사집", color: 3, icon: null, at: now, rooms: ["n2", "s2"] }]);
+  })()`);
+  await click(page, "#home-reference");
+  await page.waitFor(q("#ref-papers .scrap"), 3000);
+  const seen = `[...document.querySelectorAll("#ref-papers .sh-day")].map((d) => d.querySelector("h3").textContent + ":" + [...d.querySelectorAll(".scrap")].map((s) => s.dataset.kind).join())`;
+  const days = await page.eval(seen);
+  assert.equal(days.length, 3);
+  assert.deepEqual(days.slice(0, 2), ["오늘:room,note,sound", "어제:note,sound"]);
+  assert.match(days[2], /^20\d\d년 \d+월 \d+일 [월화수목금토일]:note$/);
+  await pause(300);
+  await page.shot(out("secretary.png"));
+  // One width, none over another, nothing past the window's side.
+  const boxes = await page.eval(`[...document.querySelectorAll("#ref-papers .scrap")].map((s) => { const r = s.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, r.width]; })`);
+  assert.ok(boxes.every((b) => Math.abs(b[4] - boxes[0][4]) < 1), "all of one width");
+  for (const a of boxes) for (const b of boxes) if (a !== b) assert.ok(a[2] <= b[0] + 0.5 || b[2] <= a[0] + 0.5 || a[3] <= b[1] + 0.5 || b[3] <= a[1] + 0.5, "no piece lies over another");
+  // A house: only its own; again: everything.
+  await click(page, '#ref-houses [data-house="h1"]');
+  await page.waitFor(`JSON.stringify(${seen}) === '["어제:note,sound"]'`, 2000);
+  await click(page, '#ref-houses [data-house="h1"]');
+  await page.waitFor(`document.querySelectorAll("#ref-papers .sh-day").length === 3`, 2000);
+  // In a room of words, ＋ puts the note's words there.
+  await click(page, "#reference-close");
+  await createRoom(page, { room: "가사 방" });
+  await click(page, "#room-reference");
+  await click(page, "#ref-tab-notes");
+  await click(page, '[data-thing="n2"] .pc-put');
+  await page.waitFor(`[...document.querySelectorAll("textarea.typing")].some((t) => t.value.includes("제주, 강릉, 부산"))`, 4000);
+  // A recording is heard where it lies, and again it stops.
+  await page.eval(`window.__app.store.set("reference-sounds", []); window.__app.store.set("exampleTake", false)`);
+  await click(page, "#ref-tab-sounds");
+  await page.waitFor(q("#ref-sounds .ref-sound"), 6000);
+  await click(page, "#ref-tab-notes");
+  await click(page, '#ref-papers [data-kind="sound"] .pc-face');
+  await page.waitFor(q('#ref-papers [data-kind="sound"].on'), 4000);
+  await click(page, '#ref-papers [data-kind="sound"] .pc-face');
+  await page.waitFor(`!${q('#ref-papers [data-kind="sound"].on')}`, 4000);
+});
+
+// The owner, 26 December: "처음에 들어왔을때. 잇기 모드로서 화이트보드에서 막 사진과 사진을 이었다던가 그런 게 안 보였다가
+// 내가 잇기 기능을 쓴 이후로 다시 보여." A picture's height came only once it was read, after its lines were drawn.
+scenario("이은 선: photos joined are seen joined as soon as the board opens, just as in 잇기", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await createBoard(page, { room: "이은 보드" });
+  await page.eval(`(async () => {
+    const m = await import("/src/core/board.js"); const s = window.__app.session, b = s.doc("board");
+    const src = (c) => { const v = document.createElement("canvas"); v.width = 60; v.height = 90; const g = v.getContext("2d"); g.fillStyle = c; g.fillRect(0, 0, 60, 90); return v.toDataURL(); };
+    const put = (y, c) => s.commit("board", m.addItemOps(s.clock, b, { kind: "photo", x: 60, y, data: { src: src(c), w: 60, h: 90 }, by: s.memberId }).ops);
+    put(10, "#3a7"); put(380, "#a37");
+    const [p, q] = b.items();
+    s.commit("board", m.linkOps(s.clock, b, p.id, q.id, s.memberId).ops);
+  })()`);
+  const line = () => page.eval(`document.querySelector(".board-lines path").getAttribute("d")`);
+  await pause(600);
+  await page.eval("location.reload()");
+  await pause(300);
+  await page.waitFor(`document.querySelector(".board-lines path") && [...document.querySelectorAll(".card.photo img")].every((i) => i.complete && i.naturalWidth)`, 8000);
+  await pause(600);
+  const [came, ends] = [await line(), await page.eval(`(() => { const [a, b] = [...document.querySelectorAll(".card.photo")]; return [a.offsetTop + a.offsetHeight, b.offsetTop]; })()`)];
+  await page.shot(out("lines-in.png"));
+  await click(page, "#mode-link");
+  assert.equal(came, await line(), "the same line as in 잇기");
+  assert.ok(came.startsWith("M") && Math.abs(+came.split(" ")[1] - ends[0]) <= 1, "from the picture's foot: " + came + " " + ends);
 });
