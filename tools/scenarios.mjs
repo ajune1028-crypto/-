@@ -16062,3 +16062,26 @@ scenario("떠 있는 노트: in a room a new note from 비서 comes in a small w
   await click(page, "#note-float-close");
   await page.waitFor(`!document.getElementById("note-float")`);
 });
+
+// The owner, 26 December: "무슨 색깔을 다르게 하던데 그거 색깔 다르게 하는 기준이 뭐고 그런 걸 1도 모르겠거든".
+scenario("노트 색: a coloured note says what its colour is - written straight from home and in no house yet - and is plain once it is in a house", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  for (const words of ["장보기", "바다 가는 날"]) {
+    await page.waitFor(q("#home-note"));
+    await click(page, "#home-note");
+    await page.waitFor(`document.activeElement?.classList.contains("typing")`);
+    await page.type(words);
+    await pause(150);
+    await click(page, "#back");
+  }
+  await page.waitFor(q("#home-reference"));
+  await click(page, "#home-reference");
+  await page.waitFor(`document.querySelectorAll("#ref-papers .scrap").length >= 2`);
+  await pause(400);
+  await page.shot(out("note-colours.png"));
+  const said = () => page.eval(`[...document.querySelectorAll('#ref-papers .scrap[data-kind="note"]')].map((s) => [s.classList.contains("pc-tone"), s.querySelector(".pc-tab")?.textContent || ""])`);
+  assert.deepEqual(await said(), [[true, "정리 전"], [true, "정리 전"]]);
+  await page.eval(`(() => { const s = window.__app.store; s.set("houses", [{ id: "h1", name: "집", rooms: s.get("notes", []).map((n) => n.id), at: Date.now() }]); window.__app.events.emit("notes"); return 1; })()`);
+  await page.waitFor(`!document.querySelector("#ref-papers .scrap.pc-tone")`);
+  assert.deepEqual(await said(), [[false, ""], [false, ""]]);
+});
