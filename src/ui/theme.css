@@ -3323,8 +3323,9 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .sky-tip .home-line :is(.dip-in, .dip-sign, .hair-mine) { opacity: 0; transition: none; }
 .hair-whole { opacity: 0; } .sky-tip .hair-whole { opacity: 1; }
 /* (With the window out the handle is the window's; while a room is held or all of them are moved, the line is for that.) */
-.sky-open:not([data-sky-side]) .home-line { transition: none; }
-.sky-open:not([data-sky-side]) .home-line, .home-picked .home-line, .home-plucked .home-line, .home-headless .home-line, .home-topbar .home-line { opacity: 0; pointer-events: none; }
+/* (As soon as that window folds up it is there again under it, to be pressed and to take its arrow back.) */
+.sky-open:not([data-sky-side], [data-sky-going]) .home-line, [data-sky-going] .home-line { transition: none; }
+.sky-open:not([data-sky-side], [data-sky-going]) .home-line, .home-picked .home-line, .home-plucked .home-line, .home-headless .home-line, .home-topbar .home-line { opacity: 0; pointer-events: none; }
 /* 햇살's window is out: it covers what it covers, as a window does, and the round buttons it lies over
    are under it; only 햇살 stays above it and answers (the owner, 21 November: "사라지고 숨기는 게 아니라
    창 나온 거는 원래 다 가려지는데, 그 햇살 창만 안 가려지게"). */
