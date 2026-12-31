@@ -5807,6 +5807,39 @@ scenario("노래 잇기 순서 칸: kept in 1 one stands in 1 and what is change
   assert.ok(clips[1][0] > clips[0][0] && clips[2][0] === clips[0][0] && clips[2][1] > clips[0][1], JSON.stringify(clips));
 });
 
+scenario("노래 잇기, 노래 방에서 바로: a clip sent to a whiteboard, one tap goes on into the window with it standing last in the row", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 800 });
+  const ids = await threeSongs(page, fixtures);
+  const board = await page.eval(`window.__app.session.roomId`);
+  await click(page, "#back");
+  await createSongRoom(page, { room: "흥얼 방" });
+  await importSound(page, fixtures.doremi);
+  await choose(page, ".clip[data-id]");
+  await click(page, "#clip-send");
+  await page.waitFor(q(`#send-boards [data-room="${board}"]`));
+  await click(page, `#send-boards [data-room="${board}"]`);
+  await page.waitFor(`document.querySelector(".toast.with-act")?.textContent.includes("보냈어요")`, 8000);
+  assert.equal(await text(page, ".toast-act"), "노래 잇기 열기");
+  await pause(400);
+  await page.shot(out("join-from-song-room.png"));
+  const notice = await page.eval(`(() => { const t = document.querySelector(".toast").getBoundingClientRect(); const b = document.querySelector(".toast-act").getBoundingClientRect(); const i = document.querySelector("#clip-info")?.getBoundingClientRect(); return { left: t.left, right: t.right, b: b.right, bottom: t.bottom, info: i?.top ?? null, w: innerWidth }; })()`);
+  assert.ok(notice.left >= 0 && notice.right <= notice.w && notice.b <= notice.right, "the notice and its button stand whole on the screen: " + JSON.stringify(notice));
+  assert.ok(notice.info == null || notice.bottom <= notice.info + 1, "and not over the clip's own line: " + JSON.stringify(notice));
+  await click(page, ".toast-act");
+  await page.waitFor(`!!document.querySelector("#join-window") && ${joinRow}.length === 4`, 8000);
+  const row = await page.eval(joinRow);
+  assert.deepEqual(row.slice(0, 3), ids, "what stood there keeps its order");
+  await pause(500);
+  await page.shot(out("join-from-song-room-2.png"));
+  // Shut, and the room opened again another way, it does not come by itself.
+  await click(page, "#join-close");
+  await click(page, "#back");
+  await page.waitFor(q("#home"));
+  await page.eval(`(() => { window.__app.go("r-${board}"); return true; })()`);
+  await page.waitFor(q(".card.song"), 8000);
+  await pause(500);
+  assert.equal(await page.eval(`!!document.querySelector("#join-window")`), false);
+});
 scenario("노래 잇기, 넓은 화면·어둡게: the window is the right half, and the board's lines beside it follow what is moved; two fingers bring it nearer", async ({ open, fixtures, out }) => {
   const page = await open({ width: 1100, height: 760 });
   const ids = await threeSongs(page, fixtures);

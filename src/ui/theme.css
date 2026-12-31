@@ -1098,6 +1098,8 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 #app:has(.sel-tools:not([hidden])) .toast { bottom: 12.8rem; }
 /* A notice with one thing to do: only its button takes a tap. */
 .toast.with-act { display: flex; align-items: center; gap: 0.7rem; padding: 0.35rem 0.4rem 0.35rem 0.95rem; white-space: nowrap; }
+/* Too long for one line (a room's name in it), its words take two: the button never runs off the screen. */
+.toast.with-act:not(.at-top) { box-sizing: border-box; width: max-content; max-width: min(26rem, calc(100% - 1.5rem)); white-space: normal; text-align: left; text-wrap: balance; }
 .toast-act {
   pointer-events: auto;
   flex: none;

@@ -1857,7 +1857,8 @@ export function mountSongRoom(body, app, session, frame) {
       // Its original goes along, so it sounds there for everyone.
       if (src.blob) await sendOriginals(app, other, [src.blob], roomFiles);
       for (let i = 0; i < 100 && other.pending; i++) await new Promise((r) => setTimeout(r, 100));
-      toast(root, `'${room.name}' 화이트보드로 보냈어요`);
+      // On into 노래 잇기, where it stands last in the row and its place is chosen (board-room.js takes app.jump).
+      toast(root, `'${room.name}' 화이트보드로 보냈어요`, 6000, { label: "노래 잇기 열기", run: () => { app.jump = { room: room.id, join: true }; app.go("r-" + room.id); } });
     } catch (err) {
       console.warn(err);
       toast(root, "보내지 못했어요. 그 화이트보드를 한 번 열었다가 다시 해 주세요.", 3600);

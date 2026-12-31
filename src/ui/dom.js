@@ -261,8 +261,8 @@ export function swallowPress(e) {
   const timer = setTimeout(end, 4000);
 }
 
-/** The screen's frame: bars, tool rows and sheets work as usual while a menu is open. */
-const FRAME = ".room > .plate, .toolbar, .board-glass, .ink-tools, .scrim, .panel, .drawer, .home-top, .home-foot";
+/** The screen's frame: bars, tool rows, sheets and a notice's one button (되돌리기) work as usual while a menu is open. */
+const FRAME = ".room > .plate, .toolbar, .board-glass, .ink-tools, .scrim, .panel, .drawer, .home-top, .home-foot, .toast-act";
 
 /**
  * While a menu is open, a press on the content outside it (the empty board, the empty rows) only
@@ -662,7 +662,7 @@ function clearOfBottom(root) {
   const area = root.getBoundingClientRect();
   if (area.height < 40) return 0;
   let top = area.bottom;
-  for (const bar of root.querySelectorAll(".toolbar, .board-rail, .board-modes, .board-hint, .loop-bar, .sel-tools, .anim-dock, .song-tools, .ink-tools-row")) {
+  for (const bar of root.querySelectorAll(".toolbar, .board-rail, .board-modes, .board-hint, .loop-bar, .sel-tools, .anim-dock, .song-tools, .ink-tools-row, .menu-info")) {
     if (bar.hidden || bar.closest("[hidden]")) continue;
     const r = bar.getBoundingClientRect();
     // Only what lies along the lower part and is wide: a column of tools down a side is not in its way.

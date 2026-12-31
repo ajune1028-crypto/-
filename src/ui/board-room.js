@@ -3297,6 +3297,11 @@ export function mountBoardRoom(body, app, session, frame) {
   ];
   session.load("board").then(() => {
     draw();
+    // Come from a song room's 보내기: on into 노래 잇기, once.
+    if (alive && app.jump?.join && app.jump.room === session.roomId) {
+      app.jump = null;
+      openJoin();
+    }
     return session.load("files");
   }).then((files) => {
     if (!alive) return;
