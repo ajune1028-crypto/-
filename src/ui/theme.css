@@ -10,9 +10,16 @@
   --spring: cubic-bezier(0.2, 1.3, 0.4, 1);
   /* surfaces */
   --paper: #f8fafd;
-  /* The glass's colour: the chosen accent (blue unless chosen), for every tint below. */
+  /* My colour, twice: the glass itself (every surface below) has it just as I chose it; what is drawn with it, a star, a line, a slider, a
+     recording's rectangle, has it so that it shows on this paper (core/paint.js markTone; for the app's own colours the two are one). */
+  --glass-tint: #2466dc;
   --tint: var(--accent);
-  --base: color-mix(in srgb, var(--tint) calc(14% * var(--tint-amount, 1)), #e6eaf0);
+  /* A colour as pale as the paper (in 어둡게 as dark): what is small in it is drawn deeper, what is wide keeps it to the letter and has a clear edge
+     (the owner, 31 December: "어떤 오브젝트에서는 어떻게할지"; of three ways side by side the one where the star is no empty star and yellow no
+     beige). Not set for any other: they stay as they are drawn. */
+  --ground: var(--ground-light);
+  --edge-share: var(--edge-light);
+  --base: color-mix(in srgb, var(--glass-tint) calc(14% * var(--tint-amount, 1)), #e6eaf0);
   --sheet: rgb(250 252 255 / 0.92);
   /* text. --muted is for solid surfaces, --soft for text lying straight on a colour field. */
   --ink: #1b2030;
@@ -23,12 +30,12 @@
   --line: rgb(46 78 140 / 0.16);
   --danger: #b3261e;
   /* blue */
-  --accent: #2466dc;
+  --accent: var(--accent-light, #2466dc);
   --accent-top: #3478ec;
   --accent-bottom: #1d5bd0;
   --accent-ink: var(--accent-ink-light, #1d5bd0);
   --ring: var(--accent-ink-light, #2466dc);
-  --frame-a: color-mix(in srgb, var(--tint) calc(45% * var(--tint-amount, 1)), #ffffff);
+  --frame-a: color-mix(in srgb, var(--glass-tint) calc(45% * var(--tint-amount, 1)), #ffffff);
   --frame-b: color-mix(in srgb, var(--accent-2) 80%, #ffffff);
   /* The same hue a little lighter, for the frame round a big screen and the grains of sand. */
   --accent-2: #4d86ee;
@@ -55,10 +62,10 @@
   --creative-b: #b9c6ff;
   /* 밝게: the corners are a light of my glass colour, as light as it can be while it stays itself
      (core/paint.js fieldSky, set by theme.js); a grey or dark glass never makes a grey cloud */
-  --sky: var(--sky-light, color-mix(in srgb, var(--tint) calc(38% * var(--tint-amount, 1)), #ffffff));
+  --sky: var(--sky-light, color-mix(in srgb, var(--glass-tint) calc(38% * var(--tint-amount, 1)), #ffffff));
   --field-strength: 0.85;
   /* glass */
-  --glass-grad: linear-gradient(180deg, rgb(255 255 255 / 0.72) 0%, color-mix(in srgb, color-mix(in srgb, var(--tint) calc(24% * var(--tint-amount, 1)), #ffffff) 50%, transparent) 100%);
+  --glass-grad: linear-gradient(180deg, rgb(255 255 255 / 0.72) 0%, color-mix(in srgb, color-mix(in srgb, var(--glass-tint) calc(24% * var(--tint-amount, 1)), #ffffff) 50%, transparent) 100%);
   /* 모래: only on the glass buttons with colour in them, and only in their colour (theme.js draws it
      in my colour; none until then). */
   --sand-light: none;
@@ -70,13 +77,13 @@
   --card-bg: var(--card-grad);
   --glass-edge: rgb(255 255 255 / 0.85);
   --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 -1px 0 rgb(255 255 255 / 0.35);
-  --glass-shadow: 0 10px 28px color-mix(in srgb, var(--tint) calc(18% * var(--tint-amount, 1)), transparent), 0 1px 3px rgb(38 72 140 / 0.12);
+  --glass-shadow: 0 10px 28px color-mix(in srgb, var(--glass-tint) calc(18% * var(--tint-amount, 1)), transparent), 0 1px 3px rgb(38 72 140 / 0.12);
   --glass-blur: blur(20px) saturate(170%);
-  --panel-bg: linear-gradient(180deg, rgb(248 251 255 / 0.9) 0%, color-mix(in srgb, color-mix(in srgb, var(--tint) calc(12% * var(--tint-amount, 1)), #ffffff) 84%, transparent) 100%);
+  --panel-bg: linear-gradient(180deg, rgb(248 251 255 / 0.9) 0%, color-mix(in srgb, color-mix(in srgb, var(--glass-tint) calc(12% * var(--tint-amount, 1)), #ffffff) 84%, transparent) 100%);
   /* Glass on coloured things (clips, cards): light from above and a bright top edge. */
   --gloss: linear-gradient(180deg, rgb(255 255 255 / 0.55) 0%, rgb(255 255 255 / 0) 55%);
   --gloss-edge: inset 0 1px 0 rgb(255 255 255 / 0.65);
-  --card-grad: linear-gradient(180deg, rgb(255 255 255 / 0.66) 0%, color-mix(in srgb, color-mix(in srgb, var(--tint) calc(18% * var(--tint-amount, 1)), #ffffff) 42%, transparent) 100%);
+  --card-grad: linear-gradient(180deg, rgb(255 255 255 / 0.66) 0%, color-mix(in srgb, color-mix(in srgb, var(--glass-tint) calc(18% * var(--tint-amount, 1)), #ffffff) 42%, transparent) 100%);
   --well: rgb(255 255 255 / 0.66);
   --split: -1px 0 0 0 rgb(255 255 255 / 0.6), -2px 0 0 0 rgb(46 78 140 / 0.1);
   --scrim: rgb(22 34 66 / 0.16);
@@ -89,6 +96,9 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --sand: var(--sand-dark);
+    --accent: var(--accent-dark, #2466dc);
+    --ground: var(--ground-dark);
+    --edge-share: var(--edge-dark);
     --clear: var(--clear-dark, var(--accent));
     --paper: #0b0b0e;
     --base: #020204;
@@ -100,12 +110,12 @@
     --danger: #ff9188;
     --accent-ink: var(--accent-ink-dark, #a7c6ff);
     --ring: var(--accent-ink-dark, #8fb8ff);
-    --frame-a: color-mix(in srgb, var(--tint) calc(55% * var(--tint-amount, 1)), #000000);
+    --frame-a: color-mix(in srgb, var(--glass-tint) calc(55% * var(--tint-amount, 1)), #000000);
     --frame-b: color-mix(in srgb, var(--accent-2) 55%, #000000);
     /* The middle keeps the light-mode colours; on near-black they glow at half strength so text on them reads (4.5:1). */
-    --sky: color-mix(in srgb, var(--tint) calc(60% * var(--tint-amount, 1)), #000000);
+    --sky: color-mix(in srgb, var(--glass-tint) calc(60% * var(--tint-amount, 1)), #000000);
     --field-strength: 0.45;
-    --glass-grad: linear-gradient(180deg, color-mix(in srgb, var(--tint) calc(16% * var(--tint-amount, 1)), rgb(255 255 255 / 0.08)) 0%, rgb(255 255 255 / 0.035) 100%);
+    --glass-grad: linear-gradient(180deg, color-mix(in srgb, var(--glass-tint) calc(16% * var(--tint-amount, 1)), rgb(255 255 255 / 0.08)) 0%, rgb(255 255 255 / 0.035) 100%);
     --glass-edge: rgb(255 255 255 / 0.13);
     --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.03);
     --glass-shadow: 0 14px 34px rgb(0 0 0 / 0.65), 0 1px 2px rgb(0 0 0 / 0.5);
@@ -136,6 +146,9 @@
 
 :root[data-theme="dark"] {
   --sand: var(--sand-dark);
+  --accent: var(--accent-dark, #2466dc);
+  --ground: var(--ground-dark);
+  --edge-share: var(--edge-dark);
   --clear: var(--clear-dark, var(--accent));
   --paper: #0b0b0e;
   --base: #020204;
@@ -147,12 +160,12 @@
   --danger: #ff9188;
   --accent-ink: var(--accent-ink-dark, #a7c6ff);
   --ring: var(--accent-ink-dark, #8fb8ff);
-  --frame-a: color-mix(in srgb, var(--tint) calc(55% * var(--tint-amount, 1)), #000000);
+  --frame-a: color-mix(in srgb, var(--glass-tint) calc(55% * var(--tint-amount, 1)), #000000);
   --frame-b: color-mix(in srgb, var(--accent-2) 55%, #000000);
   /* The middle keeps the light-mode colours; on near-black they glow at half strength so text on them reads (4.5:1). */
-  --sky: color-mix(in srgb, var(--tint) calc(60% * var(--tint-amount, 1)), #000000);
+  --sky: color-mix(in srgb, var(--glass-tint) calc(60% * var(--tint-amount, 1)), #000000);
   --field-strength: 0.45;
-  --glass-grad: linear-gradient(180deg, color-mix(in srgb, var(--tint) calc(16% * var(--tint-amount, 1)), rgb(255 255 255 / 0.08)) 0%, rgb(255 255 255 / 0.035) 100%);
+  --glass-grad: linear-gradient(180deg, color-mix(in srgb, var(--glass-tint) calc(16% * var(--tint-amount, 1)), rgb(255 255 255 / 0.08)) 0%, rgb(255 255 255 / 0.035) 100%);
   --glass-edge: rgb(255 255 255 / 0.13);
   --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.03);
   --glass-shadow: 0 14px 34px rgb(0 0 0 / 0.65), 0 1px 2px rgb(0 0 0 / 0.5);
@@ -603,7 +616,7 @@ h1, h2, p { margin: 0; }
 /* 노래: recordings on their rows, pieces of their singers' coloured glass, each with its own wave. */
 .room-thumb[data-paper="song"] { --lines: repeating-linear-gradient(90deg, var(--page-rule) 0 1px, transparent 1px 0.62rem) 0.45rem 0 / 100% 0.2rem no-repeat; }
 .room-preview-song { inset: 0.42rem 0.45rem 0.4rem; --lane: min(1.95rem, (100% - (var(--rows) - 1) * 0.2rem) / var(--rows)); }
-.pv-clip { --c: var(--tint); position: absolute; top: calc(50% + (var(--row, 0) - var(--rows, 1) / 2) * (var(--lane) + 0.2rem) + 0.1rem); height: var(--lane); border-radius: min(0.46rem, var(--lane) / 3); background: var(--gloss), color-mix(in srgb, var(--c) 21%, var(--page)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent), 0 1px 3px color-mix(in srgb, var(--c) 20%, transparent); }
+.pv-clip { --c: var(--tint); position: absolute; top: calc(50% + (var(--row, 0) - var(--rows, 1) / 2) * (var(--lane) + 0.2rem) + 0.1rem); height: var(--lane); border-radius: min(0.46rem, var(--lane) / 3); background: var(--gloss), var(--ground, color-mix(in srgb, var(--c) 21%, var(--page))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) var(--edge-share, 30%), transparent), 0 1px 3px color-mix(in srgb, var(--c) 20%, transparent); }
 .pv-clip.muted { opacity: 0.45; }
 .pv-clip .pv-wave { position: absolute; left: 0.26rem; top: 15%; width: calc(100% - 0.52rem); height: 70%; }
 .pv-wave { overflow: visible; }
@@ -613,7 +626,7 @@ h1, h2, p { margin: 0; }
 .room-thumb[data-paper="board"] { --lines: radial-gradient(circle at 50% 50%, var(--page-dot) 0 0.6px, transparent 1.1px) 0 0 / 0.58rem 0.58rem; }
 .room-preview-board { width: 100%; height: 100%; }
 .pv-card { stroke-width: 0.35; }
-.pv-s { --c: var(--tint); fill: color-mix(in srgb, var(--c) 18%, var(--page)); stroke: color-mix(in srgb, var(--c) 34%, transparent); }
+.pv-s { --c: var(--tint); fill: var(--ground, color-mix(in srgb, var(--c) 18%, var(--page))); stroke: color-mix(in srgb, var(--c) var(--edge-share, 34%), transparent); }
 .pv-n { fill: color-mix(in srgb, var(--page-ink) 20%, transparent); }
 .pv-p { fill: color-mix(in srgb, var(--page-ink) 12%, var(--page)); }
 .pv-words { font-weight: 700; letter-spacing: -0.02em; }
@@ -2158,15 +2171,15 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* Glass shadows: soft, in my glass colour, never a heavy black (the owner: "검정색이 너무 강해…
    내가 설정해둔 색깔이랑 비슷하게… 안 진하게"). */
 :root[data-theme="dark"] {
-  --glass-shadow: 0 10px 26px color-mix(in srgb, var(--tint) calc(26% * var(--tint-amount, 1)), transparent), 0 2px 6px rgb(0 0 0 / 0.2);
+  --glass-shadow: 0 10px 26px color-mix(in srgb, var(--glass-tint) calc(26% * var(--tint-amount, 1)), transparent), 0 2px 6px rgb(0 0 0 / 0.2);
   --btn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.38), inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 8px 24px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 5px rgb(0 0 0 / 0.22);
-  --btn2-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 6px 16px color-mix(in srgb, var(--tint) calc(22% * var(--tint-amount, 1)), transparent), 0 1px 3px rgb(0 0 0 / 0.2);
+  --btn2-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 6px 16px color-mix(in srgb, var(--glass-tint) calc(22% * var(--tint-amount, 1)), transparent), 0 1px 3px rgb(0 0 0 / 0.2);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --glass-shadow: 0 10px 26px color-mix(in srgb, var(--tint) calc(26% * var(--tint-amount, 1)), transparent), 0 2px 6px rgb(0 0 0 / 0.2);
+    --glass-shadow: 0 10px 26px color-mix(in srgb, var(--glass-tint) calc(26% * var(--tint-amount, 1)), transparent), 0 2px 6px rgb(0 0 0 / 0.2);
     --btn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.38), inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 8px 24px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 5px rgb(0 0 0 / 0.22);
-    --btn2-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 6px 16px color-mix(in srgb, var(--tint) calc(22% * var(--tint-amount, 1)), transparent), 0 1px 3px rgb(0 0 0 / 0.2);
+    --btn2-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 6px 16px color-mix(in srgb, var(--glass-tint) calc(22% * var(--tint-amount, 1)), transparent), 0 1px 3px rgb(0 0 0 / 0.2);
   }
 }
 
@@ -2205,6 +2218,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 
 /* Clear glass (투명): no colour of its own; frosted, so words on it still read. */
 :root[data-glass="clear"] {
+  --glass-tint: #8c919c;
   --tint: #8c919c;
   --glass-grad: linear-gradient(180deg, rgb(255 255 255 / 0.42) 0%, rgb(255 255 255 / 0.22) 100%);
   --glass-edge: rgb(255 255 255 / 0.6);

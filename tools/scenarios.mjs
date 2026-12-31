@@ -15394,3 +15394,24 @@ scenario("믿을 수 있게: the app closed in the middle of a take; what was su
   assert.ok(await page.eval(`window.__app.store.get("reference-sounds", []).find((s) => s.name === "부르다 멈춘 녹음").dur >= 1.5`));
   assert.deepEqual(await page.eval(`window.__app.store.get("liveTakes", [])`), []);
 });
+
+// "이건 예시인데. 이렇게 옅은색을 하면 이렇게. 별도 그렇고. 막 녹음 직사각형 그리고 등등 다 문제가 생겨" (the owner, 31 December).
+scenario("옅은 색: a very pale colour in 밝게, or one nearly black in 어둡게, still shows in all that is drawn with it - the star, a recording's rectangle, the line, the slider; the glass keeps the colour as it was chosen; the app's own colours are what they were", async ({ open, out }) => {
+  const near = (page) => page.eval(`(() => { const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); c.canvas.width = c.canvas.height = 1;
+    const rgb = (v) => { c.clearRect(0, 0, 1, 1); c.fillStyle = v; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+    const lum = (v) => { const [r, g, b] = rgb(v).map((x) => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const paper = lum(getComputedStyle(document.documentElement).getPropertyValue("--paper")); const from = (v) => { const l = lum(v); return Math.round(100 * (Math.max(l, paper) + 0.05) / (Math.min(l, paper) + 0.05)) / 100; };
+    const of = (sel, prop) => { const e = document.querySelector(sel); return e && from(getComputedStyle(e)[prop]); };
+    return { star: of('.room-star[aria-pressed="true"]', "color"), clip: from(getComputedStyle(document.querySelector(".pv-clip")).getPropertyValue("--c")), line: of(".home-line .sky-run, .home-line path[class*=run]", "stroke"), plus: of(".half.creative .add svg", "color"),
+      glass: getComputedStyle(document.documentElement).getPropertyValue("--glass-tint").trim(), accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() }; })()`);
+  for (const [accent, dark, least] of [["#e3eefe", false, 2], ["#fff7d6", false, 2], ["#fde8f0", false, 2], ["#0d1a44", true, 2.3], ["#14161c", true, 1.7], ["#d4a514", false, 2], ["#3346b8", true, 2.3]]) {
+    const page = await open({ width: 384, height: 686, mobile: true, dark });
+    await homeWith(page, 1, { board: true, setup: `s.set("rooms", [...rooms, { id: "songzzzzzzzz", kind: "creative-song", name: "노래", memberId: "m1", at: now, local: true, preview: { t: "song", notes: [], clips: [[0, 28, 0], [4, 92, 1]] } }]); s.set("homeStars", ["songzzzzzzzz"]); s.set("settings", { ...s.get("settings"), theme: "${dark ? "dark" : "light"}", accent: "${accent}" });` });
+    await page.waitFor(`document.querySelector(".pv-clip") && document.querySelector('.room-star[aria-pressed="true"]')`);
+    const now = await near(page);
+    for (const k of ["star", "clip", "plus"]) assert.ok(now[k] >= least, `${accent} ${dark ? "어둡게" : "밝게"}: the ${k} shows: ${JSON.stringify(now)}`);
+    assert.equal(now.glass, accent, "the glass has the colour as it was chosen");
+    if (accent === "#d4a514" || accent === "#3346b8") assert.equal(now.accent, accent, "one of the app's own is drawn as it is");
+    await page.close?.();
+  }
+});

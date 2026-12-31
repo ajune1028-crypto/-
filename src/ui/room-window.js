@@ -13,7 +13,7 @@
 import { h, icon } from "./dom.js";
 import { kindInfo } from "./kinds.js";
 import { currentTheme } from "./theme.js";
-import { memberColor, personColor } from "../core/paint.js";
+import { memberColor, personColor, markTone } from "../core/paint.js";
 import { inkColor } from "./ink.js";
 import { validPreview, nearBoard, nearCards } from "../core/preview.js";
 import { saidName } from "../core/face.js";
@@ -35,6 +35,11 @@ const svg = (name, attrs = {}, ...kids) => {
 };
 /** A colour kept in a preview (core/preview.js), on this paper. */
 const toneColor = (tone) => (typeof tone === "string" ? personColor({ hex: tone }, currentTheme()) : memberColor(tone, currentTheme()));
+/** How a recording's rectangle is painted in whoever's colour it is: one as pale as the paper keeps it on its ground, with a clear edge and wave (theme.css --ground). */
+const clipLook = (tone) => {
+  const mark = typeof tone === "string" ? markTone(tone.toLowerCase(), currentTheme()) : null;
+  return mark && mark !== tone.toLowerCase() ? { "--c": mark, "--ground": tone, "--edge-share": "72%" } : { "--c": toneColor(tone), "--ground": "initial", "--edge-share": "initial" };
+};
 
 const PAPERS = { "daily-text": "words", "creative-song": "song", "creative-draw": "draw", "creative-anim": "film", "creative-board": "board" };
 
@@ -178,7 +183,7 @@ function songView(p, piano) {
     clips.map(([x, w, lane], i) => {
       const [tone, digits, muted] = p.waves?.[i] || [];
       const row = used.indexOf(lane);
-      return row >= 0 && h("span", { class: "pv-clip" + (muted ? " muted" : ""), style: { left: pct(x - from), width: pct(w), "--row": String(row), ...(tone != null ? { "--c": toneColor(tone) } : {}) } },
+      return row >= 0 && h("span", { class: "pv-clip" + (muted ? " muted" : ""), style: { left: pct(x - from), width: pct(w), "--row": String(row), ...(tone != null ? clipLook(tone) : {}) } },
         digits && !(piano && p.notes.length) && wave(digits));
     }),
     // The notes only where the piano is on: without it the room shows its takes, and so does this.
@@ -230,16 +235,16 @@ function boardView(p, pic, small = 0) {
       return;
     }
     if (!look) return void el.append(card());
-    const colour = toneColor(look[0]);
     if (k === "s") {
-      const line = wave(look[1], { x: x + 1.2, y: y + hgt * 0.16, width: Math.max(1, w - 2.4), height: hgt * 0.68, style: `--c:${colour}` });
+      const worn = Object.entries(clipLook(look[0])).map(([n, v]) => n + ":" + v).join(";");
+      const line = wave(look[1], { x: x + 1.2, y: y + hgt * 0.16, width: Math.max(1, w - 2.4), height: hgt * 0.68, style: worn });
       if (near) setBars(line, Math.max(3, Math.min(look[1].length * 2, Math.round((((w - 2.4) / near[2]) * small) / BAR))));
-      return void el.append(card({ style: `--c:${colour}` }), line);
+      return void el.append(card({ style: worn }), line);
     }
     const lines = look[1].split("\n");
     // As large as they stand there; words kept before that was known, as the card's box lets them.
     const size = Number.isFinite(look[3]) ? Math.max(2.2, look[3]) : Math.min(6, (hgt / Math.max(1, lines.length)) * 0.6, w / Math.max(1, ...lines.map(emWidth)));
-    el.append(svg("text", { class: "pv-words", x, y, "font-size": size.toFixed(2), fill: colour }, ...lines.map((t, n) => {
+    el.append(svg("text", { class: "pv-words", x, y, "font-size": size.toFixed(2), fill: toneColor(look[0]) }, ...lines.map((t, n) => {
       const line = svg("tspan", { x, dy: (n ? size * 1.24 : size * 0.96).toFixed(2) });
       line.textContent = t;
       return line;
