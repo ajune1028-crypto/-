@@ -5190,7 +5190,7 @@ scenario("레퍼런스 녹음: a file and an in-app take are kept on this device
   await click(page, `#ref-play-${id}`);
   await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "■ 멈춤"`);
   await click(page, `#ref-play-${id}`);
-  await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "듣기"`);
+  await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "▶ 듣기"`);
   await page.key("Escape");
   // Into a song room: a clip with its notes.
   await createSongRoom(page);
@@ -5232,7 +5232,7 @@ scenario("home 녹음: the button opens the kept recordings with an example take
   await click(page, `#ref-play-${id}`);
   await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "■ 멈춤"`);
   await click(page, `#ref-play-${id}`);
-  await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "듣기"`);
+  await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "▶ 듣기"`);
   const sendTo = async (name) => {
     await click(page, `[data-send-sound="${id}"]`);
     await page.waitFor(q("#send-rooms"));
@@ -5325,9 +5325,9 @@ scenario("비서 녹음: a take stopped before its sound began never stops the n
   await page.waitFor(`${q(button(b))}.textContent === "■ 멈춤"`, 5000);
   await pause(800);
   assert.equal(await page.eval(playing), 1, "never two at once");
-  assert.equal(await page.eval(`${q(button(a))}.textContent`), "듣기");
+  assert.equal(await page.eval(`${q(button(a))}.textContent`), "▶ 듣기");
   await click(page, button(b));
-  await page.waitFor(`${q(button(b))}.textContent === "듣기"`);
+  await page.waitFor(`${q(button(b))}.textContent === "▶ 듣기"`);
   assert.equal(await page.eval(playing), 0, "■ leaves nothing playing");
 });
 
@@ -5362,7 +5362,7 @@ scenario("녹음이 남는다: where the device keeps no files a take made in �
     await click(phone, `#ref-play-${id}`);
     await phone.waitFor(`${q(`#ref-play-${id}`)}.textContent === "■ 멈춤"`, 10000);
     await click(phone, `#ref-play-${id}`);
-    await phone.waitFor(`${q(`#ref-play-${id}`)}.textContent === "듣기"`);
+    await phone.waitFor(`${q(`#ref-play-${id}`)}.textContent === "▶ 듣기"`);
   }
   await phone.key("Escape");
 
@@ -15700,6 +15700,57 @@ scenario("비서를 열면: my houses in one line, and under 오늘 · 어제 ·
   await page.waitFor(q('#ref-papers [data-kind="sound"].on'), 4000);
   await click(page, '#ref-papers [data-kind="sound"] .pc-face');
   await page.waitFor(`!${q('#ref-papers [data-kind="sound"].on')}`, 4000);
+});
+
+// The owner, 27 December: "어떤프로젝트로서 어떤 단어가 있는 그런곳과 찾아서 한곳으로 모은다던가".
+scenario("비서에서 찾아 모으기: a word finds the notes, recordings and rooms that hold it and shows where; all are chosen, one is left out, and they are gathered in a house of that name; one 되돌리기 takes it down; again it takes only what is new", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await createRoom(page, { room: "가족 여행" });
+  await focusEnd(page);
+  await page.type("비행기는 금요일, 제주 숙소는 아직");
+  await pause(500);
+  await click(page, "#back");
+  await page.waitFor(q("#home-reference"), 4000);
+  await page.eval(`(() => { const s = window.__app.store, now = Date.now(), day = 86400000; s.set("exampleTake", true);
+    const peaks = btoa(String.fromCharCode(...Array.from({ length: 200 }, (_, i) => 60 + Math.round(60 * Math.sin(i / 7) ** 2))));
+    const note = (id, words, at) => ({ id, me: "m-me", made: at, at, quick: false, key: "", title: words.split("\\n")[0], words, page: words, pages: 1, paper: null });
+    s.set("notes", [note("n1", "제주 먹을 것\\n고기국수", now - 1000), note("n2", "여행 갈 곳\\n강릉 바다에서 하루 자고 아침에 해를 보고 커피를 마시고 시장에 들렀다가 비행기를 타고 드디어 제주, 그다음 부산", now - day), note("n3", "읽을 책", now - day * 2)]);
+    s.set("reference-sounds", [{ id: "s1", name: "제주 바람 소리", dur: 4, notes: [], peaks, blob: "bs1", at: now - 2000 }, { id: "s2", name: "흥얼", dur: 2, notes: [], peaks, blob: "bs2", at: now - day }]);
+  })()`);
+  await click(page, "#home-reference");
+  await click(page, "#ref-find");
+  await page.waitFor(`document.activeElement === ${q("#ref-find-word")}`);
+  await page.type("제주");
+  const seen = `[...document.querySelectorAll("#ref-papers .scrap")].map((s) => s.dataset.thing.startsWith("n") || s.dataset.thing.startsWith("s") && s.dataset.kind !== "room" ? s.dataset.thing : "room").sort().join()`;
+  await page.waitFor(`${seen} === "n1,n2,room,s1"`, 3000);
+  assert.match(await page.eval(`document.querySelector('.scrap[data-kind="room"] .pc-hit').textContent`), /제주 숙소/);
+  assert.equal(await page.eval(`document.querySelector('.scrap[data-thing="n2"] .pc-hit mark').textContent`), "제주");
+  await pause(300);
+  await page.shot(out("find-found.png"));
+  assert.equal(await text(page, "#ref-gather"), "한곳에 모으기 (4)");
+  await click(page, "#ref-gather");
+  await page.waitFor(`document.querySelectorAll("#ref-papers .scrap.picked").length === 4`);
+  await click(page, '.scrap[data-thing="n2"] .pc-face');
+  assert.equal(await text(page, "#ref-gather"), "'제주' 집을 짓고 3개 모으기");
+  await pause(200);
+  await page.shot(out("find-choose.png"));
+  await click(page, "#ref-gather");
+  const held = `(window.__app.store.get("houses", []).find((x) => x.name === "제주")?.rooms || []).length`;
+  await page.waitFor(`${held} === 3 && document.querySelectorAll("#ref-papers .scrap").length === 3`);
+  await pause(400);
+  await page.shot(out("find-gathered.png"));
+  await click(page, ".toast button");
+  await page.waitFor(`window.__app.store.get("houses", []).length === 0`);
+  // Built again, then once more: only what is not in it yet.
+  const gather = async () => { await click(page, "#ref-find"); await page.waitFor(`document.activeElement === ${q("#ref-find-word")}`); await page.type("제주"); await page.waitFor(`document.querySelectorAll("#ref-papers .scrap").length === 4`); await click(page, "#ref-gather"); await page.waitFor(`document.querySelectorAll("#ref-papers .scrap.picked").length === 4`); };
+  await gather();
+  await click(page, '.scrap[data-thing="n2"] .pc-face');
+  await click(page, "#ref-gather");
+  await page.waitFor(`${held} === 3`);
+  await gather();
+  assert.equal(await text(page, "#ref-gather"), "'제주' 집에 1개 더 모으기");
+  await click(page, "#ref-gather");
+  await page.waitFor(`${held} === 4 && window.__app.store.get("houses", []).length === 1`);
 });
 
 // The owner, 26 December: "화이트보드에서 좀 멀리 있다가 갑자기 훅 확대를 한다던가 갑자기 옆으로 훅 간다던가 그러면 렉 걸리거든".

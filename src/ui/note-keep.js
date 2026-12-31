@@ -3,6 +3,7 @@
 
 import { noteEntry, keepNote } from "../notes.js";
 import { noteFacts } from "./note-facts.js";
+import { keepRoomWords } from "../houses.js";
 
 /**
  * entry: the note; draft: whether it is a new one that is on no list yet. screen(): its papers' screen.
@@ -21,6 +22,9 @@ export function noteKeeper(app, { entry, draft, session, transport, book, screen
     // (One that was put into another or thrown away meanwhile does not come back by its screen being closed.)
     if (!kept || !noteEntry(app.store, id)) return;
     entry = keepNote(app.store, entry, { ...facts(), at: entry.at });
+    // (A long one is found by all its words, not only by those the list shows.)
+    const all = book.keys().filter((k) => session.isLoaded("s:" + k)).map((k) => session.sheet(k).text()).join("\n");
+    if (all.length > 200) keepRoomWords(app.store, id, all);
     app.events.emit("notes");
   }
   function tell() {
