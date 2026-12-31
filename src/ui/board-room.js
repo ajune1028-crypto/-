@@ -2492,7 +2492,7 @@ export function mountBoardRoom(body, app, session, frame) {
     }
     for (const l of strokes) {
       const pts = l.pts.map((v, k) => (k % 3 === 0 ? Math.round(v + at.x * INK_UNIT) : k % 3 === 1 ? Math.round(v + at.y * INK_UNIT) : v));
-      const made = strokeOps(session.clock, session.doc(INK_DOC), { pts, color: l.c, width: l.w, size: l.z ? l.z / 10 : undefined, by: session.memberId, brush: l.b || "pen", style: l.s, shape: !!l.q });
+      const made = strokeOps(session.clock, session.doc(INK_DOC), { pts, color: l.c, width: l.w, size: l.z ? l.z / 10 : undefined, by: session.memberId, brush: l.b || "pen", style: l.s, shape: !!l.q, grown: true });
       session.commit(INK_DOC, made.ops);
       atoms.push(...made.atoms.map((a) => ({ ...a, doc: INK_DOC })));
     }

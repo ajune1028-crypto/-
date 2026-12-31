@@ -190,7 +190,7 @@ test("a stroke of any size keeps it, with the nearest width for older devices", 
   assert.deepEqual(ink.strokes().map(widthOf), [0.5, 24, 8]);
   // Out of range is clamped when made, refused when received.
   assert.equal(strokeOps(clock, ink, { pts, color: "red", width: 2, size: 500, by: "me" }).ops[0].z, 400);
-  assert.equal(ink.apply({ ...plain, id: clock.next(), z: 4000 }), "unknown");
+  assert.equal(ink.apply({ ...plain, id: clock.next(), z: 4001 }), "unknown", "a drawing made larger goes to 400 px, no further");
   assert.equal(ink.apply({ ...plain, id: clock.next(), z: 2.5 }), "unknown");
   // Moved or recoloured, it keeps its size.
   const moved = moveStrokesOps(clock, ink, [bold.id], 10, 0, "me").ops.find((o) => o.t === "stroke");

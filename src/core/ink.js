@@ -291,10 +291,10 @@ export function nearestWidth(px) {
 
 /** How a stroke was drawn, as strokeOps takes it again: a move, a copy, a new colour keep all of it. */
 export function drawnAs(s) {
-  return { color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a, modelled: !!s.m, zs: s.zs || null };
+  return { color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a, modelled: !!s.m, zs: s.zs || null, grown: true };
 }
 
-export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.now(), brush = "pen", style, shape = false, opacity, inside = false, modelled = false, zs = null }) {
+export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.now(), brush = "pen", style, shape = false, opacity, inside = false, modelled = false, zs = null, grown = false }) {
   clock.atLeast(ink.maxN);
   // A shape's points are already few and exact (thinning would cut its corners).
   const stops = shape ? null : cleanStops(zs ?? pts.zs, pts.length / 3);
@@ -303,7 +303,7 @@ export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.n
   // Where its size changed while it was drawn (devices from before it draw the whole line at its first size).
   if (kept.zs?.length) op.zs = kept.zs.slice();
   if (Number.isFinite(size)) {
-    op.z = Math.round(Math.max(0.1, Math.min(GROWN_MAX, size)) * 10);
+    op.z = Math.round(Math.max(grown ? 0.1 : SIZE_MIN, Math.min(grown ? GROWN_MAX : SIZE_MAX, size)) * 10);
     op.w = nearestWidth(op.z / 10);
   }
   // Pen strokes leave `b` out, so devices from before brushes draw them as they always did; a
@@ -732,7 +732,7 @@ export function landStrokesOps(clock, ink, carried, unitsPerPx, cx, cy, by, colo
   for (const s of carried) {
     if (!Array.isArray(s.pts) || s.pts.length < 3) continue;
     const pts = s.pts.map((v, i) => (i % 3 === 0 ? Math.round(ox + v * k) : i % 3 === 1 ? Math.round(oy + v * k) : v));
-    const made = strokeOps(clock, ink, { pts, color: color(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: s.o ? s.o / 100 : undefined, modelled: s.m === 1, zs: s.zs || null });
+    const made = strokeOps(clock, ink, { pts, color: color(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: s.o ? s.o / 100 : undefined, modelled: s.m === 1, zs: s.zs || null, grown: true });
     ops.push(...made.ops);
     atoms.push(...made.atoms);
   }
