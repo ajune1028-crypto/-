@@ -588,6 +588,8 @@ h1, h2, p { margin: 0; }
 .page-head.ends .page-day:has(> .room-logo)::after { content: ""; flex: none; width: 1.24rem; } .room-thumb:not(.no-preview) .page-head.ends .page-day::after { display: none; }
 .page-head.ends .room-when { --line: color-mix(in srgb, var(--page-ink) 24%, transparent); flex: 1; min-width: 0; display: flex; align-items: center; column-gap: 0.28rem; }
 .page-head.ends .room-when i { flex: 1 1 0; min-width: 0; display: flex; align-items: center; column-gap: 0.22rem; margin: 0; font-size: calc(min(var(--day, 9rem), calc(var(--day-most) * 1rem)) * 0.58); font-weight: 650; letter-spacing: 0; }
+/* (With no line drawn there is nothing between the day and its ends but the small space the fit counts: core/page-fit.js dayMiddle.) */
+.page-head.ends:not(.ruled, .two) .room-when { column-gap: calc(min(var(--day, 9rem), calc(var(--day-most) * 1rem)) * 0.3); } .page-head.ends:not(.ruled, .two) .room-when i { column-gap: 0; }
 .page-head.ends .yr::after, .page-head.ends .room-when i:not(.yr)::before, .page-head.ends .room-when:not(:has(.yr))::before, .page-head.ends .room-when:not(:has(i:not(.yr)))::after { content: ""; flex: 1 1 0; min-width: 0; border-top: 1px solid transparent; }
 .page-head.ends.ruled .yr::after, .page-head.ends.ruled .room-when i:not(.yr)::before, .page-head.ends.ruled .room-when:not(:has(.yr))::before, .page-head.ends.ruled .room-when:not(:has(i:not(.yr)))::after { border-top-color: var(--line); }
 .page-head.ends.on-photo .room-when { --line: rgb(255 255 255 / 0.75); }

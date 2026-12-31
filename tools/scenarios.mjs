@@ -16807,7 +16807,7 @@ scenario("붓 창 어둡게 (그림 방): the samples are seen on dark glass tho
 scenario("날짜 한가운데: on every card the day is the very middle of its line, 2026 tiny at the left end and the weekday at the right; narrow, the ends stand over it; a room of today keeps its day in the middle too", async ({ open, out }) => {
   const page = await open({ width: 384, height: 844, mobile: true });
   const setup = (over = "") => `s.set("settings", { ...(s.get("settings", {}) || {}), ${over} }); s.set("rooms", rooms.map((r, i) => ({ ...r, worked: i === 0 ? now - 3600000 : 1766900000000 - i * 86400000 * 3, preview: i === 4 ? undefined : r.preview, ${WORDS_SEEN.replace(/^/, "")} })));`;
-  const off = () => page.eval(`[...document.querySelectorAll(".page-head.ends")].filter((x) => x.offsetParent).map((x) => { const r = x.getBoundingClientRect(), b = x.querySelector(".room-when b").getBoundingClientRect(), i = [...x.querySelectorAll(".room-when i")].map((e) => { const q = document.createRange(); q.selectNodeContents(e); return e.getBoundingClientRect(); }); return { d: Math.round(Math.abs(r.left + r.width / 2 - b.left - b.width / 2) * 10) / 10, inside: b.left >= r.left - 0.5 && b.right <= r.right + 0.5, over: i.some((q) => q.width && q.right > b.left + 1 && q.left < b.right - 1 && q.bottom > b.top + 2 && q.top < b.bottom - 2), t: x.innerText.replace(/\\s+/g, " ") }; })`);
+  const off = () => page.eval(`[...document.querySelectorAll(".page-head.ends")].filter((x) => x.offsetParent).map((x) => { const r = x.getBoundingClientRect(), b = x.querySelector(".room-when b").getBoundingClientRect(), i = [...x.querySelectorAll(".room-when i")].map((e) => { const q = document.createRange(); q.selectNodeContents(e); return e.textContent.trim() ? q.getBoundingClientRect() : e.getBoundingClientRect(); }); return { cut: i.some((q) => q.width && (q.right > r.right + 0.6 || q.left < r.left - 0.6)), d: Math.round(Math.abs(r.left + r.width / 2 - b.left - b.width / 2) * 10) / 10, inside: b.left >= r.left - 0.5 && b.right <= r.right + 0.5, over: i.some((q) => q.width && q.right > b.left + 1 && q.left < b.right - 1 && q.bottom > b.top + 2 && q.top < b.bottom - 2), t: x.innerText.replace(/\\s+/g, " ") }; })`);
   await homeWith(page, 5, { setup: setup() });
   await pause(400);
   const cards = await off();
@@ -16818,6 +16818,12 @@ scenario("날짜 한가운데: on every card the day is the very middle of its l
   const tiles = await off();
   assert.ok(tiles.length >= 3 && tiles.every((c) => c.d < 1 && c.inside && !c.over), JSON.stringify(tiles));
   await page.shot(out("day-2.png"));
+  // A narrow card of a room of today (nothing at the left, 저녁 at the right): the end is whole, not cut by the page's edge.
+  await homeWith(page, 5, { board: true, setup: `${setup('roomView: "board"').replace("now - 3600000", "new Date().setHours(0, 0, 1, 0)")} s.set("homeBoard", { ["home0zzzzzzz"]: [0, 0, 1, 2], ["home1zzzzzzz"]: [1, 0, 1, 2], ["home2zzzzzzz"]: [0, 2, 2, 2], ["home3zzzzzzz"]: [0, 4, 2, 2], ["home4zzzzzzz"]: [0, 6, 4, 1] });` });
+  await pause(400);
+  const narrow = await off();
+  await page.shot(out("day-3.png"));
+  assert.ok(narrow.length >= 3 && [...cards, ...tiles, ...narrow].every((c) => !c.cut && c.d < 1), JSON.stringify(narrow));
 });
 
 // The owner, 25 December: "이 방에 많이 들어왔을 때는 어떻게 되는지… 어떤 사람은 스크롤하고 어떤 사람은 스와이프하고 어떤 사람은 이 녹음 직사각형을
