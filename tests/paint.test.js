@@ -327,7 +327,30 @@ test("my colour as light: the same hue, clear on both papers; brown glows gold, 
     }
     assert.ok(contrast(clearTone(hex, "light"), "#ffffff") >= 1.9, "still seen as a line on white");
   }
-  for (const hex of ["#111216", "#888888", "#ffffff"]) for (const theme of THEMES) assert.equal(clearTone(hex, theme), hex);
+  for (const [hex, on] of [["#111216", ["light"]], ["#888888", THEMES], ["#ffffff", ["dark"]]]) for (const theme of on) assert.equal(clearTone(hex, theme), hex);
+});
+
+// "이건 예시인데. 이렇게 옅은색을 하면 이렇게. 별도 그렇고. 막 녹음 직사각형 그리고 등등 다 문제가 생겨" (the owner, 31 December, of a star and a
+// recording's rectangle on a card, gone on its white with a very pale blue).
+test("my colour as a mark: whatever I choose shows on both papers; one that shows is itself; a pale one is the same paint laid on thicker, never grey", async () => {
+  const { markTone, accentColors } = await import("../src/core/paint.js");
+  const own = ["#d93a3a", "#e0701f", "#d4a514", "#2e9a4f", "#2466dc", "#3346b8", "#7a4ad8", "#8a5a36", "#e05298", "#3a3d46"]; // ui/theme.js ACCENTS
+  for (const hex of own) for (const theme of THEMES) assert.equal(markTone(hex, theme), hex, `${hex} ${theme}: the app's own colours stay to the letter`);
+  for (const hex of ["#e3eefe", "#fff7d6", "#fde8f0", "#e6f7ea", "#f1ecff", "#dffbf6", "#ffe9d9"]) {
+    const [was, now] = [hexToOklch(hex), hexToOklch(markTone(hex, "light"))];
+    assert.ok(contrast(markTone(hex, "light"), PAPER.light) >= 2.1, `${hex} -> ${markTone(hex, "light")}`);
+    assert.ok(now.c >= 0.07 && now.c > was.c && hueGap(was.h, now.h) < 24, `${hex} is still its own colour: ${JSON.stringify([was, now])}`);
+    assert.ok(hexToOklch(accentColors(hex)["--accent-ink-light"]).c >= 0.07, `${hex}: its icons are no grey`);
+    assert.ok(hexToOklch(personColor({ hex }, "light")).c >= 0.07, `${hex}: words and takes of whoever has it are no grey: ${personColor({ hex }, "light")}`);
+    assert.ok(contrast(clearTone(hex, "light"), PAPER.light) >= 1.8, `${hex}: its line shows`);
+    assert.equal(markTone(hex, "dark"), hex);
+  }
+  for (const hex of ["#0d1a44", "#2a0a12", "#06210f", "#14161c", "#1d0f2e"]) {
+    assert.ok(contrast(markTone(hex, "dark"), PAPER.dark) >= (hexToOklch(hex).c < 0.025 ? 1.75 : 2.45), `${hex} -> ${markTone(hex, "dark")}`);
+    assert.ok(contrast(clearTone(hex, "dark"), PAPER.dark) >= 1.75, `${hex}: its line shows`);
+    assert.equal(markTone(hex, "light"), hex);
+  }
+  assert.ok(contrast(markTone("#ffffff", "light"), PAPER.light) >= 2.1 && contrast(markTone("#000000", "dark"), PAPER.dark) >= 1.75);
 });
 
 // The owner (25 December, two photos): while it played, a green recording glowed cyan ("너무 쨍하고") and a red one

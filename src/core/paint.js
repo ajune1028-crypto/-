@@ -91,14 +91,15 @@ export function memberColor(index, theme) {
 
 /**
  * A person's colour on a paper: their own colour (hex, roadmap 7) with its hue and strength kept and
- * only its lightness moved as far as the words need to read (4.5:1), else their palette colour.
+ * only its lightness moved as far as the words need to read (4.5:1), else their palette colour. (One as pale as
+ * the paper is first the same paint laid on thicker, markTone: only darkened it was mud.)
  */
 export function personColor(member, theme) {
   const hex = member?.hex;
   if (typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex)) {
     const key = theme + hex.toLowerCase();
     if (!cache.has(key)) {
-      const { l, c, h } = hexToOklch(hex.toLowerCase());
+      const { l, c, h } = hexToOklch(markTone(hex.toLowerCase(), theme));
       cache.set(key, legible(l, c, h, theme));
     }
     return cache.get(key);
@@ -371,6 +372,36 @@ export function paintCss(paint, aspect = 1) {
   return { background: layers.join(", ") };
 }
 
+/** How far a mark must stand out from its paper to be seen at a glance: as far as the faintest of the app's own colours does (노랑 in 밝게; 남색 in 어둡게, of the greys 흑백). */
+const SHOWS = { light: 2.15, dark: 2.5, darkGrey: 1.8 };
+const THICKEST = 8;
+
+/**
+ * My colour where it has to be seen for itself: a star, a line, a slider, a recording's rectangle (the owner, 31 December, of a very pale blue in
+ * 밝게: "옅은색을 하면 이렇게. 별도 그렇고. 막 녹음 직사각형 그리고 등등 다 문제가 생겨"). One that shows on that paper is itself, to the letter. One too
+ * pale for white is the same paint laid on thicker: farther from white the way it goes already, so sky blue stays sky blue and no grey; one too
+ * dark for black is the same with more light on it. What is glass keeps the colour as it was chosen.
+ */
+export function markTone(hex, theme) {
+  const paper = PAPER[theme];
+  const need = theme === "dark" && hexToOklch(hex).c < 0.025 ? SHOWS.darkGrey : SHOWS[theme];
+  const enough = (c) => contrast(c, paper) >= need;
+  if (enough(hex)) return hex;
+  const rgb = hexToRgb(hex);
+  const at = (k) => rgb.map((v) => (theme === "light" ? 1 - (1 - v) * k : v * k));
+  let tone = hex;
+  for (let k = 1.05; k <= THICKEST; k += 0.05) {
+    const next = at(k);
+    if (next.some((v) => v < 0 || v > 1)) break;
+    tone = rgbToHex(next);
+    if (enough(tone)) return tone;
+  }
+  // As thick (as lit) as it goes and still not seen (a yellow, white itself): then deeper (lighter) in its own hue.
+  const { l, c, h } = hexToOklch(tone);
+  for (let L = l; L >= 0 && L <= 1 && !enough(tone);) tone = oklchToHex((L += theme === "light" ? -0.01 : 0.01), c, h);
+  return tone;
+}
+
 /**
  * The colours one chosen accent brings: lighter and darker ends for gradients,
  * a second hue to blend into, a version for icons and small text on each
@@ -383,16 +414,18 @@ export function accentColors(hex) {
   const top = oklchToHex(Math.min(0.92, l + 0.05), c, h);
   const bottom = oklchToHex(Math.max(0.2, l - 0.04), c, h);
   const second = oklchToHex(Math.min(0.9, l + 0.1), c * 0.92, h);
-  let ink = hex;
-  for (let i = 0, L = l; i < 40 && (contrast(ink, PAPER.light) < 3 || contrast(ink, PAPER.dark) < 3); i++) {
+  const mark = { light: markTone(hex, "light"), dark: markTone(hex, "dark") };
+  let ink = mark.light;
+  const seen = mark.light === hex ? { l, c, h } : hexToOklch(ink);
+  for (let i = 0, L = seen.l; i < 40 && (contrast(ink, PAPER.light) < 3 || contrast(ink, PAPER.dark) < 3); i++) {
     L += L > 0.6 ? -0.015 : 0.015;
-    ink = oklchToHex(L, c, h);
+    ink = oklchToHex(L, seen.c, seen.h);
   }
   let lit = hex;
   for (let i = 0, L = Math.max(l, 0.72), C = c < 0.025 ? c : Math.max(c, 0.1); i < 24 && (i === 0 || contrast(lit, PAPER.dark) < 6); i++, L += 0.015) lit = oklchToHex(Math.min(0.95, L), C, h);
   const white = contrast("#ffffff", hex);
   const onAccent = white >= 4.5 || white >= contrast("#111216", hex) ? "#ffffff" : "#111216";
-  return { "--accent": hex, "--accent-top": top, "--accent-bottom": bottom, "--accent-2": second, "--accent-ink-light": ink, "--accent-ink-dark": lit, "--on-accent": onAccent };
+  return { "--accent": hex, "--glass-tint": hex, "--accent-light": mark.light, "--accent-dark": mark.dark, "--accent-top": top, "--accent-bottom": bottom, "--accent-2": second, "--accent-ink-light": ink, "--accent-ink-dark": lit, "--on-accent": onAccent };
 }
 
 /**
@@ -401,10 +434,17 @@ export function accentColors(hex) {
  * "똥같다고"); brown glows coppery gold, navy a clear blue. Black, white and greys stay what they are.
  */
 export function clearTone(hex, theme) {
-  const { l, c, h } = hexToOklch(hex);
-  if (c < 0.025) return hex;
-  const light = theme === "dark" ? Math.min(0.9, Math.max(l, 0.78)) : Math.min(0.78, Math.max(l, 0.7));
-  return oklchToHex(light, Math.max(c, 0.135), h);
+  const lit = (from) => {
+    const { l, c, h } = hexToOklch(from);
+    if (c < 0.025) return from;
+    const light = theme === "dark" ? Math.min(0.9, Math.max(l, 0.78)) : Math.min(0.78, Math.max(l, 0.7));
+    return oklchToHex(light, Math.max(c, 0.135), h);
+  };
+  const line = lit(hex);
+  if (contrast(line, PAPER[theme]) >= 1.8) return line;
+  // Too near the paper to be seen at all (a colour that is nearly white, or nearly black).
+  const mark = markTone(hex, theme);
+  return theme === "light" ? lit(mark) : mark;
 }
 
 /**

@@ -171,7 +171,9 @@ const CLEAR_ACCENT = "#3a3d46";
 
 export const TEXT_SIZES = [[0.9, "작게"], [1, "보통"], [1.15, "크게"], [1.3, "아주 크게"]];
 
-const ACCENT_VARS = ["--accent", "--accent-top", "--accent-bottom", "--accent-2", "--accent-ink-light", "--accent-ink-dark", "--on-accent"]; // (theme.css: --accent-ink and --ring take the one for the theme)
+// (--ground-…, --edge-…: only where the chosen colour is as good as the paper itself, see theme.css --ground.)
+const FAINT_VARS = ["--ground-light", "--edge-light", "--ground-dark", "--edge-dark"];
+const ACCENT_VARS = ["--glass-tint", "--accent-light", "--accent-dark", "--accent-top", "--accent-bottom", "--accent-2", "--accent-ink-light", "--accent-ink-dark", "--on-accent"]; // (theme.css: --accent-ink and --ring take the one for the theme)
 
 /** The app's own colour, when none is chosen (theme.css --accent). */
 const APP_ACCENT = "#2466dc";
@@ -188,7 +190,7 @@ function paintSky() {
 
 /** null puts the app's own colours back. */
 export function applyAccent(hex) {
-  for (const name of ACCENT_VARS) root.style.removeProperty(name);
+  for (const name of [...ACCENT_VARS, ...FAINT_VARS]) root.style.removeProperty(name);
   if (hex === "clear") root.dataset.glass = "clear";
   else delete root.dataset.glass;
   skyTint = hex === "clear" ? CLEAR_TINT : (!!hex && /^#[0-9a-f]{6}$/i.test(hex) ? hex : APP_ACCENT);
@@ -203,7 +205,14 @@ export function applyAccent(hex) {
   root.style.setProperty("--clear-light", clearTone(colors["--accent"], "light"));
   root.style.setProperty("--clear-dark", clearTone(colors["--accent"], "dark"));
   if (!own) return;
-  for (const [name, value] of Object.entries(colors)) root.style.setProperty(name, value);
+  // (Glass keeps the colour as chosen; what is drawn with it, a star or a line, shows on the paper of its theme: markTone.)
+  for (const name of ACCENT_VARS) root.style.setProperty(name, colors[name]);
+  if (root.dataset.glass === "clear") return void root.style.removeProperty("--glass-tint"); // (clear glass has none: theme.css)
+  for (const theme of ["light", "dark"]) {
+    if (colors["--accent-" + theme] === hex.toLowerCase()) continue;
+    root.style.setProperty("--ground-" + theme, hex);
+    root.style.setProperty("--edge-" + theme, "72%");
+  }
 }
 
 /**
