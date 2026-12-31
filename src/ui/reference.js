@@ -33,10 +33,8 @@ import { takeBytes, isExample } from "./my-sounds.js";
 import { soundFile, saveToPhone } from "./takes.js";
 import { warnIfFleeting } from "./keep-take.js";
 import { solfege } from "../audio/notes.js";
-import { notes, quickNotes } from "../notes.js";
-import { housesOf } from "../houses.js";
-import { noteTile, blankTile } from "./mini-paper.js";
-import { startNote } from "./note-room.js";
+import { startNote } from "../notes.js";
+import { secretaryHouse } from "./secretary-house.js";
 
 /**
  * insert(text): the room takes a note; insertSound(sound): the room takes a recording
@@ -59,7 +57,7 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
   // words: notes), else where I was last.
   const here = insertSound && !insert ? "sounds" : insert && !insertSound ? "notes" : null;
   const was = getSettings(app.store).refTab;
-  const first = tab || here || (["notes", "basket", "sounds", "rooms"].includes(was) ? was : "notes");
+  const first = tab || here || (roomId && ["notes", "basket", "sounds", "rooms"].includes(was) ? was : "notes");
   openFloat(app.root, { id: "reference", title: "비서", pos, dock }, (panel, close, onClose) => {
     const basket = h("div", { class: "ref-list ref-basket", id: "ref-basket" });
     const sounds = h("div", { class: "ref-sounds", id: "ref-sounds" });
@@ -94,21 +92,45 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       setRefNote(app.store, flipped);
     });
     const stay = (e) => e.preventDefault(); // the buttons leave the keyboard and the caret where they are
-    // My papers (src/notes.js), the last written in first, an empty one before them: what is written from home's 노트 stands
-    // here at once (the owner, 26 December: "그래서 정리도 자세히 잘 되고"). A tap goes on with it; leaving it comes back here.
-    const papers = h("div", { class: "pa-notes ref-papers", id: "ref-papers" });
+    // What 비서 opens on: my houses, and under each day all I wrote, sang and took along (ui/secretary-house.js).
+    const from = roomId ? location.hash.slice(1) : "";
+    const house = secretaryHouse(app, { here: roomId, calls: {
+      newNote: () => { close(); startNote(app, { from }); },
+      open: (t) => {
+        if (t.kind === "sound") return void hear(t.sound);
+        if (t.kind === "note") { close(); app.noteFrom = from; return void app.go("n-" + t.id); }
+        if (t.kind === "room") { close(); return void app.go("r-" + (t.item.room || t.id)); }
+        const put = putOf(t);
+        if (put) put();
+        else document.getElementById("ref-tab-basket")?.click();
+      },
+      put: putOf,
+      playing: () => audio?.id,
+    } });
+    onClose(() => house.stop());
+    /** What puts this thing into the room I am in, or null: a recording, a note's words (all of them are on the list), what I took along. */
+    function putOf(t) {
+      const done = (run) => () => {
+        try {
+          run();
+          toast(app.root, "여기에 놓았어요");
+        } catch (err) {
+          console.warn(err);
+          toast(app.root, "놓지 못했어요", 3000);
+        }
+      };
+      if (t.kind === "sound") return insertSound && done(() => { stopHearing(); insertSound(t.sound); went(t.sound, roomEntry(app.store, roomId)); });
+      if (t.kind === "note") {
+        const words = String(t.note.page || "").trim();
+        return insert && words && (t.note.pages || 1) === 1 && words.length < 1400 ? done(() => insert(words)) : null;
+      }
+      return t.item && t.kind !== "room" && takes && put && takes(t.item) ? done(() => put(takeFromBasket(app.store, t.id))) : null;
+    }
     function drawNotes() {
       sheet.value = refNote(app.store);
-      drawPapers();
+      house.draw();
     }
-    function drawPapers() {
-      const from = roomId ? location.hash.slice(1) : "";
-      const all = notes(app.store).filter((n) => n.id !== roomId);
-      const tones = new Map(quickNotes(app.store, (id) => housesOf(app.store, id).length > 0).map((n, i) => [n.id, i]));
-      mount(papers, blankTile("새 노트", { id: "ref-new-note", onclick: () => { close(); startNote(app, { from }); } }),
-        all.slice(0, 60).map((n) => noteTile(n, { tone: tones.get(n.id) ?? null, onclick: () => { close(); app.noteFrom = from; app.go("n-" + n.id); } })));
-    }
-    const offPapers = app.events.on("notes", () => drawPapers());
+    const offPapers = app.events.on("notes", () => house.draw());
     onClose(() => offPapers());
 
     /** 바구니: what I copied anywhere, newest first; 여기에 놓기 where this room takes it. */
@@ -184,7 +206,7 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
     function roomName(where) {
       const text = where.name ? `'${where.name}'` : "방";
       const mine = where.room !== roomId && roomEntry(app.store, where.room);
-      return mine ? h("button", { class: "ref-room", type: "button", data: { openRoom: where.room }, onclick: () => { close(); app.go("r-" + where.room); } }, mine.name ? `'${mine.name}'` : text) : text;
+      return mine ? h("button", { class: "ref-where", type: "button", data: { openRoom: where.room }, onclick: () => { close(); app.go("r-" + where.room); } }, mine.name ? `'${mine.name}'` : text) : text;
     }
     function went(s, room) {
       soundWentTo(app.store, s.id, room);
@@ -193,6 +215,7 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
 
     function drawSounds() {
       drawSoundList();
+      house.light();
       const thrown = thrownPart();
       if (thrown) sounds.append(thrown);
     }
@@ -421,7 +444,7 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       mic.reason === "blocked" && h("div", { class: "elsewhere" }, ...elsewhere({ app, roomId, root: app.root, prefix: "ref-" })));
     // 노트: the sheet, □ 할 일 for the caret's line, and 여기에 놓기 (the chosen words, or the caret's line).
     const notesPart = h("div", { class: "ref-part", id: "ref-notes" },
-      papers, sheet,
+      house.el, sheet,
       h("div", { class: "ref-actions note-actions" },
         h("button", { class: "chip", type: "button", id: "ref-todo", onpointerdown: stay, onclick: () => {
           const r = toggleTodo(sheet.value, sheet.selectionStart);
@@ -447,10 +470,11 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       setSetting(app.store, "refTab", which);
       if (which === "rooms" && !roomsPart.childElementCount) drawRooms();
       if (which === "basket") drawBasket();
+      if (which === "notes") house.draw();
       // The first time the recordings are looked at and there are none, the example goes in.
       if (which === "sounds" && !refSounds(app.store).length && !app.store.get("exampleTake", false)) addExample();
     };
-    const tabs = segmented([["notes", "노트", "ref-tab-notes"], ["basket", "바구니", "ref-tab-basket"], ["sounds", "녹음", "ref-tab-sounds"], ["rooms", "내 방", "ref-tab-rooms"]], first, (v) => show(v), "refTab");
+    const tabs = segmented([["notes", "모두", "ref-tab-notes"], ["basket", "바구니", "ref-tab-basket"], ["sounds", "녹음", "ref-tab-sounds"], ["rooms", "내 방", "ref-tab-rooms"]], first, (v) => show(v), "refTab");
     tabs.classList.add("ref-tabs");
     // What it is, in a line: mine alone, at hand while together (the owner: "나 혼자만 볼 수 있는 거…
     // 같이 하면서도 도움되게… 비서 느낌").

@@ -1,6 +1,6 @@
 // Home: two halves side by side. 일상 on the left, 창작 on the right.
 
-import { startNote } from "./note-room.js";
+import { startNote } from "../notes.js";
 import { callLines, callOrder } from "./string-line.js";
 import { h, icon, iconButton, mount, mountKeeping, inputRow, openSheet, formBox, toast, toggle, placeToasts } from "./dom.js";
 import { openHouseArc, closeHouseArc } from "./house-arc.js";
@@ -101,7 +101,12 @@ export function showHome(app) {
   root.addEventListener("pointerdown", notePress, { capture: true, passive: true });
   // A notice is said by the half one was pressing in.
   const pressedSide = () => (pressedAt != null && pressedAt > (root.querySelector(".half.creative")?.getBoundingClientRect().left ?? Infinity) ? "creative" : "daily");
-  placeToasts((to, el, ms, about) => to === root && alive && skySay(root, el, ms, about || pressedSide()));
+  const overTop = () => {
+    const r = document.getElementById("reference")?.getBoundingClientRect();
+    return !!r && r.top < 140 && r.left < innerWidth / 2;
+  };
+  // (While 비서 lies over the top, its words would run through 비서's own name: then they stand at the bottom.)
+  placeToasts((to, el, ms, about) => to === root && alive && !overTop() && skySay(root, el, ms, about || pressedSide()));
   /** Said by the half the room is in, wherever the finger was last (the owner, 27 December: "오른쪽거를 창작방을 넣었는데. 완쪽에 나타나는건 좀.."). */
   const sayOf = (room, text, ms = 2600, action = null) => toast(root, text, ms, action, sideOf(room.kind));
   const drawWaiting = () => {

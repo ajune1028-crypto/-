@@ -38,6 +38,7 @@ export function keepNote(store, entry, fields = {}) {
   if (fields.words !== undefined) next.words = text(fields.words, 240);
   // (The picture of what is drawn on its first paper is small; one that is not is left out rather than fill the device.)
   if (typeof next.ink === "string" && next.ink.length > 40000) next.ink = null;
+  if (next.pic?.img?.length > 40000) next.pic = null;
   store.set(NOTES, [next, ...list.filter((n) => n.id !== entry.id)]);
   return next;
 }
@@ -52,4 +53,11 @@ export function dropNote(store, id) {
 /** The last ones written straight from home that were not put away yet: found at a glance by their colour. */
 export function quickNotes(store, housed = () => false) {
   return notes(store).filter((n) => n.quick && !housed(n.id)).slice(0, QUICK_MOST);
+}
+
+/** A new note, open to be written in at once. quick: from home's 노트. from: where leaving it goes. */
+export function startNote(app, { quick = false, from = "" } = {}) {
+  app.draft = draftNote(app.store, { quick });
+  app.noteFrom = from;
+  app.go("n-" + app.draft.id);
 }

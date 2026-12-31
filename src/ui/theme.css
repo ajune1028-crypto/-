@@ -2125,7 +2125,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .speed-badge { position: absolute; top: 0.2rem; right: 0.3rem; z-index: 1; padding: 0.04rem 0.32rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.62rem; font-style: normal; font-weight: 800; line-height: 1.35; font-variant-numeric: tabular-nums; pointer-events: none; }
 .card-head .speed-badge, .clip-head .speed-badge { position: static; flex: none; }
 .ref-day { margin: 0.75rem 0.15rem 0.35rem; font-size: 0.86rem; font-weight: 700; letter-spacing: -0.02em; } .ref-day:first-child { margin-top: 0.1rem; }
-.ref-room { padding: 0.3rem 0; margin: -0.3rem 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-weight: 700; }
+.ref-where { padding: 0.3rem 0; margin: -0.3rem 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-weight: 700; }
 .ref-from { margin: -0.15rem 0 0.2rem; color: var(--muted); font-size: 0.72rem; font-weight: 600; }
 /* A clip's name, small at its top-left (after its mute and lock marks). */
 .clip-name { min-width: 0; overflow: hidden; color: color-mix(in srgb, var(--ink) 78%, var(--c)); font-size: 0.66rem; font-weight: 700; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
@@ -4083,6 +4083,27 @@ button.set-tile { cursor: pointer; } button.set-tile:active { scale: 0.98; }
 .thing.note .room-preview-text span { color: inherit; }
 .thing.tone .room-thumb { --page: var(--pastel-0); --page-ink: var(--pastel-ink); } .thing.tone[data-tone="1"] .room-thumb { --page: var(--pastel-1); } .thing.tone[data-tone="2"] .room-thumb { --page: var(--pastel-2); }
 .thing-new { display: grid; place-items: center; align-content: center; gap: 0.2rem; min-height: 6rem; border: 1.5px dashed color-mix(in srgb, var(--accent-ink) 46%, transparent); border-radius: 1.12rem; background: none; color: var(--accent-ink); font: inherit; font-size: 0.82rem; font-weight: 700; } .thing-new svg { width: 1.3rem; height: 1.3rem; } .thing-new:active { scale: 0.96; }
+
+/* What 비서 opens on (ui/secretary-house.js): my houses in one line, and under each day the pieces of it (ui/scrap.js), all of one width. */
+html:not(.in-room) #reference:not(.docked) { max-height: min(70vh, 44rem); }
+.sh-houses { display: flex; gap: 0.2rem; overflow-x: auto; margin: 0 -0.2rem 0.4rem; scrollbar-width: none; } .sh-houses .house-tile { flex: none; width: 4.3rem; border: 0; background: none; color: inherit; font: inherit; } .sh-houses .house-tile.on { background: color-mix(in srgb, var(--accent-ink) 14%, transparent); }
+.sh-days { display: grid; gap: 0.2rem; margin-bottom: 0.9rem; } .sh-more { justify-self: center; margin-top: 0.8rem; }
+.sh-new { display: flex; align-items: center; justify-content: center; gap: 0.35rem; min-height: 2.9rem; border: 1.5px dashed color-mix(in srgb, var(--accent-ink) 46%, transparent); border-radius: 1rem; background: none; color: var(--accent-ink); font: inherit; font-size: 0.92rem; font-weight: 700; } .sh-new svg { width: 1.1rem; height: 1.1rem; } .sh-new:active { scale: 0.98; }
+.bricks { position: relative; } .scrap { position: absolute; width: var(--pw); }
+.pc-face { position: relative; display: flex; flex-direction: column; gap: 0.3rem; width: 100%; padding: 0.7rem 0.75rem; border: 0; border-radius: 0.9rem; color: var(--page-ink); background: var(--page-tooth), var(--page); box-shadow: 0 1px 0 var(--page-lip), 0 3px 10px rgb(0 0 0 / 0.1); font: inherit; text-align: left; overflow: hidden; } .pc-face:active { scale: 0.98; }
+.scrap.pc-tone { --page: var(--pastel-0); --page-ink: var(--pastel-ink); } .scrap.pc-tone[data-tone="1"] { --page: var(--pastel-1); } .scrap.pc-tone[data-tone="2"] { --page: var(--pastel-2); }
+.pc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; font-weight: 700; letter-spacing: -0.02em; }
+.pc-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 7; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.84rem; line-height: 1.45; }
+.scrap.pc-more .pc-face { box-shadow: 0.18rem 0.2rem 0 -0.02rem color-mix(in srgb, var(--page) 82%, var(--page-ink)), 0 3px 10px rgb(0 0 0 / 0.1); }
+.pc-ink { display: block; max-width: 100%; height: auto; max-height: 9rem; object-fit: contain; } .scrap.pc-cut .pc-face { background: none; box-shadow: none; padding: 0.2rem; align-items: center; }
+.pc-photo { display: block; width: 100%; border-radius: 0.5rem; background: center / cover no-repeat; } .scrap.pc-print .pc-face { padding: 0.35rem; }
+.scrap.pc-sound .pc-face { background: color-mix(in srgb, var(--c, var(--accent)) 16%, var(--page)); padding: 0; } .pc-rec { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.3rem 0.5rem; padding: 0.6rem 0.7rem; background: color-mix(in srgb, var(--c) 17%, transparent); }
+.pc-play { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: color-mix(in srgb, var(--c) 26%, transparent); } .pc-play svg { width: 1rem; height: 1rem; } .pc-wave { position: relative; display: block; height: 1.9rem; } .pc-wave svg { position: absolute; top: 0; height: 100%; } .pc-wave path { stroke: color-mix(in srgb, var(--c) 80%, var(--ink)); }
+.pc-rec b { grid-column: 1 / 3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.86rem; font-weight: 700; letter-spacing: -0.02em; } .pc-rec em { grid-column: 1 / 3; margin-top: -0.25rem; font-style: normal; font-size: 0.74rem; font-weight: 600; opacity: 0.72; } .scrap.on .pc-face { box-shadow: 0 0 0 2px var(--accent-ink), 0 3px 12px rgb(0 0 0 / 0.14); }
+.pc-window { display: block; } .pc-window .room-thumb { height: 6.4rem; box-shadow: none; background: none; } .pc-window .page-head { display: none; } .scrap.pc-room .room-people { --gap: var(--page); margin: 0; }
+.pc-house { position: absolute; right: 0.45rem; bottom: 0.4rem; width: 1.1rem; } .pc-put { position: absolute; right: -0.25rem; top: -0.35rem; display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border: 0; border-radius: 50%; color: var(--on-accent); background: linear-gradient(180deg, var(--accent-top), var(--accent-bottom)); box-shadow: 0 2px 6px rgb(0 0 0 / 0.18); } .pc-put svg { width: 1.05rem; height: 1.05rem; }
+.pc-tab { position: absolute; z-index: 1; right: 0.6rem; top: -0.7rem; display: flex; align-items: center; gap: 0.2rem; padding: 0.1rem 0.45rem; border-radius: 0.4rem 0.4rem 0 0; font-size: 0.68rem; font-weight: 700; background: var(--page); color: var(--page-ink); } .pc-tab svg { width: 0.8rem; height: 0.8rem; }
+.scrap .pc-by { position: absolute; left: -0.2rem; bottom: -0.2rem; }
 
 .sec-face { flex: none; display: inline-block; width: 2.1rem; height: 2.1rem; } .sec-face svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .sf-page { fill: color-mix(in srgb, var(--accent-ink) 24%, var(--page)); } .sf-spine { fill: var(--accent-ink); opacity: 0.85; } .sf-eyes rect { fill: var(--page-ink); transform-origin: 50% 46%; transform-box: view-box; animation: sf-blink 5.4s infinite; } .sf-mouth { stroke: var(--page-ink); stroke-width: 2; stroke-linecap: round; }

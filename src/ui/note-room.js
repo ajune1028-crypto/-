@@ -18,6 +18,7 @@ import { createRoomOps } from "../core/room.js";
 import { PAPER_KINDS, LETTERS, firstWords, paperOf } from "../core/pages.js";
 import { noteEntry, draftNote, keepNote, dropNote } from "../notes.js";
 import { housesOf } from "../houses.js";
+import { cutInk } from "./preview-pic.js";
 import { getSettings, setSetting } from "../identity.js";
 import { mainProfile } from "../profiles.js";
 
@@ -27,7 +28,7 @@ export function noteFacts(session, book) {
   const name = String(session.room.meta("name") || "").trim();
   const first = book.keys()[0];
   const strokes = first && session.isLoaded("k:" + first) ? session.doc("k:" + first).strokes() : [];
-  return { title: name || firstWords(texts), named: !!name, words: texts.join("\n").replace(/\n{2,}/g, "\n").trim().slice(0, 240), pages: book.keys().length, ...firstPaper(book.paper(), texts[0], strokes) };
+  return { title: name || firstWords(texts), named: !!name, words: texts.join("\n").replace(/\n{2,}/g, "\n").trim().slice(0, 240), pages: book.keys().length, pic: cutInk(strokes), ...firstPaper(book.paper(), texts[0], strokes) };
 }
 
 /**
@@ -40,6 +41,7 @@ export function showNote(app, id) {
   let entry = noteEntry(app.store, id) || draft;
   const from = app.noteFrom || "";
   app.noteFrom = null;
+  root.querySelector(".toast.to-secretary")?.remove();
   const offs = [];
   let alive = true;
   if (!entry) {
@@ -214,18 +216,12 @@ export function showNote(app, id) {
     // Where it went, once ("어디로 갔는지"): it stands in 비서, or in the house it was put into.
     if (isNew && noteEntry(app.store, id) && !housesOf(app.store, id).length) {
       setTimeout(() => {
-        if (document.getElementById("reference")) return; // it is being looked at already
+        // (It is being looked at already, or I am writing again.)
+        if (document.getElementById("reference") || location.hash.startsWith("#n-")) return;
         const see = () => document.getElementById("reference") || openReference(app, { tab: "notes" });
         toast(root, "비서에 두었어요", 3200, from ? null : { label: "보기", run: see });
         root.querySelector(".toast")?.classList.add("to-secretary");
       }, 60);
     }
   };
-}
-
-/** A new note, open to be written in at once. quick: from home's 노트. from: where leaving it goes. */
-export function startNote(app, { quick = false, from = "" } = {}) {
-  app.draft = draftNote(app.store, { quick });
-  app.noteFrom = from;
-  app.go("n-" + app.draft.id);
 }

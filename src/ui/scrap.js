@@ -33,7 +33,7 @@ const leanOf = (id) => LEANS[[...String(id)].reduce((n, c) => (n * 31 + c.charCo
 /** My own colour as it is written on the page's colours. */
 function myTone(app) {
   const c = myOwnColor(getSettings(app.store), mainProfile(app.store)?.color);
-  return typeof c === "string" ? c : 0;
+  return c?.hex || c?.color || 0;
 }
 const toneColor = (tone) => (typeof tone === "string" ? personColor({ hex: tone }, currentTheme()) : memberColor(tone, currentTheme()));
 
@@ -79,34 +79,34 @@ function bodyOf(app, t) {
   if (t.kind === "note") {
     const n = t.note;
     const rest = under(n);
-    return { cls: "paper note" + ((n.pages || 1) > 1 ? " more" : ""), paper: true, body: [
+    return { cls: "pc-paper pc-note" + ((n.pages || 1) > 1 ? " pc-more" : ""), paper: true, body: [
       h("b", { class: "pc-name", text: n.title || "이름 없음" }), rest && h("span", { class: "pc-words", text: rest }), n.photo && photoEl(n.photo.img, n.photo.w, n.photo.h), inkEl(n.pic)] };
   }
   const item = t.item;
-  if (t.kind === "sound") return { cls: "rec", body: [recording(app, { name: t.sound.name, peaks: t.sound.peaks, offset: t.sound.offset || 0, ms: t.sound.dur * 1000, tone: t.sound.tone })] };
-  if (t.kind === "words") return { cls: "paper words", paper: true, body: [h("span", { class: "pc-words", text: String(item.text || "").trim() })] };
-  if (t.kind === "photo") return { cls: "photo", paper: true, body: [photoEl(item.src, item.w, item.h)] };
-  if (t.kind === "ink") return { cls: "ink", body: [inkEl(cutInk(item.strokes, { rim: true }))] };
+  if (t.kind === "sound") return { cls: "pc-sound", body: [recording(app, { name: t.sound.name, peaks: t.sound.peaks, offset: t.sound.offset || 0, ms: t.sound.dur * 1000, tone: t.sound.tone })] };
+  if (t.kind === "words") return { cls: "pc-paper", paper: true, body: [h("span", { class: "pc-words", text: String(item.text || "").trim() })] };
+  if (t.kind === "photo") return { cls: "pc-print", paper: true, body: [photoEl(item.src, item.w, item.h)] };
+  if (t.kind === "ink") return { cls: "pc-cut", body: [inkEl(cutInk(item.strokes, { rim: true }))] };
   if (t.kind === "clips") {
     const list = item.kind === "song-clip" ? [{ ...item, dx: 0, dy: 0 }] : item.clips || [];
-    if (list.length === 1) return { cls: "rec", body: [recording(app, { name: list[0].source?.name, peaks: list[0].source?.peaks, offset: list[0].offset || 0, ms: list[0].length, tone: list[0].tint })] };
+    if (list.length === 1) return { cls: "pc-sound", body: [recording(app, { name: list[0].source?.name, peaks: list[0].source?.peaks, offset: list[0].offset || 0, ms: list[0].length, tone: list[0].tint })] };
     const low = Math.min(...list.map((c) => c.dy || 0));
-    return { cls: "paper window", paper: true, body: windowOf({ kind: "creative-song", preview: songOf(list.slice(0, 32).map((c) => ({ peaks: c.source?.peaks, offset: c.offset, length: c.length, start: c.dx || 0, row: (c.dy || 0) - low, tint: c.tint })), myTone(app)) }) };
+    return { cls: "pc-paper", paper: true, body: windowOf({ kind: "creative-song", preview: songOf(list.slice(0, 32).map((c) => ({ peaks: c.source?.peaks, offset: c.offset, length: c.length, start: c.dx || 0, row: (c.dy || 0) - low, tint: c.tint })), myTone(app)) }) };
   }
   if (t.kind === "cards") {
     const one = (item.items || []).length === 1 && !item.strokes?.length ? item.items[0] : null;
-    if (one?.kind === "photo") return { cls: "photo", paper: true, body: [photoEl(one.data.src, one.data.w, one.data.h)] };
-    if (one?.kind === "note") return { cls: "paper words", paper: true, body: [h("span", { class: "pc-words", text: one.data.text || "" })] };
-    if (one?.kind === "song") return { cls: "rec", body: [recording(app, { name: one.data.name, peaks: one.data.peaks, offset: one.data.offset || 0, ms: (one.data.dur || 0) * 1000 || one.data.length || 0, tone: one.tint })] };
-    if (!item.items?.length) return { cls: "ink", body: [inkEl(cutInk(item.strokes, { rim: true }))] };
-    return { cls: "paper window", paper: true, body: windowOf({ kind: "creative-board", preview: boardOf(item.items, myTone(app)) }) };
+    if (one?.kind === "photo") return { cls: "pc-print", paper: true, body: [photoEl(one.data.src, one.data.w, one.data.h)] };
+    if (one?.kind === "note") return { cls: "pc-paper", paper: true, body: [h("span", { class: "pc-words", text: one.data.text || "" })] };
+    if (one?.kind === "song") return { cls: "pc-sound", body: [recording(app, { name: one.data.name, peaks: one.data.peaks, offset: one.data.offset || 0, ms: (one.data.dur || 0) * 1000 || one.data.length || 0, tone: one.tint })] };
+    if (!item.items?.length) return { cls: "pc-cut", body: [inkEl(cutInk(item.strokes, { rim: true }))] };
+    return { cls: "pc-paper", paper: true, body: windowOf({ kind: "creative-board", preview: boardOf(item.items, myTone(app)) }) };
   }
-  if (t.kind === "frames") return { cls: "ink", body: [inkEl(cutInk(item.frames.find((f) => f.length) || [], { rim: true }))] };
+  if (t.kind === "frames") return { cls: "pc-cut", body: [inkEl(cutInk(item.frames.find((f) => f.length) || [], { rim: true }))] };
   if (t.kind === "room") {
     const room = t.room || roomEntry(app.store, item.room) || { kind: item.roomKind };
-    return { cls: "paper window room", paper: true, body: [h("b", { class: "pc-name", text: t.name || room.name || "" }), ...windowOf(room, { pic: pictureOf(app.store, room.id), door: doorOf(app.store, room.id)?.img || null })] };
+    return { cls: "pc-paper pc-room", paper: true, body: [h("b", { class: "pc-name", text: t.name || room.name || "" }), ...windowOf(room, { pic: pictureOf(app.store, room.id), door: doorOf(app.store, room.id)?.img || null })] };
   }
-  return { cls: "paper words", paper: true, body: [h("span", { class: "pc-words", text: t.name || "" })] };
+  return { cls: "pc-paper", paper: true, body: [h("span", { class: "pc-words", text: t.name || "" })] };
 }
 function windowOf(room, { pic = null, door = null } = {}) {
   return [h("span", { class: "pc-window" }, roomWindow(room, { pic, door, look: lookOf(null) }))];
@@ -128,7 +128,7 @@ export function scrap(app, t, { onclick = null, put = null, by = null, plain = f
   const from = plain ? null : originOf(t);
   const house = plain ? null : housesOf(app.store, t.id)[0];
   const said = t.kind === "sound" ? soundTitle(t.name).title : t.name;
-  return h("div", { class: "scrap " + look.cls + (t.tone === null || t.tone === undefined ? "" : " tone") + (from ? " tabbed" : ""), data: { thing: t.id, kind: t.kind, tone: t.tone ?? null }, style: { "--lean": (look.cls === "rec" ? 0 : leanOf(t.id)) + "deg" } },
+  return h("div", { class: "scrap " + look.cls + (t.tone === null || t.tone === undefined ? "" : " pc-tone") + (from ? " pc-tabbed" : ""), data: { thing: t.id, kind: t.kind, tone: t.tone ?? null }, style: { "--lean": (look.cls === "pc-sound" ? 0 : leanOf(t.id)) + "deg" } },
     from && h("span", { class: "pc-tab", title: [from.file.name, from.file.at && sayWhen(from.file.at)].filter(Boolean).join(" · ") }, icon(from.icon), from.word),
     h("button", { class: "pc-face", type: "button", "aria-label": said || "이름 없음", onclick }, look.body),
     by && h("span", { class: "pc-by" }, faceOf(by)),
