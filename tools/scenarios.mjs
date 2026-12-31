@@ -16690,24 +16690,28 @@ scenario("여덟이 한 방에: one plays a song, one moves the board, one zooms
   await g.front(); await click(g, "#mode-song");
   await d.front(); await click(d, "#board-pen"); await d.waitFor(q("#ink-brush-now"));
   await a.front(); await click(a, ".card.song .rec-play"); await a.waitFor(q(".card.playing"), 4000);
+  assert.deepEqual((await Promise.all(rest.map(state))).map((s) => s.playing), [0, 0, 0, 0, 0, 0, 0], "it plays only where it was pressed");
+  // (Only the tab in front gets its frames, so each hand moves in its turn while the song goes on.)
+  await b.front(); await b.touch("start", [[330, 640]]); for (let i = 1; i <= 12; i++) { await b.touch("move", [[330 - i * 9, 640 - i * 10]]); await pause(16); } await b.touch("end");
+  await c.front(); await c.pinch([[150, 560], [250, 640]], [[90, 520], [310, 690]]);
+  await d.front(); await strokeLine(d, [150, 560], [300, 600]);
+  await pause(300);
+  // Seven draw at once, each a long line growing thirty times a second, as the idle one looks on.
   await idle.front();
-  const frames = idle.eval(`new Promise((done) => { const t = []; let last = performance.now(); const end = last + 2500; const f = (n) => { t.push(n - last); last = n; if (n < end) requestAnimationFrame(f); else { t.sort((x, y) => x - y); done({ n: t.length, mid: Math.round(t[t.length >> 1]), p95: Math.round(t[Math.floor(t.length * 0.95)]), most: Math.round(t.at(-1)) }); } }; requestAnimationFrame(f); })`);
-  const pan = async () => { await b.touch("start", [[300, 600]]); for (let i = 1; i <= 25; i++) { await b.touch("move", [[300 - i * 5, 600 - i * 6]]); await pause(30); } await b.touch("end"); };
-  const zoom = async () => c.pinch([[150, 500], [250, 600]], [[90, 440], [310, 660]]);
-  const draw = async () => { await d.touch("start", [[150, 560]]); for (let i = 1; i <= 25; i++) { await d.touch("move", [[150 + i * 6, 560 + (i % 5) * 8]]); await pause(30); } await d.touch("end"); };
-  await Promise.all([pan(), zoom(), draw()]);
-  const took = await frames;
+  const inked = all.slice(0, 7).map((p, i) => p.eval(`(async () => { const w = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 33)"]))); const tick = () => new Promise((r) => { w.onmessage = r; }); const s = window.__app.session, pts = [], id = "live${i}"; for (let k = 0; k < 75; k++) { for (let m = 0; m < 3; m++) { const t = k * 3 + m; pts.push(900 + ${i} * 60 + Math.round(Math.sin(t / 9) * 500), 1400 + t * 9, 60); }
+    s.setPresencePart("ink", { d: "k:board", id, c: "blue", w: 2, b: ${JSON.stringify("pen")}, n: pts.length / 3, t: pts.slice(-240) }); await tick(); } s.setPresencePart("ink", null); return true; })()`));
+  const took = await idle.eval(`new Promise((done) => { const t = []; let seen = 0; let last = performance.now(); const end = last + 2300; const f = (n) => { t.push(n - last); last = n; seen = Math.max(seen, window.__app.session.liveInk.lines.size); if (n < end) requestAnimationFrame(f); else { t.sort((x, y) => x - y); done({ seen, n: t.length, mid: Math.round(t[t.length >> 1]), p95: Math.round(t[Math.floor(t.length * 0.95)]), most: Math.round(t.at(-1)) }); } }; requestAnimationFrame(f); })`);
+  await Promise.all(inked);
   console.log("     여덟이 한 방에, an idle one's frames: " + JSON.stringify(took));
   await pause(400);
   const now = await Promise.all(all.map(state));
   const names = ["plays", "pans", "zooms", "draws", "settings", "menu", "song mode", "idle"];
   now.forEach((s, i) => {
-    assert.equal(s.playing > 0, i === 0, names[i] + ": plays only where it was pressed " + JSON.stringify(s));
     assert.equal(s.at !== before[i].at, i === 1 || i === 2, names[i] + ": the board moves only under its own hand " + JSON.stringify([before[i].at, s.at]));
     assert.equal(s.scrim, i === 4, names[i] + ": 설정");
     assert.equal(s.menu, i === 5, names[i] + ": a card's menu");
     assert.equal(s.mode, i === 6 ? "mode-song" : before[i].mode, names[i] + ": its mode");
     assert.equal(s.strokes, before[i].strokes + 1, names[i] + ": the line is there");
   });
-  assert.ok(took.p95 < 50, JSON.stringify(took));
+  assert.ok(took.seen >= 5 && took.p95 < 50, JSON.stringify(took));
 });
