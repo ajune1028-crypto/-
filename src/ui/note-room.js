@@ -49,6 +49,7 @@ export function showNote(app, id) {
     return () => {};
   }
   let kept = !draft || !!noteEntry(app.store, id);
+  let isNew = false; // first kept on this visit: leaving it says where it went
   let session = null;
   let transport = null;
   let screen = null;
@@ -103,6 +104,7 @@ export function showNote(app, id) {
       entry = { ...entry, at: Date.now() };
       if (!kept) {
         kept = true;
+        isNew = true;
         app.draft = null;
         transport.release();
         entry = keepNote(app.store, entry, noteFacts(session, book));
@@ -209,6 +211,15 @@ export function showNote(app, id) {
       if (!kept) app.store.remove?.("outbox:" + id);
     }
     if (app.session === session) app.session = null;
+    // Where it went, once ("어디로 갔는지"): it stands in 비서, or in the house it was put into.
+    if (isNew && noteEntry(app.store, id) && !housesOf(app.store, id).length) {
+      setTimeout(() => {
+        if (document.getElementById("reference")) return; // it is being looked at already
+        const see = () => document.getElementById("reference") || openReference(app, { tab: "notes" });
+        toast(root, "비서에 두었어요", 3200, from ? null : { label: "보기", run: see });
+        root.querySelector(".toast")?.classList.add("to-secretary");
+      }, 60);
+    }
   };
 }
 

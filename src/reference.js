@@ -49,6 +49,15 @@ export function addRefSound(store, { name, dur, notes, peaks, blob, offset = 0, 
   return sound;
 }
 
+/** It was put into a room as well: which (the last one first), so 비서 can say where it lies. room: { id, name, kind }. */
+export function soundWentTo(store, id, room) {
+  const all = refSounds(store);
+  const sound = all.find((s) => s.id === id);
+  if (!sound || !room?.id || sound.from?.room === room.id) return;
+  const to = [{ room: room.id, name: String(room.name || "").slice(0, 30), kind: room.kind || "" }, ...(sound.to || []).filter((t) => t.room !== room.id)].slice(0, 6);
+  store.set(SOUNDS, all.map((s) => (s === sound ? { ...s, to } : s)));
+}
+
 export function removeRefSound(store, id) {
   store.set(SOUNDS, refSounds(store).filter((s) => s.id !== id));
 }

@@ -2123,6 +2123,8 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* A recording's own speed, in its corner (only when it is not 1×). */
 .speed-badge { position: absolute; top: 0.2rem; right: 0.3rem; z-index: 1; padding: 0.04rem 0.32rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.62rem; font-style: normal; font-weight: 800; line-height: 1.35; font-variant-numeric: tabular-nums; pointer-events: none; }
 .card-head .speed-badge, .clip-head .speed-badge { position: static; flex: none; }
+.ref-day { margin: 0.75rem 0.15rem 0.35rem; font-size: 0.86rem; font-weight: 700; letter-spacing: -0.02em; } .ref-day:first-child { margin-top: 0.1rem; }
+.ref-room { padding: 0.3rem 0; margin: -0.3rem 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-weight: 700; }
 .ref-from { margin: -0.15rem 0 0.2rem; color: var(--muted); font-size: 0.72rem; font-weight: 600; }
 /* A clip's name, small at its top-left (after its mute and lock marks). */
 .clip-name { min-width: 0; overflow: hidden; color: color-mix(in srgb, var(--ink) 78%, var(--c)); font-size: 0.66rem; font-weight: 700; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
