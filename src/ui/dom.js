@@ -36,6 +36,7 @@ const ICONS = {
   people: '<circle cx="9" cy="8.4" r="3"/><path d="M3.4 19a5.6 5.6 0 0111.2 0"/><circle cx="16.6" cy="9.4" r="2.4"/><path d="M15.4 14.1A4.6 4.6 0 0120.6 19"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
+  turn: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.6 3.9v4h-4"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/>',
   // 방 꾸미기: a door with a heart hung on it.

@@ -8619,7 +8619,7 @@ scenario("애니메이션 방 after leaving and coming back: every frame keeps i
 // 분리 할 수 있게해줘 기능마다… 곂쳤을때는 끝부분에꺼가 좀 튀어나오는데 그거 꾹 누르면. 뭐가 뜨고 거기서
 // 각자거를 빼고… 어디다가 눌 수도 있고. 다시 조립할 수도… 분리된거에서… 아래에 조그마낫게 뭐가 티어나오고…
 // 90도마다… 가까이두면 마찬가지로 곂칠수도".
-scenario("그리기 막대 조각: the rail's tab held, its pieces come loose; the colour pulled out stands on its own, turns a quarter at a tap of its tab, takes 빠른 굵기 brought near it, stays where it was after leaving the room; 처음대로 puts them back", async ({ open, out }) => {
+scenario("그리기 막대 조각: the rail's tab tapped, its pieces come loose; the colour pulled out stands on its own, turns a quarter with 돌리기, takes 빠른 굵기 brought near it, stays where it was after leaving the room; 처음대로 puts them back", async ({ open, out }) => {
   const a = await open({ width: 390, height: 844 });
   const enterDraw = async () => {
     await click(a, "#add-creative");
@@ -8651,10 +8651,12 @@ scenario("그리기 막대 조각: the rail's tab held, its pieces come loose; t
   // The tab sticks out under the rail.
   const [dock, tab] = await Promise.all([a.eval(`(() => { const r = document.getElementById("ink-tools").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()`), centre("#ink-tools > .ink-tab")]);
   assert.ok(tab[1] > dock[3] - 4 && tab[0] > dock[0] && tab[0] < dock[2], "the tab sticks out of the rail's foot: " + JSON.stringify({ dock, tab }));
-  // A quick tap on the tab does nothing; held, the pieces come loose and a line says what to do.
+  // The tab tapped (the owner, 31 December: "뭘 하라는건지도 모르겠고"): the pieces come loose and a line says what to do; tapped
+  // again, they are tools again. Held, the same.
   await press("#ink-tools > .ink-tab", 80);
-  await pause(300);
-  assert.equal(await a.eval(`!!document.getElementById("ink-arrange")`), false, "a tap is not a hold");
+  await a.waitFor(`${q("#ink-arrange")} && ${q("#ink-tools")}.classList.contains("arranging")`, 2000);
+  await press("#ink-tools > .ink-tab", 80);
+  await a.waitFor(`!document.getElementById("ink-arrange") && !document.querySelector(".arranging")`, 2000);
   await press("#ink-tools > .ink-tab", 650);
   await a.waitFor(`${q("#ink-arrange")} && ${q("#ink-tools")}.classList.contains("arranging")`, 2000);
   // While loose, a tap on a tool does nothing.
@@ -8666,8 +8668,8 @@ scenario("그리기 막대 조각: the rail's tab held, its pieces come loose; t
   await a.waitFor(`document.querySelectorAll(".ink-tools.floating:not(.ink-ghost)").length === 1 && !!document.querySelector(".ink-tools.floating #ink-color-now")`, 2000);
   const float = await a.eval(`(() => { const r = document.querySelector(".ink-tools.floating").getBoundingClientRect(); return [r.left, r.top]; })()`);
   assert.ok(Math.abs(float[0] + 20 - 300) < 60 && Math.abs(float[1] + 20 - 330) < 60, "where it was let go: " + float);
-  // Its own tab, tapped while loose: a quarter turn (lying, the tab at its left).
-  await press(".ink-tools.floating > .ink-tab", 80);
+  // 돌리기, where its tab was: a quarter turn (lying).
+  await click(a, '.ink-tools.floating .piece-act[data-act="turn"]');
   await a.waitFor(`document.querySelector(".ink-tools.floating")?.dataset.turn === "90"`, 2000);
   // 빠른 굵기 brought onto it: they join, one glass.
   const target = await centre(".ink-tools.floating");

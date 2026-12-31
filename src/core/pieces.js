@@ -16,7 +16,18 @@ export const TURNS = [0, 90, 180, 270];
  * the nameplate's second line, and the bar at the foot.
  */
 export const INK_SET = { pieces: PIECES, homes: ["dock"], homeOf: () => "dock" };
-export const BOARD_SET = { pieces: ["modes", "tools"], homes: ["plate", "hand"], homeOf: (piece) => (piece === "modes" ? "plate" : "hand") };
+export const BOARD_SET = { pieces: ["modes", "tools"], homes: ["plate", "hand"], homeOf: (piece) => (piece === "modes" ? "plate" : "hand"), bunches: ["tools"] };
+
+/**
+ * A bunch: a piece made of single things, each of which may stand by itself (the owner, 31 December, of the whiteboard's small
+ * tools on one glass: "하나하나 못하는 문제가 있고"). In a layout such a one is "tools:<its name>", and "tools" is all the others,
+ * wherever they are. Put back among them it gives its name up: it has its own place there.
+ */
+export const oneOf = (bunch, name) => bunch + ":" + name;
+/** The bunch a single belongs to ("" for a whole piece). */
+export const bunchOf = (piece) => (piece.indexOf(":") > 0 ? piece.slice(0, piece.indexOf(":")) : "");
+const known = (set, p) => typeof p === "string" && (set.pieces.includes(p) || ((set.bunches || []).includes(bunchOf(p)) && p.length > bunchOf(p).length + 1));
+const settle = (pieces) => pieces.filter((p) => !bunchOf(p) || !pieces.includes(bunchOf(p)));
 
 const clamp01 = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5);
 
@@ -36,7 +47,7 @@ const floatOf = (pieces, x, y, turn = 0) => ({ pieces, dock: false, x: clamp01(x
 export function wholeLayout(raw, set = INK_SET) {
   const list = Array.isArray(raw?.stacks) ? raw.stacks.filter((s) => s && typeof s === "object" && Array.isArray(s.pieces)) : [];
   const seen = new Set();
-  const take = (pieces) => pieces.filter((p) => set.pieces.includes(p) && !seen.has(p) && seen.add(p));
+  const take = (pieces) => pieces.filter((p) => known(set, p) && !seen.has(p) && seen.add(p));
   const kept = set.homes.map((name) => list.find((s) => liesIn(s, name)));
   const homes = set.homes.map((name, i) => homeStack(name, kept[i] ? take(kept[i].pieces) : []));
   const floats = [];
@@ -46,13 +57,13 @@ export function wholeLayout(raw, set = INK_SET) {
     if (pieces.length) floats.push(floatOf(pieces, s.x, s.y, s.turn));
   }
   for (const p of set.pieces) if (!seen.has(p)) homes[set.homes.indexOf(set.homeOf(p))].pieces.push(p);
-  return { stacks: [...homes, ...floats] };
+  return tidy({ stacks: [...homes, ...floats] });
 }
 
 const copy = (layout) => ({ stacks: layout.stacks.map((s) => ({ ...s, pieces: [...s.pieces] })) });
 
-// After a change: no float left empty (a home stays, even empty).
-const tidy = (layout) => ({ stacks: layout.stacks.filter((s) => isHome(s) || s.pieces.length) });
+// After a change: a single among its own bunch is one of it again, and no float is left empty (a home stays, even empty).
+const tidy = (layout) => ({ stacks: layout.stacks.map((s) => ({ ...s, pieces: settle(s.pieces) })).filter((s) => isHome(s) || s.pieces.length) });
 
 /**
  * A piece taken out of its stack and put down: `to` { x, y, turn } stands it on its own there (upright unless turned), or
@@ -90,6 +101,26 @@ export function putStack(layout, i, to) {
     from.x = clamp01(to?.x);
     from.y = clamp01(to?.y);
     if (TURNS.includes(to?.turn)) from.turn = to.turn;
+  }
+  return tidy(l);
+}
+
+/**
+ * A glass standing by itself put back in one go: a single among its fellows, wherever they are, every other piece to its
+ * home, at its usual place among those that are there.
+ */
+export function sendHome(layout, i, set = INK_SET) {
+  const l = copy(layout);
+  const from = l.stacks[i];
+  if (!from || isHome(from)) return layout;
+  const going = from.pieces;
+  from.pieces = [];
+  const rank = (p) => set.pieces.indexOf(p);
+  for (const p of going) {
+    if (bunchOf(p)) continue;
+    const home = l.stacks[set.homes.indexOf(set.homeOf(p))].pieces;
+    const next = home.findIndex((q) => rank(q) > rank(p));
+    home.splice(next < 0 ? home.length : next, 0, p);
   }
   return tidy(l);
 }

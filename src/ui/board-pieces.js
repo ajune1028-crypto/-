@@ -6,7 +6,8 @@
 //
 // Each has a home: the modes the room's own line under the title, the tools the bar at the foot. A small tab sticks out of the end
 // of each. Drawn off, or held and put down, a piece stands on its own: upright at the sides, each mode a sign over its small name,
-// lying down elsewhere; brought near the other, or near a home, it joins it. The board is seen through it.
+// lying down elsewhere; brought near the other, or near a home, it joins it. The board is seen through it. Every small tool may be
+// taken by itself too (the owner, 31 December: "하나하나 못하는 문제가 있고"), and stands where it was put in every mode that has it.
 
 import { h } from "./dom.js";
 import { getSettings } from "../identity.js";
@@ -53,19 +54,23 @@ export function boardPieces({ store, room, top, hand, redraw, moved, setUp }) {
     clear: () => [...(room()?.querySelectorAll(":scope > .ink-tools.rail:not(.floating)") || [])].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect()),
     stands: true,
     holds: true,
-    words: "조각을 끌어 어디든 · 양옆에서는 세워져요 · 제자리에 가까이 두면 돌아가요",
-    buttons: (done) => [h("button", { class: "chip", type: "button", id: "bar-setup", text: "모드 꾸미기", onclick: () => { done(); setUp(); } })],
-    // The line of words stands under the title, or over the bar at the foot where a piece stands up there.
+    // The modes' order, size and look, where the modes are.
+    acts: (names, done) => (names.includes("modes") ? [{ act: "setup", sign: "sliders", text: "모드 꾸미기", run: () => { done(); setUp(); } }] : []),
+    // The line of words stands over the bar at the foot, or under the title where a piece stands down there.
     barTop: (h) => {
       const under = Math.round((top.parentElement || top).getBoundingClientRect().bottom) + 10;
       const over = Math.round(hand.el.getBoundingClientRect().top) - h - 18;
       const lies = (y) => pieces.floats.filter((g) => !g.classList.contains("empty")).reduce((n, g) => { const r = g.getBoundingClientRect(); return n + Math.max(0, Math.min(r.bottom, y + h) - Math.max(r.top, y)); }, 0);
-      return lies(over) < lies(under) ? over : under;
+      return lies(under) < lies(over) ? under : over;
     },
-    // A home left empty is shown again while something is in the hand, so there is a place to come back to.
+    // (The modes' line under the title, gone while they stand elsewhere, is there again while something is in the hand.)
     carrying: (on) => room()?.classList.toggle("piece-carried", on),
+    // While they are loose, what cannot be taken steps back.
+    arranged: (on) => room()?.classList.toggle("pieces-loose", on),
+    fit: () => hand.fit(),
     placed: () => {
       top.classList.toggle("vacant", inTop.classList.contains("empty"));
+      hand.fit();
       moved();
     },
   });
@@ -112,6 +117,12 @@ export function slideModes(bar, { pick, tick }) {
   });
   bar.addEventListener("pointermove", (e) => {
     if (!run || e.pointerId !== run.id) return;
+    // (The whole line of modes is in the hand: it is being carried, not run along.)
+    if (bar.closest(".lifted, .arranging")) {
+      aim(null);
+      run = null;
+      return;
+    }
     const along = upright() ? e.clientY - run.y : e.clientX - run.x;
     if (!run.on) {
       if (Math.abs(along) < 10) return;
