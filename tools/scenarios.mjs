@@ -6981,46 +6981,42 @@ scenario("no text selection: titles, buttons, rows, 찾기와 집 and the dock a
 
 // The owner (19 November): the bar stays where it is let go along its edge ("끝부분에서 그 끝부분 위치도…
 // 꾹 눌러서 옮기면 거기에"), and so do each mode's small tools, on any edge.
-scenario("whiteboard bar and tools stay where they are let go: the bar low on the left edge, the tools along the bottom near the left; after a reload too; everything still pressable", async ({ open, out }) => {
+scenario("whiteboard bar and tools stay where they are let go: the modes held and put low at the left, the tools drawn off by their tab to the right; after a reload too; everything still pressable, and carrying the modes chooses none", async ({ open, out }) => {
   const page = await open({ width: 420, height: 860 });
   await createBoard(page);
-  const room = `document.querySelector(".room")`;
-  const drag = async (sel, to) => {
+  await click(page, "#mode-song");
+  await page.waitFor(`${q("#stretch-in")} && ${q(".hand > .ink-tab")}`);
+  const drag = async (sel, to, hold) => {
     const at = await page.eval(`(() => { const r = ${q(sel)}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
     await page.front();
     await page.touch("start", [at]);
-    await pause(600);
-    for (let i = 1; i <= 12; i++) await page.touch("move", [[at[0] + ((to[0] - at[0]) * i) / 12, at[1] + ((to[1] - at[1]) * i) / 12]]);
+    if (hold) await pause(600);
+    for (let i = 1; i <= 12; i++) { await page.touch("move", [[at[0] + ((to[0] - at[0]) * i) / 12, at[1] + ((to[1] - at[1]) * i) / 12]]); await pause(10); }
     await page.touch("end");
   };
-  const body = await page.eval(`(() => { const b = document.querySelector(".board-body, .room-body, #board-body")?.getBoundingClientRect() || document.querySelector(".room").getBoundingClientRect(); return { l: b.left, t: b.top, w: b.width, h: b.height }; })()`);
-  // The bar, to the left edge, two thirds down.
-  const barTo = [8, body.t + body.h * 0.66];
-  await drag("#mode-all", barTo);
-  await page.waitFor(`${room}.dataset.modesAt === "left"`);
-  await pause(300);
-  const bar = async () => page.eval(`(() => { const b = document.querySelector(".board-modes").getBoundingClientRect(); return { cy: b.top + b.height / 2, l: b.left, w: b.width, h: b.height }; })()`);
-  let b = await bar();
-  assert.ok(Math.abs(b.cy - barTo[1]) < 60 || b.cy > body.t + body.h * 0.45, "the bar stands low on the left, where it was let go: " + JSON.stringify([b, barTo]));
-  // The tools, to the bottom edge near the left.
-  const toolsTo = [body.l + body.w * 0.25, body.t + body.h - 6];
-  await drag("#board-rail .rail-btn", toolsTo);
-  await page.waitFor(`${room}.dataset.railAt === "bottom"`);
-  await pause(300);
-  const rail = async () => page.eval(`(() => { const r = document.getElementById("board-rail").getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; })()`);
-  let t = await rail();
-  assert.ok(t.w > t.h, "the tools lie in a row along the bottom: " + JSON.stringify(t));
-  assert.ok(t.l < body.l + body.w * 0.5, "near the left, where they were let go: " + JSON.stringify([t, toolsTo]));
+  const box = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).closest(".board-glass")?.getBoundingClientRect(); return r && { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; })()`);
+  // The modes, held, to the left edge, below the middle.
+  await drag("#mode-all", [8, 560], true);
+  await page.waitFor(`document.querySelector(".board-modes").closest('.board-glass[data-at="left"]')`);
+  assert.equal(await page.eval(`document.querySelector('[id^="mode-"][aria-pressed="true"]').id`), "mode-song", "carried, not run along: the mode stays what it was");
+  // The tools, by their tab, to the right.
+  await drag(".hand > .ink-tab", [412, 330]);
+  await page.waitFor(`document.querySelector("#board-rail").closest('.board-glass[data-at="right"]')`);
+  await pause(450);
+  const [m, t] = [await box(".board-modes"), await box("#board-rail")];
+  assert.ok(m.h > m.w && m.b > 560 && m.l <= 12, "upright and low at the left, where it was let go: " + JSON.stringify(m));
+  assert.ok(t.h > t.w && t.t < 340 && t.b > 320 && t.r >= 408, "upright at the right: " + JSON.stringify(t));
   const pressable = async () => page.eval(`[...document.querySelectorAll("#board-rail .rail-btn, .board-modes button")].every((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.width > 0 && !!hit && el.contains(hit); })`);
   assert.ok(await pressable(), "every tool and mode can be pressed");
   await page.shot(out("board-placed.png"));
   // After a reload they are where they were.
   await page.reload();
-  await page.waitFor(`${room} && ${room}.dataset.railAt === "bottom" && ${room}.dataset.modesAt === "left"`, 8000);
+  await page.waitFor(`document.querySelector(".board-modes")?.closest('.board-glass[data-at="left"]')`, 8000);
+  await click(page, "#mode-song");
+  await page.waitFor(`document.querySelector("#board-rail")?.closest('.board-glass[data-at="right"]')`, 4000);
   await pause(400);
-  const b2 = await bar();
-  const t2 = await rail();
-  assert.ok(Math.abs(b2.cy - b.cy) < 4 && Math.abs(t2.l - t.l) < 4, "the same places after a reload: " + JSON.stringify([b, b2, t, t2]));
+  const [m2, t2] = [await box(".board-modes"), await box("#board-rail")];
+  assert.ok(Math.abs(m2.t - m.t) < 4 && Math.abs(t2.t - t.t) < 4, "the same places after a reload: " + JSON.stringify([m, m2, t, t2]));
   assert.ok(await pressable());
 });
 
@@ -15562,4 +15558,109 @@ scenario("이은 선: photos joined are seen joined as soon as the board opens, 
   await click(page, "#mode-link");
   assert.equal(came, await line(), "the same line as in 잇기");
   assert.ok(came.startsWith("M") && Math.abs(+came.split(" ")[1] - ends[0]) <= 1, "from the picture's foot: " + came + " " + ends);
+});
+
+// The owner (31 December, a photo of the whiteboard in 노래 with its small tools on one glass at the right): "하나하나 못하는 문제가 있고.
+// 애초에 저거를 뭘 어케해야하지? 뭘 어디에 넣는거지? 어떻게 빼고. 또 빼는것도 잘은 안보이고… 꺼다리가 그렇게 보이는건 좋지만 연한색… 안보이는문제";
+// a little later: "아래에. 무슨 넣는 공간도 있는데. 거기에 뭐 넣는것인지 뭐하는것인지 애초에 넣어도 비효율적이고".
+scenario("화이트보드 작은 도구 하나하나: 늘이기 held comes into the hand alone, its own place at the foot keeps it faintly; let go at the left it stands there and works, in every mode that has it; let go near the bar it is back in its place; a tap on the tab makes all of them loose, 제자리로 brings one back in one go; the raised tab is seen in a pale colour too", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, scale: 1 });
+  await homeWith(page, 1, { setup: `s.set("settings", { ...s.get("settings"), theme: "light", accent: "#eef4ff" });` });
+  await createBoard(page, { room: "하나하나" });
+  await click(page, "#mode-song");
+  await page.waitFor(`${q("#stretch-in")}?.closest(".hand") && ${q(".hand > .ink-tab")}`);
+  await pause(400);
+  const at = (sel) => page.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const bar = () => page.eval(`[...document.querySelectorAll("#board-rail > *")].map((b) => (b.classList.contains("hollow") ? "(" + b.querySelector(".rail-cap").textContent + ")" : b.querySelector(".rail-cap").textContent)).join(" ")`);
+  const alone = () => page.eval(`[...document.querySelectorAll(".board-glass.floating:not(.empty)")].map((g) => [...g.querySelectorAll(".ink-piece:not([hidden]) .rail-cap")].map((c) => c.textContent).join("+")).join(" | ")`);
+  const go = async (from, to, steps = 12) => { for (let i = 1; i <= steps; i++) { await page.touch("move", [[from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps]]); await pause(12); } };
+
+  // The tab is a raised lip of the glass, full and light, with no line round it; what sets it off from the paper, though the colour
+  // chosen is nearly white, is the soft shade about it (the owner: "연한색… 안보이는문제"; of the first one: "내가 원하는건 이런 입체감이야").
+  const shot = await page.pixels();
+  const tab = await page.eval(`(() => { const r = document.querySelector(".hand > .ink-tab .ink-tab-grip").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+  const k = shot.width / 384;
+  const lum = (x, y) => { const i = (Math.round(y * k) * shot.width + Math.round(x * k)) * 4; const [r, g, b] = [shot.data[i], shot.data[i + 1], shot.data[i + 2]].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const cx = tab.x + tab.w / 2;
+  const [paper, shade, lip] = [lum(cx, tab.y - 16), lum(cx, tab.y - 2.4), lum(cx, tab.y + 2)];
+  assert.ok((paper + 0.05) / (shade + 0.05) > 1.08, "a shade sets it off from white paper: " + [paper, shade].map((v) => v.toFixed(3)));
+  assert.ok(lip > shade + 0.03 && lip > 0.88, "and it is a light, raised glass, not a patch of colour: " + [shade, lip].map((v) => v.toFixed(3)));
+
+  // Held: it alone is in the hand at once, and its place at the foot keeps it, faint.
+  const first = await at("#stretch-in");
+  await page.touch("start", [first]);
+  await pause(560);
+  await page.waitFor(`${q("#stretch-in")}.closest(".ink-ghost")`, 1500);
+  assert.equal(await bar(), "순서 (늘이기) 줄이기 빠르기", "its own place says what belongs there");
+  assert.equal(await page.eval(`!!document.getElementById("ink-arrange")`), false, "nothing to read or to press: it is simply in the hand");
+  await go(first, [24, 320]);
+  await page.shot(out("one-carried.png"));
+  await page.touch("end");
+  await page.waitFor(`document.querySelector(".board-glass.floating:not(.empty) #stretch-in")`, 2000);
+  await pause(450);
+  assert.equal(await alone(), "늘이기", "it stands by itself");
+  assert.equal(await bar(), "순서 줄이기 빠르기", "the others stay where they were, no hole left");
+  const glass = await page.eval(`(() => { const r = document.querySelector(".board-glass.floating").getBoundingClientRect(); return { l: r.left, t: r.top, b: r.bottom, w: r.width }; })()`);
+  assert.ok(glass.l <= 12 && glass.t < 330 && glass.b > 310, "at the left, where it was let go: " + JSON.stringify(glass));
+  assert.equal(await page.eval(`document.querySelector('[aria-pressed="true"][id^="mode-"]').id`), "mode-song", "and nothing was pressed by it");
+  await page.shot(out("one-alone.png"));
+
+  // It still works there; and a tool of two modes is where one put it in both.
+  const order = await at("#order-list");
+  await page.touch("start", [order]); await pause(560); await go(order, [360, 300]); await page.touch("end");
+  await page.waitFor(`document.querySelector(".board-glass.floating:not(.empty) #order-list")`, 2000);
+  await pause(400);
+  const right = await at("#order-list");
+  await click(page, "#mode-link");
+  await page.waitFor(`${q("#order-slots")}?.closest("#board-rail")`);
+  await pause(300);
+  assert.deepEqual([await alone(), await bar()], ["순서", "순서 칸 무지개 줄 지우기"], "잇기: 순서 stands where it stood in 노래, 늘이기 is not 잇기's");
+  assert.ok(Math.hypot((await at("#order-list"))[0] - right[0], (await at("#order-list"))[1] - right[1]) < 3, "the very same place");
+  await click(page, "#order-list");
+  await page.waitFor(q(".scrim #order-strip"), 2500);
+  await click(page, ".scrim .sheet-close");
+  await page.waitFor(`!document.querySelector(".scrim")`, 2500);
+  await click(page, "#mode-song");
+  await page.waitFor(`document.querySelector(".board-glass.floating:not(.empty) #stretch-in")`);
+  await pause(400);
+
+  // Let go near the bar at the foot, not onto any small spot: back in its own place between the others.
+  const s = await at("#stretch-in");
+  await page.touch("start", [s]); await pause(560);
+  assert.equal(await bar(), "(늘이기) 줄이기 빠르기", "taken up again, its place opens for it");
+  const hand = await page.eval(`(() => { const r = document.querySelector(".hand").getBoundingClientRect(); return [r.right - 30, r.top - 16]; })()`);
+  await go(s, hand);
+  await pause(120);
+  assert.ok(await page.eval(`document.querySelector(".hand").classList.contains("snap")`), "the bar says it will take it");
+  await page.shot(out("one-home.png"));
+  await page.touch("end");
+  await page.waitFor(`${q("#stretch-in")}.closest("#board-rail")`, 2000);
+  assert.equal(await bar(), "늘이기 줄이기 빠르기");
+
+  // A tap on the tab: all of them loose, each by itself; a finger simply draws one off, with no holding.
+  await pause(400);
+  await click(page, ".hand > .ink-tab");
+  await page.waitFor(`${q("#ink-arrange")} && document.querySelector(".hand").classList.contains("arranging")`, 2000);
+  await pause(250);
+  await page.shot(out("one-loose.png"));
+  const speed = await at("#board-speed");
+  await page.touch("start", [speed]); await go(speed, [190, 330]); await page.touch("end");
+  await page.waitFor(`document.querySelector(".board-glass.floating:not(.empty) #board-speed")?.closest(".board-glass").querySelector('.piece-act[data-act="home"]')`, 2000);
+  await pause(450);
+  // 순서's own tab: now that glass is worked on, and 제자리로 stands at its end.
+  await page.eval(`document.getElementById("order-list").closest(".board-glass").dataset.look = "1"`);
+  await click(page, '.board-glass[data-look="1"] > .ink-tab');
+  await page.waitFor(`document.querySelectorAll(".piece-acts").length === 1 && document.querySelector('.board-glass[data-look="1"] .piece-act[data-act="home"]')`, 2000);
+  await click(page, '.board-glass[data-look="1"] .piece-act[data-act="home"]');
+  await page.waitFor(`${q("#order-list")}.closest("#board-rail")`, 2000);
+  assert.equal(await bar(), "순서 늘이기 줄이기", "back in its usual place, in one press");
+  await click(page, "#ink-arrange-reset");
+  await page.waitFor(`${q("#board-speed")}.closest("#board-rail")`, 2000);
+  assert.equal(await bar(), "순서 늘이기 줄이기 빠르기", "처음대로: all of them home");
+  await click(page, "#ink-arrange-done");
+  await page.waitFor(`!document.getElementById("ink-arrange") && !document.querySelector(".arranging, .piece-acts")`, 2000);
+  // They are tools again.
+  const was = await page.eval(`document.querySelector("#board-speed .rail-text").textContent`);
+  await click(page, "#board-speed");
+  await page.waitFor(`document.querySelector("#board-speed .rail-text").textContent !== ${JSON.stringify(was)}`, 2000);
 });
