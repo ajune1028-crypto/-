@@ -164,8 +164,7 @@ export function showNote(app, id) {
     function putAway() {
       if (!kept) return void toast(root, "아직 적은 것이 없어요", 1800);
       said();
-      const at = screen.editorNow()?.el.querySelector(".paper");
-      openPutAway(app, { note: noteEntry(app.store, id), session, book, from: at, done: saved });
+      openPutAway(app, { note: noteEntry(app.store, id), session, book, from: screen.editorNow()?.el.querySelector(".paper"), done: saved });
     }
 
     // ---- ⋯: the paper, the letters, its name ----

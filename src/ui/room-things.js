@@ -31,7 +31,7 @@ export async function fileOpsFrom(app, id, names) {
 }
 
 /** A drawing as it would be seen about `side` px large. */
-function drawn(ink, side = 260, ids = null) {
+export function drawn(ink, side = 260, ids = null) {
   const list = (ids || ink.strokes().map((s) => s.id));
   const box = inkBox([ink.strokes().filter((s) => list.includes(s.id))]);
   if (!box) return null;

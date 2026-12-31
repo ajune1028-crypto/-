@@ -9,7 +9,8 @@ import { liftText, placeTextOps } from "../core/edit.js";
 import { ROOT } from "../core/crdt.js";
 import { dayKey } from "../core/time.js";
 import { addItemOps } from "../core/board.js";
-import { copyInkOps } from "../core/ink.js";
+import { copyInkOps, landStrokesOps, BOARD_INK_UNIT } from "../core/ink.js";
+import { drawn } from "./room-things.js";
 import { roomEntry } from "../identity.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,7 +34,10 @@ async function papersOf({ session, book }) {
   return { papers: out, files: await session.channel.load("files") };
 }
 
-/** Puts a note into another note or a room. Resolves with the paper (or the day) it went to. */
+/**
+ * Puts a note into another note or a room. Resolves with the paper it went to; for a room { at, left }: where it lies, and
+ * what stayed behind in the note as that room has no place for it ("그림", "녹음"), so that it can be said.
+ */
 export async function putNoteInto(app, from, { note = null, room = null }) {
   const { papers, files } = await papersOf(from);
   if (!papers.length) return null;
@@ -60,7 +64,9 @@ export async function putNoteInto(app, from, { note = null, room = null }) {
   const to = await openRoom(app, room.id);
   try {
     const me = roomEntry(app.store, room.id)?.memberId;
+    const left = [];
     if (room.kind === "creative-board") {
+      await to.load("k:board");
       const board = await to.load("board");
       const right = board.items().reduce((x, i) => Math.max(x, i.x + 260), 40);
       let y = 60;
@@ -74,9 +80,18 @@ export async function putNoteInto(app, from, { note = null, room = null }) {
           to.commit("board", addItemOps(to.clock, board, { kind: "photo", x: right, y, data: { src: a.data, w: a.w, h: a.h }, by: me }).ops);
           y += 220;
         }
+        if (p.sheet.attachments().some((a) => a.kind === "sound" && p.sheet.spanOf(a))) left.push("녹음");
+        // What is drawn on the paper lies under its words.
+        const strokes = drawn(p.ink, 320)?.strokes;
+        if (strokes) {
+          const down = (at) => strokes.flatMap((s) => s.pts.filter((_, i) => i % 3 === at));
+          const [w, tall] = [0, 1].map((at) => down(at).reduce((m, v) => Math.max(m, v), 0));
+          to.commit("k:board", landStrokesOps(to.clock, to.doc("k:board"), strokes, BOARD_INK_UNIT, (right + w / 2) * BOARD_INK_UNIT, (y + tall / 2) * BOARD_INK_UNIT, me).ops);
+          y += tall + 40;
+        }
       }
       await sent(to);
-      return "board";
+      return { at: "board", left: [...new Set(left)] };
     }
     const day = dayKey(Date.now(), to.room.meta("tz") || undefined);
     const sheet = await to.loadSheet(day);
@@ -91,7 +106,8 @@ export async function putNoteInto(app, from, { note = null, room = null }) {
     }
     if (files.length) to.commit("files", files);
     await sent(to);
-    return day;
+    if (papers.some((p) => p.ink.strokes().length)) left.push("그림");
+    return { at: papers.some((p) => p.sheet.chars().length) ? day : null, left };
   } finally {
     to.close();
   }

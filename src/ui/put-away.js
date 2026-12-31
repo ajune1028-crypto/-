@@ -1,17 +1,15 @@
-// 저장: where this goes (the owner, 10 December: "저장 눌렀을 때 네모가 뜨는데 우선 집이 맨 위에 최대 2줄, 처음엔 한 줄, 많아지면 두 줄,
-// 옆으로 스크롤. 아래에는 노트들", "이 노트를 넣을까 아님 옆에 생성할까", "노트에 넣으면 새로운 종이가 아래에 생기고 거기에 넣어지게", "위에는
-// 집만 볼 것인지 전체 그리고 방 볼 것인지", "비서가 말하는 것처럼"; 26 December: "이 글을 어디다가 놓을지 그 부분이 노트식으로 작은 종이, 즉
-// A4 같은 거, 그거에 맞춘 그게 막 어디로 가고, 이걸 새로 만들고").
+// 저장, as 비서's own window does it (the owner, 26 December, of the paper one had to draw to its place: "저장 이거 너무 불편해…
+// 어디다 끌어당겨서 거기다 넣는 건데… 뭐 하라는 건지도 모르겠고… 다른 거 선택도 안 되고", "그냥 비서칸에서 약간 되는 그런 거고…
+// 새 노트는 비서한테 그거 가는 건데"; 10 December: "집이 맨 위에 최대 2줄… 아래에는 노트들", "노트에 넣으면 새로운 종이가 아래에
+// 생기고", "위에는 집만 볼 것인지 전체 그리고 방 볼 것인지", "비서가 말하는 것처럼").
 //
-// The paper I was writing on becomes a small one in my hand. Drawn (or by a press on the place) it goes there: into a house,
-// under another note's papers as its next one, or onto an empty place as a note of its own. It is kept already; this only says
-// where it belongs, and one 되돌리기 takes it back.
+// It is in 비서 already. A press only chooses: as many houses as I like, or under another note's papers, or a room; the one
+// button says what will happen, and then the paper goes there ("애니메이션 잘 만들었는데"). One 되돌리기 takes it back.
 
 import { h, icon, mount, openSheet, segmented, toast } from "./dom.js";
-import { callLines } from "./string-line.js";
 import { houseShape, housePlan } from "./house.js";
 import { secretarySays } from "./secretary-face.js";
-import { miniPaper, noteTile, blankTile } from "./mini-paper.js";
+import { miniPaper, noteTile } from "./mini-paper.js";
 import { houses, addHouse, putInHouse, takeOutOfHouse, housesOf, HOUSE_COLORS, HOUSE_ICONS } from "../houses.js";
 import { notes, quickNotes, keepNote, dropNote } from "../notes.js";
 import { kindInfo } from "./kinds.js";
@@ -38,220 +36,219 @@ export function smoke(shape) {
 
 /** note: its entry; session, book: the open note; from: its paper on the screen; done(): after it was put somewhere. */
 export function openPutAway(app, { note, session, book, from = null, done = () => {} }) {
-  openSheet(app.root, "어디에 둘까요?", (sheet, close) => {
+  openSheet(app.root, "어디에 넣을까요?", (sheet, close) => {
     const panel = sheet.closest(".panel") || sheet;
     panel.classList.add("putaway");
     const tones = new Map(quickNotes(app.store, (id) => housesOf(app.store, id).length > 0).map((n, i) => [n.id, i]));
     const tone = (n) => tones.get(n.id) ?? null;
-    // The paper in my hand.
-    const paper = h("div", { class: "pa-paper", id: "putaway-paper", role: "img", "aria-label": note.title || "이 노트" }, miniPaper(note, { wide: 6.6, tone: tone(note) }));
     const view = h("div", { class: "pa-view" });
     let which = "all";
     let busy = false;
-    const ways = {}; // data-to → what happens there
+    // What is chosen: the houses it will be in, and where its papers go: null (a note of its own), { note } or { room }.
+    const was = new Set(housesOf(app.store, note.id).map((x) => x.id));
+    let inHouses = new Set(was);
+    let place = null;
+    const go = h("button", { class: "btn", type: "button", id: "putaway-go", onclick: () => put() });
+
+    const added = () => houses(app.store).filter((x) => inHouses.has(x.id) && !was.has(x.id));
+    const left = () => houses(app.store).filter((x) => !inHouses.has(x.id) && was.has(x.id));
+    /** What the button will do, in words. */
+    function says() {
+      if (place?.note) return `'${place.note.title || "이름 없음"}' 뒤에 붙이기`;
+      if (place?.room) return `'${place.room.name}' 방에 놓기`;
+      const [more, less] = [added(), left()];
+      if (more.length) return more.length > 1 ? `집 ${more.length}곳에 넣기` : `'${more[0].name}' 집에 넣기`;
+      if (less.length) return less.length > 1 ? `집 ${less.length}곳에서 빼기` : `'${less[0].name}' 집에서 빼기`;
+      return "비서에 두기";
+    }
+    const tick = () => h("span", { class: "pa-tick", "aria-hidden": "true" }, icon("check"));
+    /** Shows what is chosen on what stands there (nothing is made again: a press moves nothing on the screen). */
+    function mark() {
+      for (const el of view.querySelectorAll("[data-house]")) {
+        const on = inHouses.has(el.dataset.house) && !place?.note;
+        el.classList.toggle("on", on);
+        el.setAttribute("aria-pressed", String(on));
+      }
+      for (const el of view.querySelectorAll("[data-place]")) {
+        const on = el.dataset.place === (place?.note?.id || place?.room?.id || "");
+        el.classList.toggle("on", on);
+        el.setAttribute("aria-checked", String(on));
+      }
+      go.textContent = says();
+    }
+    const choose = (to) => {
+      place = to;
+      if (to?.note) inHouses = new Set(was); // (none is shown chosen then, so none comes back chosen)
+      buzz(app, 5);
+      mark();
+    };
+    /** One of the places its papers can go, one at a time. */
+    const asPlace = (el, id, to) => {
+      el.dataset.place = id;
+      el.setAttribute("role", "radio");
+      el.append(tick());
+      // (Pressed again it lets go: back to a note of its own.)
+      el.addEventListener("click", () => choose(id && (place?.note?.id || place?.room?.id) === id ? null : to));
+      return el;
+    };
 
     function draw() {
-      for (const k of Object.keys(ways)) delete ways[k];
-      const at = (key, el, go) => { el.dataset.to = key; ways[key] = go; el.addEventListener("click", () => send(key)); return el; };
-      const mine = houses(app.store);
-      const inThem = new Set(housesOf(app.store, note.id).map((x) => x.id));
-      const others = notes(app.store).filter((n) => n.id !== note.id);
       const rows = [];
-      if (which !== "rooms") rows.push(h("div", { class: "pa-houses" + (mine.length > 7 ? " two" : ""), id: "putaway-houses" },
-        mine.map((x) => at("house:" + x.id, houseTile(x, { on: inThem.has(x.id) }), (el) => toHouse(x, el))),
-        at("house-new", h("button", { class: "house-tile house-new", type: "button", id: "putaway-new-house", "aria-label": "집 짓기" }, housePlan(), h("span", { class: "house-name", text: "집 짓기" })), () => newHouse())));
-      if (which === "all") rows.push(h("div", { class: "pa-notes", id: "putaway-notes" },
-        at("new", blankTile("새 노트", { paper: note.paper, id: "putaway-own" }), (el) => alone(el)),
-        others.slice(0, 40).map((n) => at("note:" + n.id, noteTile(n, { tone: tone(n) }), (el) => toNote(n, el)))));
-      if (which === "rooms") rows.push(h("div", { class: "pa-rooms", id: "putaway-rooms" }, noteRooms(app).map((r) => at("room:" + r.id, h("button", { class: "pa-room", type: "button", data: { room: r.id } },
-        h("span", { class: "pa-sign" }, icon(kindInfo(r.kind)?.icon || "lines")), h("b", { text: r.name })), (el) => toRoom(r, el)))));
+      if (which !== "rooms") {
+        const mine = houses(app.store);
+        rows.push(h("div", { class: "pa-houses" + (mine.length > 7 ? " two" : ""), id: "putaway-houses" },
+          mine.map((x) => {
+            const el = houseTile(x, { onclick: () => {
+              if (place?.note) place = null; // (put under another note it has no house of its own)
+              else if (inHouses.has(x.id)) return void (inHouses.delete(x.id), buzz(app, 5), mark());
+              inHouses.add(x.id);
+              buzz(app, 5);
+              mark();
+            } });
+            el.append(tick());
+            return el;
+          }),
+          h("button", { class: "house-tile house-new", type: "button", id: "putaway-new-house", "aria-label": "집 짓기", onclick: () => newHouse() }, housePlan(), h("span", { class: "house-name", text: "집 짓기" }))));
+      }
+      if (which === "all") {
+        const own = asPlace(noteTile(note, { tone: tone(note) }), "", null);
+        own.id = "putaway-own";
+        own.querySelector("em")?.replaceWith(h("em", { text: "지금 쓴 노트" }));
+        rows.push(h("div", { class: "pa-notes", id: "putaway-notes", role: "radiogroup", "aria-label": "노트" }, own,
+          notes(app.store).filter((n) => n.id !== note.id).slice(0, 40).map((n) => asPlace(noteTile(n, { tone: tone(n) }), n.id, { note: n }))));
+      }
+      if (which === "rooms") {
+        const rooms = noteRooms(app);
+        rows.push(rooms.length ? h("div", { class: "pa-rooms", id: "putaway-rooms", role: "radiogroup", "aria-label": "방" }, rooms.map((r) => asPlace(h("button", { class: "pa-room", type: "button", data: { room: r.id } },
+          h("span", { class: "pa-sign" }, icon(kindInfo(r.kind)?.icon || "lines")), h("b", { text: r.name })), r.id, { room: r })))
+          : h("p", { class: "help", text: "노트를 놓을 수 있는 글 방이나 화이트보드가 아직 없어요." }));
+      }
       mount(view, rows);
+      mark();
     }
     const chips = segmented(VIEWS.map(([k, name]) => [k, name, "putaway-" + k]), which, (v) => { which = v; draw(); }, "putawayView");
     chips.classList.add("pa-chips");
-    sheet.append(h("div", { class: "pa-top" }, secretarySays("어디에 둘까요?")), chips, view, h("div", { class: "pa-hand" }, paper));
+    sheet.append(h("div", { class: "pa-top" }, secretarySays("어디에 넣을까요?")), chips, view, h("div", { class: "pa-foot" }, go));
     draw();
-    // The paper on the screen becomes the small one.
-    if (from?.isConnected && !reducedMotion() && paper.animate) {
-      const a = from.getBoundingClientRect();
-      const b = paper.getBoundingClientRect();
-      if (a.width && b.width) paper.animate([{ transform: `translate(${a.left + a.width / 2 - b.left - b.width / 2}px, ${a.top - b.top}px) scale(${a.width / b.width})`, transformOrigin: "50% 0" }, { transform: "none", transformOrigin: "50% 0" }], { duration: 460, easing: EASE });
+    // The paper on the screen becomes the small one, so it is seen which it is.
+    const small = view.querySelector("#putaway-own .mini");
+    if (from?.isConnected && !reducedMotion() && small?.animate) {
+      const [a, b] = [from.getBoundingClientRect(), small.getBoundingClientRect()];
+      if (a.width && b.width) small.animate([{ transform: `translate(${a.left + a.width / 2 - b.left - b.width / 2}px, ${a.top - b.top}px) scale(${a.width / b.width})`, transformOrigin: "50% 0" }, { transform: "none", transformOrigin: "50% 0" }], { duration: 480, easing: EASE });
     }
 
-    // Where it can go: the line runs from the paper to each place in turn, the nearest first.
-    requestAnimationFrame(() => {
-      const p = paper.getBoundingClientRect();
-      if (p.width) callLines([...view.querySelectorAll("[data-to]")].slice(0, 12), { from: { x: p.left + p.width / 2, y: p.top }, wait: 260, step: 45, pull: 4 });
-    });
-
-    // ---- drawn by a finger ----
-    let grab = null;
-    let over = null;
-    const point = (el) => {
-      if (over === el) return;
-      over?.classList.remove("over");
-      over = el;
-      el?.classList.add("over");
-      // (Over a house it draws itself in, so the house it goes into is seen.)
-      paper.classList.toggle("small", !!el && !el.matches(".note-tile"));
-      if (el) buzz(app, 5);
-    };
-    /** The place under the paper's middle, or the nearest one it all but touches. */
-    function placeAt(x, y) {
-      let best = null;
-      for (const el of view.querySelectorAll("[data-to]")) {
-        const r = el.getBoundingClientRect();
-        const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
-        if (d < 26 && (!best || d < best.d)) best = { d, el };
-      }
-      return best?.el || null;
-    }
-    paper.addEventListener("pointerdown", (e) => {
-      if (busy || grab || e.button > 0) return;
-      e.preventDefault();
-      paper.setPointerCapture?.(e.pointerId);
-      const r = paper.getBoundingClientRect();
-      grab = { id: e.pointerId, x: e.clientX, y: e.clientY, mx: r.left + r.width / 2 - e.clientX, my: r.top + r.height * 0.3 - e.clientY, lean: 0, last: e.clientX };
-      paper.classList.add("held");
-    });
-    paper.addEventListener("pointermove", (e) => {
-      if (!grab || e.pointerId !== grab.id) return;
-      grab.lean += (Math.max(-9, Math.min(9, (e.clientX - grab.last) * 1.6)) - grab.lean) * 0.25;
-      grab.last = e.clientX;
-      paper.style.transform = `translate(${e.clientX - grab.x}px, ${e.clientY - grab.y}px) rotate(${grab.lean.toFixed(2)}deg)`;
-      point(placeAt(e.clientX + grab.mx, e.clientY + grab.my));
-    });
-    const up = (e) => {
-      if (!grab || e.pointerId !== grab.id) return;
-      grab = null;
-      paper.classList.remove("held");
-      const to = e.type === "pointerup" ? over : null;
-      point(null);
-      if (to) return void send(to.dataset.to);
-      home();
-    };
-    paper.addEventListener("pointerup", up);
-    paper.addEventListener("pointercancel", up);
-    /** Back into my hand. */
-    function home() {
-      const was = paper.style.transform;
-      paper.style.transform = "";
-      if (was && !reducedMotion()) paper.animate?.([{ transform: was }, { transform: "none" }], { duration: 320, easing: EASE });
+    const changed = () => { app.events.emit("notes"); done(); };
+    const middle = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; };
+    /** The paper goes from where it lies to a place of the screen: { x, y (its middle), scale, fade }. */
+    async function fly({ x, y, scale, fade = 1 }) {
+      const paper = miniPaper(note, { tone: tone(note) });
+      if (reducedMotion() || !paper.animate) return;
+      const at = middle(view.querySelector("#putaway-own .mini") || go);
+      paper.classList.add("pa-flying");
+      panel.append(paper);
+      const r = middle(paper);
+      const pose = (px, py, s) => `translate(${px - r.x}px, ${py - r.y}px) scale(${s})`;
+      const to = pose(x, y, scale);
+      await paper.animate([{ transform: pose(at.x, at.y, 1), opacity: 1 }, { transform: to, opacity: 1, offset: 0.82 }, { transform: to, opacity: fade }], { duration: 420, easing: EASE, fill: "forwards" }).finished.catch(() => {});
+      paper.remove();
     }
 
-    // ---- on its way ----
-    async function send(key) {
-      if (busy || !ways[key]) return;
+    async function put() {
+      if (busy) return;
       busy = true;
+      go.disabled = true;
       try {
-        await ways[key](view.querySelector(`[data-to="${key}"]`));
+        if (place?.note) await intoNote(place.note);
+        else {
+          if (place?.room && !(await intoRoom(place.room))) return;
+          await intoHouses(!place);
+        }
       } finally {
         busy = false;
+        go.disabled = false;
       }
     }
-    /** The paper goes to a place of the screen: { x, y (its middle), scale, fade, turn }. */
-    async function go({ x, y, scale, fade = 1, turn = 0, ms = 420 }) {
-      const was = paper.style.transform || "none";
-      const r = paper.getBoundingClientRect();
-      const now = new DOMMatrixReadOnly(getComputedStyle(paper).transform);
-      const to = `translate(${now.e + x - r.left - r.width / 2}px, ${now.f + y - r.top - r.height / 2}px) scale(${scale}) rotate(${turn}deg)`;
-      paper.style.transform = to;
-      paper.style.opacity = String(fade);
-      if (reducedMotion() || !paper.animate) return;
-      await paper.animate([{ transform: was, opacity: 1 }, { transform: to, opacity: 1, offset: 0.82 }, { transform: to, opacity: fade }], { duration: ms, easing: EASE }).finished.catch(() => {});
-    }
-    const middle = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; };
 
-    /** Into a house, through its door; what it was in already lets it go again. */
-    async function toHouse(x, el) {
-      const was = housesOf(app.store, note.id).some((y) => y.id === x.id);
-      if (was) {
-        takeOutOfHouse(app.store, note.id, x.id);
+    /** Into the houses chosen, through their doors, and out of those let go. tell: this is all there was to do. */
+    async function intoHouses(tell) {
+      const [more, less] = [added(), left()];
+      const first = more[0] && view.querySelector(`[data-house="${more[0].id}"]`);
+      if (first) {
+        first.scrollIntoView({ block: "nearest", inline: "nearest" });
+        first.classList.add("taking");
+        const m = middle(first.querySelector(".house-shape"));
+        const stop = smoke(first.querySelector(".house-shape"));
+        await fly({ x: m.x, y: m.y + m.h * 0.2, scale: 0.12, fade: 0 });
+        await wait(reducedMotion() ? 0 : 380);
+        stop();
+      }
+      for (const x of more) putInHouse(app.store, note.id, x.id);
+      for (const x of less) takeOutOfHouse(app.store, note.id, x.id);
+      if (more.length || less.length) changed();
+      close();
+      if (!tell) return;
+      if (!more.length && !less.length) return void toast(app.root, "비서에 있어요", 2200);
+      const names = (list) => list.map((x) => `'${x.name}'`).join(" · ");
+      toast(app.root, more.length ? `${names(more)} 집에 넣었어요` : `${names(less)} 집에서 뺐어요`, 3600, { label: "되돌리기", run: () => {
+        for (const x of more) takeOutOfHouse(app.store, note.id, x.id);
+        for (const x of less) putInHouse(app.store, note.id, x.id);
         changed();
-        draw();
-        return void toast(app.root, `'${x.name}'에서 뺐어요`, 3600, { label: "되돌리기", run: () => { putInHouse(app.store, note.id, x.id); changed(); } });
-      }
-      const shape = el.querySelector(".house-shape");
-      const m = middle(shape);
-      el.classList.add("taking");
-      const stop = smoke(shape);
-      await go({ x: m.x, y: m.y + m.h * 0.2, scale: 0.12, fade: 0 });
-      putInHouse(app.store, note.id, x.id);
-      changed();
-      buzz(app, 8);
-      el.classList.remove("taking");
-      await wait(reducedMotion() ? 0 : 420);
-      stop();
-      close();
-      toast(app.root, `'${x.name}' 집에 넣었어요`, 3600, { label: "되돌리기", run: () => { takeOutOfHouse(app.store, note.id, x.id); changed(); } });
-    }
-    const changed = () => { app.events.emit("notes"); done(); };
-
-    /** Beside the others, a note of its own. */
-    async function alone(el) {
-      const sheetOf = el.querySelector(".mini");
-      const m = middle(sheetOf);
-      await go({ x: m.x, y: m.y, scale: m.w / paper.offsetWidth });
-      el.classList.add("filled");
-      buzz(app, 8);
-      await wait(reducedMotion() ? 0 : 380);
-      close();
-      toast(app.root, "새 노트로 두었어요", 2200);
+      } });
     }
 
-    /** Under another note's papers, as its next one; that note opens there. */
-    async function toNote(n, el) {
-      const sheetOf = el.querySelector(".mini");
-      const m = middle(sheetOf);
-      paper.classList.add("under");
-      el.classList.add("taking");
-      await go({ x: m.x, y: m.y + 10, scale: m.w / paper.offsetWidth });
-      buzz(app, 8);
+    /** Under another note's papers, as its next ones; that note opens there. */
+    async function intoNote(n) {
+      const el = view.querySelector(`[data-place="${n.id}"]`);
+      const m = el && middle(el.querySelector(".mini"));
       try {
+        el?.classList.add("taking");
+        if (m) await fly({ x: m.x, y: m.y + 10, scale: 1 });
         const at = await putNoteInto(app, { note, session, book }, { note: n });
         close();
-        const was = dropNote(app.store, note.id);
+        const gone = dropNote(app.store, note.id);
         app.events.emit("notes");
         app.noteSee = at;
         app.go("n-" + n.id);
-        toast(app.root, `'${n.title || "노트"}'에 새 종이로 넣었어요`, 5000, { label: "되돌리기", run: () => { keepNote(app.store, was); app.events.emit("notes"); app.go("n-" + was.id); } });
+        toast(app.root, `'${n.title || "노트"}'에 새 종이로 넣었어요`, 5000, { label: "되돌리기", run: () => { keepNote(app.store, gone); app.events.emit("notes"); app.go("n-" + gone.id); } });
       } catch (err) {
         console.warn(err);
-        paper.classList.remove("under");
-        el.classList.remove("taking");
-        home();
+        el?.classList.remove("taking");
         toast(app.root, "넣지 못했어요. 다시 해 주세요", 3000);
       }
     }
 
-    async function toRoom(r, el) {
-      const m = middle(el);
-      await go({ x: m.x, y: m.y, scale: 0.2, fade: 0 });
+    /** Into a room (the note stays mine). Resolves with whether it went. */
+    async function intoRoom(r) {
+      const el = view.querySelector(`[data-place="${r.id}"]`);
       try {
-        await putNoteInto(app, { note, session, book }, { room: r });
+        const m = el && middle(el);
+        if (m) await fly({ x: m.x, y: m.y, scale: 0.2, fade: 0 });
+        const at = await putNoteInto(app, { note, session, book }, { room: r });
+        if (!at?.at) return void toast(app.root, at ? "그림은 화이트보드에 놓을 수 있어요" : "아직 적은 것이 없어요", 3000);
+        const words = `'${r.name}' 방에 놓았어요${at.left.length ? `. ${at.left.join(" · ")}은 노트에 있어요` : ""}`;
         close();
-        toast(app.root, `'${r.name}' 방에 놓았어요`, 5000, { label: "가 보기", run: () => app.go("r-" + r.id) });
+        toast(app.root, words, 5000, { label: "가 보기", run: () => app.go("r-" + r.id) });
+        return true;
       } catch (err) {
         console.warn(err);
-        paper.style.opacity = "";
-        home();
         toast(app.root, "놓지 못했어요. 그 방을 한 번 열었다가 다시 해 주세요", 3600);
+        return false;
       }
     }
 
-    async function newHouse() {
+    function newHouse() {
       if (view.querySelector("#putaway-house-name")) return;
       const n = houses(app.store).length;
       const name = h("input", { class: "input", id: "putaway-house-name", maxLength: 30, placeholder: "집 이름", "aria-label": "새 집 이름" });
       const build = () => {
         const made = addHouse(app.store, { name: name.value, color: HOUSE_COLORS[n % HOUSE_COLORS.length][0], icon: HOUSE_ICONS[n % HOUSE_ICONS.length] });
         app.events.emit("houses");
+        if (place?.note) place = null;
+        inHouses.add(made.id);
         draw();
-        send("house:" + made.id);
       };
-      const form = h("div", { class: "pa-newhouse" }, name, h("button", { class: "btn small", type: "button", id: "putaway-house-go", text: "짓고 넣기", onclick: build }));
+      const form = h("div", { class: "pa-newhouse" }, name, h("button", { class: "btn small", type: "button", id: "putaway-house-go", text: "짓기", onclick: build }));
       name.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) build(); });
-      home();
       view.prepend(form);
       name.focus();
     }

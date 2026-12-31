@@ -14459,7 +14459,7 @@ scenario("노트: home's 노트 is a blank paper with the caret on it at once; n
   assert.equal(order.at(-1), 0, "at the end: " + JSON.stringify(order));
 });
 
-scenario("저장: the paper I wrote on becomes a small one in my hand; drawn onto a house it goes in and 되돌리기 takes it out; onto another note it becomes its next paper, and 되돌리기 brings it back; beside them it stays its own", async ({ open, out }) => {
+scenario("저장: 비서 shows the paper I wrote, chosen, among my houses and notes; a press only chooses (houses as many as I like, and I can change my mind), one button says what will happen and does it; 되돌리기 takes it back", async ({ open, out }) => {
   const page = await open({ width: 384, height: 735, mobile: true });
   await page.waitFor(q("#home-note"));
   await page.eval(`(() => { window.__app.store.set("houses", [{ id: "h1", name: "가족", color: "yellow", icon: "heart", rooms: [], at: 1 }, { id: "h2", name: "학교", color: "green", icon: "book", rooms: [], at: 2 }]); return 1; })()`);
@@ -14473,30 +14473,39 @@ scenario("저장: the paper I wrote on becomes a small one in my hand; drawn ont
   await write("여름 계획");
   await click(page, "#back");
   await write("오늘 산 책");
-  const held = () => page.eval(`(() => { const r = document.querySelector("#putaway-paper .mini").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-  const middle = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const go = () => page.eval(`document.querySelector("#putaway-go").textContent`);
+  const houseHolds = () => page.eval(`window.__app.store.get("houses", []).map((h) => h.rooms.length)`);
+  const house = (n) => `#putaway-houses .house-tile:nth-child(${n})`;
+  const other = "#putaway-notes .note-tile:not(#putaway-own)";
   await click(page, "#note-save");
-  await page.waitFor(q("#putaway-paper"));
+  await page.waitFor(q("#putaway-go"));
   await pause(620);
   await page.shot(out("putaway.png"));
-  // By a finger, onto the second house.
-  const from = await held();
-  const to = await middle("#putaway-houses .house-tile:nth-child(2) .house-shape");
-  await page.touch("start", [from]);
-  for (let i = 1; i <= 8; i++) { await page.touch("move", [[from[0] + ((to[0] - from[0]) * i) / 8, from[1] + ((to[1] + 40 - from[1]) * i) / 8]]); await pause(24); }
-  await page.waitFor(`document.querySelector("#putaway-houses .house-tile:nth-child(2)").classList.contains("over")`, 2000);
-  await page.shot(out("putaway-over.png"));
-  await page.touch("end");
-  const houseHolds = () => page.eval(`window.__app.store.get("houses", []).map((h) => h.rooms.length)`);
-  await page.waitFor(`!document.querySelector("#putaway-paper")`, 4000);
+  assert.ok(await page.eval(`document.querySelector("#putaway-own .mini-words").textContent.includes("오늘 산 책") && document.querySelector("#putaway-own").getAttribute("aria-checked") === "true"`), "what I wrote is there, chosen");
+  assert.equal(await go(), "비서에 두기");
+  assert.ok(!["TEXTAREA", "INPUT"].includes(await page.eval(`document.activeElement.tagName`)), "no keyboard comes up");
+  // A press chooses and nothing more; pressed again it lets go; another takes its place.
+  await click(page, house(1));
+  assert.equal(await go(), "'가족' 집에 넣기");
+  await click(page, house(2));
+  assert.equal(await go(), "집 2곳에 넣기");
+  await click(page, other);
+  assert.equal(await go(), "'여름 계획' 뒤에 붙이기");
+  await page.shot(out("putaway-note.png"));
+  await click(page, house(2));
+  assert.equal(await go(), "'학교' 집에 넣기");
+  assert.deepEqual(await houseHolds(), [0, 0], "nothing is done before the button");
+  await click(page, "#putaway-go");
+  await page.waitFor(`!document.querySelector("#putaway-go")`, 4000);
   assert.deepEqual(await houseHolds(), [0, 1]);
   await click(page, ".toast-act");
   assert.deepEqual(await houseHolds(), [0, 0], "되돌리기 takes it out again");
-  // By a press, under the other note's papers.
+  // Under the other note's papers.
   await click(page, "#note-save");
-  await page.waitFor(q("#putaway-notes .note-tile:not(.blank)"));
+  await page.waitFor(q(other));
   await pause(520);
-  await click(page, "#putaway-notes .note-tile:not(.blank)");
+  await click(page, other);
+  await click(page, "#putaway-go");
   await page.waitFor(`document.querySelector(".plate-title")?.textContent.includes("여름 계획") && document.querySelectorAll(".book .paper").length === 2`, 8000);
   assert.deepEqual(await page.eval(`[...document.querySelectorAll(".book .typing")].map((t) => t.value)`), ["여름 계획", "오늘 산 책"]);
   assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 1);
@@ -14512,6 +14521,55 @@ scenario("저장: the paper I wrote on becomes a small one in my hand; drawn ont
   assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 1);
   await click(page, ".toast-act");
   assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 2);
+});
+
+// "내가 만든 노트그거를(비서) 내방에 넣기도 가능하고 아주 자연스럽게" (10 December): all of it, not its first paper's words.
+scenario("노트를 방에: a note of two papers with a drawing goes into a whiteboard with both papers' words and the drawing (저장 → 방), and into a writing room from 비서's ＋", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 735, mobile: true });
+  const boardId = await createBoard(page, { room: "여행 보드" });
+  await page.eval(`history.back()`);
+  await page.waitFor(q("#home-note"));
+  await click(page, "#home-note");
+  await page.waitFor(`document.activeElement?.classList.contains("typing")`);
+  await page.type("첫 장의 말");
+  await page.waitFor(`window.__app.store.get("notes", [])[0]?.title === "첫 장의 말"`);
+  await page.eval(`(() => { document.activeElement.blur(); return 1; })()`);
+  // The second paper, and a drawing on it.
+  await click(page, "#hand-add");
+  await page.waitFor(q("#note-page"));
+  await page.shot(out("note-plus.png"));
+  await click(page, "#note-page");
+  await page.waitFor(`document.querySelectorAll(".book .paper").length === 2`);
+  await page.eval(`(() => { document.querySelectorAll(".book .typing")[1].focus(); return 1; })()`);
+  await page.type("둘째 장의 말");
+  await pause(300);
+  await page.eval(`(async () => { const m = await import("/src/core/ink.js"); const s = window.__app.session, key = "k:" + [...document.querySelectorAll(".book .sheet:not(.coming)")].at(-1).dataset.day;
+    const ink = await s.load(key); s.commit(key, m.strokeOps(s.clock, ink, { pts: [1000, 2000, 50, 2500, 3000, 50, 4000, 2200, 50], color: "#e8590c", width: 2, by: s.memberId }).ops); return 1; })()`);
+  await pause(700);
+  // 저장 → 방 → the whiteboard.
+  await click(page, "#note-save");
+  await page.waitFor(q("#putaway-go"));
+  await pause(400);
+  await click(page, `[data-putaway-view="rooms"]`);
+  await click(page, "#putaway-rooms .pa-room");
+  assert.equal(await page.eval(`document.querySelector("#putaway-go").textContent`), "'여행 보드' 방에 놓기");
+  await page.shot(out("putaway-rooms.png"));
+  await click(page, "#putaway-go");
+  await page.waitFor(toastSays("'여행 보드' 방에 놓았어요"), 8000);
+  assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 1, "the note stays mine");
+  await click(page, ".toast-act");
+  await page.waitFor(`document.querySelectorAll(".card").length === 2 && window.__app.session.doc("k:board").strokes().length === 1`, 8000);
+  await pause(500);
+  await page.shot(out("note-on-board.png"));
+  // The same note from 비서, by its ＋, here.
+  await click(page, "#room-reference");
+  await page.waitFor(q("#ref-papers .scrap[data-kind='note']"));
+  await pause(400);
+  await page.shot(out("note-from-secretary.png"));
+  await click(page, "#ref-papers .scrap[data-kind='note'] .pc-put");
+  await page.waitFor(`window.__app.session.doc("k:board").strokes().length === 2`, 8000);
+  assert.ok(await page.eval(`[...document.querySelectorAll(".card")].some((c) => c.textContent.includes("첫 장의 말") && c.textContent.includes("둘째 장의 말"))`), "both papers' words");
+  assert.ok(boardId);
 });
 
 // The owner's phone, 26 December (a one-square whiteboard cut out as a cloud, lying on another room): "모양을 바꿨는데 네모 모시기가 떠",
