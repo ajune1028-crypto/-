@@ -34,6 +34,7 @@ import { soundFile, saveToPhone } from "./takes.js";
 import { warnIfFleeting } from "./keep-take.js";
 import { solfege } from "../audio/notes.js";
 import { startNote } from "../notes.js";
+import { roomThings } from "./room-things.js";
 import { secretaryHouse } from "./secretary-house.js";
 
 /**
@@ -121,8 +122,22 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
       };
       if (t.kind === "sound") return insertSound && done(() => { stopHearing(); insertSound(t.sound); went(t.sound, roomEntry(app.store, roomId)); });
       if (t.kind === "note") {
-        const words = String(t.note.page || "").trim();
-        return insert && words && (t.note.pages || 1) === 1 && words.length < 1400 ? done(() => insert(words)) : null;
+        // All of it, however many papers: its words with what is hidden in them, and what is drawn on it.
+        if (!(put && takes && takes({ kind: "text", text: "가" }) && (String(t.note.page || "").trim() || t.note.ink || (t.note.pages || 1) > 1))) return null;
+        return async () => {
+          try {
+            const { whole } = await roomThings(app, { id: t.id, kind: "note" });
+            const mine = whole.filter((item) => takes(item));
+            // (What cannot be read here just now goes as the list knows it.)
+            const known = String(t.note.page || "").trim();
+            if (!mine.length && known) mine.push({ kind: "text", text: known });
+            for (const item of mine) await put(item);
+            toast(app.root, mine.length ? "여기에 놓았어요" : "아직 적은 것이 없어요");
+          } catch (err) {
+            console.warn(err);
+            toast(app.root, "놓지 못했어요", 3000);
+          }
+        };
       }
       return t.item && t.kind !== "room" && takes && put && takes(t.item) ? done(() => put(takeFromBasket(app.store, t.id))) : null;
     }

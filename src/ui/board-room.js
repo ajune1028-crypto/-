@@ -588,6 +588,7 @@ export function mountBoardRoom(body, app, session, frame) {
     const mine = colorOf(session.memberId);
     const own = settings().lineColor;
     const parts = [];
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const l of board.links()) {
       const a = items.get(l.a);
       const b = items.get(l.b);
@@ -612,6 +613,10 @@ export function mountBoardRoom(body, app, session, frame) {
         const bend = Math.max(40, Math.abs(x2 - x1) / 2) * s1;
         d = `M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`;
       }
+      left = Math.min(left, x1, x2);
+      right = Math.max(right, x1, x2);
+      top = Math.min(top, y1, y2);
+      bottom = Math.max(bottom, y1, y2);
       const color = orderColor(l.n, style, mine, own);
       const ink = contrast(color, "#ffffff") >= contrast(color, "#1d2433") ? "#ffffff" : "#1d2433";
       parts.push(`<path d="${d}" stroke="${color}" />`);
@@ -622,6 +627,15 @@ export function mountBoardRoom(body, app, session, frame) {
     const html = parts.join("");
     if (lines.dataset.html === html) return;
     lines.dataset.html = html;
+    // The picture's own box goes round its lines (they bend no further out than they are apart). As a box of one dot whose
+    // lines all hung outside it, a phone could leave them unpainted until they were made again (the owner, 26 December:
+    // "안 보였다가 내가 잇기 기능을 쓴 이후로 다시 보여").
+    if (parts.length) {
+      const room = 60 + Math.max(right - left, bottom - top) / 2;
+      const box = [left - room, top - room, right - left + 2 * room, bottom - top + 2 * room].map(Math.round);
+      lines.setAttribute("viewBox", box.join(" "));
+      Object.assign(lines.style, { left: box[0] + "px", top: box[1] + "px", width: box[2] + "px", height: box[3] + "px" });
+    }
     lines.innerHTML = html;
     for (const g of lines.querySelectorAll(".badge")) {
       g.addEventListener("pointerdown", (e) => {

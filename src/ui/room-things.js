@@ -31,7 +31,7 @@ export async function fileOpsFrom(app, id, names) {
 }
 
 /** A drawing as it would be seen about `side` px large. */
-function drawn(ink, side = 260, ids = null) {
+export function drawn(ink, side = 260, ids = null) {
   const list = (ids || ink.strokes().map((s) => s.id));
   const box = inkBox([ink.strokes().filter((s) => list.includes(s.id))]);
   if (!box) return null;
@@ -133,6 +133,8 @@ export async function readRoom(session, kind, room, { papers = null } = {}) {
         if (!sheet.spanOf(a)) continue;
         if (a.kind === "photo") add({ kind: "photo", src: a.data, w: a.w, h: a.h }, a.at || 0, a.by);
       }
+      const laid = ink.pics().map((p) => [{ kind: "photo", src: p.src, w: p.w, h: p.h, ...(p.file ? { file: p.file, room } : {}) }, p]);
+      for (const [item, p] of laid) add(item, p.at || 0, p.by);
       const pic = drawn(ink);
       add(pic, Math.max(0, ...ink.strokes().map((s) => s.at || 0)) || Date.parse(key + "T12:00:00") || 0);
       if (chars.length) {
@@ -141,6 +143,7 @@ export async function readRoom(session, kind, room, { papers = null } = {}) {
         texts.text += (texts.text ? "\n" : "") + lifted.text;
         for (const k of ["marks", "atts"]) texts[k].push(...(lifted[k] || []).map(([a, b, v]) => [a + from, b + from, v]));
       }
+      whole.push(...laid.map(([item]) => item));
       if (pic) whole.push(pic);
     }
     if (texts.text.trim()) whole.unshift(texts);

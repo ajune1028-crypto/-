@@ -51,6 +51,39 @@ export function roomHand({ id = null, cls = "", steps = [], tools = [], tail = [
   let fan = null;
   let row = null;
 
+  // ---- more than fits ----
+  // Tools that do not all fit slide under the finger. The end they go on past is faded and has an arrow, which brings them.
+  const arrow = (cls, way, name) => h("button", { class: cls, type: "button", hidden: true, "aria-label": name,
+    onclick: (e) => {
+      e.stopPropagation();
+      const r = row || mid;
+      r.scrollBy({ left: way * r.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    } }, icon("back"));
+  const less = arrow("hand-less", -1, "앞의 도구");
+  const more = arrow("hand-more", 1, "도구 더 보기");
+  el.append(less, more);
+  function ends() {
+    const r = row || mid;
+    const slides = !r.classList.contains("editing") && r.scrollWidth > r.clientWidth + 2;
+    const before = slides && r.scrollLeft > 4;
+    const after = slides && r.scrollLeft < r.scrollWidth - r.clientWidth - 4;
+    for (const [b, on, side] of [[less, before, "left"], [more, after, "right"]]) {
+      r.classList.toggle("goes-" + side, on);
+      b.hidden = !on;
+      if (on) b.style.left = (side === "left" ? r.offsetLeft : r.offsetLeft + r.offsetWidth - b.offsetWidth) + "px";
+    }
+  }
+  // (The rows change their own buttons, and the bar's glass runs to its new width: whatever moves them, the ends are asked again.)
+  const sized = new ResizeObserver(ends);
+  const filled = new MutationObserver(ends);
+  const follow = (r) => {
+    r.addEventListener("scroll", ends, { passive: true });
+    sized.observe(r);
+    filled.observe(r, { childList: true, attributes: true, attributeFilter: ["class"] });
+  };
+  const followed = new WeakSet([mid]);
+  follow(mid);
+
   // ---- ＋ 넣기 ----
   function press() {
     if (add.onclick) return void add.onclick();
@@ -102,8 +135,14 @@ export function roomHand({ id = null, cls = "", steps = [], tools = [], tail = [
       if (row) {
         row.classList.add("hand-held");
         line.before(row);
+        if (!followed.has(row)) {
+          followed.add(row);
+          follow(row);
+        }
+        row.scrollLeft = 0;
       }
     }
+    ends();
     slide(from);
   }
   /** ＋ gives its word up when the room's own tools need the space. (Asked after they change; and as the screen turns.) */
@@ -136,6 +175,8 @@ export function roomHand({ id = null, cls = "", steps = [], tools = [], tail = [
     close() {
       closeFan();
       watch.disconnect();
+      sized.disconnect();
+      filled.disconnect();
     },
   };
 }

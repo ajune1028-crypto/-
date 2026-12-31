@@ -236,6 +236,10 @@ const VIEW_REST_MS = 140;
 const PALM_MS = 1200;
 /** How long one frame may spend drawing a board's lines again (ms): the rest is the screen's and the hand's. */
 const SLICE_MS = 7;
+/** Marks of one line painted before looking at the clock again, and dabs of 문지르기. */
+const MARKS_AT_ONCE = 160;
+const SMUDGES_AT_ONCE = 24;
+const SMUDGE_DOTS = 80000;
 /** A board's picture is made in pieces this many dots wide and high at most (Making). */
 const pieceSide = () => Math.round(256 * Math.max(1, Math.min(2, window.devicePixelRatio || 1)));
 /** The most marks and outline points kept worked out of a board's lines (about 20 MB). */
@@ -396,9 +400,10 @@ export function paintDabs(g, plan, from = 0, to = plan.shown.length) {
   }
 }
 
-/** The marks of a plan that can reach a box (stroke units), in their order: the runs of the line that pass it. */
-function paintDabsWithin(g, plan, box) {
+/** The runs [from, to) of a plan's marks that can reach a box (stroke units), in their order. */
+function runsWithin(plan, box) {
   const { shown, size } = plan;
+  const runs = [];
   let from = -1;
   for (let i = 0; i <= shown.length; i++) {
     const m = shown[i];
@@ -406,10 +411,19 @@ function paintDabsWithin(g, plan, box) {
     const near = !!m && m.x + reach > box[0] && m.x - reach < box[2] && m.y + reach > box[1] && m.y - reach < box[3];
     if (near && from < 0) from = i;
     else if (!near && from >= 0) {
-      paintDabs(g, plan, from, i);
+      runs.push([from, i]);
       from = -1;
     }
   }
+  return runs;
+}
+
+/** 문지르기 as it is laid: its points, size and strength. */
+function smudgeOf(pts, px, alpha = 1) {
+  const base = brushLook("smudge");
+  const look = alpha < 1 ? { ...base, alpha: base.alpha * alpha } : base;
+  const size = (px || 4) * (100 / 16) * look.scale;
+  return { look, size, real: hasPressure(pts), points: strokePoints(pts, { streamline: look.streamline, exact: false, ...sizeStops(pts, px || 4, size) }) };
 }
 
 /**
@@ -448,7 +462,7 @@ export function paintStroke(g, pts, color, px, brush, shaped = false, alpha = 1,
   g.save();
   g.globalCompositeOperation = brush === "erase" ? "destination-out" : inside ? "source-atop" : "source-over";
   if (line) {
-    if (line.plan && part) paintDabsWithin(g, line.plan, part.box);
+    if (line.plan && part) for (const [a, b] of runsWithin(line.plan, part.box)) paintDabs(g, line.plan, a, b);
     else if (line.plan) paintDabs(g, line.plan);
     else {
       g.globalAlpha = line.alpha;
@@ -514,6 +528,14 @@ export function paintStroke(g, pts, color, px, brush, shaped = false, alpha = 1,
  * were still painted in the one frame that showed them, and the page stood still a quarter of a second after
  * every move.) areas: what of the picture is to be made, in dots.
  */
+/** Has a canvas paint what it was given, now. */
+const settleSpot = { g: null };
+function settleCanvas(c) {
+  settleSpot.g ||= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+  settleSpot.g?.drawImage(c, 0, 0, 1, 1, 0, 0, 1, 1);
+  settleSpot.g?.getImageData(0, 0, 1, 1);
+}
+
 class Making {
   constructor({ doc, t, canvas, areas, paint, work, worked, more = {} }) {
     Object.assign(this, { doc, t, canvas, paint, work, worked }, more);
@@ -527,25 +549,44 @@ class Making {
     this.at = 0;
     // The lines on it that are not worked out yet: that comes first, a few a frame (once for a line, whatever the
     // zoom: a full board looked at from nearer or farther has only its pieces to paint).
-    this.toWork = this.whole ? [] : this.strokes.filter((s) => !this.worked.has(s.pts) && boxesMeet(boxOf(s), all));
+    this.toWork = this.strokes.filter((s) => !this.worked.has(s.pts) && boxesMeet(boxOf(s), all));
   }
 
-  /** On for so many ms (one piece at least, two at most when there is a hurry to be smooth). True when it is made. */
+  /**
+   * On for so many ms (two pieces at most when there is a hurry to be smooth). True when it is made. It stops within a
+   * piece and within a line as well: one long line of thousands of marks, or a picture with 문지르기 on it (made in one
+   * piece), painted at one go held a phone for half a second to three seconds after a quick zoom (the owner, 26 December:
+   * "좀 멀리 있다가 갑자기 훅 확대를 한다던가 갑자기 옆으로 훅 간다던가 그러면 렉 걸리거든").
+   */
   step(budget) {
+    this.run ||= this.steps();
     const end = performance.now() + budget;
+    for (let made = 0; ; ) {
+      const { done, value } = this.run.next();
+      if (done) return true;
+      if (value === "piece" && this.at >= this.pieces.length) return true;
+      // (On one large canvas what is painted waits until it is read: painted now, so the clock tells the truth.)
+      if (this.whole && budget !== Infinity && performance.now() > (this.settled || 0) + 4) {
+        settleCanvas(this.canvas);
+        this.settled = performance.now();
+      }
+      if (budget !== Infinity && ((value === "piece" && ++made >= 2) || performance.now() > end)) return false;
+    }
+  }
+
+  *steps() {
     while (this.toWork.length) {
       this.work(this.toWork.pop());
-      if (performance.now() > end) return false;
+      yield "line";
     }
-    const last = budget === Infinity ? Infinity : this.at + 2;
-    while (this.at < this.pieces.length && this.at < last) {
-      this.piece(this.pieces[this.at++]);
-      if (performance.now() > end) break;
+    while (this.at < this.pieces.length) {
+      yield* this.piece(this.pieces[this.at]);
+      this.at++;
+      yield "piece";
     }
-    return this.at >= this.pieces.length;
   }
 
-  piece([x, y, w, h]) {
+  *piece([x, y, w, h]) {
     const t = new DOMMatrix([this.t.a, this.t.b, this.t.c, this.t.d, this.t.e - x, this.t.f - y]);
     const box = unitsShown(t, w, h);
     const near = this.strokes.filter((s) => boxesMeet(boxOf(s), box));
@@ -558,11 +599,49 @@ class Making {
     const g = c.getContext("2d");
     g.setTransform(t);
     const part = { box, worked: this.worked };
-    for (const s of near) this.paint(g, s, this.whole ? null : part);
+    for (const s of near) {
+      yield* this.line(g, s, part);
+      yield "line";
+    }
     if (this.whole) return;
     this.canvas.getContext("2d").drawImage(c, x, y);
     // (Its memory back at once: a phone holds only so many canvases.)
     c.width = c.height = 0;
+  }
+
+  /** One line onto g; one with very many marks a run of them at a time. */
+  *line(g, s, part) {
+    const brush = brushOf(s);
+    const plan = this.worked.get(s.pts)?.plan;
+    const inside = brush === "erase" ? "destination-out" : s.a ? "source-atop" : "source-over";
+    if (plan && plan.shown.length > MARKS_AT_ONCE) {
+      for (const [from, to] of runsWithin(plan, part.box)) {
+        for (let a = from; a < to; a += MARKS_AT_ONCE) {
+          g.save();
+          g.globalCompositeOperation = inside;
+          paintDabs(g, plan, a, Math.min(to, a + MARKS_AT_ONCE));
+          g.restore();
+          yield "marks";
+        }
+      }
+      return;
+    }
+    if (brush === "smudge") {
+      const { points, size, look, real } = smudgeOf(s.pts, widthOf(s), opacityOf(s));
+      // (The larger it stands here, the fewer dabs before the clock is looked at again.)
+      const wide = size * Math.hypot(this.t.a, this.t.b);
+      const most = Math.max(1, Math.min(SMUDGES_AT_ONCE, Math.floor(SMUDGE_DOTS / (wide * wide))));
+      for (let from = 1; ; ) {
+        g.save();
+        g.globalCompositeOperation = inside;
+        const next = smudgeAlong(g, points, size, look, real, from, from + most);
+        g.restore();
+        if (next < from + most) return;
+        from = next;
+        yield "marks";
+      }
+    }
+    this.paint(g, s, part);
   }
 }
 

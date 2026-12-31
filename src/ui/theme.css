@@ -489,11 +489,11 @@ h1, h2, p { margin: 0; }
 .guest-how { color: color-mix(in srgb, var(--accent-ink) 82%, var(--muted)); }
 /* A stamp: once in. In its person's colour, the latest (always at the right end) the strongest. */
 .stamps { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.2rem; }
-.stamp { --c: var(--ink); box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: 0.06rem; width: 3.02rem; height: 2.22rem; border-radius: 0.66rem; line-height: 1.12; font-variant-numeric: tabular-nums; color: color-mix(in oklab, var(--c) 62%, var(--muted)); background: color-mix(in srgb, var(--c) 6%, transparent); }
+.stamp { --c: var(--ink); box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: 0.06rem; width: 3.36rem; height: 2.22rem; border-radius: 0.66rem; line-height: 1.12; font-variant-numeric: tabular-nums; color: color-mix(in oklab, var(--c) 62%, var(--muted)); background: color-mix(in srgb, var(--c) 6%, transparent); }
 .stamps .stamp { --c: inherit; }
 .stamp b { font-size: 0.74rem; font-weight: 740; white-space: nowrap; }
 .stamp small { font-size: 0.56rem; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
-.stamp.long, .stamp.plain { width: 3.66rem; }
+.stamp.long, .stamp.plain { width: auto; min-width: 3.66rem; padding: 0 0.36rem; }
 .stamp.long b { font-size: 0.62rem; letter-spacing: -0.03em; }
 .stamp.last { color: color-mix(in oklab, var(--c) 86%, var(--ink)); background: color-mix(in srgb, var(--c) 17%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 26%, transparent); }
 .stamp.last b { font-weight: 800; }
@@ -1250,8 +1250,15 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .hand-steps .icon-btn svg { width: 1.3rem; height: 1.3rem; }
 .hand-steps .icon-btn:disabled { opacity: 0.3; }
 .hand-line { flex: none; width: 1px; height: 1.55rem; margin: 0 0.22rem; background: color-mix(in srgb, var(--ink) 12%, transparent); }
-.hand-mid, .hand-held { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.hand-mid, .hand-held { flex: 0 1 auto; scroll-padding-inline: 2rem; min-width: 0; display: flex; align-items: center; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .hand-mid::-webkit-scrollbar, .hand-held::-webkit-scrollbar { display: none; }
+/* More than fits: the end they go on past is faded, with an arrow that brings them. */
+:is(.hand-mid, .hand-held).goes-right { -webkit-mask-image: linear-gradient(to left, transparent 1.1rem, #000 2.5rem); mask-image: linear-gradient(to left, transparent 1.1rem, #000 2.5rem); }
+:is(.hand-mid, .hand-held).goes-left { -webkit-mask-image: linear-gradient(to right, transparent 1.1rem, #000 2.5rem); mask-image: linear-gradient(to right, transparent 1.1rem, #000 2.5rem); }
+:is(.hand-mid, .hand-held).goes-left.goes-right { -webkit-mask-image: linear-gradient(to right, transparent 1.1rem, #000 2.5rem calc(100% - 2.5rem), transparent calc(100% - 1.1rem)); mask-image: linear-gradient(to right, transparent 1.1rem, #000 2.5rem calc(100% - 2.5rem), transparent calc(100% - 1.1rem)); }
+.hand-more, .hand-less { position: absolute; z-index: 2; top: 0; bottom: 0; width: 1.9rem; padding: 0; display: grid; place-items: center; color: var(--accent-ink); background: none; }
+.hand-more svg, .hand-less svg { width: 1.05rem; height: 1.05rem; stroke-width: 2.6; }
+.hand-more svg { rotate: 180deg; }
 .hand.holding > :is(.hand-mid, .hand-add) { display: none; }
 .hand [hidden] { display: none !important; }
 /* A tool: its sign over its name. (The rooms' own buttons, the whiteboard's small tools and what is chosen's: one look.) */
@@ -1627,6 +1634,16 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .paper { isolation: isolate; }
 .paper > .layers { position: relative; z-index: 1; }
 .paper.inking > .layers { pointer-events: none; }
+/* 종이에 사진 (ui/paper-pics.js): the picture under the words, what takes hold of it over them. */
+.paper-pics, .pic-grips { position: absolute; inset: 0; pointer-events: none; } .pic-grips { z-index: 3; }
+.paper-pic { position: absolute; display: block; border-radius: 0.5rem; object-fit: cover; -webkit-user-drag: none; }
+.pic-grip { position: absolute; pointer-events: auto; touch-action: pan-y pinch-zoom; cursor: pointer; border-radius: 0.5rem; outline: 0; } .paper.inking .pic-grip { pointer-events: none; }
+.pic-grip.held { touch-action: none; cursor: grab; box-shadow: 0 0 0 2px var(--accent-ink); }
+.pic-corner { position: absolute; display: none; width: 2.6rem; height: 2.6rem; } .held > .pic-corner { display: grid; place-items: center; }
+.pic-corner::after { content: ""; width: 0.95rem; height: 0.95rem; border-radius: 50%; background: #fff; border: 2.5px solid var(--accent-ink); box-sizing: border-box; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
+.pic-corner.nw { left: -1.3rem; top: -1.3rem; cursor: nwse-resize; } .pic-corner.ne { right: -1.3rem; top: -1.3rem; cursor: nesw-resize; } .pic-corner.sw { left: -1.3rem; bottom: -1.3rem; cursor: nesw-resize; } .pic-corner.se { right: -1.3rem; bottom: -1.3rem; cursor: nwse-resize; }
+.pic-tools { position: absolute; z-index: 1; left: 50%; top: calc(100% + 0.9rem); translate: -50% 0; display: none; gap: 0.15rem; padding: 0.2rem; border-radius: 999px; color: var(--ink); background: var(--paper); box-shadow: 0 4px 14px rgb(0 0 0 / 0.22); white-space: nowrap; } .held > .pic-tools { display: flex; } .going > .pic-tools { visibility: hidden; }
+.pic-tool { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 2.5rem; padding: 0 0.8rem; border: 0; border-radius: 999px; background: none; color: inherit; font: inherit; font-size: 0.85rem; font-weight: 680; } .pic-tool svg { width: 1.1rem; height: 1.1rem; } .pic-tool:active { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .paper canvas.ink.on { pointer-events: auto; touch-action: none; cursor: crosshair; }
 .paper canvas.ink[data-tool="eraser"] { cursor: cell; }
 /* 브러쉬 고리 (ui/ink.js ringAt): the brush under a mouse or a pen held above the paper, the very width it
@@ -3575,12 +3592,14 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .home-panel.floating.held { box-shadow: var(--glass-shine), 0 18px 40px color-mix(in srgb, var(--tint) 30%, transparent); }
 /* A narrow panel (half a phone): the search field gets its own line, 이름·내용 under it, smaller houses. */
 .home-panel-body { container-type: inline-size; }
-@container (max-width: 17rem) {
-  /* Only the field's own line makes room for 햇살; 이름·내용 under it keep the whole width. */
+@container (max-width: 27rem) {
+  /* Only the field's own line makes room for 햇살; 이름·내용·사진 under it keep the whole width. */
   .search-row { flex-wrap: wrap; padding-right: 0; padding-left: 0; }
   .search-row .search-input { flex: 1 1 100%; max-width: calc(100% - var(--sun-r, 0px) - var(--sun-l, 0px)); margin-left: var(--sun-l, 0px); }
   .search-row .search-icon { top: 1.35rem; }
   .search-row .search-modes { flex: 1; }
+}
+@container (max-width: 17rem) {
   .house-grid { grid-template-columns: repeat(auto-fill, minmax(4.2rem, 1fr)); gap: 0.8rem 0.45rem; }
 }
 .home-panel .house-tile.over { outline: 2px solid var(--accent-ink); outline-offset: 2px; scale: 1.06; }
@@ -4186,8 +4205,7 @@ html:not(.in-room) #reference:not(.docked) { max-height: min(70vh, 44rem); }
 /* (The edges of its other papers.) */
 .mini[data-pages="2"]::before, .mini[data-pages="3"]::before, .mini[data-pages="3"]::after { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--page); box-shadow: 0 0 0 1px color-mix(in srgb, var(--page-ink) 12%, transparent); translate: 0.16rem 0.18rem; } .mini[data-pages="3"]::after { z-index: -2; translate: 0.32rem 0.36rem; }
 .mini-page { position: absolute; left: 0; top: 0; display: block; transform-origin: 0 0; overflow: hidden; border-radius: 0.9rem; background: var(--rule-img, none); }
-.mini-words { display: block; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; font-weight: 560; text-align: left; } .mini-ink { position: absolute; inset: 0; background: center / 100% 100% no-repeat; }
-.mini.blank { display: grid; place-items: center; background: none; box-shadow: none; border: 1.5px dashed color-mix(in srgb, var(--accent-ink) 52%, transparent); color: var(--accent-ink); } .mini.blank svg { width: 1.3rem; height: 1.3rem; }
+.mini-words { display: block; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; font-weight: 560; text-align: left; } .mini-photo { position: absolute; height: auto; border-radius: 0.4rem; } .mini-ink { position: absolute; inset: 0; background: center / 100% 100% no-repeat; }
 .note-tile { position: relative; display: grid; justify-items: center; align-content: start; gap: 0.06rem; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; } .note-tile > .mini { isolation: isolate; margin-bottom: 0.34rem; transition: translate 0.2s var(--ease); }
 .note-tile b { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.8rem; font-weight: 680; letter-spacing: -0.02em; } .note-tile em { font-style: normal; font-size: 0.7rem; font-weight: 600; color: var(--muted); } .note-tile:active { scale: 0.97; }
 
@@ -4195,17 +4213,20 @@ html:not(.in-room) #reference:not(.docked) { max-height: min(70vh, 44rem); }
 .putaway .sheet-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .putaway { display: flex; flex-direction: column; height: min(88vh, 46rem); overflow: hidden; }
 .pa-top { margin-top: -2.3rem; } .pa-top .sec-says { padding: 0.1rem 0 0 2.7rem; } .pa-chips { margin: 0.7rem 0 0.6rem; }
-.pa-view { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -0.4rem; padding: 0 0.4rem 11.5rem; scrollbar-width: none; }
+.pa-view { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -0.4rem; padding: 0 0.4rem 1rem; scrollbar-width: none; }
 .pa-houses { display: grid; grid-auto-flow: column; grid-auto-columns: 4.7rem; gap: 0.5rem 0.2rem; overflow-x: auto; padding: 0.2rem 0 0.5rem; scrollbar-width: none; } .pa-houses.two { grid-template-rows: auto auto; }
 .pa-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.8rem, 1fr)); gap: 1rem 0.5rem; padding: 0.9rem 0 1rem; border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
 .pa-rooms { display: grid; gap: 0.4rem; } .pa-room { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.7rem; border: 0; border-radius: 1rem; font: inherit; text-align: left; color: inherit; background: color-mix(in srgb, var(--ink) 5%, transparent); } .pa-room b { font-weight: 680; } .pa-sign { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 0.6rem; background: color-mix(in srgb, var(--accent-ink) 14%, transparent); color: var(--accent-ink); } .pa-sign svg { width: 1.05rem; }
 .pa-newhouse { display: flex; gap: 0.5rem; margin-bottom: 0.7rem; } .pa-newhouse .input { flex: 1; }
-.pa-hand { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; display: grid; justify-items: center; padding-bottom: max(1rem, env(safe-area-inset-bottom)); pointer-events: none; }
-.pa-paper { pointer-events: auto; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; filter: drop-shadow(0 12px 18px rgb(0 0 0 / 0.26)); } .pa-paper.held { cursor: grabbing; filter: drop-shadow(0 20px 26px rgb(0 0 0 / 0.34)); } .pa-paper > .mini { transition: scale 0.18s var(--ease); transform-origin: 50% 30%; } .pa-paper.small > .mini { scale: 0.42; } .pa-paper.under { z-index: -1; } .pa-hand:has(.under) { z-index: -1; }
-/* A place that would take it says so: the house grows a little, a note lifts its papers, the empty sheet fills its line. */
-.pa-houses .house-shape { transition: scale 0.2s var(--ease); } .house-tile.over .house-shape, .house-tile.taking .house-shape { scale: 1.14; }
-.note-tile.over > .mini { translate: 0 -0.45rem; } .note-tile.over > .mini::before, .note-tile.taking > .mini::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--accent-ink) 34%, var(--page)); translate: 0 0.75rem; }
-.mini.blank { transition: background 0.16s; } .note-tile.blank.over .mini.blank { border-style: solid; background: color-mix(in srgb, var(--accent-ink) 14%, transparent); translate: none; } .note-tile.blank.over > .mini::before, .note-tile.filled .mini.blank svg { display: none; } .pa-room.over { background: color-mix(in srgb, var(--accent-ink) 20%, transparent); }
+.pa-foot { padding: 0.7rem 0 max(0.4rem, env(safe-area-inset-bottom)); } .pa-foot .btn { width: 100%; }
+.pa-flying { position: fixed; z-index: 6; left: 50%; top: 50%; pointer-events: none; filter: drop-shadow(0 12px 18px rgb(0 0 0 / 0.26)); }
+/* What is chosen wears a tick (a radio's among the notes and rooms, a box's among the houses). */
+.pa-tick { position: absolute; top: 0.1rem; right: 0.35rem; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 999px; background: var(--pick-bg); color: var(--pick-ink); scale: 0; transition: scale 0.18s var(--ease); } .pa-tick svg { width: 0.85rem; height: 0.85rem; stroke-width: 3; } .on > .pa-tick { scale: 1; }
+.pa-notes .note-tile > .pa-tick { top: -0.4rem; right: calc(50% - 3.1rem); } .pa-notes .note-tile.on > .mini { outline: 2.5px solid var(--accent-ink); outline-offset: 2px; }
+.pa-room { position: relative; } .pa-room > .pa-tick { top: 50%; right: 0.8rem; translate: 0 -50%; } .pa-room.on { background: color-mix(in srgb, var(--accent-ink) 16%, transparent); }
+/* What is about to take the paper says so: the house grows a little, a note lifts its papers. */
+.pa-houses .house-shape { transition: scale 0.2s var(--ease); } .house-tile.taking .house-shape { scale: 1.14; }
+.note-tile.taking > .mini::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--accent-ink) 34%, var(--page)); translate: 0 0.75rem; }
 .house-count.on { background: var(--pick-bg); color: var(--pick-ink); } .house-count.on svg { width: 0.8rem; height: 0.8rem; stroke-width: 3; }
 /* Smoke from the chimney: it is being worked on. */
 .smoke { position: absolute; left: 72%; top: 12%; width: 0; height: 0; } .smoke i { position: absolute; left: -0.2rem; top: -0.3rem; width: 0.42rem; height: 0.42rem; border-radius: 50%; background: color-mix(in srgb, var(--ink) 34%, var(--paper)); opacity: 0; animation: puff 1.5s ease-out infinite; } .smoke i:nth-child(2) { animation-delay: 0.5s; } .smoke i:nth-child(3) { animation-delay: 1s; } .smoke.over i { animation-iteration-count: 1; }
