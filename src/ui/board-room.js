@@ -42,6 +42,7 @@ import {
 import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps } from "../core/ink.js";
 import { InkLayer, inkColor, drawInkTools, watchPick, pickingNow } from "./ink.js";
 import { LiveInk } from "./live-ink.js";
+import { giveOver, giveDrop, giveOff } from "./give.js";
 import { openColorWheel } from "./color-wheel.js";
 import { clipboardItem, copyItem, newestOf } from "../clipboard.js";
 import { solfege } from "../audio/notes.js";
@@ -737,6 +738,7 @@ export function mountBoardRoom(body, app, session, frame) {
       songs.length > 0 && railButton("lasso-play", sounding ? "stop" : "play", sounding ? "멈춤" : "듣기", () => playLasso(id), { main: true }),
       songs.length > 0 && railButton("lasso-repeat", "replay", "반복", () => toggleRepeat(id), { pressed: repeating.has(id) }),
       some && railButton("lasso-copy", "copy", "복사", () => copyLasso(loopHolds(id))),
+      can && some && railButton("lasso-cut", "cut", "잘라내기", () => cutOut(() => copyLasso(loopHolds(id), { quiet: true }))),
       can && copied && railButton("lasso-paste", "paste", "붙이기", () => pasteIntoLoop(id)),
       can && some && railButton("lasso-tint", "palette", "색", () => openLoopColors(id)),
       can && held.cards.length > 1 && railButton("lasso-tidy", "row", "정리", () => tidyLasso(id)),
@@ -1152,6 +1154,7 @@ export function mountBoardRoom(body, app, session, frame) {
     const whose = (i) => session.room.members().filter((m) => m.color === i).map((m) => m.name);
     const tint = () => can && tool("card-tint", { color: item.tint != null ? memberColor(item.tint, currentTheme()) : colorOf(item.by) }, "색", () => see("tints"));
     const copy = (fn) => tool("card-copy", "copy", "복사", fn);
+    const cut = (fn) => can && tool("card-cutout", "cut", "잘라내기", () => cutOut(fn));
     const away = () => can && tool("card-delete", "trash", "지우기", () => removeSelected());
     const views = {
       // 색 for a song or a photo card: the people colours, and 기본 (whoever placed it).
@@ -1174,6 +1177,7 @@ export function mountBoardRoom(body, app, session, frame) {
         tint(),
         can && tool("card-mute", item.muted ? "muted" : "sound", "음소거", () => set({ muted: !item.muted }), { pressed: !!item.muted }),
         copy(() => copyCard(item.id)),
+        cut(() => copyCard(item.id)),
         away(),
         settings().piano && tool("card-sound", { original: "wave", both: "mixed" }[songMode()] || "note", { original: "원본", both: "둘 다" }[songMode()] || "피아노", () => toggleSoundMode()),
         settings().piano && tool("card-notes", "roll", "음 편집", () => editCardNotes(item.id)),
@@ -1185,6 +1189,7 @@ export function mountBoardRoom(body, app, session, frame) {
         can && tool("card-size", "textSize", ["작게", "보통", "크게"][(item.size || 2) - 1], () => set({ size: ((item.size || 2) % 3) + 1 }), { label: "글자 크기" }),
         can && tool("card-color", { color: inkColor(item.color || "black") }, "색", () => see("colors")),
         copy(() => copyLasso({ cards: [board.item(item.id)] })),
+        cut(() => copyLasso({ cards: [board.item(item.id)] }, { quiet: true })),
         away(),
       ],
       photo: () => [
@@ -1193,6 +1198,7 @@ export function mountBoardRoom(body, app, session, frame) {
         photoFramed(item) && tint(),
         can && tool("card-round", "corner", "둥글게", () => set({ round: item.round === false }), { label: "모서리 둥글게", pressed: item.round !== false }),
         copy(() => copyPhoto(item.id)),
+        cut(() => copyPhoto(item.id)),
         away(),
       ],
       other: () => [tint(), away()],
@@ -1379,9 +1385,11 @@ export function mountBoardRoom(body, app, session, frame) {
         if (linking || readOnly() || !start.moved) return;
         if (bundle) {
           taken ||= takeBundle(bundle);
+          giveOver(ev.clientX, ev.clientY);
           return void taken.move(ev.clientX - start.x, ev.clientY - start.y);
         }
         const p = at(ev);
+        giveOver(ev.clientX, ev.clientY);
         el.style.left = p.x * sx + "px";
         el.style.top = p.y + "px";
         drawLines({ [id]: p }); // the order lines follow the card while it moves
@@ -1401,6 +1409,8 @@ export function mountBoardRoom(body, app, session, frame) {
         stop();
         // A swipe over the board is no tap; a card held and let go where it was is chosen.
         if (start.panning) return;
+        // Let go on 비서's icon: it gets a copy, and what was held goes back where it was.
+        if (start.moved && giveDrop(root, () => (taken ? copyLasso(loopHolds(bundle.id), { quiet: true }) : item.kind === "song" ? copyCard(id) : copyLasso({ cards: [board.item(id)] }, { quiet: true })))) return void cancel();
         if (taken && start.moved) return void taken.drop();
         taken?.cancel();
         if (start.lifted && !start.moved) {
@@ -1427,6 +1437,7 @@ export function mountBoardRoom(body, app, session, frame) {
       const cancel = (ev) => {
         if (ev && !mine(ev)) return;
         stop();
+        giveOff();
         if (taken) return void taken.cancel();
         el.style.left = start.ix * sx + "px";
         el.style.top = start.iy + "px";
@@ -1790,6 +1801,7 @@ export function mountBoardRoom(body, app, session, frame) {
       // 이동 is for moving: there what the loop holds comes along at once.
       if (pan.bundle && mode === "move") pan.taken = takeBundle(pan.bundle);
     }
+    if (pan.taken) giveOver(e.clientX, e.clientY);
     if (pan.taken) return void pan.taken.move(e.clientX - pan.x, e.clientY - pan.y);
     panX = pan.px + e.clientX - pan.x;
     panY = pan.py + e.clientY - pan.y;
@@ -1799,7 +1811,7 @@ export function mountBoardRoom(body, app, session, frame) {
     if (pan && e.pointerId !== pan.id) return;
     clearTimeout(pan?.timer);
     if (pan?.taken) {
-      if (pan.moved) pan.taken.drop();
+      if (pan.moved && !giveDrop(root, () => copyLasso(loopHolds(pan.bundle.id), { quiet: true }))) pan.taken.drop();
       else pan.taken.cancel();
     } else if (pan && !pan.moved) {
       selected = null;
@@ -1816,6 +1828,7 @@ export function mountBoardRoom(body, app, session, frame) {
   /** The one finger on the board stops here: nothing it had in hand is moved. */
   function letPan() {
     clearTimeout(pan?.timer);
+    if (pan?.taken) giveOff();
     pan?.taken?.cancel();
     pan = null;
   }
@@ -2233,6 +2246,13 @@ export function mountBoardRoom(body, app, session, frame) {
   }
 
   /** 지우기 at the foot of the board: the chosen card, or in 올가미 all that is gathered (of the kind chosen there). */
+  /** 잘라내기: what is chosen (a card, or what the 올가미 holds) is copied and taken off, one undo step. */
+  function cutOut(copied) {
+    if (readOnly() || copied() === false) return;
+    removeSelected();
+    toast(root, "잘라냈어요 · 비서에게도 있어요", 2800);
+  }
+
   function removeSelected() {
     if (readOnly()) return;
     const loop = !selected && lassoing() ? theLoop() : null;

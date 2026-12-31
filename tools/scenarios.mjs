@@ -15781,3 +15781,108 @@ scenario("햇살 폰: the search field has its own line, wide enough for its hin
     assert.ok(cut.room >= cut.need, JSON.stringify(cut));
   }
 });
+
+// The owner, 25 December: "여러 것들에서 누르면 복사 붙여넣기. 복사및 짤라내기 라던지… 직사각 녹음 그거라던지. 사진이라던지. 막 뭐든 그리고 그거를
+// 비서에게 주는거라던지 그거를 스크롤 해서 비서 아이콘에 가져다 놓으면".
+const refIcon = (page) => page.eval(`(() => { const r = document.getElementById("room-reference").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+/** Held where it is, taken to 비서's icon and let go; half way there and on it, how the icon looks. */
+async function giveTo(page, from, hold = 560) {
+  const [x, y] = await refIcon(page);
+  await page.front();
+  await page.touch("start", [from]);
+  await pause(hold);
+  for (let i = 1; i <= 8; i++) { await page.touch("move", [[from[0] + ((x - from[0]) * i) / 8, from[1] + ((y - from[1]) * i) / 8]]); await pause(16); }
+  const look = await page.eval(`(() => { const b = document.getElementById("room-reference"); return { eyes: !!b.querySelector(".sec-face"), takes: b.classList.contains("takes") }; })()`);
+  await page.touch("end");
+  await page.waitFor(toastSays("비서에게 줬어요"), 3000);
+  assert.deepEqual(look, { eyes: true, takes: true }, "비서 opens its eyes and is ready to take it");
+  assert.deepEqual(await page.eval(`[!!document.querySelector("#room-reference .sec-face"), document.getElementById("room-reference").className.includes("looks")]`), [false, false], "and is as it was after");
+}
+const newestGiven = `window.__app.store.get("basket", [])[0]?.item`;
+
+scenario("비서에게 주기: a held recording, a whiteboard's card and a loop's cards let go on 비서's icon go into its 바구니 and stay where they were; 잘라내기 takes them off and 되돌리기 brings them back", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await createSongRoom(page);
+  await importSound(page, fixtures.doremi);
+  const mid = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width * 0.7, r.top + r.height * 0.6]; })()`);
+  const clips = () => page.eval(`JSON.stringify(window.__app.session.doc("song").layout().map((c) => [c.start, c.lane]))`);
+  const was = await clips();
+  await giveTo(page, await mid(".clip[data-id]"));
+  assert.equal(await page.eval(`${newestGiven}.kind`), "song-clip");
+  assert.equal(await clips(), was, "the clip is where it was");
+  await page.shot(out("give-song.png"));
+  // 잘라내기, and back.
+  await page.eval(`window.__app.store.set("basket", [])`);
+  if (!(await page.eval(`!!document.querySelector("#clip-cut")`))) await choose(page, ".clip[data-id]");
+  await click(page, "#clip-cut");
+  await page.waitFor(`window.__app.session.doc("song").layout().length === 0 && ${newestGiven}?.kind === "song-clip"`);
+  await click(page, "#undo");
+  await page.waitFor(`window.__app.session.doc("song").layout().length === 1`);
+  await click(page, "#back");
+  await createBoard(page, { room: "주는 보드" });
+  await click(page, "#add-note");
+  await writeMemo(page, "하나");
+  const cards = () => page.eval(`JSON.stringify(window.__app.session.doc("board").items().map((c) => [c.x, c.y]))`);
+  const stood = await cards();
+  await page.eval(`window.__app.store.set("basket", [])`);
+  await page.tap(200, 700);
+  await giveTo(page, await mid(".card[data-id]"));
+  assert.deepEqual(await page.eval(`[${newestGiven}.kind, ${newestGiven}.items.map((i) => i.data.text)]`), ["board-items", ["하나"]]);
+  assert.equal(await cards(), stood, "the card is where it was");
+  await page.shot(out("give-board.png"));
+  await page.tap(...(await mid(".card[data-id]")));
+  await page.waitFor(q("#card-cutout"));
+  await click(page, "#card-cutout");
+  await page.waitFor(`window.__app.session.doc("board").items().length === 0`);
+  await click(page, "#board-undo");
+  await page.waitFor(`window.__app.session.doc("board").items().length === 1`);
+});
+
+scenario("비서에게 주기, 사진과 그림: a photo on the paper and drawings held by the 올가미 go to 비서 the same way, and 잘라내기 takes them off", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await page.interceptChooser(true);
+  await createRoom(page);
+  await click(page, "#hand-add");
+  await page.waitFor(q("#photo"));
+  await click(page, "#photo");
+  await page.setFiles("#photo-file", [fixtures.photo]);
+  await page.waitFor(q(".pic-grip"));
+  await pause(400);
+  const box = () => page.eval(`(() => { const r = document.querySelector(".paper-pic").getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round); })()`);
+  const was = await box();
+  await giveTo(page, [was[0] + was[2] / 2, was[1] + 40], 60);
+  assert.equal(await page.eval(`${newestGiven}.kind`), "photo");
+  assert.deepEqual(await box(), was, "the photo is where it was");
+  await page.shot(out("give-photo.png"));
+  await page.eval(`window.__app.store.set("basket", [])`);
+  if (!(await page.eval(`!!document.querySelector(".pic-grip.held")`))) await click(page, ".pic-grip");
+  await click(page, '.pic-tool[data-pic="cut"]');
+  await page.waitFor(`!${q(".paper-pic")} && ${newestGiven}?.kind === "photo"`);
+  await click(page, "#back");
+  await click(page, "#add-creative");
+  await click(page, '[data-kind="creative-draw"]');
+  await fill(page, "#room-name", "그린 것");
+  await click(page, "#create-room");
+  await page.waitFor(`location.hash.startsWith("#r-") && ${q("#invite-done")}`);
+  await click(page, "#invite-done");
+  await page.waitFor(`${q("#draw-page")} && window.__app.session.doc("draw").layers().length === 1`);
+  const ink = `window.__app.session.doc("k:L" + window.__app.session.doc("draw").layers()[0].id).strokes()`;
+  const p = await page.eval(`(() => { const r = document.getElementById("draw-page").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+  const at = (u, v) => [p.x + p.w * u, p.y + p.h * v];
+  const draw = async (pts) => { await page.press(...pts[0]); for (let k = 1; k < pts.length; k++) for (let j = 1; j <= 5; j++) await page.moveTo(pts[k - 1][0] + ((pts[k][0] - pts[k - 1][0]) * j) / 5, pts[k - 1][1] + ((pts[k][1] - pts[k - 1][1]) * j) / 5); await page.release(...pts.at(-1)); };
+  await draw([at(0.35, 0.5), at(0.65, 0.52)]);
+  await page.waitFor(`${ink}.length === 1`);
+  await click(page, "#ink-lasso");
+  await draw([at(0.25, 0.42), at(0.75, 0.42), at(0.75, 0.6), at(0.25, 0.6), at(0.25, 0.425)]);
+  await page.waitFor(q("#ink-lasso-menu"), 3000);
+  const pts = await page.eval(`JSON.stringify(${ink}.map((s) => s.pts))`);
+  await giveTo(page, at(0.5, 0.51), 60);
+  assert.equal(await page.eval(`${newestGiven}.kind`), "ink");
+  assert.equal(await page.eval(`JSON.stringify(${ink}.map((s) => s.pts))`), pts, "the drawing is where it was");
+  const menu = await page.eval(`(() => { const r = document.getElementById("ink-lasso-menu").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()`);
+  assert.ok(menu, "its menu fits the screen");
+  assert.ok(await page.eval(`[...document.querySelectorAll("#ink-lasso-menu .chip")].every((c) => c.scrollHeight <= c.clientHeight + 1)`), "each word on one line");
+  await page.shot(out("give-ink.png"));
+  await click(page, "#ink-lasso-cut");
+  await page.waitFor(`${ink}.length === 0`);
+});

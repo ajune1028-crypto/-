@@ -12,6 +12,7 @@ import { h, icon } from "./dom.js";
 import { watchFingers, touchesOn } from "./fingers.js";
 import { wearColor, waveBars, waveView, BAR_PX, playButton, lengthLabel, showSending, showPlaying, showReading, endPlaying } from "./playing.js";
 import { currentTheme } from "./theme.js";
+import { giveOver, giveDrop, giveOff } from "./give.js";
 import { solfege } from "../audio/notes.js";
 import { fromBase64, PEAKS_PER_SECOND } from "../audio/peaks.js";
 import { beatMs } from "../core/beat.js";
@@ -757,6 +758,7 @@ export class Timeline {
       if (d.lifted) {
         d.cx = e.clientX;
         d.cy = e.clientY;
+        if (this.on.give) giveOver(e.clientX, e.clientY);
         this.drift(el);
         return;
       }
@@ -786,8 +788,10 @@ export class Timeline {
       this.dragRows = 0;
       el.classList.remove("lifted");
       el.style.transform = "";
-      if (cancelled) return;
-      if (d.lifted) {
+      if (cancelled) return void giveOff();
+      if (d.lifted && this.on.give && giveDrop(this.on.root, () => this.on.give(id))) {
+        // (Given to 비서: it stays where it was.)
+      } else if (d.lifted) {
         this.on.move(id, start, row);
         // The view stays where the clip was put down.
         this.el.scrollTop = keep.top;
@@ -838,6 +842,7 @@ export class Timeline {
     if (!d) return;
     clearTimeout(d.timer);
     cancelAnimationFrame(d.run);
+    giveOff();
     this.drag = null;
     this.dragRows = 0;
     const el = this.clipEls.get(d.id)?.el;
