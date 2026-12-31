@@ -415,18 +415,6 @@ test("순서 목록: a saved order has a name (kept when saved again), can be re
   assert.deepEqual(playOrder(board).map((i) => i.id), [a.id, b.id, c.id], "nothing was brought back");
 });
 
-test("순서 목록: cards put in an order become one line of 잇기, and one undo brings the lines back as they were", async () => {
-  const { orderOps } = await import("../src/core/board.js");
-  const { board, clock, commit, song } = setup();
-  const [a, b, c, d] = [song(0), song(300), song(600), song(900)];
-  commit(linkOps(clock, board, a.id, b.id, "m1"));
-  commit(linkOps(clock, board, c.id, d.id, "m1"));
-  const made = commit(orderOps(clock, board, [d.id, b.id, a.id, c.id], "m1"));
-  assert.deepEqual(playOrder(board).map((i) => i.id), [d.id, b.id, a.id, c.id]);
-  commit({ ops: invertBoardOps(board, clock, made.atoms, "undo") });
-  assert.deepEqual(board.links().map((l) => [l.a, l.b]).sort(), [[a.id, b.id], [c.id, d.id]].sort());
-});
-
 test("a song card keeps its harmony notes and can leave them out when played", async () => {
   const { cardFromClip } = await import("../src/core/board.js");
   const { board, clock, commit } = setup();
@@ -669,4 +657,134 @@ test("a card made larger keeps its size through a copy and an undo; a loop takes
   assert.deepEqual(board.lassos().map((l) => [l.id, l.pts, l.tint]), [[again.id, [0, 0, 500, 0, 500, 500], 4]]);
   commit({ ops: invertBoardOps(board, clock, again.atoms, "undo") });
   assert.deepEqual(board.lassos().map((l) => [l.id, l.tint]), [[loop.id, 4]]);
+});
+
+// ---- 노래 잇기 창: together, slots stood in ----------------------------------------------------
+
+const joins = () => import("../src/core/board.js");
+
+test("together: a card laid under another plays with it, from where it was laid, on a row below", async () => {
+  const { withOps, layCards } = await joins();
+  const { board, clock, commit, song } = setup();
+  const a = song(0), b = song(300), c = song(600);
+  commit(linkOps(clock, board, a.id, b.id, "m1"));
+  commit(linkOps(clock, board, b.id, c.id, "m1"));
+  commit(withOps(clock, board, a.id, c.id, 250, "m1"));
+  assert.deepEqual(board.withs().map((w) => [w.a, w.b, w.at]), [[a.id, c.id, 250]]);
+  assert.deepEqual(playOrder(board).map((i) => i.id), [a.id, c.id, b.id], "beside the one it plays with");
+  assert.deepEqual(layCards(playOrder(board), board.withs()).map((p) => [p.card.id, p.row, p.from, p.to]), [[a.id, 0, 0, 1000], [c.id, 1, 250, 1250], [b.id, 0, 1000, 2000]]);
+  const clips = boardSong(board).layout().map((k) => [k.row, k.start]).sort((p, q) => p[1] - q[1]);
+  assert.deepEqual(clips, [[0, 0], [1, 250], [0, 1000]]);
+});
+
+test("together: two under one take a row each; one alone in a list plays in its own turn", async () => {
+  const { withOps, layCards } = await joins();
+  const { board, clock, commit, song } = setup();
+  const a = song(0), b = song(300), c = song(600);
+  commit(withOps(clock, board, a.id, b.id, 0, "m1"));
+  commit(withOps(clock, board, a.id, c.id, 0, "m1"));
+  assert.deepEqual(layCards(playOrder(board), board.withs()).map((p) => p.row), [0, 1, 2]);
+  assert.deepEqual(layCards([board.item(b.id)], board.withs()).map((p) => [p.row, p.from]), [[0, 0]]);
+});
+
+test("together: whatever order the ops arrive in, every device sees the same", async () => {
+  const { withOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const all = [];
+  const keep = (made) => { all.push(...made.ops); return made; };
+  const [a, b, c] = [keep(song(0)), keep(song(300)), keep(song(600))];
+  keep(commit(withOps(clock, board, a.id, b.id, 0, "m1")));
+  // Two hands at once: b also under c, and c under b (a card laid under one that is itself laid under).
+  const other = [{ t: "with", id: "90@z", a: c.id, b: b.id, at: 0, by: "m2" }, { t: "with", id: "91@z", a: b.id, b: c.id, at: 0, by: "m2" }, { t: "link", id: "92@z", a: c.id, b: a.id, by: "m2" }];
+  for (const op of other) { board.apply(op); all.push(op); }
+  const want = JSON.stringify([board.withs(), playOrder(board).map((i) => i.id)]);
+  for (let seed = 1; seed < 20; seed++) {
+    const again = new BoardDoc();
+    again.applyAll(shuffle(rng(seed), all));
+    assert.equal(JSON.stringify([again.withs(), playOrder(again).map((i) => i.id)]), want);
+  }
+  assert.equal(board.withs().length, 1);
+});
+
+test("arrange: the row and what lies under it in one go, one undo, no line drawn anew that already stands", async () => {
+  const { arrangeOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const a = song(0), b = song(300), c = song(600), d = song(900);
+  const seen = () => [playOrder(board).map((i) => i.id), board.withs().map((w) => [w.a, w.b, w.at])];
+  const before = seen();
+  // Unjoined cards that already stand in this order need no lines for one to go under another.
+  const under = commit(arrangeOps(clock, board, { order: [a.id, b.id, c.id], withs: [{ a: a.id, b: d.id, at: 0 }] }, "m1"));
+  assert.equal(board.links().length, 0);
+  assert.deepEqual(seen(), [[a.id, d.id, b.id, c.id], [[a.id, d.id, 0]]]);
+  const moved = commit(arrangeOps(clock, board, { order: [c.id, a.id, b.id], withs: [{ a: a.id, b: d.id, at: 0 }] }, "m1"));
+  assert.deepEqual(seen(), [[c.id, a.id, d.id, b.id], [[a.id, d.id, 0]]]);
+  const kept = board.links().find((l) => l.a === a.id && l.b === b.id).id;
+  commit(arrangeOps(clock, board, { order: [a.id, b.id, c.id], withs: [{ a: a.id, b: d.id, at: 400 }] }, "m1"));
+  assert.equal(board.links().find((l) => l.a === a.id).id, kept, "the line that stands stays");
+  assert.deepEqual(board.withs().map((w) => w.at), [400]);
+  commit(arrangeOps(clock, board, { order: [c.id, a.id, b.id], withs: [{ a: a.id, b: d.id, at: 0 }] }, "m1"));
+  commit({ ops: invertBoardOps(board, clock, moved.atoms, "undo") });
+  commit({ ops: invertBoardOps(board, clock, under.atoms, "undo") });
+  assert.deepEqual(arrangeOps(clock, board, { order: [a.id, b.id, c.id, d.id], withs: [] }, "m1").ops.filter((o) => o.t === "with"), []);
+  assert.equal(before[0].length, 4);
+});
+
+test("a slot keeps what plays together, and says which one the board stands in", async () => {
+  const { withOps, arrangeOps, slotStands } = await joins();
+  const { board, clock, commit, song } = setup();
+  const a = song(0), b = song(300), c = song(600);
+  commit(withOps(clock, board, a.id, c.id, 100, "m1"));
+  assert.equal(board.nowSlot(), null);
+  commit(saveSlotOps(clock, board, 1, "m1"));
+  assert.equal(board.nowSlot(), 1, "saved there, one stands there");
+  assert.equal(slotStands(board, 1), true);
+  commit(arrangeOps(clock, board, { order: [b.id, a.id, c.id], withs: [] }, "m1"));
+  assert.equal(slotStands(board, 1), false);
+  commit(saveSlotOps(clock, board, 2, "m1"));
+  const back = commit(useSlotOps(clock, board, 1, "m1"));
+  assert.equal(board.nowSlot(), 1);
+  assert.deepEqual(playOrder(board).map((i) => i.id), [a.id, c.id, b.id]);
+  assert.deepEqual(board.withs().map((w) => w.at), [100]);
+  commit({ ops: invertBoardOps(board, clock, back.atoms, "undo") });
+  assert.equal(board.nowSlot(), 2);
+  assert.deepEqual(playOrder(board).map((i) => i.id), [b.id, a.id, c.id]);
+});
+
+test("a slot emptied is empty again; the line of two that sound together takes a colour", async () => {
+  const { withOps, emptySlotOps, lineColorOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const a = song(0), b = song(300);
+  const w = commit(withOps(clock, board, a.id, b.id, 0, "m1"));
+  const made = commit(lineColorOps(clock, board, w.id, "#2f9e5b"));
+  assert.equal(board.withs()[0].color, "#2f9e5b");
+  commit({ ops: invertBoardOps(board, clock, made.atoms, "undo") });
+  assert.equal(board.withs()[0].color, null);
+  commit(saveSlotOps(clock, board, 1, "m1", "첫 번째"));
+  const gone = commit(emptySlotOps(clock, board, 1, "m1"));
+  assert.deepEqual(board.slots(), []);
+  assert.equal(board.nowSlot(), null);
+  commit({ ops: invertBoardOps(board, clock, gone.atoms, "undo") });
+  assert.deepEqual(board.slots().map((s) => [s.n, s.name, s.withs.length]), [[1, "첫 번째", 1]]);
+});
+
+test("cut a card that sounds with another: both halves stay where they sounded", async () => {
+  const { withOps, layCards } = await joins();
+  const { board, clock, commit, song } = setup();
+  const a = song(0), b = song(300);
+  commit(withOps(clock, board, a.id, b.id, 100, "m1"));
+  commit(splitCardOps(clock, board, b.id, 450, "m1"));
+  assert.deepEqual(layCards(playOrder(board), board.withs()).map((p) => [p.row, p.from]), [[0, 0], [1, 100], [1, 550]]);
+  // And the one above: what lay under it stays with its first half.
+  commit(splitCardOps(clock, board, a.id, 450, "m1"));
+  assert.deepEqual(layCards(playOrder(board), board.withs()).map((p) => [p.row, p.from]), [[0, 0], [1, 100], [1, 550], [0, 450]]);
+});
+
+test("a line of 잇기 to a card that lay under another takes it back into the order", async () => {
+  const { withOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const a = song(0), b = song(300);
+  commit(withOps(clock, board, a.id, b.id, 0, "m1"));
+  commit(linkOps(clock, board, b.id, a.id, "m1"));
+  assert.equal(board.withs().length, 0);
+  assert.deepEqual(playOrder(board).map((i) => i.id), [b.id, a.id]);
 });

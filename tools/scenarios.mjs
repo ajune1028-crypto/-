@@ -5659,9 +5659,11 @@ scenario("drawing with a pen never selects text: the bars, the board and the too
   assert.equal(await page.eval(`String(getSelection())`), "");
 });
 
-// The first description's 노래 잇기 창 ("순서를 내 마음대로 바꿀 수 있어… 순서의 이어짐을 저장… 왔다 갔다 하면서 들어볼 수").
-scenario("순서 목록: the order as a row of chips; a chip dragged to the front plays first; saved with a name, renamed, heard; sent to a song room the cards come in that order on one row", async ({ open, fixtures }) => {
-  const page = await open({ width: 600, height: 860 });
+// The first description's 노래 잇기: "다른 창으로 넘어와서 지금 있는 노래만 잠시 보여주고… 왼쪽부터 녹음했던 음들이 한 줄에… 순서를 내
+// 마음대로… 레이어로 음을 쌓을 수 있게… 곡선 말고 직선, 조금 더 굵고… 1번에 저장하면 이미 1번 그 순서에 있는 거야… 왔다 갔다 하면서".
+const joinRow = `window.__app.session.doc("board").view().order.filter((i) => i.kind === "song").map((i) => i.id)`;
+const joinWiths = `window.__app.session.doc("board").withs().map((w) => [w.a, w.b, w.at])`;
+async function threeSongs(page, fixtures) {
   await songThenBoard(page, fixtures);
   await click(page, "#mode-song");
   for (let n = 1; n <= 3; n++) {
@@ -5670,43 +5672,162 @@ scenario("순서 목록: the order as a row of chips; a chip dragged to the fron
     await click(page, "#song-drawer .song-pick");
     await page.waitFor(`document.querySelectorAll(".card.song").length === ${n} && !document.getElementById("song-drawer")`);
   }
-  const board = `window.__app.session.doc("board")`;
-  const before = await page.eval(`window.__app.session.doc("board").view().order.filter((i) => i.kind === "song").map((i) => i.id)`);
+  await click(page, "#mode-link");
+  return page.eval(joinRow);
+}
+const joinCard = (page, id) => page.eval(`(() => { const r = document.querySelector('.join-card[data-id="${id}"]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, cx: r.left + Math.min(r.width / 2, 60), cy: r.top + r.height / 2 }; })()`);
+const joinOpen = async (page) => {
   await click(page, "#order-list");
-  await page.waitFor(`document.querySelectorAll("#order-strip .order-chip").length === 3`);
-  assert.deepEqual(await page.eval(`[...document.querySelectorAll("#order-strip .order-chip")].map((c) => c.dataset.id)`), before);
-  await page.eval(`(() => { for (const a of document.querySelector(".panel").getAnimations()) a.finish(); return true; })()`);
-  // The last chip, held and moved to the front.
-  const [first, , last] = await page.eval(`[...document.querySelectorAll("#order-strip .order-chip")].map((c) => { const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })`);
+  await page.waitFor(q("#join-window"));
+  await page.eval(`(() => { for (const a of document.querySelector("#join-window").getAnimations()) a.finish(); return true; })()`);
+};
+/** Held till it lifts, drawn there, let go. */
+async function holdDrag(page, from, to, { drop = true } = {}) {
   await page.front();
-  await page.touch("start", [last]);
-  for (let i = 1; i <= 8; i++) await page.touch("move", [[last[0] + ((first[0] - 20 - last[0]) * i) / 8, last[1] + ((first[1] - last[1]) * i) / 8]]);
+  await page.touch("start", [from]);
+  await pause(420);
+  for (let i = 1; i <= 8; i++) await page.touch("move", [[from[0] + ((to[0] - from[0]) * i) / 8, from[1] + ((to[1] - from[1]) * i) / 8]]);
+  await pause(60);
+  if (drop) await page.touch("end");
+  await pause(320);
+}
+scenario("노래 잇기: only the songs, in one row as long as they sound; one held and drawn to the front plays first; one let go below sounds together (a straight line on the board); back up again; one undo each; it plays", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 800 });
+  const ids = await threeSongs(page, fixtures);
+  await joinOpen(page);
+  let at = await Promise.all(ids.map((id) => joinCard(page, id)));
+  assert.ok(at[0].x < at[1].x && at[1].x < at[2].x && at.every((b) => Math.abs(b.y - at[0].y) < 1), "one row, left to right: " + JSON.stringify(at));
+  assert.ok(at[2].x + at[2].w <= 391, "all of it is seen at first");
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll(".join-n")].map((n) => n.textContent)`), ["1", "2", "3"]);
+  await page.shot(out("join-1.png"));
+  // The last one to the front.
+  await holdDrag(page, [at[2].cx, at[2].cy], [at[0].x + 12, at[0].cy]);
+  const turned = [ids[2], ids[0], ids[1]];
+  assert.deepEqual(await page.eval(joinRow), turned);
+  at = await Promise.all(turned.map((id) => joinCard(page, id)));
+  assert.ok(at[0].x < at[1].x && at[1].x < at[2].x, "it stands there");
+  // The last one below the first: from just when it starts (near enough), on a row of its own.
+  await holdDrag(page, [at[2].cx, at[2].cy], [at[0].x + (at[2].cx - at[2].x) + 6, at[0].cy + at[0].h + 30], { drop: false });
+  await page.shot(out("join-2.png"));
   await page.touch("end");
-  const want = [before[2], before[0], before[1]];
-  await page.waitFor(`JSON.stringify(window.__app.session.doc("board").view().order.filter((i) => i.kind === "song").map((i) => i.id)) === ${JSON.stringify(JSON.stringify(want))}`);
-  await page.waitFor(`[...document.querySelectorAll("#order-strip .order-chip")].map((c) => c.dataset.id).join() === ${JSON.stringify(want.join())}`);
-  // Saved, renamed.
-  await click(page, "#order-save");
-  await page.waitFor(`${board}.slots().length === 1 && ${board}.slots()[0].name === "순서 1"`);
-  await click(page, "#order-rename-1");
-  await page.waitFor(q("#order-name-input"));
-  await page.eval(`(() => { const i = document.getElementById("order-name-input"); i.value = "끝곡 먼저"; i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true; })()`);
-  await page.waitFor(`${board}.slots()[0].name === "끝곡 먼저"`);
-  // Heard (the order plays).
-  await click(page, "#order-play-1");
-  await page.waitFor(`window.__app.player?.playing || document.querySelector(".card.song.playing")`, 4000);
-  await click(page, "#order-play-1");
-  // Sent to the song room: three clips after what it held, in this order, on one row.
-  await click(page, "#order-send-1");
+  await page.waitFor(`document.querySelectorAll(".join-down").length === 1`);
+  assert.deepEqual(await page.eval(joinWiths), [[turned[0], turned[2], 0]]);
+  await pause(320);
+  at = await Promise.all(turned.map((id) => joinCard(page, id)));
+  assert.ok(Math.abs(at[2].x - at[0].x) < 1 && at[2].y > at[0].y + at[0].h, "under the one it sounds with");
+  assert.equal(await page.eval(`document.querySelectorAll(".board-lines path.with").length`), 1, "a straight line on the board");
+  await page.shot(out("join-3.png"));
+  // Further along: from where it was let go.
+  await holdDrag(page, [at[2].cx, at[2].cy], [at[2].cx + at[0].w / 2, at[2].cy]);
+  const [[, , when]] = await page.eval(joinWiths);
+  assert.ok(when > 500, "it starts later: " + when);
+  // Its menu: the colour of its line, then back into the row.
+  at = await Promise.all(turned.map((id) => joinCard(page, id)));
+  await page.tap(at[2].cx, at[2].cy);
+  await page.waitFor(q("#join-apart"));
+  await click(page, "#join-color");
+  await page.shot(out("join-4.png"));
+  await click(page, ".join-colors .join-color:nth-child(4)");
+  await page.waitFor(`window.__app.session.doc("board").withs()[0].color`);
+  // ▶: two sound at once.
+  await click(page, "#join-play");
+  await page.waitFor(`document.querySelectorAll(".join-card.playing").length === 2`, 8000);
+  assert.equal(await page.eval(`document.querySelectorAll(".card.song.playing").length`), 2, "and on the board");
+  await click(page, "#join-play");
+  await page.waitFor(`document.querySelectorAll(".join-card.playing").length === 0`);
+  // Undo: the colour, the later start, the laying under, the turn.
+  await click(page, "#join-undo");
+  await click(page, "#join-undo");
+  assert.equal((await page.eval(joinWiths))[0][2], 0);
+  await click(page, "#join-undo");
+  assert.deepEqual(await page.eval(joinWiths), []);
+  await click(page, "#join-undo");
+  assert.deepEqual(await page.eval(joinRow), ids);
+  await click(page, "#join-redo");
+  await click(page, "#join-redo");
+  assert.equal((await page.eval(joinWiths)).length, 1);
+  // Up into the row by hand.
+  await pause(320);
+  at = await Promise.all(turned.map((id) => joinCard(page, id)));
+  await holdDrag(page, [at[2].cx, at[2].cy], [at[1].x + at[1].w * 1.6, at[1].cy]);
+  assert.deepEqual([await page.eval(joinRow), await page.eval(joinWiths)], [turned, []]);
+  await click(page, "#join-close");
+  await page.waitFor(`!${q("#join-window")}`);
+});
+
+scenario("노래 잇기 순서 칸: kept in 1 one stands in 1 and what is changed goes on being kept there; 2 begins as the same; to and fro; named, copied, emptied; sent to a song room as it is laid", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 800 });
+  const ids = await threeSongs(page, fixtures);
+  const slots = `window.__app.session.doc("board").slots()`;
+  await joinOpen(page);
+  await click(page, "#join-slot");
+  await page.waitFor(q("#join-go-5"));
+  await click(page, "#join-go-1");
+  await page.waitFor(`document.getElementById("join-slot").textContent === "순서 1"`);
+  // 2 begins as the same order, and what is changed then is 2's.
+  await click(page, "#join-slot");
+  await click(page, "#join-go-2");
+  await page.waitFor(`document.getElementById("join-slot").textContent === "순서 2"`);
+  let at = await Promise.all(ids.map((id) => joinCard(page, id)));
+  await holdDrag(page, [at[2].cx, at[2].cy], [at[0].x + (at[2].cx - at[2].x) + 4, at[0].cy + at[0].h + 30]);
+  assert.equal(await page.eval(`${slots}.find((s) => s.n === 2).withs.length`), 1, "kept at once");
+  assert.equal(await page.eval(`${slots}.find((s) => s.n === 1).withs.length`), 0, "1 is as it was");
+  await click(page, "#join-slot");
+  await page.shot(out("join-5.png"));
+  await click(page, "#join-go-1");
+  await page.waitFor(`window.__app.session.doc("board").withs().length === 0`);
+  assert.deepEqual(await page.eval(joinRow), ids);
+  await click(page, "#join-slot");
+  await click(page, "#join-go-2");
+  await page.waitFor(`window.__app.session.doc("board").withs().length === 1`);
+  // Undone here, 2 keeps that too.
+  await click(page, "#join-slot");
+  await click(page, "#join-more-2");
+  await click(page, "#join-name-2");
+  await page.eval(`(() => { const i = document.getElementById("join-name-input"); i.value = "겹친 것"; i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true; })()`);
+  await page.waitFor(`document.getElementById("join-slot").textContent === "겹친 것"`);
+  await click(page, "#join-more-2");
+  await click(page, "#join-copy-2");
+  await page.waitFor(`${slots}.find((s) => s.n === 3)?.name === "겹친 것 복사" && ${slots}.find((s) => s.n === 3).withs.length === 1`);
+  await click(page, "#join-more-3");
+  await page.shot(out("join-6.png"));
+  await click(page, "#join-empty-3");
+  await page.waitFor(`!${slots}.some((s) => s.n === 3)`);
+  // To a song room: two one after the other, the third on the row below, from the start of the first.
+  await page.tap(195, 700);
+  await click(page, "#join-send");
   await page.waitFor(q("#send-song-rooms [data-song-room]"), 8000);
   const songRoom = await page.eval(`document.querySelector("#send-song-rooms [data-song-room]").dataset.songRoom`);
   await click(page, `#send-song-rooms [data-song-room="${songRoom}"]`);
   await page.waitFor(`document.querySelector(".toast")?.textContent.includes("순서대로 보냈어요")`, 10000);
   await page.goto((await page.eval(`location.href.split("#")[0]`)) + "#r-" + songRoom);
   await page.waitFor(`window.__app?.session?.roomId === ${JSON.stringify(songRoom)} && window.__app.session.doc("song").layout().length === 4`, 10000);
-  const clips = await page.eval(`window.__app.session.doc("song").layout().map((c) => [c.start, c.lane]).sort((a, b) => a[0] - b[0])`);
-  assert.equal(new Set(clips.slice(1).map((c) => c[1])).size, 1, "the three came on one row: " + JSON.stringify(clips));
-  assert.ok(clips[1][0] < clips[2][0] && clips[2][0] < clips[3][0], "one after another: " + JSON.stringify(clips));
+  const clips = await page.eval(`window.__app.session.doc("song").layout().map((c) => [c.lane, c.start]).sort((a, b) => a[1] - b[1] || a[0] - b[0]).slice(1)`);
+  assert.equal(clips[0][1], clips[1][1], "two start together: " + JSON.stringify(clips));
+  assert.ok(clips[1][0] > clips[0][0] && clips[2][0] === clips[0][0] && clips[2][1] > clips[0][1], JSON.stringify(clips));
+});
+
+scenario("노래 잇기, 넓은 화면·어둡게: the window is the right half, and the board's lines beside it follow what is moved; two fingers bring it nearer", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 1100, height: 760 });
+  const ids = await threeSongs(page, fixtures);
+  // Other lengths, other people's colours.
+  await page.eval(`(() => { const s = window.__app.session; const set = (i, f) => s.commit("board", [{ t: "iset", id: s.clock.next(), i, f }]); set("${ids[0]}", { tint: 3, speed: 0.5, x: 40, y: 200 }); set("${ids[1]}", { tint: 5, x: 120, y: 420 }); set("${ids[2]}", { tint: 1, speed: 1.5, x: 330, y: 330 }); return 1; })()`);
+  await joinOpen(page);
+  const box = await page.eval(`(() => { const r = document.getElementById("join-window").getBoundingClientRect(); return [r.left, r.right]; })()`);
+  assert.ok(Math.abs(box[0] - 550) < 30 && box[1] === 1100, String(box));
+  const row = await page.eval(joinRow);
+  const at = await Promise.all(row.map((id) => joinCard(page, id)));
+  await holdDrag(page, [at[2].cx, at[2].cy], [at[0].x + at[0].w * 0.45, at[0].cy + at[0].h + 30]);
+  assert.equal((await page.eval(joinWiths)).length, 1);
+  assert.equal(await page.eval(`document.querySelectorAll(".board-lines path.with").length`), 1);
+  await page.shot(out("join-7.png"));
+  const wide = (await joinCard(page, row[0])).w;
+  await page.pinch([[700, 300], [800, 300]], [[650, 300], [850, 300]]);
+  assert.ok((await joinCard(page, row[0])).w > wide * 1.5, "nearer");
+  await page.eval(`(() => { window.__app.store.set("settings", { ...window.__app.store.get("settings", {}), theme: "dark" }); document.documentElement.dataset.theme = "dark"; return 1; })()`);
+  await click(page, "#join-slot");
+  await pause(300);
+  await page.shot(out("join-8.png"));
 });
 
 // The owner: "홈화면에서 꾹 누르면 보내기… 거기 보내기 누르면 뭘 보내고".
@@ -15940,10 +16061,10 @@ scenario("화이트보드 작은 도구 하나하나: 늘이기 held comes into 
   await click(page, "#mode-link");
   await page.waitFor(`${q("#order-slots")}?.closest("#board-rail")`);
   await pause(300);
-  assert.deepEqual([await alone(), await bar()], ["순서", "순서 칸 무지개 줄 지우기"], "잇기: 순서 stands where it stood in 노래, 늘이기 is not 잇기's");
+  assert.deepEqual([await alone(), await bar()], ["잇기 창", "순서 칸 무지개 줄 지우기"], "잇기: 잇기 창 stands where it stood in 노래, 늘이기 is not 잇기's");
   assert.ok(Math.hypot((await at("#order-list"))[0] - right[0], (await at("#order-list"))[1] - right[1]) < 3, "the very same place");
   await click(page, "#order-list");
-  await page.waitFor(q(".scrim #order-strip"), 2500);
+  await page.waitFor(q("#join-window"), 2500);
   await click(page, ".scrim .sheet-close");
   await page.waitFor(`!document.querySelector(".scrim")`, 2500);
   await click(page, "#mode-song");

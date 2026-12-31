@@ -13,13 +13,16 @@
 //   irm   { id, i, n }                          removes counter, odd = hidden
 //   link  { id, a, b, by }                      a then b
 //   lrm   { id, l, n }                          removes counter for a line
-//   slot  { id, n, pairs, by }                  a saved order (잇기 순서 칸), latest wins
+//   with  { id, a, b, at, by, c }               b sounds together with a, from `at` ms after a starts (removed by lrm too)
+//   lcol  { id, l, c }                          the colour of a line, larger id wins
+//   slot  { id, n, pairs, withs, by }           a saved order (잇기 순서 칸), latest wins
+//   cur   { id, n }                             the slot the board stands in (null: none), larger id wins
 //   lasso { id, pts: [x, y, x, y…], by }        올가미: a loop; only the cards inside play
 //   lamv  { id, la, x, y }                      where a loop stands (an offset), larger id wins
 //   larm  { id, la, n }                         removes counter for a loop
 
 import { cmpId, validId, Clock } from "./crdt.js";
-import { SongDoc, CLIP_SPEEDS, PEAK_MS, isNoteTuple, packNote, unpackNote, EDGE_SLIVER_MS } from "./song.js";
+import { SongDoc, MAX_ROWS, CLIP_SPEEDS, PEAK_MS, isNoteTuple, packNote, unpackNote, EDGE_SLIVER_MS } from "./song.js";
 import { fromBase64, toBase64 } from "./b64.js";
 import { INK_COLORS } from "./ink.js";
 
@@ -27,6 +30,9 @@ import { INK_COLORS } from "./ink.js";
 export const ORDER_COLORS = ["#e5484d", "#f2802a", "#e8b422", "#2f9e5b", "#2f7bf0", "#3b45c4", "#9a4fd8", "#2b2b30"];
 /** The same order in soft pastel. */
 export const PASTEL_COLORS = ["#f4a3a6", "#f8c29a", "#f2d98a", "#9fd8b2", "#9cc4f7", "#a9b0ea", "#cfaaf0", "#9a9aa3"];
+/** How long after a card starts another may start with it (an hour). */
+const MAX_AT = 3600000;
+const isLineColor = (c) => c === null || (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c));
 export const ITEM_KINDS = ["note", "song", "photo"];
 /** A picture on the board is a small JPEG/PNG/WebP kept in the card (as a text room's hidden photo). */
 export const MAX_PHOTO_CHARS = 60000;
@@ -277,6 +283,7 @@ export class BoardDoc {
     this.byId = new Map();
     this.linksById = new Map();
     this.slotsByN = new Map(); // order slot number → { id, pairs }: the latest save wins
+    this.standing = { n: null, id: null }; // the slot the board stands in
     this.lassosById = new Map(); // 올가미 loops
     this.waiting = new Map();
     this.seen = new Set();
@@ -339,8 +346,10 @@ export class BoardDoc {
           op.pairs.every((pair) => Array.isArray(pair) && pair.length === 2 && validId(pair[0]) && validId(pair[1]));
         if (!ok) return this.setAside(op);
         const cur = this.slotsByN.get(op.n);
+        const withs = op.withs ?? [];
+        if (!Array.isArray(withs) || withs.length > 300 || !withs.every((w) => Array.isArray(w) && validId(w[0]) && validId(w[1]) && isInt(w[2], 0, MAX_AT) && isLineColor(w[3] ?? null))) return this.setAside(op);
         if (op.name !== undefined && !(typeof op.name === "string" && op.name.length <= 30)) return this.setAside(op);
-        if (!cur || cmpId(op.id, cur.id) > 0) this.slotsByN.set(op.n, { id: op.id, pairs: op.pairs.map((pair) => [pair[0], pair[1]]), name: op.name || "" });
+        if (!cur || cmpId(op.id, cur.id) > 0) this.slotsByN.set(op.n, { id: op.id, pairs: op.pairs.map((pair) => [pair[0], pair[1]]), withs: withs.map((w) => [w[0], w[1], w[2], w[3] ?? null]), gone: op.gone === true, name: op.name || "" });
         return this.done(op);
       }
       case "lasso": {
@@ -369,6 +378,25 @@ export class BoardDoc {
         if (!this.byId.has(op.a)) return this.wait(op.a, op);
         if (!this.byId.has(op.b)) return this.wait(op.b, op);
         this.linksById.set(op.id, { id: op.id, a: op.a, b: op.b, rm: 0 });
+        return this.done(op);
+      }
+      case "with": {
+        if (!validId(op.a) || !validId(op.b) || op.a === op.b || !isInt(op.at, 0, MAX_AT) || !isLineColor(op.c ?? null) || !isText(op.by, 40)) return this.setAside(op);
+        if (!this.byId.has(op.a)) return this.wait(op.a, op);
+        if (!this.byId.has(op.b)) return this.wait(op.b, op);
+        this.linksById.set(op.id, { id: op.id, a: op.a, b: op.b, rm: 0, with: true, at: op.at, color: op.c ?? null, cat: op.id });
+        return this.done(op);
+      }
+      case "lcol": {
+        if (!validId(op.l) || !isLineColor(op.c)) return this.setAside(op);
+        const line = this.linksById.get(op.l);
+        if (!line) return this.wait(op.l, op);
+        if (!line.cat || cmpId(op.id, line.cat) > 0) Object.assign(line, { color: op.c, cat: op.id });
+        return this.done(op);
+      }
+      case "cur": {
+        if (op.n !== null && !isInt(op.n, 1, 9)) return this.setAside(op);
+        if (!this.standing.id || cmpId(op.id, this.standing.id) > 0) this.standing = { n: op.n, id: op.id };
         return this.done(op);
       }
       default:
@@ -443,9 +471,16 @@ export class BoardDoc {
     return null;
   }
 
-  /** Saved orders, by slot number: [{ n, pairs: [[from, to], …] }]. */
+  /** Saved orders, by slot number: [{ n, pairs: [[from, to], …], withs: [[a, b, at, colour], …], name }]. */
   slots() {
-    return [...this.slotsByN.entries()].sort((p, q) => p[0] - q[0]).map(([n, { pairs, name }]) => ({ n, pairs: pairs.map((pair) => [...pair]), name: name || "" }));
+    return [...this.slotsByN.entries()].filter(([, s]) => !s.gone).sort((p, q) => p[0] - q[0])
+      .map(([n, { pairs, withs, name }]) => ({ n, pairs: pairs.map((pair) => [...pair]), withs: withs.map((w) => [...w]), name: name || "" }));
+  }
+
+  /** The slot the board stands in (what is changed goes on being kept there), or null. */
+  nowSlot() {
+    const { n } = this.standing;
+    return n !== null && this.slotsByN.has(n) && !this.slotsByN.get(n).gone ? n : null;
   }
 
   /** 올가미 loops as they stand now, oldest first: { id, pts: [x, y, x, y…], by, x, y }. */
@@ -464,12 +499,17 @@ export class BoardDoc {
     return this.view().links;
   }
 
+  /** Cards that sound together: { id, a, b, at, color }: b from `at` ms after a starts. */
+  withs() {
+    return this.view().withs;
+  }
+
   view() {
     if (this.cache && this.cache.version === this.version) return this.cache;
     const items = [...this.byId.keys()].map((id) => this.item(id)).filter((i) => !i.removed).sort((p, q) => cmpId(p.id, q.id));
     const lines = [...this.linksById.values()].filter((l) => l.rm % 2 === 0).sort((p, q) => cmpId(p.id, q.id));
-    const { order, links } = orderOf(items, lines);
-    this.cache = { version: this.version, items, links, order };
+    const { order, links, withs } = orderOf(items, lines.filter((l) => !l.with), lines.filter((l) => l.with));
+    this.cache = { version: this.version, items, links, order, withs };
     return this.cache;
   }
 }
@@ -480,8 +520,11 @@ export class BoardDoc {
  * card before it, or close a circle, is left out. So every card has one place in the order and
  * plays once there. From each first card (left to right), each line is followed to its end
  * before the next line out of the same card; lines are numbered as they will play.
+ * `together` ([{ id, a, b, at }]): b sounds with a. Only song cards; a card in a line of its own, one that already sounds
+ * with another, or one that others sound with stays in its own turn (no heaps on heaps). In the order it stands right
+ * after the one it sounds with.
  */
-function orderOf(items, lines) {
+function orderOf(items, lines, together = []) {
   const shown = new Set(items.map((i) => i.id));
   const next = new Map(); // card → its lines out, in the order they were drawn
   const prev = new Map(); // card → the line into it
@@ -499,49 +542,123 @@ function orderOf(items, lines) {
     prev.set(l.b, l);
   }
   const byId = new Map(items.map((i) => [i.id, i]));
-  const heads = items.filter((i) => !prev.has(i.id)).sort((p, q) => p.x - q.x || cmpId(p.id, q.id));
+  const withs = [];
+  const under = new Map(); // card → the ones that sound with it
+  const laid = new Set();
+  for (const w of together) {
+    if (byId.get(w.a)?.kind !== "song" || byId.get(w.b)?.kind !== "song" || prev.has(w.b) || next.has(w.b) || laid.has(w.b) || laid.has(w.a) || under.has(w.b)) continue;
+    laid.add(w.b);
+    if (!under.has(w.a)) under.set(w.a, []);
+    under.get(w.a).push(w.b);
+    withs.push({ id: w.id, a: w.a, b: w.b, at: w.at, color: w.color ?? null });
+  }
+  const heads = items.filter((i) => !prev.has(i.id) && !laid.has(i.id)).sort((p, q) => p.x - q.x || cmpId(p.id, q.id));
   const order = [];
   const links = [];
   const visit = (card) => {
     order.push(card);
+    for (const id of under.get(card.id) || []) order.push(byId.get(id));
     for (const l of next.get(card.id) || []) {
       links.push({ id: l.id, a: l.a, b: l.b, n: links.length + 1, color: ORDER_COLORS[links.length % ORDER_COLORS.length] });
       visit(byId.get(l.b));
     }
   };
   for (const head of heads) visit(head);
-  return { order, links };
+  return { order, links, withs };
 }
 
-/** 순서 목록: the song cards in the order a saved slot gives, without bringing it back. */
+/** The song cards in the order a saved slot gives, without bringing it back. */
 export function slotOrder(board, n) {
   const saved = board.slots().find((s) => s.n === n);
   if (!saved) return [];
   const items = board.view().items;
-  return orderOf(items, saved.pairs.map(([a, b], k) => ({ id: "s" + k, a, b }))).order.filter((i) => i.kind === "song");
+  return slotView(items, saved).order.filter((i) => i.kind === "song");
 }
 
-/**
- * 순서 목록: these cards play in this order (one line of 잇기 through them). Lines that touched
- * them go; one undo step brings them back.
- */
-export function orderOps(clock, board, ids, by) {
-  const want = ids.filter((id) => board.item(id) && !board.item(id).removed);
-  if (want.length < 2) return { ops: [], atoms: [] };
+const slotView = (items, saved) => orderOf(items, saved.pairs.map(([a, b], k) => ({ id: "s" + k, a, b })), saved.withs.map(([a, b, at, color], k) => ({ id: "w" + k, a, b, at, color })));
+
+/** What sounds together in a saved slot (as board.withs(), of the cards still here). */
+export function slotWiths(board, n) {
+  const saved = board.slots().find((s) => s.n === n);
+  return saved ? slotView(board.view().items, saved).withs : [];
+}
+
+/** Whether the board's lines are just what slot n keeps (of the cards still here). */
+export function slotStands(board, n) {
+  const saved = board.slots().find((s) => s.n === n);
+  if (!saved) return false;
+  const { items, links, withs } = board.view();
+  const kept = slotView(items, saved);
+  const said = (v) => JSON.stringify([v.links.map((l) => [l.a, l.b]), v.withs.map((w) => [w.a, w.b, w.at, w.color]).sort()]);
+  return said(kept) === said({ links, withs });
+}
+
+const takeAway = (clock, board, id) => ({ t: "lrm", id: clock.next(), l: id, n: board.linksById.get(id).rm + 1 });
+
+/** b sounds together with a, from `at` ms after a starts; what line or place b had before goes. */
+export function withOps(clock, board, a, b, at, by) {
+  const host = board.withs().find((w) => w.b === a);
+  const songs = [a, b].every((id) => board.item(id)?.kind === "song" && !board.item(id).removed);
+  if (!songs || a === b || host) return { ops: [], atoms: [] };
   clock.atLeast(board.maxN);
-  const set = new Set(want);
   const ops = [];
   const atoms = [];
-  for (const l of board.links()) {
-    if (!set.has(l.a) && !set.has(l.b)) continue;
-    ops.push({ t: "lrm", id: clock.next(), l: l.id, n: board.linksById.get(l.id).rm + 1 });
+  for (const l of [...board.links().filter((l) => l.a === b || l.b === b), ...board.withs().filter((w) => w.b === b || w.a === b)]) {
+    ops.push(takeAway(clock, board, l.id));
     atoms.push({ k: "ldel", link: l.id });
   }
-  for (let k = 1; k < want.length; k++) {
-    const op = { t: "link", id: clock.next(), a: want[k - 1], b: want[k], by };
+  // The order goes on past it: what came before now leads to what came after.
+  const into = board.links().find((l) => l.b === b);
+  const out = board.links().find((l) => l.a === b);
+  if (into && out) {
+    const op = { t: "link", id: clock.next(), a: into.a, b: out.b, by };
     ops.push(op);
     atoms.push({ k: "ladd", link: op.id });
   }
+  const op = { t: "with", id: clock.next(), a, b, at: Math.max(0, Math.min(MAX_AT, Math.round(at))), by };
+  ops.push(op);
+  atoms.push({ k: "ladd", link: op.id });
+  return { ops, atoms, id: op.id };
+}
+
+/** The colour of a line (null: its own again). */
+export function lineColorOps(clock, board, id, color) {
+  const line = board.linksById.get(id);
+  if (!line || line.rm % 2 === 1 || !isLineColor(color) || (line.color ?? null) === color) return { ops: [], atoms: [] };
+  clock.atLeast(board.maxN);
+  return { ops: [{ t: "lcol", id: clock.next(), l: id, c: color }], atoms: [{ k: "lcol", link: id, prev: line.color ?? null, next: color }] };
+}
+
+/**
+ * 노래 잇기: the row (`order`, card ids) and what lies under it (`withs`, [{ a, b, at, color }]) as wanted. Only the lines
+ * that must change do, and cards that already stand in that order without lines are left so. One undo.
+ */
+export function arrangeOps(clock, board, { order, withs }, by) {
+  clock.atLeast(board.maxN);
+  const { items, links, withs: had } = board.view();
+  const songs = new Set(items.filter((i) => i.kind === "song").map((i) => i.id));
+  const under = withs.filter((w) => songs.has(w.a) && songs.has(w.b));
+  const laid = new Set(under.map((w) => w.b));
+  const row = order.filter((id) => songs.has(id) && !laid.has(id));
+  const ops = [];
+  const atoms = [];
+  const gone = (id) => { ops.push(takeAway(clock, board, id)); atoms.push({ k: "ldel", link: id }); };
+  const same = (p, q) => p.a === q.a && p.b === q.b && p.at === Math.round(q.at) && (q.color === undefined || p.color === (q.color ?? null));
+  const kept = links.filter((l) => !laid.has(l.a) && !laid.has(l.b));
+  const plain = orderOf(items, kept, under.map((w, k) => ({ id: "w" + k, ...w }))).order.filter((i) => songs.has(i.id) && !laid.has(i.id)).map((i) => i.id);
+  const asIs = JSON.stringify(plain) === JSON.stringify(row);
+  const pairs = new Set(row.slice(1).map((id, k) => row[k] + ">" + id));
+  const stay = asIs ? kept : links.filter((l) => pairs.has(l.a + ">" + l.b));
+  const touched = new Set([...row, ...laid]);
+  for (const l of links) if (!stay.includes(l) && (touched.has(l.a) || touched.has(l.b))) gone(l.id);
+  for (const w of had) if (!under.some((u) => same(w, u))) gone(w.id);
+  const add = (op, color) => {
+    ops.push(op);
+    atoms.push({ k: "ladd", link: op.id });
+    if (color) op.c = color;
+  };
+  if (!asIs) for (let k = 1; k < row.length; k++) if (!stay.some((l) => l.a === row[k - 1] && l.b === row[k])) add({ t: "link", id: clock.next(), a: row[k - 1], b: row[k], by });
+  for (const u of under) if (!had.some((w) => same(w, u))) add({ t: "with", id: clock.next(), a: u.a, b: u.b, at: Math.max(0, Math.min(MAX_AT, Math.round(u.at))), by }, u.color);
   return { ops, atoms };
 }
 
@@ -550,7 +667,7 @@ export function nameSlotOps(clock, board, n, name, by) {
   const saved = board.slots().find((s) => s.n === n);
   if (!saved) return { ops: [], atoms: [] };
   clock.atLeast(board.maxN);
-  return { ops: [{ t: "slot", id: clock.next(), n, pairs: saved.pairs, by, name: String(name || "").trim().slice(0, 30) }], atoms: [] };
+  return { ops: [{ t: "slot", id: clock.next(), n, pairs: saved.pairs, withs: saved.withs, by, name: String(name || "").trim().slice(0, 30) }], atoms: [] };
 }
 
 /** Song cards in the order they play. */
@@ -560,15 +677,39 @@ export function playOrder(board) {
 
 /** The song cards in order as one song, one after another, for the player. */
 export function boardSong(board) {
-  return cardsSong(playOrder(board));
+  return cardsSong(playOrder(board), board.withs());
 }
 
-/** Any song cards (one alone, to hear just it) as one song, back to back. */
-export function cardsSong(cards) {
-  const song = new SongDoc();
-  const clock = new Clock("board");
+/** How long a card sounds, at its own speed. */
+export const cardLength = (card) => Math.round(card.data.dur / (card.speed || 1));
+
+/**
+ * When and on which row each of these cards sounds: one after another on row 0, and a card that sounds with one before it
+ * in the list on the first free row below. [{ card, row, from, to }] in ms, as the list goes.
+ */
+export function layCards(cards, withs = []) {
+  const out = [];
+  const placed = new Map();
   let at = 0;
   for (const card of cards) {
+    const w = withs.find((x) => x.b === card.id && placed.has(x.a));
+    const from = w ? placed.get(w.a).from + w.at : at;
+    const to = from + cardLength(card);
+    let row = 0;
+    if (w) for (row = 1; row < MAX_ROWS - 1 && out.some((p) => p.row === row && p.from < to && from < p.to);) row++;
+    else at = to;
+    const one = { card, row, from, to };
+    placed.set(card.id, one);
+    out.push(one);
+  }
+  return out;
+}
+
+/** Any song cards (one alone, to hear just it) as one song, back to back, what sounds together on rows below. */
+export function cardsSong(cards, withs = []) {
+  const song = new SongDoc();
+  const clock = new Clock("board");
+  for (const { card, row, from } of layCards(cards, withs)) {
     const d = card.data;
     // A part of a recording is read from its own place in it (its notes moved there with it).
     const off = d.offset || 0;
@@ -576,13 +717,12 @@ export function cardsSong(cards) {
     const src = { t: "src", id: clock.next(), dur: off + d.dur, notes, peaks: d.peaks, by: card.by, at: 0 };
     if (d.blob) src.blob = d.blob;
     song.apply(src);
-    const clip = { t: "clip", id: clock.next(), src: src.id, row: 0, start: at, offset: off, length: d.dur, by: card.by, at: 0 };
+    const clip = { t: "clip", id: clock.next(), src: src.id, row, start: from, offset: off, length: d.dur, by: card.by, at: 0 };
     song.apply(clip);
     if (card.muted) song.apply({ t: "cset", id: clock.next(), c: clip.id, f: { muted: true } });
     const sp = card.speed || 1;
     if (sp !== 1) song.apply({ t: "cset", id: clock.next(), c: clip.id, f: { speed: sp } });
     if (card.chords === false) song.apply({ t: "cset", id: clock.next(), c: clip.id, f: { chords: false } });
-    at += Math.round(d.dur / sp);
   }
   return song;
 }
@@ -675,8 +815,10 @@ export function linkOps(clock, board, a, b, by) {
     if (walk === b) return { ops: [], atoms: [] };
   }
   clock.atLeast(board.maxN);
+  // A card that sounded with another comes into the order by its line.
+  const loose = board.withs().filter((w) => w.b === a || w.b === b);
   const op = { t: "link", id: clock.next(), a, b, by };
-  return { ops: [op], atoms: [{ k: "ladd", link: op.id }], id: op.id };
+  return { ops: [...loose.map((w) => takeAway(clock, board, w.id)), op], atoms: [...loose.map((w) => ({ k: "ldel", link: w.id })), { k: "ladd", link: op.id }], id: op.id };
 }
 
 export function unlinkOps(clock, board, linkId) {
@@ -707,6 +849,9 @@ export function invertBoardOps(board, clock, atoms, dir) {
     else if (atom.k === "set") ops.push({ t: "iset", id: clock.next(), i: atom.item, f: { ...(undo ? atom.prev : atom.next) } });
     else if (atom.k === "lasso-add") show(board.lassosById, "larm", "la", atom.lasso, !undo);
     else if (atom.k === "lasso-del") show(board.lassosById, "larm", "la", atom.lasso, undo);
+    else if (atom.k === "lcol") ops.push({ t: "lcol", id: clock.next(), l: atom.link, c: undo ? atom.prev : atom.next });
+    else if (atom.k === "slot") ops.push({ t: "slot", id: clock.next(), by: atom.by, ...(undo ? atom.prev : atom.next) });
+    else if (atom.k === "cur") ops.push({ t: "cur", id: clock.next(), n: undo ? atom.prev : atom.next });
     else if (atom.k === "lasso-tint") ops.push({ t: "lacl", id: clock.next(), la: atom.lasso, tint: undo ? atom.prev : atom.next });
     else if (atom.k === "lasso-move") {
       const [x, y] = undo ? atom.prev : atom.next;
@@ -790,18 +935,44 @@ export function splitCardOps(clock, board, itemId, at, by) {
   if (into) join(into.a, left.id);
   if (into || out) join(left.id, right.id);
   if (out) join(right.id, out.b);
+  // What sounded together still does, each half from when it sounded.
+  const lay = (a, b, at, color) => {
+    const op = { t: "with", id: clock.next(), a, b, at: Math.min(MAX_AT, at), by, ...(color ? { c: color } : {}) };
+    ops.push(op);
+    atoms.push({ k: "ladd", link: op.id });
+  };
+  for (const w of board.withs()) {
+    if (w.a !== itemId && w.b !== itemId) continue;
+    ops.push(takeAway(clock, board, w.id));
+    atoms.push({ k: "ldel", link: w.id });
+    if (w.a === itemId) lay(left.id, w.b, w.at, w.color);
+    else {
+      lay(w.a, left.id, w.at, w.color);
+      lay(w.a, right.id, w.at + Math.round(cut / sp), w.color);
+    }
+  }
   return { ops, atoms, ids: [left.id, right.id] };
 }
 
-/** Keeps the lines as they are now in order slot n (1 to 9). */
+const stand = (clock, board, n) => (board.standing.n === n ? { ops: [], atoms: [] } : { ops: [{ t: "cur", id: clock.next(), n }], atoms: [{ k: "cur", prev: board.standing.n, next: n }] });
+
+/** 비우기: slot n is empty again (older apps see it as an order without lines). */
+export function emptySlotOps(clock, board, n, by) {
+  const saved = board.slots().find((s) => s.n === n);
+  if (!saved) return { ops: [], atoms: [] };
+  clock.atLeast(board.maxN);
+  return { ops: [{ t: "slot", id: clock.next(), n, pairs: [], by, gone: true }], atoms: [{ k: "slot", by, prev: saved, next: { n, pairs: [], gone: true } }] };
+}
+
+/** Keeps the lines as they are now in order slot n (1 to 9); the board stands in it from then on. */
 export function saveSlotOps(clock, board, n, by, name = null) {
   if (!isInt(n, 1, 9)) return { ops: [], atoms: [] };
   clock.atLeast(board.maxN);
   // Saved again without a name, it keeps the one it had.
   const keep = name ?? board.slots().find((s) => s.n === n)?.name ?? "";
-  const op = { t: "slot", id: clock.next(), n, pairs: board.links().map((l) => [l.a, l.b]), by };
+  const op = { t: "slot", id: clock.next(), n, pairs: board.links().map((l) => [l.a, l.b]), withs: board.withs().map((w) => [w.a, w.b, w.at, w.color]), by };
   if (keep) op.name = String(keep).trim().slice(0, 30);
-  return { ops: [op], atoms: [] };
+  return { ops: [op, ...stand(clock, board, n).ops], atoms: [] };
 }
 
 /** Brings slot n back: today's lines go, the saved ones (between cards still here) come. Undoable. */
@@ -811,16 +982,26 @@ export function useSlotOps(clock, board, n, by) {
   clock.atLeast(board.maxN);
   const ops = [];
   const atoms = [];
-  for (const l of board.links()) {
+  for (const l of [...board.links(), ...board.withs()]) {
     ops.push({ t: "lrm", id: clock.next(), l: l.id, n: board.linksById.get(l.id).rm + 1 });
     atoms.push({ k: "ldel", link: l.id });
   }
+  const here = (id) => board.item(id) && !board.item(id).removed;
   for (const [a, b] of saved.pairs) {
-    if (!board.item(a) || board.item(a).removed || !board.item(b) || board.item(b).removed) continue;
+    if (!here(a) || !here(b)) continue;
     const op = { t: "link", id: clock.next(), a, b, by };
     ops.push(op);
     atoms.push({ k: "ladd", link: op.id });
   }
+  for (const [a, b, at, c] of saved.withs) {
+    if (!here(a) || !here(b)) continue;
+    const op = { t: "with", id: clock.next(), a, b, at, by, ...(c ? { c } : {}) };
+    ops.push(op);
+    atoms.push({ k: "ladd", link: op.id });
+  }
+  const now = stand(clock, board, n);
+  ops.push(...now.ops);
+  atoms.push(...now.atoms);
   return { ops, atoms };
 }
 

@@ -7,9 +7,9 @@ import { openRoom } from "../sync/open-room.js";
 import { newRoomId, newMemberId, joinOps } from "../core/room.js";
 import { colorInRoom } from "./theme.js";
 import { mainProfile, profileOf } from "../profiles.js";
-import { addItemOps, cardFromClip, clipFromCard, cardFromSound, setItemOps, keepOf, keptFields } from "../core/board.js";
+import { addItemOps, cardFromClip, clipFromCard, cardFromSound, setItemOps, keepOf, keptFields, layCards } from "../core/board.js";
 import { shareTake, shareDone, holdFrom } from "./share-take.js";
-import { sourceOp, addClipOps, setClipOps, noteInSeconds, unpackNote } from "../core/song.js";
+import { MAX_ROWS, sourceOp, addClipOps, setClipOps, noteInSeconds, unpackNote } from "../core/song.js";
 import { rememberRoom, roomEntry, getSettings } from "../identity.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -223,28 +223,29 @@ export async function putSoundInto(app, entry, sound, me = null) {
  * 노래 방으로 보내기: whiteboard song cards, in this order, back to back on one row of a song room,
  * after everything it holds; each keeps its own speed, colour and mute. Resolves with how many.
  */
-export async function putCardsIntoSong(app, entry, cards, me = null, fromFiles = null) {
+export async function putCardsIntoSong(app, entry, cards, me = null, fromFiles = null, withs = []) {
   const to = await openRoom(app, entry.id);
   try {
     const by = roomEntry(app.store, entry.id)?.memberId || meIn(app, to, entry, me || { name: app.store.get("last", null)?.name });
     const song = await to.load("song");
-    let at = song.end();
-    const total = cards.reduce((n, c) => n + Math.round(c.data.dur / (c.speed || 1)), 0);
-    const row = song.freeRow(at, Math.max(1, total), 0) ?? 0;
+    const at = song.end();
+    // One after another on one row, and what sounded together on the rows below it.
+    const laid = layCards(cards, withs);
+    const total = laid.reduce((n, p) => Math.max(n, p.to), 0);
+    const base = song.freeRow(at, Math.max(1, total), 0) ?? 0;
     let n = 0;
-    for (const card of cards) {
+    for (const { card, row, from } of laid) {
       if (!song.canAddClip()) break;
       const d = card.data;
       const { source, offset, length } = clipFromCard(d);
       const src = sourceOp(to.clock, song, { ...source, by, at: Date.now() });
-      const clip = addClipOps(to.clock, song, { src: src.id, row, start: at, offset, length, by, at: Date.now() });
+      const clip = addClipOps(to.clock, song, { src: src.id, row: Math.min(MAX_ROWS - 1, base + row), start: at + from, offset, length, by, at: Date.now() });
       to.commit("song", [src, ...clip.ops]);
       const looks = {};
       if ((card.speed || 1) !== 1) looks.speed = card.speed;
       if (Number.isInteger(card.tint)) looks.tint = card.tint;
       if (card.muted) looks.muted = true;
       if (Object.keys(looks).length) to.commit("song", setClipOps(to.clock, song, clip.id, looks).ops);
-      at += Math.round(d.dur / (card.speed || 1));
       n++;
     }
     await sendOriginals(app, to, cards.map((c) => c.data.blob), fromFiles);
@@ -262,12 +263,14 @@ export async function putCardsIntoSong(app, entry, cards, me = null, fromFiles =
 export async function putRoomIntoSong(app, entry, songEntry) {
   const from = await openRoom(app, entry.id);
   let cards = [];
+  let withs = [];
   let files = null;
   try {
     files = await from.load("files").catch(() => null);
     if (entry.kind === "creative-board") {
       const board = await from.load("board");
       cards = board.view().order.filter((i) => i.kind === "song");
+      withs = board.withs();
     } else if (entry.kind === "creative-song") {
       cards = (await cardsOf(from, entry.kind)).map((c) => ({ ...c, by: null }));
     }
@@ -275,5 +278,5 @@ export async function putRoomIntoSong(app, entry, songEntry) {
     from.close();
   }
   if (!cards.length) return 0;
-  return putCardsIntoSong(app, songEntry, cards, null, files);
+  return putCardsIntoSong(app, songEntry, cards, null, files, withs);
 }

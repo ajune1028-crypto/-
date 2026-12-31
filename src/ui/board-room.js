@@ -35,7 +35,7 @@ import { Clock } from "../core/crdt.js";
 import { SongDoc, MAX_TAKE_MS, CLIP_SPEEDS, packMs, noteInSeconds, lostAmong } from "../core/song.js";
 import {
   addItemOps, setItemOps, removeItemOps, linkOps, unlinkOps, invertBoardOps, playOrder, cardsSong,
-  cardFromClip, clipFromCard, cardFromSound, songCardData, splitCardOps, saveSlotOps, useSlotOps, songWidth, keepOf, keptFields, slotOrder, orderOps, nameSlotOps,
+  cardFromClip, clipFromCard, cardFromSound, songCardData, splitCardOps, saveSlotOps, useSlotOps, songWidth, keepOf, keptFields, slotStands, layCards, withOps,
   lassoOps, moveLassoOps, removeLassoOps, lassoOrder, orderColor, MAX_PHOTO_CHARS, itemsInLoop, insideLoop,
   tintLassoOps, redrawLassoOps, rowLayout, boxLoop, strokesInLoop, loopTakes, ORDER_COLORS, PASTEL_COLORS, photoFramed, foundCardNotesOps,
 } from "../core/board.js";
@@ -55,6 +55,7 @@ import { soundTitle } from "./names.js";
 import { buzz as buzzOnce } from "./chime.js";
 import { shareTake, takeSound, holdSound, holdFile, takeFile, holdOpen } from "./share-take.js";
 import { Stalls, STALL_MS, arrival } from "../core/files.js";
+import { openJoinWindow } from "./join-window.js";
 import { reachableRooms, putCardsIntoSong } from "./room-actions.js";
 import { bufferFromSamples, decodeAudioFile } from "../audio/decode.js";
 import { soundShape } from "../audio/analyze.js";
@@ -404,8 +405,10 @@ export function mountBoardRoom(body, app, session, frame) {
     place();
     const items = board.items();
     // (Its place in the order is said on a card only when there is an order: a song by itself has none.)
-    const inOrder = playOrder(board).map((i) => i.id);
-    const order = inOrder.length > 1 ? inOrder : [];
+    // One that sounds together with another has that one's place.
+    const withOf = new Map(board.withs().map((w) => [w.b, w.a]));
+    const inOrder = playOrder(board).map((i) => i.id).filter((id) => !withOf.has(id));
+    const placeOf = (id) => (inOrder.length + withOf.size > 1 ? inOrder.indexOf(withOf.get(id) ?? id) : -1);
     const keep = new Set();
     for (const item of items) {
       keep.add(item.id);
@@ -436,11 +439,11 @@ export function mountBoardRoom(body, app, session, frame) {
         el.dataset.size = String(item.size || 2);
         wearSize(el, item.fs ? item.fs / 10 : null);
       }
-      const key = item.kind + "|" + (item.text ?? "") + "|" + order.indexOf(item.id) + "|" + !!item.muted + "|" + (item.speed || 1) + "|" + (item.chords !== false) + "|" + (item.kind === "song" ? songMode() : "");
+      const key = item.kind + "|" + (item.text ?? "") + "|" + placeOf(item.id) + "|" + !!item.muted + "|" + (item.speed || 1) + "|" + (item.chords !== false) + "|" + (item.kind === "song" ? songMode() : "");
       if (el.dataset.key !== key || el.shownData !== item.data) {
         el.dataset.key = key;
         el.shownData = item.data;
-        el.replaceChildren(...cardInside(item, order.indexOf(item.id), el));
+        el.replaceChildren(...cardInside(item, placeOf(item.id), el));
       }
       if (item.kind === "song") {
         nameNotes(el, item);
@@ -468,6 +471,7 @@ export function mountBoardRoom(body, app, session, frame) {
       hint.style.animation = "";
     }
     hint.hidden = !said;
+    joinWin?.paint();
     undoButton.disabled = !undo.canUndo;
     redoButton.disabled = !undo.canRedo;
     // What the mode is for: ▶ where the board is listened to, 그리기 in 전체; 올가미 has its own.
@@ -650,6 +654,25 @@ export function mountBoardRoom(body, app, session, frame) {
       const mx = (x1 + x2) / 2;
       const my = (y1 + y2) / 2;
       parts.push(`<g class="badge" data-link="${l.id}" transform="translate(${mx} ${my})"><circle r="13" fill="${color}" /><text text-anchor="middle" dy="4.5" style="fill:${ink}">${l.n}</text></g>`);
+    }
+    // What sounds together: a straight line, thicker, in its own colour ("곡선 말고 직선, 조금 더 굵고, 색상 변경").
+    for (const w of board.withs()) {
+      const [a, b] = [items.get(w.a), items.get(w.b)];
+      const [ea, eb] = [w.a, w.b].map((id) => content.querySelector(`.card[data-id="${id}"]`));
+      if (!a || !b || !ea || !eb) continue;
+      const [ca, cb] = [[a, ea], [b, eb]].map(([i, el]) => [i.x * sx + widthOf(i) / 2, i.y + el.offsetHeight / 2, widthOf(i) / 2, el.offsetHeight / 2]);
+      // From edge to edge of the two, along the line between their middles.
+      const [dx, dy] = [cb[0] - ca[0], cb[1] - ca[1]];
+      const out = ([x, y, hw, hh], s) => { const k = Math.min(1, 1 / Math.max(Math.abs(dx) / hw || 0, Math.abs(dy) / hh || 0, 1e-6)); return [x + s * dx * k, y + s * dy * k]; };
+      const [[x1, y1], [x2, y2]] = [out(ca, 1), out(cb, -1)];
+      left = Math.min(left, x1, x2);
+      right = Math.max(right, x1, x2);
+      top = Math.min(top, y1, y2);
+      bottom = Math.max(bottom, y1, y2);
+      const color = w.color || (b.tint != null ? memberColor(b.tint, currentTheme()) : colorOf(b.by));
+      const ink = contrast(color, "#ffffff") >= contrast(color, "#1d2433") ? "#ffffff" : "#1d2433";
+      parts.push(`<path class="with" d="M${x1} ${y1} L${x2} ${y2}" stroke="${color}" />`);
+      parts.push(`<g class="badge" data-link="${w.id}" transform="translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})"><circle r="12" fill="${color}" /><path d="M-5 0H5M0 -5V5" stroke="${ink}" stroke-width="2.6" /></g>`);
     }
     const html = parts.join("");
     if (lines.dataset.html === html) return;
@@ -1302,13 +1325,13 @@ export function mountBoardRoom(body, app, session, frame) {
         can && railButton("write-size", null, "글 크기", () => setWriteStyle({ size: (writeStyle().size % 3) + 1 }), { text: ["작게", "보통", "크게"][writeStyle().size - 1] }),
       ],
       link: [
-        railButton("order-list", "ordered", "순서", () => openOrderList()),
+        railButton("order-list", "ordered", "잇기 창", () => openJoin()),
         railButton("order-slots", "slots", "순서 칸", () => openSlots()),
         lineColorsButton(LINE_STYLES[s.lineColors] ? s.lineColors : "rainbow"),
         can && railButton("unlink-all", "eraser", "줄 지우기", () => unlinkAll()),
       ],
       song: [
-        railButton("order-list", "ordered", "순서", () => openOrderList()),
+        railButton("order-list", "ordered", "잇기 창", () => openJoin()),
         railButton("stretch-in", "stretch", "늘이기", () => stretchChosen(1.4)),
         railButton("stretch-out", "squeeze", "줄이기", () => stretchChosen(1 / 1.4)),
         railButton("board-speed", null, "빠르기", () => nextSpeed(), { text: (s.songSpeed || 1) + "×" }),
@@ -2525,11 +2548,16 @@ export function mountBoardRoom(body, app, session, frame) {
   }
 
   /** Lines between cards just put down, by their places in the group ([[0, 1], [1, 2]…]); one step with the group. */
-  function joinInOrder(put, pairs) {
-    if (!put?.items.length || !pairs?.length) return;
-    for (const [a, b] of pairs) {
+  function joinInOrder(put, pairs, withs = []) {
+    if (!put?.items.length || !(pairs?.length || withs?.length)) return;
+    for (const [a, b] of pairs || []) {
       const [one, two] = [put.items[a], put.items[b]];
       const made = one && two && linkOps(session.clock, board, one.id, two.id, session.memberId);
+      if (made?.ops?.length) { session.commit("board", made.ops); record(made.atoms); }
+    }
+    for (const [a, b, at] of withs || []) {
+      const [one, two] = [put.items[a], put.items[b]];
+      const made = one && two && withOps(session.clock, board, one.id, two.id, at, session.memberId);
       if (made?.ops?.length) { session.commit("board", made.ops); record(made.atoms); }
     }
     draw();
@@ -2627,7 +2655,7 @@ export function mountBoardRoom(body, app, session, frame) {
 
   function unlinkAll() {
     const made = { ops: [], atoms: [] };
-    for (const l of board.links()) {
+    for (const l of [...board.links(), ...board.withs()]) {
       const one = unlinkOps(session.clock, board, l.id);
       made.ops.push(...one.ops);
       made.atoms.push(...one.atoms);
@@ -2643,13 +2671,12 @@ export function mountBoardRoom(body, app, session, frame) {
     let count = Math.max(SLOTS_SHOWN, ...board.slots().map((s) => s.n));
     const paint = () => {
       const saved = new Map(board.slots().map((s) => [s.n, s]));
-      const now = JSON.stringify(board.links().map((l) => [l.a, l.b]));
       mount(menu,
         h("p", { class: "slot-title", text: "순서 칸" }),
         ...Array.from({ length: count }, (_, i) => {
           const n = i + 1;
           const s = saved.get(n);
-          return h("div", { class: "slot-row" + (s && JSON.stringify(s.pairs) === now ? " current" : "") },
+          return h("div", { class: "slot-row" + (s && slotStands(board, n) ? " current" : "") },
             h("span", { class: "slot-n", text: String(n) }),
             h("span", { class: "slot-what", text: s ? s.name || `줄 ${s.pairs.length}개` : "비어 있음" }),
             s && h("button", { type: "button", class: "chip", id: "slot-use-" + n, text: "불러오기", onclick: () => { apply(useSlotOps(session.clock, board, n, session.memberId)); close(); } }),
@@ -2724,145 +2751,46 @@ export function mountBoardRoom(body, app, session, frame) {
     });
   }
 
-  // ---- 순서 목록 (the first description's 노래 잇기 창) ------------------------------------
-  // "잠시 다른 창으로 넘어와서… 왼쪽부터 녹음했던 음들이 한 줄에 쭉… 순서를 내 마음대로 바꿀 수
-  // 있어… 순서의 이어짐을 저장할 수 있는… 1, 2, 3… 왔다 갔다 하면서 들어볼 수 있고". The order
-  // now as one row of the song cards (a drag puts one elsewhere: the lines follow, one undo step),
-  // heard, saved, sent to a song room; and every saved order with its name, heard without bringing
-  // it back, brought back, copied, sent.
+  // ---- 노래 잇기: a window with only the songs, in their order (ui/join-window.js) ----------------
 
-  function openOrderList() {
+  let joinWin = null;
+  function openJoin() {
     closeExtra?.();
-    openSheet(root, "순서 목록", (panel, close, onClose) => {
-      const strip = h("div", { class: "order-strip", id: "order-strip" });
-      const saved = h("div", { class: "order-saved", id: "order-saved" });
-      const can = !readOnly();
-      const lenOf = (card) => (card.data.dur / (card.speed || 1) / 1000).toFixed(1) + "초";
-      const paintStrip = () => {
-        const order = playOrder(board);
-        strip.replaceChildren(...(order.length ? order.map((card, i) => {
-          const chip = h("div", { class: "order-chip", data: { id: card.id }, style: { "--c": card.tint != null ? memberColor(card.tint, currentTheme()) : colorOf(card.by) } },
-            h("b", { class: "order-n", text: String(i + 1) }), h("span", { class: "order-name", text: cardTitle(card.data) }), h("span", { class: "order-len", text: lenOf(card) }));
-          if (can) dragToReorder(chip, card.id);
-          return chip;
-        }) : [h("p", { class: "help", text: "노래 카드가 아직 없어요." })]));
-      };
-      // A chip held and moved goes where the finger lets go; the cards then play in that order.
-      const dragToReorder = (chip, id) => {
-        chip.addEventListener("pointerdown", (e) => {
-          if (e.button > 0) return;
-          chip.setPointerCapture?.(e.pointerId);
-          const start = { x: e.clientX, y: e.clientY };
-          let moving = false;
-          const move = (ev) => {
-            if (!moving && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 6) {
-              moving = true;
-              chip.classList.add("lifted");
-              buzz();
-            }
-            if (moving) chip.style.transform = `translate(${ev.clientX - start.x}px, ${ev.clientY - start.y}px)`;
-          };
-          const up = (ev) => {
-            chip.removeEventListener("pointermove", move);
-            chip.removeEventListener("pointerup", up);
-            chip.removeEventListener("pointercancel", up);
-            chip.classList.remove("lifted");
-            chip.style.transform = "";
-            if (!moving || ev.type === "pointercancel") return;
-            const others = [...strip.querySelectorAll(".order-chip")].filter((c) => c !== chip);
-            const at = others.findIndex((c) => {
-              const r = c.getBoundingClientRect();
-              return ev.clientY < r.top || (ev.clientY < r.bottom && ev.clientX < r.left + r.width / 2);
-            });
-            const ids = others.map((c) => c.dataset.id);
-            ids.splice(at < 0 ? ids.length : at, 0, id);
-            apply(orderOps(session.clock, board, ids, session.memberId));
-          };
-          chip.addEventListener("pointermove", move);
-          chip.addEventListener("pointerup", up);
-          chip.addEventListener("pointercancel", up);
-        });
-      };
-      const paintSaved = () => {
-        const list = board.slots();
-        saved.replaceChildren(...(list.length ? list.map((s) => {
-          const order = slotOrder(board, s.n);
-          return h("div", { class: "order-row", data: { n: String(s.n) } },
-            h("span", { class: "slot-n", text: String(s.n) }),
-            h("span", { class: "order-row-name", text: s.name || `순서 ${s.n}` }),
-            h("span", { class: "order-len", text: `곡 ${order.length}개` }),
-            h("div", { class: "order-row-actions" },
-              h("button", { type: "button", class: "chip", id: "order-play-" + s.n, text: "▶", "aria-label": "이 순서로 듣기", onclick: () => playCards(order) }),
-              can && h("button", { type: "button", class: "chip", id: "order-use-" + s.n, text: "불러오기", onclick: () => { apply(useSlotOps(session.clock, board, s.n, session.memberId)); toast(root, `'${s.name || "순서 " + s.n}'${particle(s.name || "순서 " + s.n, "을", "를")} 불러왔어요`); } }),
-              can && h("button", { type: "button", class: "chip", id: "order-rename-" + s.n, text: "이름", onclick: () => renameSlot(s) }),
-              can && h("button", { type: "button", class: "chip", id: "order-copy-" + s.n, text: "복제", onclick: () => copySlot(s) }),
-              can && order.length > 0 && h("button", { type: "button", class: "chip", id: "order-send-" + s.n, text: "보내기", onclick: () => sendToSongRoom(order) })));
-        }) : [h("p", { class: "help", text: "저장한 순서가 없어요. 지금 순서를 저장해 두면 왔다 갔다 하며 들어볼 수 있어요." })]));
-      };
-      const renameSlot = (s) => {
-        const row = saved.querySelector(`.order-row[data-n="${s.n}"]`);
-        const input = h("input", { class: "input", id: "order-name-input", value: s.name || "", maxlength: "30", placeholder: `순서 ${s.n}`, "aria-label": "순서 이름" });
-        let over = false;
-        const done = () => {
-          if (over) return;
-          over = true;
-          const name = input.value.trim();
-          if (name !== (s.name || "")) apply(nameSlotOps(session.clock, board, s.n, name, session.memberId));
-          paintSaved();
-        };
-        input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(); });
-        input.addEventListener("blur", done);
-        row.querySelector(".order-row-name").replaceWith(input);
-        input.focus();
-      };
-      const freeSlot = () => {
-        const used = new Set(board.slots().map((s) => s.n));
-        for (let n = 1; n <= 9; n++) if (!used.has(n)) return n;
-        return null;
-      };
-      const copySlot = (s) => {
-        const n = freeSlot();
-        if (!n) return void toast(root, "순서는 9개까지 저장해요");
-        // The same lines into the next free slot, under the same name with "복사".
-        session.clock.atLeast(board.maxN);
-        session.commit("board", [{ t: "slot", id: session.clock.next(), n, pairs: s.pairs, by: session.memberId, name: ((s.name || `순서 ${s.n}`) + " 복사").slice(0, 30) }]);
-        draw();
-      };
-      panel.append(
-        h("p", { class: "help", text: can ? "지금 재생 순서예요. 꾹 눌러 끌면 순서가 바뀌어요." : "지금 재생 순서예요." }),
-        strip,
-        h("div", { class: "order-actions" },
-          h("button", { type: "button", class: "btn", id: "order-play", onclick: () => playCards(playOrder(board)) }, "▶ 이 순서로 듣기"),
-          can && h("button", { type: "button", class: "btn quiet", id: "order-save", onclick: () => {
-            const n = freeSlot();
-            if (!n) return void toast(root, "순서는 9개까지 저장해요");
-            apply(saveSlotOps(session.clock, board, n, session.memberId, `순서 ${n}`));
-            toast(root, `순서 ${n}에 저장했어요`);
-          } }, "지금 순서 저장"),
-          can && h("button", { type: "button", class: "btn quiet", id: "order-send", onclick: () => sendToSongRoom(playOrder(board)) }, "노래 방으로 보내기")),
-        h("div", { class: "section" }, h("p", { class: "section-title", text: "저장한 순서" }), saved));
-      paintStrip();
-      paintSaved();
-      onClose(session.on("change", ({ doc }) => {
-        if (doc !== "board") return;
-        paintStrip();
-        if (!saved.querySelector("#order-name-input")) paintSaved();
-      }));
+    if (joinWin) return;
+    selected = null;
+    draw();
+    joinWin = openJoinWindow(root, {
+      board, clock: session.clock, me: session.memberId, can: !readOnly(), theme: currentTheme,
+      colorOf: (card) => (card.tint != null ? memberColor(card.tint, currentTheme()) : colorOf(card.by)),
+      nameOf: (card) => cardTitle(card.data),
+      numberColor: (n) => orderColor(n, settings().lineColors || "rainbow", colorOf(session.memberId), settings().lineColor),
+      act: (made) => apply(made),
+      keep: (ops) => { if (ops.length) session.commit("board", ops); draw(); },
+      step: (dir) => step(dir),
+      canStep: () => [undo.canUndo, undo.canRedo],
+      play: (cards, withs, from = 0, toggle = false) => (toggle && soundNow() ? stopPlaying() : playThese(cards, { withs, from })),
+      playOne: (id) => playCard(id),
+      stop: () => stopPlaying(),
+      sound: soundNow,
+      send: (cards, withs) => sendToSongRoom(cards, withs),
+      say: (text) => toast(root, text),
+      buzz: () => buzz(),
+      closed: () => { joinWin = null; },
     });
+  }
+  /** What sounds now, for the window: each card with how far into it (ms), or null. */
+  function soundNow() {
+    if (starting) return { cards: [] };
+    if (!player?.playing) return null;
+    const at = player.position;
+    return { cards: spans.filter((x) => at >= x.from && at < x.to).map((x) => ({ id: x.id, at: at - x.from })) };
   }
 
   /** A short buzz where the phone can (a card lifted, a place taken), unless 진동 is off. */
   const buzz = (ms = 8) => buzzOnce(app, ms);
 
-  /** Song cards played back to back (an order from the list), from the start; again stops. */
-  async function playCards(cards) {
-    if (player?.playing || starting) return void stopPlaying();
-    if (!cards.length) return void toast(root, "재생할 노래 카드가 없어요");
-    await playThese(cards);
-  }
-
   /** 노래 방으로 보내기: these song cards, in this order, back to back on one row of a song room of mine. */
-  function sendToSongRoom(cards) {
+  function sendToSongRoom(cards, withs = []) {
     if (!cards.length) return void toast(root, "보낼 노래 카드가 없어요");
     openSheet(root, "어느 노래 방으로 보낼까요?", (panel, close) => {
       const wait = h("p", { class: "help", text: "노래 방을 찾는 중…" });
@@ -2874,7 +2802,7 @@ export function mountBoardRoom(body, app, session, frame) {
           close();
           showStatus("보내는 중…");
           try {
-            const n = await putCardsIntoSong(app, r, cards, session.me, roomFiles);
+            const n = await putCardsIntoSong(app, r, cards, session.me, roomFiles, withs);
             toast(root, `'${r.name || "노래 방"}'에 ${n}곡을 순서대로 보냈어요`);
           } catch (err) {
             console.warn(err);
@@ -3110,14 +3038,13 @@ export function mountBoardRoom(body, app, session, frame) {
   let spans = []; // the cards being played: [{ id, from, to }] in ms, in order
 
   /** Song cards back to back, from `from` ms on. `solo`: one card by itself; `loop`: what a 올가미 holds. */
-  async function playThese(cards, { from = 0, solo: one = null, loop = null } = {}) {
+  async function playThese(cards, { from = 0, solo: one = null, loop = null, withs = board.withs() } = {}) {
     stopPlaying();
     const mine = ++turn;
     const ctx = await audioContext();
     if (mine !== turn || !alive) return;
     if (!ctx) return void toast(root, "이 브라우저는 소리를 낼 수 없어요");
-    let at = 0;
-    const list = cards.map((card) => ({ id: card.id, card, from: at, to: (at += Math.round(card.data.dur / (card.speed || 1))) }));
+    const list = layCards(cards, withs).map((p) => ({ id: p.card.id, ...p }));
     const rest = list.filter((x) => x.to > from && !x.card.muted);
     // Nothing of it can be heard here: it says why, and pretends to play nothing.
     const silent = (x) => !settings().piano && originals.missing(x.card.data.blob);
@@ -3139,7 +3066,7 @@ export function mountBoardRoom(body, app, session, frame) {
       draw();
       return void sayWhy(cards[0]);
     }
-    const song = cardsSong(cards);
+    const song = cardsSong(cards, withs);
     const s = settings();
     player?.close();
     player = new SongPlayer(ctx, { song: () => song, audioFor: (id) => originals.ask(song.source(id)?.blob), onEnd: () => {
@@ -3236,21 +3163,22 @@ export function mountBoardRoom(body, app, session, frame) {
   }
 
   /** What sounds, told inside its card (playing.js); a card about to sound says its recording is being read. */
-  let told = null;
+  let told = new Set();
   let toldPlaying = false;
   function tell() {
-    const id = starting?.id ?? playing;
-    const el = (x) => x && content.querySelector(`.card[data-id="${x}"]`);
-    if (told && told !== id) {
-      const was = el(told);
-      if (was) endPlaying(was);
+    const el = (x) => content.querySelector(`.card[data-id="${x}"]`);
+    const at = player?.position ?? 0;
+    const now = starting ? [{ id: starting.id }] : player?.playing ? spans.filter((x) => at >= x.from && at < x.to) : [];
+    const ids = new Set(now.map((x) => x.id));
+    for (const id of told) if (!ids.has(id) && el(id)) endPlaying(el(id));
+    told = ids;
+    for (const span of now) {
+      const card = el(span.id);
+      if (!card) continue;
+      if (starting) showReading(card);
+      else showPlaying(card, { at: at - span.from, of: span.to - span.from, stop: solo === span.id });
     }
-    told = id || null;
-    const card = el(id);
-    if (!card) return;
-    if (starting) return void showReading(card);
-    const span = spans.find((x) => x.id === id);
-    if (span) showPlaying(card, { at: player.position - span.from, of: span.to - span.from, stop: solo === id });
+    joinWin?.tick();
   }
 
   /** Goes along with what sounds, card after card. */
@@ -3393,7 +3321,7 @@ export function mountBoardRoom(body, app, session, frame) {
       const from = spot && { x: spot.x - 40, y: spot.y - 24 };
       if (item.kind === "board-items") {
         const put = pasteGroup(item.items || [], { strokes: item.strokes || [], at: from });
-        joinInOrder(put, item.links);
+        joinInOrder(put, item.links, item.withs);
         originals.bring(item.room, (item.items || []).filter((i) => i.kind === "song").map((i) => i.data?.blob));
       } else if (item.kind === "ink" || item.kind === "frames") {
         // At the size it was seen at: screen px into this board's units as it is zoomed now. (A flipbook's frames: side by side.)
@@ -3453,6 +3381,7 @@ export function mountBoardRoom(body, app, session, frame) {
       apply(addItemOps(session.clock, board, { kind: "note", x: at.x, y: at.y, data: { text }, by: session.memberId }));
     },
     close() {
+      joinWin?.close();
       finishWriting();
       alive = false;
       clearTimeout(wakeTimer);

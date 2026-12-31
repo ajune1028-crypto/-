@@ -83,7 +83,7 @@ export async function readRoom(session, kind, room, { papers = null } = {}) {
       whole.push({
         kind: "board-items", room, items: items.map((i) => ({ kind: i.kind, dx: i.x - x0, dy: i.y - y0, w: i.w, data: i.kind === "note" ? { text: i.text || "" } : i.data, ...keepOf(i) })),
         strokes: ink.strokes().map((s) => ({ pts: s.pts.map((v, k) => (k % 3 === 0 ? v - Math.round(x0 * INK_UNIT) : k % 3 === 1 ? v - Math.round(y0 * INK_UNIT) : v)), c: s.c, w: s.w, z: s.z, b: s.b, s: s.s, n: s.n, q: s.q, o: s.o })),
-        links: board.links ? board.links().map((l) => [place.get(l.a), place.get(l.b)]).filter(([a, b]) => a !== undefined && b !== undefined) : [], order,
+        links: board.links ? board.links().map((l) => [place.get(l.a), place.get(l.b)]).filter(([a, b]) => a !== undefined && b !== undefined) : [], withs: board.withs ? board.withs().map((w) => [place.get(w.a), place.get(w.b), w.at]).filter(([a, b]) => a !== undefined && b !== undefined) : [], order,
       });
     }
   } else if (kind === "creative-draw") {

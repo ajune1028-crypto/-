@@ -2319,19 +2319,87 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
   .panel, .scrim, .scrim.closing, .scrim.closing .panel, .clip-menu, .float, .lasso-menu { animation: none; transition: none; }
 }
 
-/* 순서 목록: the order now as a row of chips (held and moved to reorder), and the saved orders. */
-.order-strip { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0 0.8rem; }
-.order-chip { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 100%; padding: 0.4rem 0.7rem 0.4rem 0.4rem; border: 1.5px solid color-mix(in srgb, var(--c) 55%, transparent); border-radius: 999px; background: var(--gloss), color-mix(in srgb, var(--c) 14%, var(--paper)); touch-action: none; cursor: grab; transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease); }
-.order-chip.lifted { z-index: 3; cursor: grabbing; box-shadow: 0 10px 24px color-mix(in srgb, var(--c) 30%, transparent); transition: none; }
-.order-n { display: grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--c); color: #fff; font-size: 0.72rem; font-weight: 800; }
-.order-name { overflow: hidden; font-size: 0.82rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.order-len { color: var(--muted); font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.order-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.order-saved { display: grid; gap: 0.45rem; }
-.order-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.2rem 0.5rem; }
-.order-row-name { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.order-row-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.order-row .input { min-width: 0; }
+/* 노래 잇기: only the songs, over the board (all of a phone, the right half of a wide screen). */
+.join-window { position: fixed; top: 0; right: 0; bottom: 0; z-index: 9; display: flex; flex-direction: column; width: 100%; background: linear-gradient(180deg, color-mix(in srgb, var(--tint) 9%, transparent), transparent 5rem calc(100% - 5rem), color-mix(in srgb, var(--tint) 9%, transparent)), var(--paper); animation: drawer-in 0.32s var(--ease); }
+.join-window.closing { translate: 100% 0; transition: translate 0.24s var(--ease); pointer-events: none; }
+@media (min-width: 760px) { .join-window { width: max(50%, 26rem); border-left: 1px solid var(--glass-edge); border-radius: 1.4rem 0 0 1.4rem; box-shadow: -14px 0 40px rgb(20 30 60 / 0.2); overflow: hidden; }
+  /* The board stands whole beside it: its lines follow what is moved here. */
+  .room:has(~ .join-window:not(.closing)) { width: calc(100% - max(50%, 26rem)); } }
+@media (prefers-reduced-motion: reduce) { .join-window { animation: none; } .join-window.closing { transition: none; } }
+.join-head { flex: none; display: flex; align-items: center; gap: 0.15rem; padding: max(0.45rem, env(safe-area-inset-top)) 0.6rem 0.4rem 0.3rem; }
+.join-title { margin: 0; font-size: 1.05rem; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+.join-steps { display: flex; margin-left: auto; }
+.join-pill { display: inline-flex; align-items: center; gap: 0.2rem; max-width: 9rem; height: 2.3rem; margin-left: 0.2rem; padding: 0 0.55rem 0 0.85rem; border: 1px solid var(--glass-edge); border-radius: 999px; background: var(--glass-bg); box-shadow: var(--glass-shine); color: var(--ink); font-size: 0.82rem; font-weight: 750; }
+.join-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.join-pill svg { flex: none; width: 1rem; height: 1rem; transition: rotate 0.2s var(--ease); }
+.join-pill.open svg { rotate: 180deg; }
+.join-pill.on { color: var(--accent-ink); background: color-mix(in srgb, var(--tint) 16%, var(--paper)); }
+.join-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: radial-gradient(120% 60% at 50% 0, color-mix(in srgb, var(--tint) 11%, transparent), transparent), color-mix(in srgb, var(--ink) 3.5%, var(--paper)); border-block: 1px solid var(--line); }
+.join-window.lifting .join-scroll { touch-action: none; }
+.join-field { position: relative; min-width: 100%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.join-ruler { position: absolute; inset: 0 0 auto; height: 1.5rem; }
+.join-ruler span { position: absolute; top: 0; height: 1.5rem; padding: 0.3rem 0 0 0.3rem; border-left: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); color: var(--muted); font-size: 0.64rem; font-weight: 700; line-height: 1; }
+.join-lines > * { position: absolute; }
+.join-run { top: 2.65rem; height: 0.42rem; }
+.join-run:nth-child(1 of .join-run) { border-radius: 0.21rem 0 0 0.21rem; }
+.join-run:nth-last-child(1 of .join-run) { border-radius: 0 0.21rem 0.21rem 0; }
+.join-n { top: 2.17rem; display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 2px solid var(--paper); box-sizing: border-box; color: #fff; font-size: 0.68rem; font-weight: 800; }
+.join-n.dark { color: #1d2433; }
+.join-down { width: 0.42rem; margin-left: -0.21rem; border-radius: 0.21rem; }
+.join-card { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; box-sizing: border-box; height: var(--join-card, 4rem); overflow: hidden; border: 1.5px solid color-mix(in srgb, var(--c) 55%, transparent); border-radius: 0.8rem; background: var(--gloss), color-mix(in srgb, var(--c) 16%, var(--paper)); box-shadow: var(--gloss-edge), 0 4px 12px color-mix(in srgb, var(--c) 14%, transparent); color: var(--ink); cursor: grab; transition: translate 0.26s cubic-bezier(0.22, 1.08, 0.36, 1), box-shadow 0.16s var(--ease), scale 0.16s var(--ease); }
+.join-window.zooming .join-card { transition: none; }
+.join-card.lifted { z-index: 5; cursor: grabbing; scale: 1.03; box-shadow: 0 16px 32px color-mix(in srgb, var(--c) 26%, rgb(20 40 90 / 0.24)); transition: scale 0.16s var(--ease), box-shadow 0.16s var(--ease); }
+.join-card.chosen, .join-card.playing { border-color: var(--c); }
+.join-card.chosen { box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent), 0 6px 16px color-mix(in srgb, var(--c) 18%, transparent); }
+.join-card.muted { opacity: 0.45; filter: saturate(0.35); }
+.join-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.join-card-head { flex: none; display: flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.5rem 0; }
+.join-name { min-width: 0; overflow: hidden; font-size: 0.74rem; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.join-len { flex: none; margin-left: auto; color: var(--muted); font-size: 0.66rem; font-weight: 700; }
+.join-card.slim :is(.join-len, .speed-badge) { display: none; }
+.join-card.slim .join-card-head { padding-inline: 0.3rem; }
+.join-wave { position: relative; flex: 1; min-height: 0; margin: 0.1rem 0.45rem 0.4rem; }
+.join-card.slim .join-wave { margin-inline: 0.2rem; }
+.join-wave path { stroke: color-mix(in srgb, var(--c) 52%, var(--paper)); }
+.join-spot { position: absolute; left: 0; top: 0; box-sizing: border-box; height: var(--join-card, 4rem); border: 2px dashed color-mix(in srgb, var(--accent-ink) 55%, transparent); border-radius: 0.8rem; background: color-mix(in srgb, var(--tint) 10%, transparent); transition: translate 0.18s var(--ease); }
+.join-below { position: sticky; left: 0.75rem; top: 0; display: grid; place-items: center; box-sizing: border-box; width: min(calc(100vw - 1.5rem), 24rem); height: 3.4rem; margin: 0; border: 1.5px dashed color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 0.8rem; color: var(--muted); font-size: 0.78rem; font-weight: 600; pointer-events: none; transition: border-color 0.2s, color 0.2s; }
+.join-below.near { border-color: color-mix(in srgb, var(--accent-ink) 50%, transparent); color: var(--accent-ink); }
+.join-playline { position: absolute; left: -1px; top: 1.5rem; bottom: 0; z-index: 4; width: 2px; background: var(--accent); pointer-events: none; }
+.join-playline::before { content: ""; position: absolute; left: 50%; top: -0.32rem; width: 0.62rem; height: 0.62rem; translate: -50% 0; border-radius: 50%; background: var(--accent); }
+.join-foot { flex: none; display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 0.8rem max(0.7rem, env(safe-area-inset-bottom)); }
+.join-play { display: grid; place-items: center; width: 3.1rem; height: 3.1rem; border-radius: 50%; border: 1px solid var(--btn-edge, transparent); background: var(--btn-bg, var(--accent)); box-shadow: var(--btn-shadow, none); color: var(--btn-ink, var(--on-accent)); }
+.join-play:disabled { opacity: 0.4; }
+.join-play svg { width: 1.35rem; height: 1.35rem; }
+.join-time { color: var(--muted); font-size: 0.8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.join-foot .btn { width: auto; margin: 0 0 0 auto; }
+.join-menu { position: absolute; z-index: 6; padding: 0.35rem; border: 1px solid var(--glass-edge); border-radius: 1.15rem; background: var(--paper); box-shadow: var(--glass-shadow); }
+.join-acts { display: flex; justify-content: center; }
+.join-act { display: grid; justify-items: center; gap: 0.15rem; min-width: 3.9rem; padding: 0.4rem 0.4rem 0.35rem; border-radius: 0.85rem; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
+.join-act svg { width: 1.25rem; height: 1.25rem; }
+.join-act:active { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.join-colors { display: grid; grid-template-columns: repeat(5, auto); justify-content: center; gap: 0.35rem; padding: 0.45rem 0.3rem 0.3rem; border-top: 1px solid var(--line); }
+.join-color { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 3px solid var(--paper); background: var(--c); box-shadow: 0 0 0 1px var(--line); color: #fff; font-size: 0.6rem; font-weight: 800; text-shadow: 0 0 3px rgb(0 0 0 / 0.5); }
+.join-color.on { box-shadow: 0 0 0 2px var(--ink); }
+.join-colors[hidden], .join-menu[hidden], .join-slots[hidden] { display: none; }
+.join-slots { position: absolute; z-index: 7; top: calc(max(0.45rem, env(safe-area-inset-top)) + 2.95rem); right: 0.6rem; box-sizing: border-box; width: min(20rem, calc(100% - 1.2rem)); max-height: calc(100% - 9rem); overflow-y: auto; padding: 0.35rem; border: 1px solid var(--glass-edge); border-radius: 1.25rem; background: var(--paper); box-shadow: var(--glass-shadow); transform-origin: 85% 0; animation: join-drop 0.22s var(--ease); }
+@keyframes join-drop { from { opacity: 0; transform: translateY(-0.5rem) scale(0.96); } }
+@media (prefers-reduced-motion: reduce) { .join-slots { animation: none; } }
+.join-slot { border-radius: 0.95rem; }
+.join-slot.on { background: color-mix(in srgb, var(--tint) 13%, transparent); }
+.join-slot-line { display: flex; align-items: center; }
+.join-slot-go { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 0.6rem; min-height: 3rem; padding: 0.35rem 0.5rem; text-align: left; }
+.join-slot-n { grid-row: 1 / 3; display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: color-mix(in srgb, var(--ink) 9%, transparent); font-size: 0.8rem; font-weight: 800; }
+.join-slot.on .join-slot-n { background: var(--accent); color: var(--on-accent); }
+.join-slot.bare .join-slot-n { background: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 18%, transparent); color: var(--muted); }
+.join-slot-name { overflow: hidden; font-size: 0.86rem; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.join-slot.bare .join-slot-name { color: var(--muted); font-weight: 600; }
+.join-slot-what { color: var(--muted); font-size: 0.7rem; }
+.join-slot-acts { display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0 0.5rem 0.55rem 2.9rem; }
+.join-slot-more { display: flex; align-items: center; gap: 0.35rem; min-height: 2.6rem; padding: 0 0.85rem; color: var(--accent-ink); font-size: 0.8rem; font-weight: 700; }
+.join-slot-more svg { width: 1rem; height: 1rem; }
+/* On the board too: what sounds together is joined by a straight line. */
+.board-lines path.with { stroke-width: 7; }
+.board-lines .badge path { stroke-linecap: round; }
 
 /* 노래 방 올가미: while it is on, one finger draws (nothing scrolls or moves); clips gathered glow. */
 .song-loop { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; z-index: 7; pointer-events: none; }
