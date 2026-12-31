@@ -1929,7 +1929,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* A chosen song card shows its seconds (a light tick each), and where it was tapped again: a line with its time. */
 .card-notes.ticks { background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--sec) - 1px), color-mix(in srgb, var(--c) 30%, transparent) calc(var(--sec) - 1px) var(--sec)); }
 .card-cursor { position: absolute; top: -0.35rem; bottom: -0.35rem; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); pointer-events: none; }
-.card-cursor-time { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 0.1rem; padding: 0.05rem 0.3rem; border-radius: 0.35rem; background: var(--ink); color: var(--paper); font: 800 0.62rem var(--font); white-space: nowrap; }
+.card-cursor-time { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 0.1rem; padding: 0.05rem 0.3rem; border-radius: 0.35rem; background: var(--ink); color: var(--paper); font: 800 0.62rem var(--font); white-space: nowrap; }
 .board-content.far .badge { pointer-events: none; }
 .board-modes button { padding: 0 0.1rem; letter-spacing: -0.02em; }
 /* Words written in place on the board: over their own words, in their size and colour. */
@@ -2076,9 +2076,9 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .sel-tools .chip { display: inline-flex; align-items: center; gap: 0.25rem; }
 .sel-tools .chip svg { width: 0.95rem; height: 0.95rem; }
 /* 옮기기: the lifted words and where they go, where the chosen words' row was. */
-.move-chip .sel-row { flex-wrap: nowrap; }
-.move-chip .sel-row > svg { flex: none; width: 1.05rem; height: 1.05rem; color: var(--accent); }
-.move-what { min-width: 0; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
+.move-chip { display: flex; align-items: center; gap: 0.45rem; min-width: 0; padding: 0 0.35rem; font-size: 0.86rem; white-space: nowrap; }
+.move-chip > svg { flex: none; width: 1.05rem; height: 1.05rem; color: var(--accent); }
+.move-what { flex: none; max-width: 6.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
 .sel-color[data-hl="red"], .w.hl[data-hl="red"] { --hl: rgb(255 99 99 / 0.55); }
 .sel-color[data-hl="orange"], .w.hl[data-hl="orange"] { --hl: rgb(255 160 60 / 0.55); }
 .sel-color[data-hl="yellow"], .w.hl[data-hl="yellow"] { --hl: rgb(255 214 40 / 0.6); }
@@ -2442,6 +2442,8 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .face-acts label.btn { display: inline-flex; flex-direction: row; align-items: center; gap: 0.36rem; }
 .face-acts label.btn svg { width: 1.05rem; height: 1.05rem; }
 .face-acts.foot { position: sticky; bottom: 0; }
+/* While a photo is being cut there is only the photo: its buttons have their own place under the circle, on a short phone too. */
+.profiles:has(~ * .face-hole) { display: none; }
 /* The photo whole, and the circle that is cut from it: what falls outside is under a thin paper; one finger moves the photo, two (or
    the slider) enlarge it. */
 .face-view { position: relative; align-self: center; width: min(100%, 17rem, 30vh); aspect-ratio: 1; border-radius: 1.3rem; overflow: hidden; background: var(--well); touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }

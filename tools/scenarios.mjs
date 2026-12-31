@@ -34,7 +34,17 @@ const wayTo = (page, sel) => page.eval(`(() => {
   const plus = [...document.querySelectorAll(".hand-add")].find(seen);
   return !el && plus && !document.querySelector("#hand-fan") ? at(plus) : null;
 })()`);
+const REST = new Set(["#my-songs", "#board-add-sound", "#board-pen", "#board-play", "#import", "#add-note", "#add-photo", "#add-song", "#record", "#board-order"]);
+/** What is chosen is let go by a tap on an empty spot (the bar then holds the room's own tools again). */
+const letGo = async (page) => {
+  for (let i = 0; i < 2 && (await page.eval(`!!document.querySelector("#card-menu, #clip-menu, #lasso-menu, .hand-held")`)); i++) {
+    const at = await page.eval(`(() => { const b = (document.getElementById("board") || document.getElementById("timeline")).getBoundingClientRect(); for (let y = b.bottom - 150; y > b.top + 90; y -= 24) for (let x = b.right - 60; x > b.left + 90; x -= 40) { const e = document.elementFromPoint(x, y); if (e && !e.closest(".card, .clip, button, .toolbar, .hand, .board-modes, .loop, .lasso, .bar, .room-top, #ruler, .lane-head") && e.closest("#board, #timeline")) return [x, y]; } return null; })()`);
+    if (!at) return;
+    await page.tap(...at); await pause(320);
+  }
+};
 const click = async (page, sel) => {
+  if (REST.has(sel) && (await page.eval(`(() => { const e = ${q(sel)}; return !(e && e.getClientRects().length); })()`))) await letGo(page);
   const name = sel.replace(/"/g, "'");
   for (let i = 0; i < 4; i++) {
     const way = await wayTo(page, sel);
@@ -3314,15 +3324,17 @@ scenario("text room 옮기기: chosen words are lifted and go where the next tap
   const friend = await b.eval("window.__app.session.memberId");
   // Chosen, then a frame for the row to be brought up to date (it may already be out, for other words).
   const choose = (page, from, to) => page.eval(`(async () => { const ta = ${TODAY}.querySelector("textarea"); ta.focus(); ta.setSelectionRange(${from}, ${to}); document.dispatchEvent(new Event("selectionchange")); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return true; })()`);
-  const shown = (sel) => `(${q(sel)} && !${q(sel)}.hidden)`;
+  const shown = (sel) => `(!!${q(sel)}?.getClientRects().length)`;
   // The friend's "노을이 " (with its space), lifted on my screen.
   await a.front();
   await choose(a, 7, 11);
   await a.waitFor(shown("#sel-move"));
   await click(a, "#sel-move");
-  await a.waitFor(`${shown("#move-chip")} && ${q("#sel-tools")}.hidden`);
+  await a.waitFor(`${shown("#move-chip")} && !${shown("#sel-tools")}`);
   assert.equal(await text(a, "#move-what"), "‘노을이’");
+  await pause(350);
   await a.shot(out("text-move-lifted.png"));
+  assert.ok(await a.eval(`document.querySelector("#move-chip svg").getBoundingClientRect().width < 24 && document.querySelector("#move-chip .move-say").getBoundingClientRect().height < 26`), "a small mark, and its words on one line");
   // A real tap at the very start of the writing puts them there.
   const [x, y] = await a.eval(`(() => { const r = ${TODAY}.querySelector(".draw .w").getBoundingClientRect(); return [r.left + 2, r.top + r.height / 2]; })()`);
   await a.tap(x, y);
@@ -3729,7 +3741,7 @@ scenario("song 박자: tempo and meter from the clock; bars on the ruler; tap an
   await importSound(page, fixtures.doremi);
   const song = `window.__app.session.doc("song")`;
   const tempo = () => page.eval(`JSON.stringify(${song}.tempo())`);
-  assert.equal(await text(page, "#beat-label"), "♩ 박자");
+  assert.equal(await text(page, "#beat-label"), "박자");
   await click(page, "#beat");
   await page.waitFor(q("#beat-sheet"));
   await fill(page, "#bpm-input", "120");
@@ -3909,7 +3921,7 @@ scenario("song: a locked clip cannot be deleted, cut or moved, and its locker un
   await click(page, "#clip-lock");
   await page.waitFor(`window.__app.session.doc("song").layout()[0].locked === true`);
   // A locked clip's menu has no 삭제 and no 분할 at all (what cannot be done is not shown).
-  await page.waitFor(`!${q("#clip-delete")} && !${q("#clip-split")} && ${q("#clip-lock")}.textContent === "잠금 풀기"`);
+  await page.waitFor(`!${q("#clip-delete")} && !${q("#clip-split")} && ${q("#clip-lock")}.textContent === "풀기"`);
   await click(page, "#clip-lock");
   await page.waitFor(`window.__app.session.doc("song").layout()[0].locked === false && ${q("#clip-delete")} && !${q("#clip-delete")}.disabled`);
 });
@@ -4172,17 +4184,19 @@ scenario("whiteboard song card: the first tap shows its menu (▶ first); a seco
   assert.ok(Math.abs(at - (notesBox.x + notesBox.w * 0.4)) < 3, "the line is where the finger was");
   const dur = await page.eval(`${board}.items()[0].data.dur`);
   const said = await text(page, ".card.song .card-cursor-time");
+  await page.shot(out("board-card-cursor.png"));
+  assert.ok(await page.eval(`(() => { const t = document.querySelector(".card.song .card-cursor-time").getBoundingClientRect(), h = document.querySelector(".card.song .card-head").getBoundingClientRect(); return t.top >= h.bottom - 1; })()`), "its time covers neither the number nor the length");
   assert.ok(/^\d+\.\d초$/.test(said) && Math.abs(parseFloat(said) - (dur * 0.4) / 1000) <= 0.15, "its time: " + said + " of " + dur + " ms");
   assert.ok(await page.eval(`!!${q("#card-menu")}`), "the menu is still there");
   await page.front();
   await page.shot(out("board-cursor.png"));
   // ▶ plays from the line, and the menu stays while it plays.
   await click(page, "#card-menu #card-play");
-  await page.waitFor(`${q("#card-menu #card-play")}?.textContent === "■ 멈춤"`);
+  await page.waitFor(`${q("#card-menu #card-play")}?.textContent === "멈춤"`);
   const line = await page.eval(`parseFloat(document.querySelector(".card.song .card-line")?.style.left || "-1")`);
   assert.ok(line >= 39, "played from the line, not from the start: " + line);
   await click(page, "#card-menu #card-play");
-  await page.waitFor(`${q("#card-menu #card-play")}?.textContent === "▶ 듣기"`);
+  await page.waitFor(`${q("#card-menu #card-play")}?.textContent === "듣기"`);
   // 분할 cuts at the line.
   await click(page, "#card-menu #card-cut");
   await page.waitFor(`${board}.items().filter((i) => i.kind === "song").length === 2`);
@@ -4595,7 +4609,7 @@ scenario("playing made simple: tap a card and its menu is by it; ▶ 듣기 play
   await page.waitFor(`document.querySelector(".card.song.playing .card-line")`, 4000);
   const l1 = await page.eval(`parseFloat(document.querySelector(".card-line").style.left)`);
   await page.waitFor(`parseFloat(document.querySelector(".card-line")?.style.left) > ${l1 + 5}`, 4000);
-  assert.equal(await text(page, "#card-play"), "■ 멈춤");
+  assert.equal(await text(page, "#card-play"), "멈춤");
   await click(page, "#card-play");
   await page.waitFor(`!document.querySelector(".card.playing") && !document.querySelector(".card-line")`);
   // The song room: ▶ 듣기 in the clip's menu, and what sounds glows.
@@ -4605,7 +4619,7 @@ scenario("playing made simple: tap a card and its menu is by it; ▶ 듣기 play
   await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`, 8000);
   await choose(page, ".clip[data-id]");
   await click(page, "#clip-play");
-  await page.waitFor(`document.querySelector(".clip[data-id].playing") && ${q("#clip-play")}.textContent === "■ 멈춤"`, 4000);
+  await page.waitFor(`document.querySelector(".clip[data-id].playing") && ${q("#clip-play")}.textContent === "멈춤"`, 4000);
   await click(page, "#clip-play");
   await page.waitFor(`!document.querySelector(".clip.playing")`);
   await click(page, "#to-start");
@@ -5081,8 +5095,8 @@ scenario("whiteboard photo: a see-through picture stays see-through, without a f
   await new Promise((r) => setTimeout(r, 600));
   await a.release(px, py);
   await a.waitFor(q("#card-menu #card-frame"), 3000);
-  assert.equal(await text(a, "#card-menu #card-frame"), "테두리 넣기");
-  assert.equal(await text(a, "#card-menu #card-round"), "모서리 각지게");
+  assert.equal(await text(a, "#card-menu #card-frame"), "테두리");
+  assert.equal(await text(a, "#card-menu #card-round"), "둥글게");
   assert.ok(!(await a.eval(q("#card-menu #card-tint"))), "no 색 without a frame");
   // 테두리 넣기: the glass frame comes, for the friend too, and 색 with it. The picture keeps its size and
   // place, the frame goes round it (the owner, 11 December: "테두리 넣기나 테두리 없을 때 이미지가 크기
@@ -5176,7 +5190,7 @@ scenario("레퍼런스 녹음: a file and an in-app take are kept on this device
   await click(page, `#ref-play-${id}`);
   await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "■ 멈춤"`);
   await click(page, `#ref-play-${id}`);
-  await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "▶ 듣기"`);
+  await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "듣기"`);
   await page.key("Escape");
   // Into a song room: a clip with its notes.
   await createSongRoom(page);
@@ -5218,7 +5232,7 @@ scenario("home 녹음: the button opens the kept recordings with an example take
   await click(page, `#ref-play-${id}`);
   await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "■ 멈춤"`);
   await click(page, `#ref-play-${id}`);
-  await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "▶ 듣기"`);
+  await page.waitFor(`${q(`#ref-play-${id}`)}.textContent === "듣기"`);
   const sendTo = async (name) => {
     await click(page, `[data-send-sound="${id}"]`);
     await page.waitFor(q("#send-rooms"));
@@ -5311,9 +5325,9 @@ scenario("비서 녹음: a take stopped before its sound began never stops the n
   await page.waitFor(`${q(button(b))}.textContent === "■ 멈춤"`, 5000);
   await pause(800);
   assert.equal(await page.eval(playing), 1, "never two at once");
-  assert.equal(await page.eval(`${q(button(a))}.textContent`), "▶ 듣기");
+  assert.equal(await page.eval(`${q(button(a))}.textContent`), "듣기");
   await click(page, button(b));
-  await page.waitFor(`${q(button(b))}.textContent === "▶ 듣기"`);
+  await page.waitFor(`${q(button(b))}.textContent === "듣기"`);
   assert.equal(await page.eval(playing), 0, "■ leaves nothing playing");
 });
 
@@ -5348,7 +5362,7 @@ scenario("녹음이 남는다: where the device keeps no files a take made in �
     await click(phone, `#ref-play-${id}`);
     await phone.waitFor(`${q(`#ref-play-${id}`)}.textContent === "■ 멈춤"`, 10000);
     await click(phone, `#ref-play-${id}`);
-    await phone.waitFor(`${q(`#ref-play-${id}`)}.textContent === "▶ 듣기"`);
+    await phone.waitFor(`${q(`#ref-play-${id}`)}.textContent === "듣기"`);
   }
   await phone.key("Escape");
 
@@ -5471,7 +5485,7 @@ scenario("song: each recording has its own 빠르기: the menu steps 1× 1.5× 2
   const w1 = await width();
   assert.ok(!(await a.eval(`document.querySelector(".clip[data-id] .speed-badge:not([hidden])")`)), "no badge at 1×");
   await choose(a, ".clip[data-id]");
-  assert.equal(await text(a, "#clip-speed"), "빠르기 1×");
+  assert.equal(await text(a, "#clip-speed"), "1×빠르기");
   await click(a, "#clip-speed");
   await a.waitFor(`${song}.layout()[0].speed === 1.5`);
   await choose(a, ".clip[data-id]");
@@ -5513,7 +5527,7 @@ scenario("whiteboard: a song card has its own 빠르기 too: it keeps its size a
   const card = await cardBox(page, 0);
   await page.tap(card.x + 30, card.y + card.h - 14);
   await page.waitFor(q("#card-menu #card-speed"));
-  assert.equal(await text(page, "#card-menu #card-speed"), "빠르기 1×");
+  assert.equal(await text(page, "#card-menu #card-speed"), "1×빠르기");
   await click(page, "#card-menu #card-speed");
   await page.waitFor(`${board}.items()[0].speed === 1.5`);
   await page.waitFor(`document.querySelector(".card.song .speed-badge")?.textContent === "1.5×"`);
@@ -5547,10 +5561,10 @@ scenario("whiteboard 화음: a voice over piano put straight onto the board is a
   const card = await cardBox(page, 0);
   await page.tap(card.x + 30, card.y + card.h - 14);
   await page.waitFor(q("#card-menu #card-chords"));
-  assert.equal(await text(page, "#card-menu #card-chords"), "화음 끄기");
+  assert.equal(await page.eval(`${q("#card-menu #card-chords")}.getAttribute("aria-pressed")`), "true");
   await click(page, "#card-menu #card-chords");
   await page.waitFor(`${board}.items()[0].chords === false && document.querySelectorAll(".card.song .note.harmony").length === 0`);
-  await page.waitFor(`${q("#card-menu #card-chords")}?.textContent === "화음 켜기"`);
+  await page.waitFor(`${q("#card-menu #card-chords")}?.getAttribute("aria-pressed") === "false"`);
   await click(page, "#card-menu #card-chords");
   await page.waitFor(`document.querySelectorAll(".card.song .note.harmony").length === ${harmony}`);
   // 색: plain dots, no letters on them (the owner took the letters for a bug).
@@ -5810,12 +5824,12 @@ scenario("song 화음: a voice over piano chords comes in as the tune with the c
   await page.shot(out("song-harmony.png"));
   // 화음 끄기: gone from the clip and from what plays; 화음 켜기 brings them back.
   await choose(page, ".clip[data-id]");
-  assert.equal(await text(page, "#clip-chords"), "화음 끄기");
+  assert.equal(await page.eval(`${q("#clip-chords")}.getAttribute("aria-pressed")`), "true");
   await click(page, "#clip-chords");
   await page.waitFor(`document.querySelectorAll(".clip[data-id] .note.harmony").length === 0 && ${song}.layout()[0].chords === false`);
   assert.deepEqual(await page.eval(`${song}.noteEvents(0, 60000).map((e) => e.p)`), [64, 67, 69, 67], "only the tune plays");
   await choose(page, ".clip[data-id]");
-  assert.equal(await text(page, "#clip-chords"), "화음 켜기");
+  assert.equal(await page.eval(`${q("#clip-chords")}.getAttribute("aria-pressed")`), "false");
   await click(page, "#clip-chords");
   await page.waitFor(`document.querySelectorAll(".clip[data-id] .note.harmony").length === ${harmony.length}`);
   // 음 편집: a harmony note made part of the tune; the rest cleared at once; one undo brings them back.
@@ -14225,6 +14239,8 @@ scenario("내 얼굴: a photo of my choice is seen whole with the circle it is c
   await pause(300);
   const inSight = `(() => { const b = document.querySelector("#face-wear").getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return hit?.id === "face-wear"; })()`;
   assert.ok(await a.eval(inSight), "이대로 can be pressed without scrolling");
+  await a.shot(out("face-crop.png"));
+  assert.ok(await a.eval(`document.querySelector(".face-hole").getBoundingClientRect().bottom <= document.querySelector("#face-cancel").getBoundingClientRect().top`), "its buttons lie under the circle, not on it");
   const lies = `(() => { const v = document.querySelector("#face-view").getBoundingClientRect(), c = document.querySelector("#face-view canvas").getBoundingClientRect(), hole = document.querySelector(".face-hole").getBoundingClientRect(); return { wide: c.width / v.width, over: c.left <= hole.left + 1 && c.right >= hole.right - 1 && c.top <= hole.top + 1 && c.bottom >= hole.bottom - 1, x: v.left + v.width / 2, y: v.top + v.height / 2, left: c.left }; })()`;
   const first = await a.eval(lies);
   assert.ok(first.over && Math.abs(first.wide - 0.86) < 0.02, "as wide as the circle: " + JSON.stringify(first));

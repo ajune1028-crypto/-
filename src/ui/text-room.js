@@ -161,7 +161,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
   let sel = null; // { editor, ch, to } while words are chosen
   // 옮기기: while chosen words are lifted, what they are and where to put them down.
   let lifted = null; // { editor, ids }
-  const moveChip = h("div", { id: "move-chip", role: "status", "aria-live": "polite" });
+  const moveChip = h("div", { class: "move-chip", id: "move-chip", role: "status", "aria-live": "polite" });
   const mic = micSupport();
   let closeSound = null;
   let soundTarget = null;
@@ -827,7 +827,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
     moveChip.replaceChildren(
       icon("move"),
       h("span", { class: "move-what", id: "move-what", text: "‘" + (words.length > 9 ? words.slice(0, 8) + "…" : words) + "’" }),
-      h("span", { class: "move-say", text: "놓을 곳을 누르세요" }),
+      h("span", { class: "move-say", text: "놓을 곳을 톡" }),
       h("button", { class: "hand-stop", id: "move-cancel", type: "button", text: "그만", onclick: () => dropLifted() }));
     // The words stay chosen while 그만 is pressed, as with the chosen words' own row.
     moveChip.querySelector("button").addEventListener("pointerdown", (e) => e.preventDefault());
