@@ -10,49 +10,18 @@ import { mountTextRoom } from "./text-room.js";
 import { paperBook } from "./paper-book.js";
 import { roomPlate } from "./room-plate.js";
 import { openReference } from "./reference.js";
+import { openNoteFloat } from "./note-float.js";
 import { openPutAway } from "./put-away.js";
 import { colorInRoom } from "./theme.js";
 import { openNote } from "../sync/open-note.js";
-import { firstPaper } from "./mini-paper.js";
 import { createRoomOps } from "../core/room.js";
-import { PAPER_KINDS, LETTERS, firstWords, paperOf } from "../core/pages.js";
+import { PAPER_KINDS, LETTERS, paperOf } from "../core/pages.js";
 import { noteEntry, draftNote, keepNote, dropNote } from "../notes.js";
 import { housesOf } from "../houses.js";
-import { cutInk } from "./preview-pic.js";
-import { thumbOf } from "./photo.js";
+import { noteFacts } from "./note-facts.js";
+import { noteKeeper } from "./note-keep.js";
 import { getSettings, setSetting } from "../identity.js";
 import { mainProfile } from "../profiles.js";
-
-// Small pictures of the photos on papers, for the list: each made once.
-const thumbs = new Map(); // photo id → its small picture, or null while it is made
-/** The first photo lying on a note's first papers, small, or undefined when there is none. made(): called once it is ready. */
-function firstPhoto(session, book, pics, made) {
-  for (const key of book.keys().slice(0, 6)) {
-    const pic = session.isLoaded("k:" + key) && session.doc("k:" + key).pics()[0];
-    if (!pic) continue;
-    const small = thumbs.get(pic.id);
-    if (small) {
-      const at = key === book.keys()[0] ? pics?.(key)?.onPaper(pic) : null;
-      return { img: small, w: pic.w, h: pic.h, ...(at ? { at } : {}) };
-    }
-    if (!thumbs.has(pic.id)) {
-      thumbs.set(pic.id, null);
-      thumbOf(pic.src, 120).then((img) => { if (img) thumbs.set(pic.id, img), made?.(); });
-    }
-    return undefined;
-  }
-  return null;
-}
-
-/** What the list says of a note: its first words, how many papers. */
-export function noteFacts(session, book, pics = null, made = null) {
-  const texts = book.keys().filter((k) => session.isLoaded("s:" + k)).map((k) => session.sheet(k).text());
-  const name = String(session.room.meta("name") || "").trim();
-  const first = book.keys()[0];
-  const strokes = first && session.isLoaded("k:" + first) ? session.doc("k:" + first).strokes() : [];
-  const photo = firstPhoto(session, book, pics, made);
-  return { ...(photo === undefined ? {} : { photo }), title: name || firstWords(texts) || (photo !== null ? "사진" : ""), named: !!name, words: texts.join("\n").replace(/\n{2,}/g, "\n").trim().slice(0, 240), pages: book.keys().length, pic: cutInk(strokes), ...firstPaper(book.paper(), texts[0], strokes) };
-}
 
 /**
  * Shows a note. id: one of mine, or app.draft's (a new one). Leaving goes back to where it was opened from (app.noteFrom: a
@@ -60,6 +29,8 @@ export function noteFacts(session, book, pics = null, made = null) {
  */
 export function showNote(app, id) {
   const root = app.root;
+  // (One and the same note is never open twice.)
+  if (document.getElementById("note-float")?.dataset.note === id) document.getElementById("note-float").close();
   const draft = app.draft?.id === id ? app.draft : null;
   let entry = noteEntry(app.store, id) || draft;
   const from = app.noteFrom || "";
@@ -73,14 +44,13 @@ export function showNote(app, id) {
       h("button", { class: "btn small", type: "button", text: "홈으로", onclick: () => app.go("") })));
     return () => {};
   }
-  let kept = !draft || !!noteEntry(app.store, id);
-  let isNew = false; // first kept on this visit: leaving it says where it went
+  let keeper = null; // keeps it on the list from its first letter on; leaving a new one says where it went
   let session = null;
   let transport = null;
   let screen = null;
 
   (async () => {
-    ({ session, transport } = await openNote(app, entry, { hold: !kept }));
+    ({ session, transport } = await openNote(app, entry, { hold: !!draft && !noteEntry(app.store, id) }));
     if (!alive) return void session.close();
     show();
   })().catch((err) => {
@@ -104,40 +74,16 @@ export function showNote(app, id) {
     const plate = roomPlate({
       app, session, memberId: entry.me, kind: "note", nameOf: () => session.room.meta("name") || noteFacts(session, book).title || "새 노트",
       calls: {
-        home: () => app.go(from), save: () => putAway(), settings: () => paperSheet(),
+        home: () => app.go(from), save: () => putAway(), float: () => { app.go(from); setTimeout(() => openNoteFloat(app, id), 0); }, settings: () => paperSheet(),
         reference: getSettings(app.store).reference ? () => openReference(app, { insert: screen?.insertText, takes: screen?.takes, put: screen?.put, roomId: id }) : null,
       },
     });
     offs.push(() => plate.close());
     const saved = () => { plate.save?.classList.toggle("away", housesOf(app.store, id).length > 0); };
 
-    // ---- on the list from its first letter on, and as it is now ----
-    let telling = null;
-    const facts = () => noteFacts(session, book, (key) => screen?.editors.get(key)?.pics, () => { if (alive && kept) said(); });
-    const tell = () => {
-      clearTimeout(telling);
-      telling = setTimeout(said, 500);
-    };
-    function said() {
-      clearTimeout(telling);
-      telling = null;
-      // (One that was put into another or thrown away meanwhile does not come back by its screen being closed.)
-      if (!kept || !noteEntry(app.store, id)) return;
-      entry = keepNote(app.store, entry, { ...facts(), at: entry.at });
-      app.events.emit("notes");
-    }
-    function wrote() {
-      entry = { ...entry, at: Date.now() };
-      if (!kept) {
-        kept = true;
-        isNew = true;
-        app.draft = null;
-        transport.release();
-        entry = keepNote(app.store, entry, facts());
-      }
-      tell();
-      plate.drawTitle();
-    }
+    // ---- on the list from its first letter on, and as it is now (ui/note-keep.js) ----
+    keeper = noteKeeper(app, { entry, draft: !!draft, session, transport, book, screen: () => screen, changed: () => plate.drawTitle() });
+    const { wrote, said, tell } = keeper;
 
     // ---- a new paper ----
     const stay = (e) => e.preventDefault(); // the caret and the keyboard stay where they are
@@ -145,7 +91,7 @@ export function showNote(app, id) {
       const paper = tool("note-page", "page", "새 종이", () => {
         const key = book.put(book.pageAt(body));
         screen.editors.get(key)?.el.scrollIntoView({ block: "center", behavior: "smooth" });
-        if (kept) wrote();
+        if (keeper.kept()) wrote();
       }, { label: "이 종이 뒤에 새 종이" });
       paper.addEventListener("pointerdown", stay);
       return [paper];
@@ -160,11 +106,11 @@ export function showNote(app, id) {
     saved();
     screen = mountTextRoom(body, app, session, { top: plate.top, book, wrote, adds });
     offs.push(() => screen.close());
-    offs.push(() => { if (kept) book.tidy(); }); // (blank papers left at the end: one is enough)
+    offs.push(() => { if (keeper.kept()) book.tidy(); }); // (blank papers left at the end: one is enough)
     offs.push(
       session.on("change", ({ doc }) => {
         if (doc === "room" || doc.startsWith("s:") || doc.startsWith("k:")) plate.drawTitle();
-        if (kept) tell();
+        tell();
       }),
       app.events.on("me-changed", saved),
       app.events.on("notes", saved),
@@ -186,7 +132,7 @@ export function showNote(app, id) {
 
     // ---- 저장: where it goes (ui/put-away.js) ----
     function putAway() {
-      if (!kept) return void toast(root, "아직 적은 것이 없어요", 1800);
+      if (!keeper.kept()) return void toast(root, "아직 적은 것이 없어요", 1800);
       said();
       openPutAway(app, { note: noteEntry(app.store, id), session, book, from: screen.editorNow()?.el.querySelector(".paper"), done: saved });
     }
@@ -198,19 +144,19 @@ export function showNote(app, id) {
         const set = (v) => {
           book.setPaper(v);
           setSetting(app.store, "notePaper", { ...paperOf({ ...book.paper(), ...v }) });
-          if (kept) wrote();
+          if (keeper.kept()) wrote();
         };
         const name = h("input", { class: "input", id: "note-name", value: session.room.meta("name") || "", maxLength: 40, placeholder: noteFacts(session, book).title || "첫 줄이 이름이 돼요", "aria-label": "노트 이름",
           oninput: () => {
             session.commit("room", [{ t: "meta", id: session.clock.next(), k: "name", v: name.value.trim().slice(0, 40) }]);
-            if (kept) wrote();
+            if (keeper.kept()) wrote();
             plate.drawTitle();
           } });
         sheet.append(h("div", { class: "form note-form" },
           h("div", { class: "row" }, h("span", { class: "label", text: "이름" }), name),
           h("div", { class: "row" }, h("span", { class: "label", text: "용지" }), segmented(Object.entries(PAPER_KINDS).map(([k, v]) => [k, v.name]), now.kind, (v) => set({ kind: v }), "paperKind")),
           h("div", { class: "row" }, h("span", { class: "label", text: "글자 크기" }), segmented(Object.entries(LETTERS).map(([k, v]) => [k, v.name]), now.letters, (v) => set({ letters: v }), "paperLetters")),
-          kept && h("button", { class: "btn danger small", id: "note-drop", type: "button", onclick: () => {
+          keeper.kept() && h("button", { class: "btn danger small", id: "note-drop", type: "button", onclick: () => {
             close();
             const was = dropNote(app.store, id);
             app.events.emit("notes");
@@ -220,9 +166,7 @@ export function showNote(app, id) {
       });
     }
 
-    offs.push(() => {
-      if (telling || kept) said();
-    });
+    offs.push(() => keeper.end());
   }
 
   return () => {
@@ -233,11 +177,11 @@ export function showNote(app, id) {
     if (leaving) {
       leaving.close();
       // An empty one leaves nothing behind.
-      if (!kept) app.store.remove?.("outbox:" + id);
+      if (draft && !noteEntry(app.store, id)) app.store.remove?.("outbox:" + id);
     }
     if (app.session === session) app.session = null;
     // Where it went, once ("어디로 갔는지"): it stands in 비서, or in the house it was put into.
-    if (isNew && noteEntry(app.store, id) && !housesOf(app.store, id).length) {
+    if (keeper?.isNew() && noteEntry(app.store, id) && !housesOf(app.store, id).length) {
       setTimeout(() => {
         // (It is being looked at already, or I am writing again.)
         if (document.getElementById("reference") || location.hash.startsWith("#n-")) return;

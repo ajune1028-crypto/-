@@ -9,6 +9,7 @@ const NEAR = 130; // px from the icon at which 비서 looks up
 const ROUND = 12; // px around the icon that still count as on it
 
 let door = null; // the icon something is near now
+let note = null; // the note floating beside the room (ui/note-float.js), while the finger is over it
 let on = false;
 
 const shut = () => {
@@ -16,10 +17,21 @@ const shut = () => {
   door?.querySelector(":scope > .sec-face")?.remove();
   door = null;
   on = false;
+  note?.classList.remove("takes");
+  note = null;
 };
 
 /** Something held is at (x, y) on the screen: whether letting go there gives it to 비서. */
 export function giveOver(x, y) {
+  const float = document.getElementById("note-float");
+  const f = float?.take && float.getBoundingClientRect();
+  if (f && x > f.left && x < f.right && y > f.top && y < f.bottom) {
+    if (note !== float) shut();
+    note = float;
+    note.classList.add("takes");
+    return on = true;
+  }
+  if (note) shut();
   const b = document.getElementById("room-reference");
   const r = b?.getBoundingClientRect();
   if (!r?.width) return shut(), false;
@@ -41,8 +53,14 @@ export function giveOver(x, y) {
 export function giveDrop(root, take) {
   const b = door;
   const given = on;
+  const into = note;
   shut();
   if (!given) return false;
+  // Over my note: into it, from the copy just made.
+  if (into) {
+    if (take() !== false) toast(root, into.take() ? "노트에 넣었어요" : "이것은 노트에 넣을 수 없어요", 2400);
+    return true;
+  }
   if (take() !== false) {
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) b.animate?.([{ scale: 1.3 }, { scale: 0.9, offset: 0.5 }, { scale: 1 }], { duration: 320, easing: "ease-out" });
     toast(root, "비서에게 줬어요", 3200, { label: "보기", run: () => b.isConnected && b.click() });

@@ -4242,3 +4242,21 @@ html:not(.in-room) #reference:not(.docked) { max-height: min(70vh, 44rem); }
 #room-reference.looks > .sec-face { position: absolute; inset: 0; margin: auto; width: 2rem; height: 2rem; pointer-events: none; }
 #room-reference.takes { scale: 1.3; }
 @media (prefers-reduced-motion: reduce) { #room-reference.looks { transition: none; } }
+
+/* A note of mine in a small window beside the room (ui/note-float.js). */
+.float.note-float { z-index: 46; max-width: calc(100vw - 8px); max-height: none; }
+.note-float .float-body { flex: 1; min-height: 0; padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.note-float .float-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-float .float-close svg { transform: none; }
+.note-float .sheets.book { padding-bottom: 1rem; }
+.note-float .toolbar.hand { flex: none; margin: 0.3rem auto 0.4rem; zoom: 0.84; }
+.note-float .ink-tools.row { flex: none; margin: 0 0.4rem; }
+.note-float.takes { box-shadow: 0 0 0 2px var(--accent-ink), var(--glass-shadow); }
+.note-corner { position: absolute; right: 0; bottom: 0; z-index: 3; width: 1.7rem; height: 1.7rem; cursor: nwse-resize; touch-action: none; }
+.note-corner::after { content: ""; position: absolute; right: 0.28rem; bottom: 0.28rem; width: 0.72rem; height: 0.72rem; border: solid color-mix(in srgb, var(--ink) 34%, transparent); border-width: 0 2.5px 2.5px 0; border-radius: 0 0 0.75rem 0; }
+.note-corner:active::after { border-color: var(--accent-ink); }
+/* Written in with the keyboard up: it stands on the keyboard, the room still in sight over it. */
+html.kb-up .note-float:focus-within { top: calc(var(--vv-top, 0px) + var(--vv-h, 100vh) * 0.34) !important; height: calc(var(--vv-h, 100vh) * 0.66 - 4px) !important; }
+/* A sheet that asks something is alone while it does. */
+html:has(#app .scrim:not(.closing)) .note-float { visibility: hidden; pointer-events: none; }
+.note-float .ink-tools.row { flex-wrap: nowrap; justify-content: safe center; overflow-x: auto; scrollbar-width: none; zoom: 0.8; }

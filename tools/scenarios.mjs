@@ -15595,6 +15595,10 @@ scenario("쓴 노트는 비서에: written from home and left, a note says where
   await click(page, "#room-reference");
   await click(page, "#ref-tab-notes");
   await click(page, "#ref-papers .scrap[data-kind=\"note\"]:nth-child(1) .pc-face");
+  // (Beside the room, in its small window; made the whole screen, its ‹ comes back to the room.)
+  await page.waitFor(q("#note-float .typing"), 6000);
+  assert.equal(await page.eval("location.hash"), at);
+  await click(page, "#note-float-full");
   await page.waitFor(q(".mynote textarea"), 6000);
   await click(page, "#back");
   await page.waitFor(`location.hash === ${JSON.stringify(at)}`, 4000);
@@ -15988,4 +15992,73 @@ scenario("비서에게 주기, 사진과 그림: a photo on the paper and drawin
   await page.shot(out("give-ink.png"));
   await click(page, "#ink-lasso-cut");
   await page.waitFor(`${ink}.length === 0`);
+});
+
+// The owner, 26 December: "지금 엄청 전체 화면으로 되는데, 근데 그 약간 독단적 그걸로도 되게끔"; 14 November: "어떤 방에 들어가서 같이 적어도
+// 레퍼런스를 보고 복붙할 수 있거나, 레퍼런스로 거기다 먼저 작성하고서 거기다가 하거나".
+scenario("떠 있는 노트: in a room a new note from 비서 comes in a small window beside it; words chosen in it go into the room by 방에; a card held in a whiteboard and let go over it goes into the note; it stays from room to room, is moved, sized, made the whole screen and small again", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await createRoom(page);
+  await click(page, "#room-reference");
+  await page.waitFor(q("#reference"));
+  await click(page, "#ref-new-note");
+  const ta = "#note-float .typing";
+  await page.waitFor(q(ta));
+  assert.match(await page.eval("location.hash"), /^#r-/, "the room is still here");
+  await page.waitFor(`document.activeElement === ${q(ta)}`);
+  await page.type("파도 소리 녹음하기");
+  await pause(700);
+  await page.shot(out("note-float.png"));
+  assert.equal(await page.eval(`document.querySelector("#note-float .float-title").textContent`), "파도 소리 녹음하기");
+  assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 1, "kept by itself");
+  // 방에: the chosen words into the room.
+  await page.eval(`(() => { const t = ${q(ta)}; t.focus(); t.setSelectionRange(0, 5); document.dispatchEvent(new Event("selectionchange")); return 1; })()`);
+  await page.waitFor(q("#note-float #sel-room"));
+  await click(page, "#note-float #sel-room");
+  await page.waitFor(`document.querySelector(".room .sheet.today .typing").value.includes("파도 소리")`);
+  // Into another room: it is still there.
+  await page.eval(`(document.activeElement.blur(), 1)`);
+  await click(page, "#back");
+  await createBoard(page, { room: "바다 보드" });
+  assert.ok(await page.eval(`!!${q(ta)} && ${q(ta)}.value === "파도 소리 녹음하기"`), "it stays from room to room");
+  await click(page, "#add-note");
+  await writeMemo(page, "모래");
+  await pause(200);
+  await page.tap(200, 250);
+  const [c, f] = await page.eval(`["#board .card[data-id]", "#note-float"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })`);
+  await page.touch("start", [c]);
+  await pause(560);
+  for (let i = 1; i <= 6; i++) { await page.touch("move", [[c[0] + ((f[0] - c[0]) * i) / 6, c[1] + ((f[1] - c[1]) * i) / 6]]); await pause(16); }
+  await page.shot(out("note-float-take.png"));
+  await page.touch("end");
+  await page.waitFor(`document.querySelector("${ta}").value.includes("모래")`, 4000);
+  // Its corner makes it larger, its head moves it, both kept.
+  const box = () => page.eval(`(() => { const r = document.getElementById("note-float").getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()`);
+  const drag = async (sel, dx, dy) => { const p = await page.eval(`(() => { const r = document.querySelector("${sel}").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); await page.touch("start", [p]); for (let i = 1; i <= 4; i++) await page.touch("move", [[p[0] + (dx * i) / 4, p[1] + (dy * i) / 4]]); await page.touch("end"); await pause(80); };
+  const b0 = await box();
+  await drag("#note-corner", -60, -70);
+  const b1 = await box();
+  assert.ok(Math.abs(b0[2] - b1[2] - 60) < 4 && Math.abs(b0[3] - b1[3] - 70) < 4, JSON.stringify([b0, b1]));
+  await drag("#note-float .float-title", -10, -60);
+  const b2 = await box();
+  assert.ok(Math.abs(b1[1] - b2[1] - 60) < 4, JSON.stringify([b1, b2]));
+  // The whole screen, and small again.
+  await click(page, "#note-float-full");
+  await page.waitFor(`location.hash.startsWith("#n-") && !document.getElementById("note-float") && document.querySelector(".mynote .typing")?.value.includes("모래")`, 6000);
+  await page.shot(out("note-full.png"));
+  await click(page, "#note-small");
+  await page.waitFor(`location.hash.startsWith("#r-") && ${q(ta)}?.value.includes("모래")`, 6000);
+  await pause(350);
+  assert.deepEqual(await box(), b2, "where and as large as it was");
+  // The pen works there too, its tools in a row inside the window.
+  await click(page, "#note-float #pen");
+  await page.waitFor(`!document.querySelector("#note-float .ink-tools").hidden`);
+  await pause(300);
+  await page.shot(out("note-float-pen.png"));
+  assert.ok(await page.eval(`(() => { const w = document.getElementById("note-float").getBoundingClientRect(); return [...document.querySelectorAll("#note-float .ink-tools button")].filter((b) => b.getClientRects().length).every((b) => { const r = b.getBoundingClientRect(); return r.left >= w.left && r.right <= w.right && r.bottom <= w.bottom; }); })()`), "every drawing tool inside the window");
+  const [px, py] = await page.eval(`(() => { const r = document.querySelector("#note-float .note-papers").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.6]; })()`);
+  await page.touch("start", [[px - 40, py]]); for (let i = 1; i <= 5; i++) await page.touch("move", [[px - 40 + i * 16, py + i]]); await page.touch("end");
+  await page.waitFor(`document.querySelector("#note-float canvas.ink").inkLayer.ink().strokes().length === 1`);
+  await click(page, "#note-float-close");
+  await page.waitFor(`!document.getElementById("note-float")`);
 });

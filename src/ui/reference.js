@@ -34,6 +34,7 @@ import { soundFile, saveToPhone } from "./takes.js";
 import { warnIfFleeting } from "./keep-take.js";
 import { solfege } from "../audio/notes.js";
 import { startNote } from "../notes.js";
+import { openNoteFloat } from "./note-float.js";
 import { roomThings } from "./room-things.js";
 import { secretaryHouse } from "./secretary-house.js";
 
@@ -96,9 +97,11 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
     // What 비서 opens on: my houses, and under each day all I wrote, sang and took along (ui/secretary-house.js).
     const from = roomId ? location.hash.slice(1) : "";
     const house = secretaryHouse(app, { here: roomId, calls: {
-      newNote: () => { close(); startNote(app, { from }); },
+      // In a room a note comes beside it, in a small window; from home it is the whole screen.
+      newNote: () => { close(); if (roomId && app.here) openNoteFloat(app); else startNote(app, { from }); },
       open: (t) => {
         if (t.kind === "sound") return void hear(t.sound);
+        if (t.kind === "note" && roomId && app.here) { close(); return void openNoteFloat(app, t.id); }
         if (t.kind === "note") { close(); app.noteFrom = from; return void app.go("n-" + t.id); }
         if (t.kind === "room") { close(); return void app.go("r-" + (t.item.room || t.id)); }
         const put = putOf(t);
