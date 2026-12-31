@@ -36,7 +36,7 @@ const TOUR = [
   ["보드 전체", ["room:생각"]], ["보드 이동", ["room:생각", "#mode-move"]], ["보드 글쓰기", ["room:생각", "#mode-write"]], ["보드 잇기", ["room:생각", "#mode-link"]],
   ["보드 노래", ["room:생각", "#mode-song"]], ["보드 올가미", ["room:생각", "#mode-lasso"]], ["보드 넣기", ["room:생각", ".hand-add"]], ["보드 카드", ["room:생각", ".card.song"]],
   ["보드 순서 칸", ["room:생각", "#mode-link", "#order-slots"]], ["보드 그리기", ["room:생각", "#board-pen"]],
-  ["그림 방", ["room:초록 숲"]], ["그림 붓 창", ["room:초록 숲", "#ink-brush-now"]], ["그림 색 창", ["room:초록 숲", "#ink-color-now"]], ["그림 레이어", ["room:초록 숲", "#layers"]],
+  ["그림 방", ["room:초록 숲"]], ["그림 붓 창", ["room:초록 숲", "#ink-brush-now"]], ["그림 색 창", ["room:초록 숲", "#ink-color-now"]], ["그림 레이어", ["room:초록 숲", "#draw-layers"]],
   ["애니 방", ["room:비 오는 날"]], ["애니 소리", ["room:비 오는 날", "#anim-sound-add"]],
 ];
 

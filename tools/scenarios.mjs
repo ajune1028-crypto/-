@@ -16038,7 +16038,7 @@ scenario("화이트보드 작은 도구 하나하나: 늘이기 held comes into 
   await page.touch("start", [first]);
   await pause(560);
   await page.waitFor(`${q("#stretch-in")}.closest(".ink-ghost")`, 1500);
-  assert.equal(await bar(), "순서 (늘이기) 줄이기 빠르기", "its own place says what belongs there");
+  assert.equal(await bar(), "잇기 창 (늘이기) 줄이기 빠르기", "its own place says what belongs there");
   assert.equal(await page.eval(`!!document.getElementById("ink-arrange")`), false, "nothing to read or to press: it is simply in the hand");
   await go(first, [24, 320]);
   await page.shot(out("one-carried.png"));
@@ -16046,7 +16046,7 @@ scenario("화이트보드 작은 도구 하나하나: 늘이기 held comes into 
   await page.waitFor(`document.querySelector(".board-glass.floating:not(.empty) #stretch-in")`, 2000);
   await pause(450);
   assert.equal(await alone(), "늘이기", "it stands by itself");
-  assert.equal(await bar(), "순서 줄이기 빠르기", "the others stay where they were, no hole left");
+  assert.equal(await bar(), "잇기 창 줄이기 빠르기", "the others stay where they were, no hole left");
   const glass = await page.eval(`(() => { const r = document.querySelector(".board-glass.floating").getBoundingClientRect(); return { l: r.left, t: r.top, b: r.bottom, w: r.width }; })()`);
   assert.ok(glass.l <= 12 && glass.t < 330 && glass.b > 310, "at the left, where it was let go: " + JSON.stringify(glass));
   assert.equal(await page.eval(`document.querySelector('[aria-pressed="true"][id^="mode-"]').id`), "mode-song", "and nothing was pressed by it");
@@ -16065,7 +16065,7 @@ scenario("화이트보드 작은 도구 하나하나: 늘이기 held comes into 
   assert.ok(Math.hypot((await at("#order-list"))[0] - right[0], (await at("#order-list"))[1] - right[1]) < 3, "the very same place");
   await click(page, "#order-list");
   await page.waitFor(q("#join-window"), 2500);
-  await click(page, ".scrim .sheet-close");
+  await click(page, "#join-close");
   await page.waitFor(`!document.querySelector(".scrim")`, 2500);
   await click(page, "#mode-song");
   await page.waitFor(`document.querySelector(".board-glass.floating:not(.empty) #stretch-in")`);
@@ -16100,10 +16100,10 @@ scenario("화이트보드 작은 도구 하나하나: 늘이기 held comes into 
   await page.waitFor(`document.querySelectorAll(".piece-acts").length === 1 && document.querySelector('.board-glass[data-look="1"] .piece-act[data-act="home"]')`, 2000);
   await click(page, '.board-glass[data-look="1"] .piece-act[data-act="home"]');
   await page.waitFor(`${q("#order-list")}.closest("#board-rail")`, 2000);
-  assert.equal(await bar(), "순서 늘이기 줄이기", "back in its usual place, in one press");
+  assert.equal(await bar(), "잇기 창 늘이기 줄이기", "back in its usual place, in one press");
   await click(page, "#ink-arrange-reset");
   await page.waitFor(`${q("#board-speed")}.closest("#board-rail")`, 2000);
-  assert.equal(await bar(), "순서 늘이기 줄이기 빠르기", "처음대로: all of them home");
+  assert.equal(await bar(), "잇기 창 늘이기 줄이기 빠르기", "처음대로: all of them home");
   await click(page, "#ink-arrange-done");
   await page.waitFor(`!document.getElementById("ink-arrange") && !document.querySelector(".arranging, .piece-acts")`, 2000);
   // They are tools again.
