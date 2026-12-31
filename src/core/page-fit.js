@@ -44,6 +44,19 @@ export function daySize(day, year, room, { most = 0.82, least = 0.66, gap = 0.4,
 }
 
 /**
+ * The day in the very middle of its line, with small ends (its year at the left, its weekday or the time of that day at the
+ * right): { size, two, lines }. core: how wide the day alone is; end: the wider of its ends, both in ems of the day. Both ends
+ * take as much, so the day never leaves the middle. Too narrow for that, the ends stand over the day (two).
+ */
+export function dayMiddle(core, end, room, { most = 0.82, least = 0.66, gap = 0.3, line = 0.45 } = {}) {
+  const fit = (ems) => Math.min(most, Math.floor((room / Math.max(0.1, ems)) * 1000) / 1000);
+  const across = core + 2 * (end ? end + gap : 0);
+  const over = end > 0 && fit(across) < least;
+  const size = fit(over ? core : across);
+  return { size, two: over, lines: over || (room - size * across) / 2 >= line };
+}
+
+/**
  * How large a name `em` ems long is written where it has `room` rem: { size, lines }. As large as it can be on one line;
  * where that would be too small to read at a glance, on two.
  */

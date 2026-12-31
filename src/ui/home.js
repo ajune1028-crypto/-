@@ -45,7 +45,6 @@ import { dressRows } from "./room-dress.js";
 import { shrinkPhoto, pictureTo, DOOR_SIDE } from "./photo.js";
 import { dayWords, sayWhen } from "../core/time.js";
 import { LIST_BY, listGroups, rowWhen } from "../core/home-list.js";
-import { factsText } from "../core/room-facts.js";
 import { lookOf, overallOf, validLook } from "../core/home-look.js";
 
 // Whether 찾기와 집 opens at its edge or as a window of its own (its top-right button chooses).
@@ -1902,14 +1901,12 @@ export function showHome(app) {
           roomWindow(room, { pic: pictureFor(room), door: doorOf(app.store, room.id)?.img || null, piano: !!getSettings(app.store).piano, when: dayWords(workedAt(room)), look: lookOf(app.store.get("homeLooks", {})?.[room.id], "mid") }));
         fitPages([page]);
       };
-      const facts = factsText(room.kind, room.facts).join(" · ");
       const begun = h("div", { class: "info-begun" });
       const story = h("div", { class: "room-history", id: "room-history" }, h("p", { class: "help", text: "방명록을 펴는 중…" }));
       panel.append(
         begun,
         room.local && h("p", { class: "info-note", id: "room-local", text: "이 방은 이 기기에서만 열려요. 친구는 링크로 들어올 수 없어요." }) || "",
         page,
-        facts && h("p", { class: "info-facts", text: facts }) || "",
         story,
         h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { const out = forgetRoom(app.store, room.id); close(); draw(); sayOf(room, "목록에서 뺐어요. 방은 그대로 있어요", 4000, out && { label: "되돌리기", run: () => { bringBackRoom(app.store, out); draw(); } }); } }));
       paintPage();

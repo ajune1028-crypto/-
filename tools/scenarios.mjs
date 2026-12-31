@@ -13997,8 +13997,9 @@ scenario("방 정보: the room itself on top (pressed, one goes in), what it hol
   await twoFingerTap(page, `${cell} .room-row`);
   await page.waitFor(q("#room-actions"));
   await pause(400);
-  const at = await page.eval(`(() => { const b = (s) => document.querySelector(s)?.getBoundingClientRect(); const p = b("#room-open .room-thumb"), f = b(".info-facts"), acts = [...document.querySelectorAll(".info-act")].map((e) => e.getBoundingClientRect()), out = b(".room-info"); return { page: [p.width, p.height], facts: document.querySelector(".info-facts").textContent, order: p.bottom <= f.top + 1 && f.bottom <= acts[0].top + 1 && b("#room-enter").top >= b("#room-open").bottom - 1 && Math.abs(b(".info-hand").bottom - out.bottom) < 2 && b("#room-star").bottom < p.top, names: [...document.querySelectorAll(".info-act-name")].map((e) => e.textContent), row: acts.every((r) => Math.abs(r.top - acts[0].top) < 1), fit: acts.every((r) => r.left >= out.left && r.right <= out.right) }; })()`);
-  assert.equal(at.facts, "3,480자 · 12일 · 사진 4");
+  const at = await page.eval(`(() => { const b = (s) => document.querySelector(s)?.getBoundingClientRect(); const p = b("#room-open .room-thumb"), acts = [...document.querySelectorAll(".info-act")].map((e) => e.getBoundingClientRect()), out = b(".room-info"); return { page: [p.width, p.height], order: p.bottom <= acts[0].top + 1 && b("#room-enter").top >= b("#room-open").bottom - 1 && Math.abs(b(".info-hand").bottom - out.bottom) < 2 && b("#room-star").bottom < p.top, names: [...document.querySelectorAll(".info-act-name")].map((e) => e.textContent), row: acts.every((r) => Math.abs(r.top - acts[0].top) < 1), fit: acts.every((r) => r.left >= out.left && r.right <= out.right) }; })()`);
+  // (The owner, 26 December: "무슨 12자 모식이 있는 거는 진짜 뭔 쓸데없는 건 진짜 모르겠고": no figures under it.)
+  assert.equal(await page.eval(`!!document.querySelector(".info-facts") || /3,480/.test(document.querySelector(".room-info").innerText)`), false);
   assert.deepEqual(at.names, ["꾸미기", "집", "링크", "보내기", "복제"]);
   assert.ok(at.order && at.row && at.fit && at.page[0] > 240 && at.page[1] > 120, JSON.stringify(at));
   // 별표 stays where one is, and is seen on home behind.
@@ -16645,4 +16646,22 @@ scenario("붓 창 어둡게 (그림 방): the samples are seen on dark glass tho
   assert.ok(light > 200, "seen: " + light);
   assert.ok(await page.eval(`document.getElementById("ink-pop").getBoundingClientRect().top >= document.getElementById("draw-layers").getBoundingClientRect().bottom - 1`));
   await page.shot(out("brush-dark.png"));
+});
+
+// The owner, 26 December: "진짜 줄처럼 거기에 아주 자그맣게 2026… 년은 빼고… 토 이런 거에서 조그만하게… 최대한 작게", "가운데에 좀 있어야 되긴 해…
+// 2026 그 다음에 수… 그 가운데에는 12월 16일".
+scenario("날짜 한가운데: on every card the day is the very middle of its line, 2026 tiny at the left end and the weekday at the right; narrow, the ends stand over it; a room of today keeps its day in the middle too", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 844, mobile: true });
+  const setup = (over = "") => `s.set("settings", { ...(s.get("settings", {}) || {}), ${over} }); s.set("rooms", rooms.map((r, i) => ({ ...r, worked: i === 0 ? now - 3600000 : 1766900000000 - i * 86400000 * 3, preview: i === 4 ? undefined : r.preview, ${WORDS_SEEN.replace(/^/, "")} })));`;
+  const off = () => page.eval(`[...document.querySelectorAll(".page-head.ends")].filter((x) => x.offsetParent).map((x) => { const r = x.getBoundingClientRect(), b = x.querySelector(".room-when b").getBoundingClientRect(), i = [...x.querySelectorAll(".room-when i")].map((e) => { const q = document.createRange(); q.selectNodeContents(e); return e.getBoundingClientRect(); }); return { d: Math.round(Math.abs(r.left + r.width / 2 - b.left - b.width / 2) * 10) / 10, inside: b.left >= r.left - 0.5 && b.right <= r.right + 0.5, over: i.some((q) => q.width && q.right > b.left + 1 && q.left < b.right - 1 && q.bottom > b.top + 2 && q.top < b.bottom - 2), t: x.innerText.replace(/\\s+/g, " ") }; })`);
+  await homeWith(page, 5, { setup: setup() });
+  await pause(400);
+  const cards = await off();
+  assert.ok(cards.length >= 4 && cards.every((c) => c.d < 1 && c.inside && !c.over && !c.t.includes("년")), JSON.stringify(cards));
+  await page.shot(out("day-1.png"));
+  await homeWith(page, 5, { board: true, setup: `${setup('theme: "dark", roomView: "board"')} s.set("homeBoard", { ["home0zzzzzzz"]: [0, 0, 2, 2], ["home1zzzzzzz"]: [2, 0, 2, 2], ["home2zzzzzzz"]: [0, 2, 1, 2], ["home3zzzzzzz"]: [1, 2, 3, 2], ["home4zzzzzzz"]: [0, 4, 4, 1] });` });
+  await pause(400);
+  const tiles = await off();
+  assert.ok(tiles.length >= 3 && tiles.every((c) => c.d < 1 && c.inside && !c.over), JSON.stringify(tiles));
+  await page.shot(out("day-2.png"));
 });

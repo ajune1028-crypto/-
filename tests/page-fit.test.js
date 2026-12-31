@@ -99,3 +99,13 @@ test("a name on a low card: as large as fits on one line, then two lines, never 
     assert.ok(size >= 0.74 && size <= 1.04 && (lines === 2 || em * size <= room + 1e-9), JSON.stringify([em, room, size, lines]));
   }
 });
+
+test("the day stands in the very middle: both its ends take as much; narrow, they stand over it", async () => {
+  const { dayMiddle } = await import("../src/core/page-fit.js");
+  assert.deepEqual(dayMiddle(4.4, 1.3, 9.5), { size: 0.82, two: false, lines: true });
+  const cell = dayMiddle(4.4, 1.3, 4.6);
+  assert.equal(cell.two, true);
+  assert.equal(cell.size, 0.82);
+  assert.equal(dayMiddle(1.9, 0, 6).two, false);
+  for (const room of [2.4, 3, 4, 5, 6, 8, 12]) { const r = dayMiddle(4.4, 1.3, room); assert.ok(r.size * (r.two ? 4.4 : 4.4 + 3.2) <= room + 0.01); }
+});

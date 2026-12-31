@@ -18,7 +18,7 @@ import { inkColor } from "./ink.js";
 import { validPreview, nearBoard, nearCards } from "../core/preview.js";
 import { saidName } from "../core/face.js";
 import { validLast } from "../core/room-last.js";
-import { saidPeople, saidWide, daySize, nameSize, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
+import { saidPeople, saidWide, daySize, dayMiddle, nameSize, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
 import { lookOf, beadOf, cutPath, pieceSize, seatShape, lineIn, placeUnder, SHAPE_PATHS, SHAPE_ROOM, PAGE_W, PAGE_H } from "../core/home-look.js";
 import { houseShape } from "./house.js";
 import { nameWidth, textWidth, HOUSE } from "./room-houses.js";
@@ -46,6 +46,8 @@ const PAPERS = { "daily-text": "words", "creative-song": "song", "creative-draw"
 /** How large what stands beside a day is written (its year, its weekday or the time of that day), and the gap between them. */
 const TAIL = 0.76;
 const BESIDE = 0.29;
+/** …and at the two ends of the day's own line, where they are as small as can still be read. */
+const END = 0.58;
 
 /** How high it stands, in rem: its one line, or with its year over it. */
 const daysHigh = (size, two) => size * (two ? 1.2 + TAIL * 1.12 : 1.25);
@@ -55,7 +57,9 @@ function whenEms(el) {
   const b = el.querySelector("b");
   const its = b.offsetWidth ? (b.offsetWidth + 0.5) / parseFloat(getComputedStyle(b).fontSize) : emWidth(b.textContent) * 1.02;
   const small = (i) => (i ? emWidth(i.textContent.trim()) * TAIL * 1.02 + BESIDE : 0);
-  return { b, day: its + small(el.querySelector("i:not(.yr)")), year: small(el.querySelector(".yr")) };
+  const [yr, tail] = [el.querySelector(".yr"), el.querySelector("i:not(.yr)")];
+  const ends = [yr?.firstChild, tail].map((x) => (x ? emWidth(x.textContent.trim()) * END * 1.04 : 0));
+  return { b, day: its + small(tail), year: small(yr), core: its, end: Math.max(...ends) };
 }
 
 /**
@@ -291,7 +295,8 @@ function seatShapes(cells, rem) { // (its size is a share of the place there is,
     const own = piece.dataset.shape === "cut" || !piece.dataset.full;
     head?.classList.toggle("over", own);
     if (own && when) {
-      const { size, two, lines } = daySize(when.day, when.year, (w - 0.8 * rem) / rem, { most });
+      const { size, two, lines } = dayMiddle(when.core, when.end, (w - 0.8 * rem) / rem, { most });
+      head.classList.add("ends");
       const y = name ? name.y + name.h : 0.3 * rem;
       const tall = daysHigh(size, two) * rem;
       head.style.setProperty("--day", size.toFixed(3) + "rem");
@@ -308,18 +313,19 @@ function seatShapes(cells, rem) { // (its size is a share of the place there is,
     let line = null;
     let size = 0;
     let two = false;
-    for (const over of when ? [false, ...(when.year ? [true] : [])] : []) {
-      const ems = when.day + (over ? 0 : when.year);
+    for (const over of when ? [false, ...(when.end ? [true] : [])] : []) {
+      const ems = when.core + (over ? 0 : 2 * (when.end + 0.3));
       for (size = most; size >= 0.6 && !line; size -= 0.04) line = lineIn(points, ((ems * size + 0.24) * rem) / at.s, (daysHigh(size, over) * rem) / at.s, { down: 0.48, side: (0.16 * rem) / at.s });
       if (line) { size += 0.04; two = over; break; }
     }
     head?.classList.toggle("nowhere", !line);
     head?.classList.toggle("on-photo", !!piece.querySelector(".room-preview-photo"));
     if (line) {
-      const spare = line.w * at.s - (when.day + when.year) * size * rem;
+      const spare = line.w * at.s - (when.core + 2 * (when.end + 0.3)) * size * rem;
+      head.classList.add("ends");
       head.style.setProperty("--day", size.toFixed(3) + "rem");
       Object.assign(head.style, { left: at.x + line.x * at.s + "px", top: at.y + line.y * at.s + "px", width: line.w * at.s + "px", height: daysHigh(size, two) * rem + "px" });
-      head.classList.toggle("ruled", !two && spare > 1.7 * rem);
+      head.classList.toggle("ruled", two || spare > 1 * rem);
       head.classList.toggle("two", two);
     }
     const usual = SHAPE_ROOM[piece.dataset.shape];
@@ -444,14 +450,16 @@ export function fitPages(cells) {
     const head = cell.querySelector(".page-head");
     const day = head?.querySelector(".room-when");
     if (!day || look === "icon" || seated || (!low && !day.offsetParent)) continue;
-    const { b: word, day: wide, year } = whenEms(day);
+    const { b: word, day: wide, year, core, end } = whenEms(day);
     const most = parseFloat(getComputedStyle(word).getPropertyValue("--day-most")) || 0.82;
+    if (!low) head.classList.add("ends");
     const hs = getComputedStyle(head);
     const mark = head.querySelector(".room-logo");
-    const beside = mark?.offsetParent && getComputedStyle(mark).position !== "absolute" ? mark.offsetWidth / rem + 0.34 : 0;
+    const beside = mark?.offsetParent && getComputedStyle(mark).position !== "absolute" ? 2 * (mark.offsetWidth / rem + 0.34) : 0;
     const room = low ? line : (head.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight)) / rem - beside;
-    const { size, two, lines } = daySize(wide, year, room - (low ? 0 : 0.5), low ? { most, sides: 1, line: 1.5, two: false } : { most });
+    const { size, two, lines } = low ? daySize(wide, year, room, { most, sides: 1, line: 1.5, two: false }) : dayMiddle(core, end, room, { most });
     todo.push(() => {
+      head.classList.toggle("ends", !low);
       head.style.setProperty("--day", size.toFixed(3) + "rem");
       head.classList.toggle("ruled", lines);
       head.classList.toggle("two", two);
