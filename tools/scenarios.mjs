@@ -16665,3 +16665,49 @@ scenario("날짜 한가운데: on every card the day is the very middle of its l
   assert.ok(tiles.length >= 3 && tiles.every((c) => c.d < 1 && c.inside && !c.over), JSON.stringify(tiles));
   await page.shot(out("day-2.png"));
 });
+
+// The owner, 25 December: "이 방에 많이 들어왔을 때는 어떻게 되는지… 어떤 사람은 스크롤하고 어떤 사람은 스와이프하고 어떤 사람은 이 녹음 직사각형을
+// 틀고… 렉 걸리나 버그 걸리나 하고 서로 재생되는 거는 같이 되면 안 되고 뭐 아이콘도 같이 이렇게 보이면 안 되고… 그 사람이 하고 있는 설정 창".
+scenario("여덟이 한 방에: one plays a song, one moves the board, one zooms, one draws, one has 설정 open, one a card's menu - all at once; nothing of that happens on the others' screens but the line that is drawn, and an idle one's frames stay short", async ({ open, fixtures }) => {
+  const view = { width: 390, height: 844, mobile: true };
+  const a = await open({ dev: "a", ...view });
+  await gatheredBoard(a, fixtures);
+  const id = await a.eval("location.hash.slice(3)");
+  const rest = [];
+  for (const [i, name] of ["나래", "다온", "라온", "마루", "바다", "사랑", "아라"].entries()) {
+    const p = await open({ dev: "bcdefgh"[i], hash: "r-" + id, ...view });
+    await joinNew(p, { name });
+    await p.waitFor(`document.querySelectorAll(".card").length === 3`, 10000);
+    rest.push(p);
+  }
+  const all = [a, ...rest];
+  const [b, c, d, e, f, g, idle] = rest;
+  for (const p of all) await p.waitFor(`window.__app.session.room.members().length === 8`, 10000);
+  const state = (p) => p.eval(`({ playing: document.querySelectorAll(".card.playing").length, at: getComputedStyle(document.getElementById("board-content")).transform, scrim: !!document.querySelector(".scrim"), menu: !!document.getElementById("card-menu"), mode: document.querySelector('.mode-btn[aria-pressed="true"]')?.id, strokes: window.__app.session.doc("k:board").strokes().length })`);
+  const before = await Promise.all(all.map(state));
+  await e.front(); await click(e, "#room-settings"); await e.waitFor(q(".scrim"));
+  await f.front(); { const m = await f.eval(`(() => { const r = [...document.querySelectorAll(".card.song")][1].getBoundingClientRect(); return [r.left + 20, r.bottom - 12]; })()`); await f.tap(...m); await f.waitFor(q("#card-menu")); }
+  await g.front(); await click(g, "#mode-song");
+  await d.front(); await click(d, "#board-pen"); await d.waitFor(q("#ink-brush-now"));
+  await a.front(); await click(a, ".card.song .rec-play"); await a.waitFor(q(".card.playing"), 4000);
+  await idle.front();
+  const frames = idle.eval(`new Promise((done) => { const t = []; let last = performance.now(); const end = last + 2500; const f = (n) => { t.push(n - last); last = n; if (n < end) requestAnimationFrame(f); else { t.sort((x, y) => x - y); done({ n: t.length, mid: Math.round(t[t.length >> 1]), p95: Math.round(t[Math.floor(t.length * 0.95)]), most: Math.round(t.at(-1)) }); } }; requestAnimationFrame(f); })`);
+  const pan = async () => { await b.touch("start", [[300, 600]]); for (let i = 1; i <= 25; i++) { await b.touch("move", [[300 - i * 5, 600 - i * 6]]); await pause(30); } await b.touch("end"); };
+  const zoom = async () => c.pinch([[150, 500], [250, 600]], [[90, 440], [310, 660]]);
+  const draw = async () => { await d.touch("start", [[150, 560]]); for (let i = 1; i <= 25; i++) { await d.touch("move", [[150 + i * 6, 560 + (i % 5) * 8]]); await pause(30); } await d.touch("end"); };
+  await Promise.all([pan(), zoom(), draw()]);
+  const took = await frames;
+  console.log("     여덟이 한 방에, an idle one's frames: " + JSON.stringify(took));
+  await pause(400);
+  const now = await Promise.all(all.map(state));
+  const names = ["plays", "pans", "zooms", "draws", "settings", "menu", "song mode", "idle"];
+  now.forEach((s, i) => {
+    assert.equal(s.playing > 0, i === 0, names[i] + ": plays only where it was pressed " + JSON.stringify(s));
+    assert.equal(s.at !== before[i].at, i === 1 || i === 2, names[i] + ": the board moves only under its own hand " + JSON.stringify([before[i].at, s.at]));
+    assert.equal(s.scrim, i === 4, names[i] + ": 설정");
+    assert.equal(s.menu, i === 5, names[i] + ": a card's menu");
+    assert.equal(s.mode, i === 6 ? "mode-song" : before[i].mode, names[i] + ": its mode");
+    assert.equal(s.strokes, before[i].strokes + 1, names[i] + ": the line is there");
+  });
+  assert.ok(took.p95 < 50, JSON.stringify(took));
+});

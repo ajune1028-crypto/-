@@ -3007,10 +3007,10 @@ export function drawInkTools(panel, { pen, setTool, store, layout = "rail", unit
           chip("ink-shapes", shapes, "모양 잡기", "그리고 잠깐 멈추면 반듯한 선·동그라미·네모로", () => setSetting(store, "inkShapes", !shapes)),
           h("button", { class: "ink-steady ink-chip chip", id: "ink-steady", type: "button", "aria-pressed": String(steady > 0), "aria-label": "손떨림 보정: " + STEADY_NAMES[steady], title: "손떨림 보정: 손이 떨려도 선이 매끈하게 (누를 때마다 약·중·강·끔)",
             onclick: () => { setSetting(store, "inkSteady", (steady + 1) % 4); pop.fill(); } }, "보정 " + STEADY_NAMES[steady]),
-          chip("ink-keep", keep, "쓰던 붓 기억", "다른 방에 가도 쓰던 붓·색·굵기 그대로", () => {
+          chip("ink-keep", keep, "쓰던 붓 기억", "다른 방에 가도 쓰던 붓과 굵기 그대로", () => {
             setSetting(store, "inkKeep", !keep);
             if (!keep) keepPen(store, pen);
-            flashHint(keep ? "방마다 펜으로 시작해요" : "다른 방에 가도 이 붓·색·굵기 그대로예요");
+            flashHint(keep ? "방마다 펜으로 시작해요" : "다른 방에 가도 이 붓과 굵기 그대로예요");
           })));
     } else if (kind === "color") {
       const recent = (getSettings(store).inkRecent || []).slice(0, 8);
@@ -3365,7 +3365,7 @@ function setTip(store, brush, angle) {
 }
 
 /**
- * The pen a room begins with: the brush, colour and size used last, wherever that was (the owner, 12
+ * The pen a room begins with: the brush, its tip and its size as used last, wherever that was (the owner, 12
  * December: "브러쉬 내가 쓰던거 기억해서 다른것 가도 그브러쉬로 하기 기능… 설정"); with '쓰던 붓 기억' off, a plain pen.
  */
 export function penFrom(store, tool) {
@@ -3374,7 +3374,6 @@ export function penFrom(store, tool) {
   if (s.inkKeep === false) return pen;
   const last = s.inkPen || {};
   if (BRUSH_NAMES.some(([b]) => b === s.inkBrush)) pen.brush = tipped(store, s.inkBrush);
-  if (INK_COLORS.includes(last.color) || /^#[0-9a-f]{6}$/i.test(last.color || "")) pen.color = last.color;
   if ([1, 2, 3].includes(last.width)) pen.width = last.width;
   if (last.size >= SIZE_MIN && last.size <= SIZE_MAX) pen.size = last.size;
   return pen;
@@ -3383,9 +3382,9 @@ export function penFrom(store, tool) {
 function keepPen(store, pen) {
   const s = getSettings(store);
   const base = tipOf(pen.brush).base;
-  const now = { color: pen.color, width: pen.width, size: pen.size || null };
+  const now = { width: pen.width, size: pen.size || null };
   const was = s.inkPen || {};
-  const same = was.color === now.color && was.width === now.width && (was.size || null) === now.size;
+  const same = was.width === now.width && (was.size || null) === now.size;
   if (same && s.inkBrushLast === base) return;
   store.set("settings", { ...s, inkPen: now, ...(s.inkBrushLast === base ? {} : { inkBrushPrev: s.inkBrushLast || null, inkBrushLast: base }) });
 }
