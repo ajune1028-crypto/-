@@ -173,6 +173,12 @@ async function within(app, key) {
   return mine ? { samples: mine.samples, rate: mine.rate } : null;
 }
 
+/** What goes up of a take wherever it is within reach: { data, type }, or null (not here, or too long). */
+export async function payloadFor(app, key) {
+  const sound = await within(app, key);
+  return sound ? payloadOf(sound).catch(() => null) : null;
+}
+
 // ---- until all of it is there, this device remembers it -----------------------------------------------
 
 const waiting = (app) => app.store?.get(WAITING, []) || [];
@@ -374,7 +380,7 @@ async function bringFile(app, files, key) {
  * itself is read the way it was read when it was put in (the browser's decoder), and made louder the
  * same way when it is quiet, so everyone hears what the one who put it in heard.
  */
-async function sharedSound(shared, ctx) {
+export async function sharedSound(shared, ctx = null) {
   if (shared.type === "audio/adpcm") return decodeAdpcm(fromBase64(shared.data));
   if (!shared.type.startsWith("audio/")) return null;
   const blob = new Blob([fromBase64(shared.data)], { type: shared.type });

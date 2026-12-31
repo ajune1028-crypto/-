@@ -2,7 +2,7 @@
 // wherever it is kept - this device, my place, the room it was made in (the owner, 3 December: "원본이 없다고 뜬다고") - heard,
 // kept, brought in from a file, and saved to the phone.
 
-import { h, toast } from "./dom.js";
+import { toast } from "./dom.js";
 import { KEEP_RATE } from "./sound-in.js";
 import { soundFromRoom } from "./originals.js";
 import { takeBytes, isExample } from "./my-sounds.js";
@@ -13,6 +13,8 @@ import { exampleTake } from "../audio/example.js";
 import { audioContext } from "../audio/engine.js";
 import { soundShape } from "../audio/analyze.js";
 import { decodeAudioFile } from "../audio/decode.js";
+import { encodeM4a } from "../audio/m4a.js";
+import { keepFile, savedWords } from "./save-file.js";
 import { encodeWav, decodeWav } from "../audio/wav.js";
 import { resample, louder } from "../audio/dsp.js";
 import { toBase64 } from "../audio/peaks.js";
@@ -60,7 +62,7 @@ export async function samplesOf(app, s) {
 /** Not found anywhere: still on its way from my place, or truly gone (kept before there was one). */
 export function sayMissing(app, s) {
   const part = app.mySounds?.progress(s.blob);
-  toast(app.root, part !== null && part !== undefined && part < 1 ? `아직 받는 중이에요 ${Math.round(part * 100)}%` : "이 녹음의 소리가 남아 있지 않아요", 2600);
+  toast(app.root, part !== null && part !== undefined && part < 1 ? "곧 들려요 · 다른 기기에서 오고 있어요" : "이 녹음의 소리가 남아 있지 않아요", 2600);
 }
 
 /** One recording heard at a time. onChange(id or null), onTime(id, 0…1). */
@@ -107,13 +109,13 @@ export function takePlayer(app, { onChange = () => {}, onTime = () => {} } = {})
 }
 
 /** The sound kept on this device and in my place, and a line in the list. (Its notes are found in a room, where the piano is on.) */
-export async function keepSound(app, samples, rate, name, { example = false } = {}) {
+export async function keepSound(app, samples, rate, name, { example = false, from = null } = {}) {
   samples = louder(samples).samples;
   const result = soundShape(samples, rate);
   const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
   const blob = newBlobId();
   await app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
-  const sound = addRefSound(app.store, { name, dur: result.duration, notes: result.notes, peaks: toBase64(result.peaks), blob, example });
+  const sound = addRefSound(app.store, { name, dur: result.duration, notes: result.notes, peaks: toBase64(result.peaks), blob, example, from });
   if (!example) {
     app.mySounds?.keep(blob);
     warnIfFleeting(app);
@@ -159,19 +161,21 @@ export function soundFile(app, s) {
 export async function saveToPhone(app, s) {
   const file = await soundFile(app, s);
   if (!file) return void sayMissing(app, s);
-  try {
-    if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: s.name || "녹음" });
-      return;
-    }
-  } catch (err) {
-    if (err?.name === "AbortError") return;
+  const kept = (await app.downloads) ? await savable(file) : file;
+  if (!kept) return void toast(app.root, savedWords("elsewhere"), 4500);
+  await keepFile(app, kept, "녹음을", { share: true });
+}
+
+// The kinds of sound a page inside Claude may save; any other goes as an .m4a.
+const SAVABLE = /\.(m4a|mp3|mp4|webm)$/i;
+async function savable(file) {
+  if (SAVABLE.test(file.name)) return file;
+  const wav = decodeWav(await file.arrayBuffer());
+  let sound = wav && { samples: wav.channels[0], rate: wav.rate };
+  if (!sound) {
+    const ctx = await audioContext({ wake: false });
+    sound = ctx && (await decodeAudioFile(ctx, file).catch(() => null));
   }
-  const url = URL.createObjectURL(file);
-  const a = h("a", { href: url, download: file.name, style: { display: "none" } });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
-  toast(app.root, "폰에 저장했어요 (다운로드한 파일)", 2400);
+  const bytes = sound && (await encodeM4a(sound.samples, sound.rate));
+  return bytes ? new File([bytes], file.name.replace(/\.[a-z0-9]+$/i, "") + ".m4a", { type: "audio/mp4" }) : null;
 }

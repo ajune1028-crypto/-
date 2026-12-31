@@ -106,6 +106,14 @@ async function pickErase(page, way) {
 }
 /** Taps a field, checks that the tap put the caret there, and types over what it held. */
 const fill = async (page, sel, text) => {
+  // Who has a name already comes in as one of their profiles: the field is under "새 닉네임" (ui/profile-picker.js, comingAs).
+  if (sel === "#my-name" && await page.eval(`${q(sel)}.closest("[hidden]") !== null`)) {
+    if (await page.eval(`(() => { const b = [...document.querySelectorAll("#profiles .profile[data-profile]")].find((x) => x.textContent.endsWith(${JSON.stringify(text)})); if (b) b.dataset.as = "it"; return Boolean(b); })()`)) {
+      await click(page, '#profiles [data-as="it"]');
+      return;
+    }
+    await click(page, "#profile-add");
+  }
   await click(page, sel);
   await page.eval(`(() => { const el = ${q(sel)}; if (document.activeElement !== el) throw new Error("tapping ${sel.replace(/"/g, "'")} did not put the caret in it"); el.select && el.select(); return true; })()`);
   await page.type(text);
@@ -2722,10 +2730,10 @@ scenario("whiteboard: the same file put in again gives a lost song card its orig
 });
 
 // A recording whose original went up only part of the way (the page that put it in was closed halfway and kept
-// nothing, as the Claude app may): never "받는 중" for ever. After a while without a new part every screen says
+// nothing, as the Claude app may): never "곧 들려요" for ever. After a while without a new part every screen says
 // it stopped; the one who put it in is also told how to finish it, and the same file put in again sends only
 // the parts still missing, so everyone hears the original (the owner: "그냥 그 방에 이게 파일이 올라가고").
-scenario("song 원본 that stopped coming: 'n%에서 멈췄어요' on every screen instead of 받는 중 for ever; the one who put it in is told to put the same file in again, which sends only the missing parts", async ({ open, fixtures }) => {
+scenario("song 원본 that stopped coming: '다 오지 않았어요' on every screen instead of 곧 들려요 for ever; the one who put it in is told to put the same file in again, which sends only the missing parts", async ({ open, fixtures }) => {
   const a = await open({ dev: "a" });
   const id = await createSongRoom(a, { room: "멈춘 원본 방" });
   await a.eval(`(() => { window.__app.stallMs = 700; window.__app.blobs.get = async () => null; return true; })()`);
@@ -2747,8 +2755,8 @@ scenario("song 원본 that stopped coming: 'n%에서 멈췄어요' on every scre
   assert.ok(cut.n >= 3, "the file goes in several parts: " + cut.n);
   await toOriginal(a);
   const note = q(".clip[data-id] .clip-note");
-  await a.waitFor(`${note}?.textContent === "원본 받는 중 ${cut.pct}%"`, 5000);
-  await a.waitFor(`${note}?.textContent === "원본이 ${cut.pct}%에서 멈췄어요 · 같은 파일을 다시 넣으면 이어져요"`, 5000);
+  await a.waitFor(`${note}?.textContent === "곧 들려요"`, 5000);
+  await a.waitFor(`${note}?.textContent === "원본이 다 오지 않았어요 · 같은 파일을 다시 넣으면 들려요"`, 5000);
   // A friend: the same, without the part only the one who put it in can do.
   const b = await open({ dev: "b" });
   await b.goto(await localLink(a, "b", id));
@@ -2757,8 +2765,8 @@ scenario("song 원본 that stopped coming: 'n%에서 멈췄어요' on every scre
   await joinNew(b, { name: "나래" });
   await b.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
   await toOriginal(b);
-  await b.waitFor(`${note}?.textContent === "원본 받는 중 ${cut.pct}%"`, 5000);
-  await b.waitFor(`${note}?.textContent === "원본이 ${cut.pct}%에서 멈췄어요"`, 5000);
+  await b.waitFor(`${note}?.textContent === "곧 들려요"`, 5000);
+  await b.waitFor(`${note}?.textContent === "원본이 다 오지 않았어요"`, 5000);
   // The same file put in again: no second clip, only the missing parts go, and it is whole for both.
   await a.setFiles("#song-file", [fixtures.doremi]);
   await a.waitFor(toastSays("원본이 들어왔어요"), 20000);
@@ -2771,7 +2779,7 @@ scenario("song 원본 that stopped coming: 'n%에서 멈췄어요' on every scre
 
 // The owner (10 December): "음이 이방에서 올린사람만 볼 수 있는 그문제". A friend looking the moment a
 // recording is put in must never read "원본이 이 방에 없어요" while its first part is still on the way.
-scenario("song: a friend sees a recording just put in as 원본 받는 중 while its first part is on the way, never '원본이 이 방에 없어요', and then hears it", async ({ open, fixtures }) => {
+scenario("song: a friend sees a recording just put in as 곧 들려요 while its first part is on the way, never '원본이 이 방에 없어요', and then hears it", async ({ open, fixtures }) => {
   const a = await open({ dev: "a" });
   const id = await createSongRoom(a, { room: "막 넣은 방" });
   const b = await open({ dev: "b" });
@@ -2784,13 +2792,13 @@ scenario("song: a friend sees a recording just put in as 원본 받는 중 while
   await importSound(a, fixtures.doremi);
   const note = q(".clip[data-id] .clip-note");
   await b.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`, 10000);
-  await b.waitFor(`${note}?.textContent === "원본 받는 중 0%"`, 5000);
-  assert.equal(await b.eval(`${note}?.textContent`), "원본 받는 중 0%", "not said to be missing");
+  await b.waitFor(`${note}?.textContent === "곧 들려요"`, 5000);
+  assert.equal(await b.eval(`${note}?.textContent`), "곧 들려요", "not said to be missing");
   await a.eval(`(() => { window.__app.session.channel.append = window.__real; for (const go of window.__held.splice(0)) go(); return true; })()`);
   await b.waitFor(`!${note}`, 20000);
 });
 
-scenario("song: whoever puts a recording in sees how much of its original the room has taken, and is told when all of it is there", async ({ open, fixtures }) => {
+scenario("song: whoever puts a recording in is shown no figures while it goes, and is told when all of it is there", async ({ open, fixtures }) => {
   const a = await open({ dev: "a" });
   await createSongRoom(a, { room: "올리는 방" });
   await toOriginal(a);
@@ -2798,7 +2806,8 @@ scenario("song: whoever puts a recording in sees how much of its original the ro
   await a.eval(`(() => { const s = window.__app.session, real = s.channel.append.bind(s.channel); window.__real = real; window.__held = []; s.channel.append = (doc, ops) => new Promise((ok, no) => window.__held.push(() => real(doc, ops).then(ok, no))); return true; })()`);
   await importSound(a, fixtures.doremi);
   // In the rectangle itself (its shape stays clear, no notice over the room): how much, then that it is kept.
-  await a.waitFor(`${q(".clip[data-id] .rec-sending")}?.textContent === "올리는 중 0%"`, 10000);
+  await a.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1 && window.__held.length > 0`, 10000);
+  assert.ok(!(await a.eval(q(".clip[data-id] .rec-sending"))), "no figure counting up: it is simply there");
   assert.ok(!(await a.eval(q(".clip[data-id] .clip-note"))), "nothing written over its waveform");
   await a.eval(`(() => { window.__app.session.channel.append = window.__real; for (const go of window.__held.splice(0)) go(); return true; })()`);
   await a.waitFor(`${q(".clip[data-id] .rec-sending")}?.textContent === "저장됨"`, 15000);
@@ -8303,7 +8312,7 @@ scenario("애니메이션 방 저장 → GIF: each frame as drawn at the flipboo
   await click(a, "#anim-save-gif");
   await a.waitFor(`window.__gifs.length === 1 && Number(${q("#anim-tools")}.dataset.gif || 0) > 0`, 20000);
   assert.equal(await a.eval(`window.__gifs[0].name`), "움짤-플립북.gif", "named after the room (no slash in a file name)");
-  await a.waitFor(`${q(".toast")}?.textContent.includes("GIF로 저장했어요") && ${q("#anim-save")}.dataset.cap === "저장"`, 3000);
+  await a.waitFor(`${q(".toast")}?.textContent.includes("다운로드로 보냈어요") && ${q("#anim-save")}.dataset.cap === "저장"`, 3000);
   const one = await read(0);
   assert.equal(one.type, "image/gif");
   assert.equal(one.count, 2, "two frames");
@@ -15322,4 +15331,65 @@ scenario("창이 닫힐 때: it goes up whole - its paper and words solid to the
     await page.waitFor(`!document.querySelector(".sky-window")`, 3000);
     await pause(300);
   }
+});
+
+// ---- nothing of mine gets lost (the owner, 26 and 31 December: "막 저장안돼고. 그다음에 구굴이나 그런거") ------------------
+
+scenario("믿을 수 있게: on a new screen the person signed in gets their own home back by itself, and no new code is handed over", async ({ open }) => {
+  const mine = newMyCode();
+  const page = await open({ sandbox: true, query: "welcome=1", init: fakeRuntime({ user: "u1" }, `rt.store.set("data/users/u1/home", { code: ${JSON.stringify(mine)}, used: true, at: 1 });`) });
+  await page.waitFor(`window.__app?.store.get("me", null)?.code === ${JSON.stringify(mine)}`, 15000);
+  await page.waitFor(toastSays("내 집을 그대로 불러왔어요"), 10000);
+  await pause(900);
+  assert.equal(await page.eval(`!!document.querySelector(".my-code-sheet")`), false, "no code sheet");
+});
+
+scenario("믿을 수 있게: inside a page, 폰에 저장 asks the page's own way, gives an .m4a, and says saved only when it was", async ({ open }) => {
+  const page = await open({ sandbox: true, init: fakeRuntime({}, `window.__saved = []; const v = rt.view; rt.view = () => { const view = v(); return { use: (n) => n === "downloads" ? Promise.resolve({ save: async (r) => { window.__saved.push(r); if (window.__no) throw { code: "declined" }; return { status: "saved" }; } }) : view.use(n) }; };`) });
+  await click(page, "#home-record");
+  await page.waitFor(q(".ref-sound [data-save-sound]"), 20000);
+  await page.eval(`(window.__no = true)`);
+  await click(page, ".ref-sound [data-save-sound]");
+  await page.waitFor(`window.__saved.length === 1`, 15000);
+  await pause(300);
+  assert.equal(await page.eval(`document.querySelector(".toast")?.textContent || ""`), "", "declined: nothing is claimed");
+  await page.eval(`(window.__no = false, true)`);
+
+  await click(page, ".ref-sound [data-save-sound]");
+  await page.waitFor(toastSays("녹음을 저장했어요"), 15000);
+  const got = await page.eval(`(async () => { const f = window.__saved.at(-1); const c = new OfflineAudioContext(1, 1, 48000); const b = await c.decodeAudioData(await f.data.arrayBuffer()); const x = b.getChannelData(0); let e = 0; for (const v of x) e += v * v; return { name: f.filename, s: b.duration, loud: Math.sqrt(e / x.length) }; })()`);
+  assert.match(got.name, /\.m4a$/);
+  assert.ok(got.s > 2 && got.loud > 0.01, "a sound that plays: " + JSON.stringify(got));
+});
+
+scenario("믿을 수 있게: a recording thrown out comes back at once by 되돌리기, or later from 지운 녹음", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844 });
+  await click(page, "#home-record");
+  await page.waitFor(q(".ref-sound"), 20000);
+  const n = `document.querySelectorAll("#ref-sounds > .ref-sound").length`;
+  await click(page, `.ref-sound [aria-label="지우기"]`);
+  await page.waitFor(`${n} === 0 && ${toastSays("녹음을 지웠어요")}`, 3000);
+  await click(page, ".toast-act");
+  await page.waitFor(`${n} === 1`, 3000);
+  await click(page, `.ref-sound [aria-label="지우기"]`);
+  await page.waitFor(`${n} === 0`, 3000);
+  await click(page, "#ref-thrown-open");
+  await page.waitFor(q("[data-bring-back]"), 3000);
+  await page.shot(out("thrown-sounds.png"));
+  await click(page, "[data-bring-back]");
+  await page.waitFor(`${n} === 1 && !document.getElementById("ref-thrown")`, 3000);
+});
+
+scenario("믿을 수 있게: the app closed in the middle of a take; what was sung is in 비서 녹음 when it opens again", async ({ open }) => {
+  const page = await open();
+  await createSongRoom(page);
+  await click(page, "#record");
+  await page.waitFor(`(window.__app.store.get("liveTakes", [])[0]?.n || 0) >= 2`, 15000);
+  await page.eval(`(() => { const l = window.__app.store.get("liveTakes", []); window.__app.store.set("liveTakes", l.map((e) => ({ ...e }))); return true; })()`);
+  // Gone without a word: nothing of the page runs any more, not even its leaving.
+  await page.eval(`(() => { const l = JSON.stringify(window.__app.store.get("liveTakes", []).map((e) => ({ ...e, beat: Date.now() - 60000 }))); window.addEventListener("pagehide", (e) => e.stopImmediatePropagation(), true); for (const k of Object.keys(localStorage)) if (k.endsWith("liveTakes")) localStorage.setItem(k, l); window.__app.store.set = () => {}; location.hash = ""; return true; })()`).catch(() => {});
+  await page.reload?.();
+  await page.waitFor(`window.__app?.booted && window.__app.store.get("reference-sounds", []).some((s) => s.name === "부르다 멈춘 녹음")`, 20000);
+  assert.ok(await page.eval(`window.__app.store.get("reference-sounds", []).find((s) => s.name === "부르다 멈춘 녹음").dur >= 1.5`));
+  assert.deepEqual(await page.eval(`window.__app.store.get("liveTakes", [])`), []);
 });

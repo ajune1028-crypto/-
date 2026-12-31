@@ -55,13 +55,15 @@ export function wavePath(bytes, fromMs, toMs) {
   return { d: top + `L${n - 1} 0 ` + bottom + "Z", n };
 }
 
+/** One still on its way: seconds, by the files' own road. No figures (the owner, 31 December: "올리는중이라는게 왜 뜬거고"). */
+export const SOON = "곧 들려요";
 /** What ▶ says of a recording whose original is in no room, with the piano off (inside its own rectangle). */
 export const NO_ORIGINAL = "원본이 이 방에 없어요";
 /** And in its menu, where there is room for it, what makes it whole again for everyone. */
 export const PUT_AGAIN = " · 같은 파일을 다시 넣으면 들려요";
 
 /**
- * A clip's line about its original on a screen without it: how much has come; that it stopped on its way
+ * A clip's line about its original on a screen without it: that it will be heard in a moment; that it stopped on its way
  * (and, to the one who put it in, how to finish it: the same file again sends only what is missing); or,
  * when nothing of it ever came, that it plays as piano. Empty when there is nothing to say.
  */
@@ -69,9 +71,8 @@ export function arrivalLine(a, piano = true) {
   if (!a) return "";
   // Without the piano nothing stands in for it: what would make it heard is said instead.
   if (a.none) return piano ? "피아노로 들려요 · 원본이 이 방에 없어요" : "원본이 이 방에 없어요";
-  const pct = Math.round(a.p * 100);
-  if (a.stalled) return `원본이 ${pct}%에서 멈췄어요` + (a.mine ? " · 같은 파일을 다시 넣으면 이어져요" : "");
-  return `원본 받는 중 ${pct}%`;
+  if (a.stalled) return "원본이 다 오지 않았어요" + (a.mine ? PUT_AGAIN : "");
+  return SOON;
 }
 
 export class Timeline {

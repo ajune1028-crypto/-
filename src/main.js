@@ -12,6 +12,7 @@ import { showNote } from "./ui/note-room.js";
 import { readRoomRoute, roomLink } from "./core/room.js";
 import { BlobStore } from "./sync/blobs.js";
 import { startMyPlace } from "./sync/me-place.js";
+import { knowMe, homeUsed } from "./sync/know-me.js";
 import { nearUnsent } from "./sync/near.js";
 import { openNote } from "./sync/open-note.js";
 import { noteEntry } from "./notes.js";
@@ -22,6 +23,10 @@ import { offerShareIn, takeShared } from "./ui/share-in.js";
 import { openReference } from "./ui/reference.js";
 import { toast, flashHint } from "./ui/dom.js";
 import { watchKeyboard } from "./ui/keyboard.js";
+import { keepLiveTakes } from "./audio/recorder.js";
+import { liveTakes } from "./audio/live-take.js";
+import { saveUnfinished } from "./ui/save-live.js";
+import { takeWhere } from "./ui/keep-take.js";
 import { keepSending } from "./ui/finish-sending.js";
 
 export const APP_VERSION = "0.1.0";
@@ -56,6 +61,8 @@ function roomServer(params, testing) {
 
 async function chooseTransport(app, patience, testing, params) {
   const runtime = await findRuntime();
+  // The page's own way of giving a file to keep (ui/save-file.js); null where it has none.
+  app.downloads = Promise.resolve(runtime ? runtime.use("downloads") : null).catch(() => null);
   app.trace(`page ${window.parent !== window ? "framed" : "top"}, runtime ${runtime ? "found" : "absent"}`);
   if (!runtime) {
     // The public address: rooms on the server, joined by link from any browser.
@@ -156,7 +163,29 @@ export function boot(root) {
   });
 
   // 나의 고유 코드's place: my rooms, houses, stars and settings from every device with the code.
-  app.me = startMyPlace({ store, ready: app.ready, events: app.events, isLimited: () => app.limited });
+  // First whose screen this is: the person signed in gets their own home back on a new one (sync/know-me.js).
+  app.known = app.ready.then((transport) => (app.limited ? "nobody" : knowMe({ store, transport }))).catch(() => "unreachable");
+  app.known.then(function told(how) {
+    app.trace("me " + how);
+    if (how === "found" || how === "joined") {
+      const off = app.events.on("me-status", (state) => {
+        if (state.kind !== "ok") return;
+        off();
+        toast(app.root, how === "found" ? "다시 오셨네요. 내 집을 그대로 불러왔어요" : "이 기기의 방과 집을 내 집 하나로 모았어요. 고유 코드는 설정 맨 위에 있어요", 5000);
+      });
+    }
+    // Out of reach just now: asked again a little later, and my place opened anew if my home is found then.
+    if (how === "unreachable" && !app.askedAgain) {
+      app.askedAgain = true;
+      setTimeout(() => knowMe({ store, transport: app.transport }).then((later) => {
+        told(later);
+        if (later === "found" || later === "joined") app.me.restart();
+      }), 20000);
+    }
+    // The browser is asked not to clear what is kept here when it runs short of room (or, in Safari, after a week away).
+    if (homeUsed(store)) navigator.storage?.persist?.().then((yes) => app.trace("kept " + yes), () => {});
+  });
+  app.me = startMyPlace({ store, ready: app.known.then(() => app.ready), events: app.events, isLimited: () => app.limited });
   // Every take I keep goes to my place too, so it plays again anywhere I have my code (ui/my-sounds.js).
   app.mySounds = startMySounds({ app, me: app.me });
   // A take that cannot outlast this page (no device store, no place): said once, while it can still be saved.
@@ -169,6 +198,10 @@ export function boot(root) {
     if (settings.includes("tintAmount")) applyTintAmount(now.tintAmount);
     if (settings.includes("textScale")) applyTextScale(now.textScale);
   });
+
+  // A take is written down as it is sung; one the app was closed on is put into 비서's 녹음 at the next start.
+  keepLiveTakes((rate) => liveTakes(app).begin(rate, app.session ? takeWhere(app, app.session.roomId) : null));
+  saveUnfinished(app);
 
   // What was put into a room and had not all gone when the app was closed goes on, wherever the app opens (ui/finish-sending.js).
   app.ready.then(() => keepSending(app)).catch((err) => console.warn(err));

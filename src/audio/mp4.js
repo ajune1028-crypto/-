@@ -179,28 +179,57 @@ const MATRIX = bytes([0x10000, 4], [0, 4], [0, 4], [0, 4], [0x10000, 4], [0, 4],
 export function audioOnlyM4a(b) {
   const t = soundTrack(b);
   if (!t) return null;
-  const total = t.samples.reduce((n, [, size]) => n + size, 0);
-  const dur32 = Math.min(0xffffffff, t.duration);
+  const entry = box("mp4a", ...soundEntry(t.channels, t.rate), t.esds);
+  return layOut({ timescale: t.timescale, duration: t.duration, entry, stts: t.stts, frames: t.samples.map(([from, size]) => b.subarray(from, from + size)) });
+}
+
+/** The fields every sound entry begins with. */
+function soundEntry(channels, rate) {
+  return [new Uint8Array(6), bytes([1, 2]), new Uint8Array(8), bytes([channels, 2], [16, 2], [0, 2], [0, 2], [Math.min(65535, rate) * 0x10000, 4])];
+}
+
+/**
+ * Encoded frames as a plain .m4a. codec "aac" (`setup`: its AudioSpecificConfig) or "opus" (`setup`: its OpusHead, or
+ * nothing); `frameLength`: samples in a frame.
+ */
+export function packM4a({ codec, frames, frameLength, rate, channels, setup = null }) {
+  let entry;
+  if (codec === "opus") {
+    // dOps (Opus in ISOBMFF): version, channels, pre-skip, input rate, gain, mapping family 0. OpusHead is little-endian.
+    const skip = setup && setup.length >= 12 ? setup[10] | (setup[11] << 8) : 312;
+    entry = box("Opus", ...soundEntry(channels, 48000), box("dOps", bytes([0, 1], [channels, 1], [skip, 2], [rate, 4], [0, 2], [0, 1])));
+  } else {
+    const n = setup.length;
+    // ES descriptor > decoder configuration (0x40: MPEG-4 audio, 0x15: audio stream) > the setup itself; then how it is sent.
+    const esds = box("esds", bytes([0, 4], [3, 1], [23 + n, 1], [0, 2], [0, 1], [4, 1], [15 + n, 1], [0x40, 1], [0x15, 1], [0, 3], [0, 4], [0, 4], [5, 1], [n, 1]), setup, bytes([6, 1], [1, 1], [2, 1]));
+    entry = box("mp4a", ...soundEntry(channels, rate), esds);
+  }
+  const stts = box("stts", bytes([0, 4], [1, 4], [frames.length, 4], [frameLength, 4]));
+  return layOut({ timescale: rate, duration: frames.length * frameLength, entry, stts, frames });
+}
+
+/** One sound track of these frames as a file: ftyp, moov, mdat. */
+function layOut({ timescale, duration, entry, stts, frames }) {
+  const total = frames.reduce((n, f) => n + f.length, 0);
+  const dur32 = Math.min(0xffffffff, duration);
   const ftyp = box("ftyp", new TextEncoder().encode("M4A "), bytes([0, 4]), new TextEncoder().encode("M4A mp42isom"));
-  const mvhd = box("mvhd", bytes([0, 4], [0, 4], [0, 4], [t.timescale, 4], [dur32, 4], [0x10000, 4], [0x100, 2], [0, 10]), MATRIX, new Uint8Array(24), bytes([2, 4]));
+  const mvhd = box("mvhd", bytes([0, 4], [0, 4], [0, 4], [timescale, 4], [dur32, 4], [0x10000, 4], [0x100, 2], [0, 10]), MATRIX, new Uint8Array(24), bytes([2, 4]));
   const tkhd = box("tkhd", bytes([7, 4], [0, 4], [0, 4], [1, 4], [0, 4], [dur32, 4], [0, 8], [0, 2], [0, 2], [0x100, 2], [0, 2]), MATRIX, bytes([0, 4], [0, 4]));
-  const mdhd = box("mdhd", bytes([0, 4], [0, 4], [0, 4], [t.timescale, 4], [dur32, 4], [0x55c4, 2], [0, 2]));
+  const mdhd = box("mdhd", bytes([0, 4], [0, 4], [0, 4], [timescale, 4], [dur32, 4], [0x55c4, 2], [0, 2]));
   const hdlr = box("hdlr", bytes([0, 4], [0, 4]), new TextEncoder().encode("soun"), new Uint8Array(12), new TextEncoder().encode("SoundHandler\0"));
   const smhd = box("smhd", bytes([0, 4], [0, 2], [0, 2]));
   const dinf = box("dinf", box("dref", bytes([0, 4], [1, 4]), box("url ", bytes([1, 4]))));
-  const rate16 = Math.min(65535, t.rate);
-  const mp4a = box("mp4a", new Uint8Array(6), bytes([1, 2]), new Uint8Array(8), bytes([t.channels, 2], [16, 2], [0, 2], [0, 2], [rate16 * 0x10000, 4]), t.esds);
-  const stsd = box("stsd", bytes([0, 4], [1, 4]), mp4a);
-  const stsc = box("stsc", bytes([0, 4], [1, 4], [1, 4], [t.samples.length, 4], [1, 4]));
-  const sizes = new Uint8Array(12 + 4 * t.samples.length);
+  const stsd = box("stsd", bytes([0, 4], [1, 4]), entry);
+  const stsc = box("stsc", bytes([0, 4], [1, 4], [1, 4], [frames.length, 4], [1, 4]));
+  const sizes = new Uint8Array(12 + 4 * frames.length);
   const sv = new DataView(sizes.buffer);
-  sv.setUint32(8, t.samples.length);
-  t.samples.forEach(([, size], k) => sv.setUint32(12 + 4 * k, size));
+  sv.setUint32(8, frames.length);
+  frames.forEach((f, k) => sv.setUint32(12 + 4 * k, f.length));
   const stsz = box("stsz", sizes);
   // The one chunk's offset is known once the header is laid out; written with a stand-in first.
   const build = (offset) => {
     const stco = box("stco", bytes([0, 4], [1, 4], [offset, 4]));
-    const stbl = box("stbl", stsd, t.stts, stsc, stsz, stco);
+    const stbl = box("stbl", stsd, stts, stsc, stsz, stco);
     const minf = box("minf", smhd, dinf, stbl);
     const trak = box("trak", tkhd, box("mdia", mdhd, hdlr, minf));
     return box("moov", mvhd, trak);
@@ -214,9 +243,9 @@ export function audioOnlyM4a(b) {
   new DataView(out.buffer).setUint32(mdat, 8 + total);
   out.set([0x6d, 0x64, 0x61, 0x74], mdat + 4);
   let at = head;
-  for (const [from, size] of t.samples) {
-    out.set(b.subarray(from, from + size), at);
-    at += size;
+  for (const f of frames) {
+    out.set(f, at);
+    at += f.length;
   }
   return out;
 }

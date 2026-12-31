@@ -27,7 +27,7 @@ function checkPath(path, document) {
   if ((parts.length % 2 === 0) !== document) throw new TypeError(path + ": " + (document ? "a document path has an even number of segments" : "a collection path has an odd number of segments"));
 }
 
-export function makeRuntime({ db = true, room = true, hang = false, hangRoom = false, roomDelayMs = 0 } = {}) {
+export function makeRuntime({ db = true, room = true, hang = false, hangRoom = false, roomDelayMs = 0, user = null, downloads = null } = {}) {
   const store = new Map();
   const watchers = new Set();
   const groups = new Map();
@@ -141,9 +141,10 @@ export function makeRuntime({ db = true, room = true, hang = false, hangRoom = f
     return { join };
   }
 
-  function view() {
+  /** One open screen; `who`: the signed-in person's opaque id there (null: the page does not declare it). */
+  function view({ who = user } = {}) {
     const peer = "peer" + ++nextPeer;
-    const parts = { db: db ? makeDb() : null, room: room ? makeRoom(peer) : null };
+    const parts = { db: db ? makeDb() : null, room: room ? makeRoom(peer) : null, user: who ? { id: async () => who } : null, downloads };
     return {
       use(name) {
         if (hang || (name === "room" && hangRoom)) return never();

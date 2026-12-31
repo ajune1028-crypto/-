@@ -6,6 +6,8 @@
 //
 //   sc { k, at, dev, sealed }   a take's card (name, length, notes, peaks…), sealed; the newest wins
 //   sp { k, i, n, sealed }      part i of n of its sound (ADPCM at 16 kHz, base64), sealed
+//   sr { k, name }              all of its sound stands on the files' own road (sync/file-road.js): sealed under
+//                               `name`, or, with an empty name, as the file a room already has
 //   sx { k, at }                taken out of 비서: hides the cards that are not newer than it
 //
 // Ops may come in any order and any number of times; what they say is the same.
@@ -15,6 +17,7 @@ export const MAX_SOUND_PARTS = 320; // 9.6 million characters: about fifteen min
 const SEALED_MAX = Math.ceil(SOUND_PART_CHARS * 1.4) + 200;
 const KEY = /^[a-z0-9]{2,40}$/;
 const SEALED = /^v1\.[A-Za-z0-9+/=]+$/;
+const ROAD = /^(me-[A-Za-z0-9_-]{4,140})?$/;
 const DEV = /^[A-Za-z0-9_-]{1,40}$/;
 
 const sealedOk = (s, max) => typeof s === "string" && s.length <= max && SEALED.test(s);
@@ -25,6 +28,7 @@ export class MySounds {
     this.cards = new Map(); // k → { k, at, dev, sealed } (the newest)
     this.gone = new Map(); // k → at
     this.sounds = new Map(); // k → { n, parts: Map(i → sealed) }
+    this.road = new Map(); // k → name of the whole file on the road ("": the one a room has)
     this.version = 0;
     this.unknown = 0;
   }
@@ -49,6 +53,14 @@ export class MySounds {
       if (sound.n !== op.n) return this.setAside();
       if (sound.parts.has(op.i)) return "dup";
       sound.parts.set(op.i, op.sealed);
+      this.version++;
+      return "applied";
+    }
+    if (op.t === "sr") {
+      if (typeof op.name !== "string" || !ROAD.test(op.name)) return this.setAside();
+      const was = this.road.get(op.k);
+      if (was !== undefined && was <= op.name) return "kept"; // the same one everywhere: a room's own first
+      this.road.set(op.k, op.name);
       this.version++;
       return "applied";
     }
@@ -88,6 +100,7 @@ export class MySounds {
 
   /** How much of a take's sound is here, 0 to 1; null when none of it is. */
   progress(k) {
+    if (this.road.has(k)) return 1;
     const sound = this.sounds.get(k);
     return sound ? sound.parts.size / sound.n : null;
   }
@@ -108,6 +121,11 @@ export function cardOp(k, sealed, { at, dev }) {
 /** Its sound, already cut and sealed part by part. */
 export function partOps(k, sealedParts) {
   return sealedParts.map((sealed, i) => ({ t: "sp", k, i, n: sealedParts.length, sealed }));
+}
+
+/** All of its sound is on the road, under this name ("": as the file a room has). */
+export function roadOp(k, name) {
+  return { t: "sr", k, name };
 }
 
 /** Taken out of 비서. */
