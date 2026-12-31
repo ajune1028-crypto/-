@@ -64,7 +64,7 @@ function viewOf(name) {
 // ---- the helper: a Chrome for each window, kept open ---------------------------------------------------------
 
 /** In the page: what is pressed, by its selector or its words (the last such thing that can be seen). */
-const FIND = `(what) => {
+export const FIND = `(what) => {
   const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
   const css = what.startsWith("css:") ? what.slice(4) : /^[#.[]/.test(what) ? what : null;
   const list = css ? [...document.querySelectorAll(css)] : (() => {
@@ -81,7 +81,7 @@ const FIND = `(what) => {
   return [r.left + r.width / 2, r.top + r.height / 2];
 }`;
 /** In the page: resolves once what moves has come to rest (or after ms). */
-const REST = (ms) => `new Promise((done) => { const t0 = performance.now(); let ok = 0;
+export const REST = (ms) => `new Promise((done) => { const t0 = performance.now(); let ok = 0;
   const moving = (a) => { const t = a.effect?.getComputedTiming(); return a.playState === "running" && t && t.iterations !== Infinity && t.endTime < 4000; };
   const tick = () => { ok = document.getAnimations().some(moving) ? 0 : ok + 1; if (ok > 6 || performance.now() - t0 > ${ms}) done(1); else requestAnimationFrame(tick); };
   requestAnimationFrame(tick); })`;
