@@ -74,6 +74,7 @@ export function showNote(app, id) {
     const plate = roomPlate({
       app, session, memberId: entry.me, kind: "note", nameOf: () => session.room.meta("name") || noteFacts(session, book).title || "새 노트",
       calls: {
+        rename: (name) => { session.commit("room", [{ t: "meta", id: session.clock.next(), k: "name", v: name }]); keeper?.wrote(); },
         home: () => app.go(from), save: () => putAway(), float: () => { app.go(from); setTimeout(() => openNoteFloat(app, id), 0); }, settings: () => paperSheet(),
         reference: getSettings(app.store).reference ? () => openReference(app, { insert: screen?.insertText, takes: screen?.takes, put: screen?.put, roomId: id }) : null,
       },

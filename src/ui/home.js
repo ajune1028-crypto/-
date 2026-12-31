@@ -1061,6 +1061,7 @@ export function showHome(app) {
     let lines = null; // and on their way
     let before = null; // the board as it was when all began to be arranged,
     const steps = []; // and before each step since
+    const undone = []; // and what was taken back, to go forth again (the owner, 27 December: "뒤로 간 거를 또 앞으로 가게 하는 그런 버튼도")
     const frames = new Map(); // room id → its frame: the picked room's, or every room's while they are sized
     const cols = (k) => Number(cellOf(k)?.closest(".home-board")?.dataset.cols) || 3;
     const choices = (k) => sizeChoices(cols(k));
@@ -1195,7 +1196,7 @@ export function showHome(app) {
       root.classList.add("home-topbar", "home-arranging");
       cell.classList.remove("picked");
       delete cell.dataset.mode;
-      top = openTopBar(root, { shapes: choices(here), onShape: shape, onMode: arrange, onUndo: stepBack, onOff: off, onDone: () => done(), from });
+      top = openTopBar(root, { shapes: choices(here), onShape: shape, onMode: arrange, onUndo: () => stepTo(steps, undone), onRedo: () => stepTo(undone, steps), onOff: off, onDone: () => done(), from });
       pill?.close(true);
       pill = null;
       arrange("move");
@@ -1252,15 +1253,17 @@ export function showHome(app) {
       for (const f of frames.values()) f.rest(false);
       buzz(app, 6);
     }
-    function stepBack() {
-      if (!steps.length) return;
-      layAgain(steps.pop());
-      top?.steps(steps.length);
+    /** One step back, or forth again: what is left behind goes onto the other pile. */
+    function stepTo(from, onto) {
+      if (!from.length) return;
+      onto.push({ ...savedSpots() });
+      layAgain(from.pop());
+      top?.steps(steps.length, undone.length);
       look();
     }
     /** ✕: as if nothing had been moved. */
     function off() {
-      if (steps.length) layAgain(before);
+      if (steps.length || undone.length) layAgain(before);
       done();
     }
 
@@ -1475,6 +1478,7 @@ export function showHome(app) {
       laid(was) {
         if (!all || laying || gone) return;
         steps.push(was);
+        undone.length = 0;
         top?.steps(steps.length);
       },
       /** This one goes into a hand: all of it steps aside, and the planet that waits (if any) goes along to take it. */

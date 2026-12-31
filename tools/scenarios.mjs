@@ -13466,6 +13466,14 @@ scenario("꾹 누른 방 · 편집: the oval opens the plate at the very top - �
   await pause(400);
   assert.equal(await spots(), start, "all as it was");
   assert.ok(await page.eval(`document.getElementById("top-bar-undo").disabled`));
+  // ↷ forth again, and back (the owner, 27 December: "뒤로 간 거를 또 앞으로 가게 하는 그런 버튼도").
+  await click(page, "#top-bar-redo");
+  await pause(400);
+  assert.equal(await spots(), one, "forth again");
+  await page.shot(out("home-all-redo.png"));
+  await click(page, "#top-bar-undo");
+  await pause(400);
+  assert.equal(await spots(), start);
   // 크기: a room tapped is the one the shapes are for; another is drawn by its corner.
   await click(page, "#top-bar-size");
   await page.waitFor(`document.querySelectorAll(".half.daily .home-board > .room-cell .edge-part").length === 5`, 1500);
@@ -15704,6 +15712,62 @@ scenario("비서를 열면: my houses in one line, and under 오늘 · 어제 ·
   await page.waitFor(q('#ref-papers [data-kind="sound"].on'), 4000);
   await click(page, '#ref-papers [data-kind="sound"] .pc-face');
   await page.waitFor(`!${q('#ref-papers [data-kind="sound"].on')}`, 4000);
+});
+
+// The owner, 27 December: "이거 동그라미 아이콘이 너무 거매서 안 보여… 애니메이션 방만 이런 건지".
+scenario("어두운 홈의 빈 방: the round sign of a room with nothing in it yet is seen on its page, whatever kind of room it is", async ({ open, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await page.waitFor(q("#home-settings"));
+  await page.eval(`(() => { const s = window.__app.store, now = Date.now(); s.set("settings", { ...s.get("settings", {}), theme: "dark", roomView: "cards" }); s.set("rooms", ["daily-text", "creative-song", "creative-draw", "creative-anim", "creative-board"].map((kind, i) => ({ id: "blank" + i + "zzzzzz", kind, name: "빈 " + i, at: now - i * 1000 }))); setTimeout(() => location.reload(), 60); return 1; })()`);
+  await pause(500);
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".room-logo").length === 5`);
+  await pause(400);
+  await page.shot(out("home-dark-blank.png"));
+  const light = `(c) => { const x = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); x.fillStyle = c; x.fillRect(0, 0, 1, 1); const [r, g, b] = x.getImageData(0, 0, 1, 1).data; return (r * 2 + g * 5 + b) / 8; }`;
+  const apart = await page.eval(`[...document.querySelectorAll(".room-logo")].filter((l) => l.offsetParent).map((l) => { const light = ${light}, s = getComputedStyle(l); return Math.abs(light(s.color) - light(s.backgroundColor)); })`);
+  assert.ok(apart.length >= 4 && apart.every((d) => d > 110), "sign and ground apart: " + apart.map(Math.round));
+});
+
+// The owner, 26 December: "제목 칸을 2번 뚝뚝 누르면은 제목을 바꿀 수 있는 거가 나오고", and of the title pushed up: "원래 있던 아이콘들 저기 작게 잘 아주
+// 예쁘게 이렇게 넣어줘".
+scenario("제목: pressed twice the name is written in place, for my friend too; pushed up, its buttons stand small at its ends and work; a guest is told whose it is", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 735, mobile: true, dev: "a" });
+  const room = await createRoom(page, { room: "바다", name: "가람" });
+  const b = await open({ width: 384, height: 735, mobile: true, dev: "b", hash: "r-" + room });
+  await fill(b, "#join-name", "나래");
+  await click(b, "#enter");
+  await b.waitFor(q("#room-title"));
+  await page.front();
+  const twice = async (p) => { const [x, y] = await p.eval(`(() => { const r = document.getElementById("room-title").getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`); await p.tap(x, y); await pause(90); await p.tap(x, y); };
+  await twice(page);
+  await page.waitFor(`document.activeElement?.id === "room-title-write"`);
+  await pause(150);
+  await page.shot(out("title-write.png"));
+  await page.eval(`document.activeElement.select()`);
+  await page.type("바다 여행");
+  await page.key("Enter");
+  await page.waitFor(`document.getElementById("room-title").textContent === "바다 여행" && !document.getElementById("room-title-write")`);
+  await b.waitFor(`document.getElementById("room-title").textContent === "바다 여행"`, 5000);
+  await b.front();
+  await twice(b);
+  await b.waitFor(`document.querySelector(".toast")?.textContent.includes("만든 사람")`);
+  await page.front();
+  // Pushed up.
+  const [x, y] = await page.eval(`(() => { const r = document.getElementById("room-title").getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`);
+  await page.touch("start", [[x, y]]);
+  await pause(520);
+  for (let i = 1; i <= 6; i++) { await page.touch("move", [[x, y - i * 6]]); await pause(16); }
+  await page.touch("end");
+  await page.waitFor(q(".plate-folded"));
+  await pause(500);
+  await page.shot(out("title-up.png"));
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll(".band-btn")].map((b) => b.dataset.for)`), ["back", "room-game", "room-reference", "room-settings"]);
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll(".band-btn")].map((b) => { const r = b.getBoundingClientRect(); return [r.top >= -3, r.height >= 18, document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".band-btn")?.dataset.for === b.dataset.for || Math.round(r.top) + " " + document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.className]; })`), Array(4).fill([true, true, true]));
+  await click(page, '.band-btn[data-for="room-reference"]');
+  await page.waitFor(q("#reference"));
+  await click(page, "#reference-close");
+  await click(page, '.band-btn[data-for="room-settings"]');
+  await page.waitFor(q(".scrim"));
 });
 
 // The owner, 27 December: "어떤프로젝트로서 어떤 단어가 있는 그런곳과 찾아서 한곳으로 모은다던가".

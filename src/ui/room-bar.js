@@ -287,19 +287,20 @@ export function openRoomBar({ name, when = "", said = true, items, pages = {}, s
 
 /**
  * The plate at the very top while every room is arranged, grown out of the tiny oval: 이동 and 크기 (with it the five shapes,
- * for the room touched last), at its ends ✕ (off: all as it was), ↶ (one step back, there once there is one) and ✓ (done).
+ * for the room touched last), at its ends ✕ (off: all as it was), ↶ and ↷ (one step back, and forth again; there once there is one) and ✓ (done).
  * It lies where 일상 and 창작 stand, so no room moves for it. from: the oval's box. Returns { el, choose(mode), shape(id),
- * steps(n), away(on), close(kept) }.
+ * steps(n, undone), away(on), close(kept) }.
  */
-export function openTopBar(root, { shapes = [], onShape = () => {}, onMode, onUndo, onOff, onDone, from = null }) {
+export function openTopBar(root, { shapes = [], onShape = () => {}, onMode, onUndo, onRedo, onOff, onDone, from = null }) {
   const way = (id, name, ic) => h("button", { type: "button", id: "top-bar-" + id, class: "top-bar-way", "aria-pressed": "false", data: { mode: id }, onclick: () => onMode(id) }, icon(ic), h("span", { text: name }));
   const end = (id, name, ic, press) => h("button", { type: "button", id: "top-bar-" + id, class: "top-bar-end", "aria-label": name, title: name, onclick: press }, icon(ic));
   const ways = h("div", { class: "top-bar-ways" }, way("move", "이동", "move"), way("size", "크기", "resize"));
   const undo = end("undo", "그 전으로", "undo", onUndo);
+  const redo = end("redo", "앞으로", "redo", onRedo);
   const sizes = shapeRow(shapes, onShape);
   const el = h("div", { class: "top-bar", id: "top-bar", role: "toolbar", "aria-label": "모든 방 옮기기와 크기" },
-    end("off", "끄기 (그대로 두기)", "close", onOff), ways, h("span", { class: "top-bar-ends" }, undo, end("done", "확인", "check", onDone)), sizes.el);
-  undo.disabled = true;
+    end("off", "끄기 (그대로 두기)", "close", onOff), ways, h("span", { class: "top-bar-ends" }, undo, redo, end("done", "확인", "check", onDone)), sizes.el);
+  undo.disabled = redo.disabled = true;
   root.append(el);
   // To and from where the oval lies on the line.
   const oval = (r) => ({ transform: `translate(${(from.left - r.left).toFixed(1)}px, ${(from.top - r.top).toFixed(1)}px) scale(${(from.width / r.width).toFixed(4)}, ${(from.height / r.height).toFixed(4)})`, transformOrigin: "0 0", borderRadius: "999px" });
@@ -315,7 +316,7 @@ export function openTopBar(root, { shapes = [], onShape = () => {}, onMode, onUn
       el.classList.toggle("sized", mode === "size");
     },
     shape: sizes.mark,
-    steps(n) { undo.disabled = !n; },
+    steps(n, undone = 0) { undo.disabled = !n; redo.disabled = !undone; },
     away(on) {
       el.classList.toggle("away", !!on);
     },

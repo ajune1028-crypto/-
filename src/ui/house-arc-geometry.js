@@ -65,9 +65,13 @@ export function planet(w, hgt, n, { house = 43, gap = 11, low = 42, margin = 8 }
   return { r, cap, cx, cy, scale, step, reach, edge, min, max, period, slots: n + 1, start: n ? 0 : min };
 }
 
-/** How much of a house at `angle` shows (0..1): whole on the hill, gone past its side, quickly between the two. */
+/**
+ * How much of a house at `angle` shows (0..1): whole on the hill, gone past its side. It thins out all along its way from the last place
+ * to the next (the owner, 26 December, of one that went at once: "사라지는 것 같으면 이제 바로 불투명해진단 말이야… 좀 별로야").
+ */
 export function shownAt(g, angle) {
-  return Math.max(0, Math.min(1, (g.edge + 0.18 * g.step - Math.abs(angle)) / (0.36 * g.step)));
+  const t = Math.max(0, Math.min(1, (g.edge + 0.48 * g.step - Math.abs(angle)) / (0.96 * g.step)));
+  return t * t * (3 - 2 * t);
 }
 
 /** Where slot `slot` stands on the rim at `turn` (0 = the top, positive to the right), within one turn round. */

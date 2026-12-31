@@ -564,8 +564,9 @@ h1, h2, p { margin: 0; }
 .page-head { --day-most: 0.82; position: relative; z-index: 3; flex: none; display: flex; align-items: center; justify-content: center; column-gap: 0.4rem; height: 1.62rem; padding: 0.1rem 0 0; overflow: hidden; }
 .page-head.ruled::before, .page-head.ruled::after { content: ""; flex: 1 1 0; min-width: 0; border-top: 1px solid color-mix(in srgb, var(--page-ink) 24%, transparent); }
 .page-day { flex: none; display: flex; align-items: center; column-gap: 0.34rem; }
-/* The kind as a small marble, as the smallest rooms are (the owner, 6 December: no shadow under it). */
-.room-logo { flex: none; display: grid; place-items: center; width: 1.24rem; height: 1.24rem; border-radius: 50%; color: var(--page-ink); background: var(--marble); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 20%, transparent); }
+/* The kind as a small marble, as the smallest rooms are (the owner, 6 December: no shadow under it). It is of the page it lies on: a drawing's
+   page is light at night too, and a night marble on it had a dark sign on dark glass (27 December: "너무 거매서 안 보여"). */
+.room-logo { flex: none; display: grid; place-items: center; width: 1.24rem; height: 1.24rem; border-radius: 50%; color: var(--page-ink); background: radial-gradient(circle at 34% 24%, rgb(255 255 255 / var(--marble-light, 0.95)) 0 8%, transparent 46%), radial-gradient(circle at 50% 112%, color-mix(in srgb, var(--tint) 34%, transparent), transparent 62%), color-mix(in srgb, var(--page) 93%, var(--tint)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 20%, transparent); }
 .room-logo svg { width: 0.72rem; height: 0.72rem; }
 .room-thumb:not(.no-preview) .room-logo { display: none; }
 .room-when { line-height: 1.24rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -986,7 +987,10 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .plate-title.held { box-shadow: var(--glass-shine), 0 10px 26px color-mix(in srgb, var(--tint) 26%, rgb(20 30 60 / 0.16)); animation: plate-quiver 0.3s linear; }
 @keyframes plate-quiver { 18% { rotate: -0.42deg; } 40% { rotate: 0.42deg; } 62% { rotate: -0.26deg; } 82% { rotate: 0.14deg; } }
 /* Pushed up: about a third of it stays in sight at the top edge, with the name and who is here, small. */
-.plate-band { position: absolute; inset: auto 0 0; display: flex; align-items: center; justify-content: center; gap: 0.4rem; height: var(--band); padding: 0 1.2rem; opacity: 0; pointer-events: none; font-size: 0.7rem; font-weight: 760; letter-spacing: -0.02em; line-height: 1; transition: opacity 0.18s; }
+.plate-band { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; height: var(--band); padding: 0 0.7rem; opacity: 0; pointer-events: none; font-size: 0.7rem; font-weight: 760; letter-spacing: -0.02em; line-height: 1; transition: opacity 0.18s; }
+.band-mid { display: flex; align-items: center; gap: 0.4rem; min-width: 0; } .band-end { display: flex; } .band-end:last-child { justify-content: flex-end; }
+.band-btn { display: grid; place-items: center; width: 1.85rem; height: var(--band); color: color-mix(in srgb, var(--ink) 74%, transparent); } .band-btn svg { width: 0.86rem; height: 0.86rem; stroke-width: 2.2; } .band-btn:active { scale: 0.88; }
+.plate-write { width: 100%; min-width: 0; height: 1.9rem; margin-left: -0.45rem; padding: 0 0.45rem; border: 0; border-radius: 0.6rem; outline: none; background: color-mix(in srgb, var(--accent-ink) 9%, transparent); box-shadow: inset 0 -1.5px 0 var(--accent-ink); color: inherit; font: inherit; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.026em; -webkit-user-select: text; user-select: text; }
 .band-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .band-faces { flex: none; display: inline-flex; }
 .band-faces .face { --face: 0.92rem; }
@@ -2786,7 +2790,9 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .top-bar-way { display: inline-flex; align-items: center; justify-content: center; gap: 0.26rem; box-sizing: border-box; width: 3.75rem; height: 2.1rem; padding: 0 0.15rem 0 0; border-radius: 999px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; transition: background-color 0.18s var(--ease), color 0.18s var(--ease); }
 .top-bar-way svg { width: 1.1rem; height: 1.1rem; }
 .top-bar-way[aria-pressed="true"] { color: var(--pick-ink); background: var(--pick-bg); box-shadow: var(--pick-shadow); }
-.top-bar-ends { grid-area: ends; display: flex; justify-content: flex-end; gap: 0.2rem; }
+.top-bar-ends { grid-area: ends; display: flex; justify-content: flex-end; align-items: center; gap: 0.05rem; }
+.top-bar-ends .top-bar-end { width: 2.2rem; }
+.top-bar-ends #top-bar-done { width: 2.5rem; margin-left: 0.15rem; }
 .top-bar-end { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; transition: opacity 0.16s ease-out; }
 .top-bar-end svg { width: 1.3rem; height: 1.3rem; stroke-width: 2.1; }
 .top-bar-end:disabled { opacity: 0; pointer-events: none; }

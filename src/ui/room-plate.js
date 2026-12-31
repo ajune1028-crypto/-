@@ -36,7 +36,7 @@ export function plateChip(id, sign, name, label, onclick) {
 }
 
 /**
- * calls: { home, reference (null while 비서 is off), invite, people (the room's settings at 사람), me (at 이 방의 나), settings }; games: ui/game.js's, or null.
+ * calls: { rename(name) (null where the name is not mine to give), home, reference (null while 비서 is off), invite, people (the room's settings at 사람), me (at 이 방의 나), settings }; games: ui/game.js's, or null.
  * kind: the kind of room (a kind whose title was pushed up opens so the next time).
  * Returns { el, top, here(), drawTitle(), drawPeople(), drawStatus(), fold(on), close() }.
  */
@@ -57,7 +57,8 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     calls.reference && iconButton("room-reference", "book", "비서 (나만 보기)", calls.reference),
     iconButton("room-settings", "more", calls.people ? "방 설정" : "종이", calls.settings));
   // What is left in sight of the title once it is pushed up: its name and who is here, small.
-  const band = h("button", { class: "plate-band", id: "plate-band", type: "button", tabindex: "-1", "aria-label": "방 제목 다시 보기 (꾹 눌러 아래로)" });
+  // At its ends the title's own buttons, small (26 December, of what was left: "원래 있던 아이콘들 저기 작게 잘 아주 예쁘게 이렇게 넣어줘").
+  const band = h("div", { class: "plate-band", id: "plate-band", role: "button", tabindex: "-1", "aria-label": "방 제목 다시 보기 (꾹 눌러 아래로)" });
   const piece = h("div", { class: "plate-title", id: "plate-title" }, bar, band);
   const top = h("div", { class: "room-top", id: "room-top" });
   const el = h("header", { class: "plate", id: "room-plate" }, h("div", { class: "plate-slot" }, piece), top);
@@ -78,8 +79,43 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     drawBand();
   };
   function drawBand() {
-    mount(band, h("span", { class: "band-name", text: title.textContent }), h("span", { class: "band-faces" }, here().slice(0, FACES).map((p) => faceOf(p.member))));
+    const small = (b) => h("button", { class: "band-btn", type: "button", tabindex: "-1", "aria-label": b.getAttribute("aria-label") || b.title, data: { for: b.id }, onclick: (e) => { e.stopPropagation(); b.click(); } }, b.querySelector("svg")?.cloneNode(true));
+    const [out, ...rest] = [...bar.querySelectorAll(":scope > button")].filter((b) => b !== people && !b.hidden && b.querySelector("svg"));
+    mount(band, h("span", { class: "band-end" }, out && small(out)), h("span", { class: "band-mid" }, h("span", { class: "band-name", text: title.textContent }), h("span", { class: "band-faces" }, here().slice(0, FACES).map((p) => faceOf(p.member)))), h("span", { class: "band-end" }, rest.map(small)));
   }
+  // Pressed twice, the name is written where it stands ("제목 칸을 2번 뚝뚝 누르면은 제목을 바꿀 수 있는 거가 나오고").
+  let writing = null;
+  function write() {
+    if (writing || folded) return;
+    if (!calls.rename) return void toast(app.root, "방 이름은 방을 만든 사람이 바꿔요", 2200);
+    const was = title.textContent;
+    const field = h("input", { class: "plate-write", id: "room-title-write", type: "text", maxLength: 30, value: was, enterkeyhint: "done", autocomplete: "off", spellcheck: "false", "aria-label": "방 이름" });
+    const end = (keep) => {
+      if (writing !== field) return;
+      writing = null;
+      const name = field.value.trim();
+      field.remove();
+      title.hidden = false;
+      if (keep && name && name !== was) calls.rename(name);
+      drawTitle();
+    };
+    writing = field;
+    title.hidden = true;
+    title.before(field);
+    field.addEventListener("keydown", (e) => { if (e.isComposing) return; if (e.key === "Enter") end(true); else if (e.key === "Escape") { e.stopPropagation(); end(false); } });
+    field.addEventListener("blur", () => end(true));
+    field.focus();
+    field.select();
+  }
+  let tapped = null;
+  title.parentElement.addEventListener("click", (e) => {
+    if (writing) return;
+    if (tapped && e.timeStamp - tapped.t < 420 && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 26) {
+      tapped = null;
+      return void write();
+    }
+    tapped = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+  });
   const watch = new ResizeObserver(fit);
   watch.observe(bar);
 
@@ -139,7 +175,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     // Under the plate's right end, growing out of the faces.
     const r = people.getBoundingClientRect();
     const edge = innerWidth - el.getBoundingClientRect().right;
-    pop.style.top = r.bottom + 10 + "px";
+    pop.style.top = Math.max(r.bottom, piece.getBoundingClientRect().bottom) + 10 + "px";
     pop.style.right = Math.max(8, edge) + "px";
     pop.style.transformOrigin = `${(r.left + r.width / 2 - pop.offsetLeft).toFixed(0)}px 0`;
     people.setAttribute("aria-expanded", "true");
@@ -207,7 +243,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     return Math.max(least, Math.min(most, dy)) + past * 0.22;
   };
   piece.addEventListener("pointerdown", (e) => {
-    if (hold || (e.pointerType === "mouse" && e.button !== 0) || (!folded && e.target.closest("button"))) return;
+    if (hold || (e.pointerType === "mouse" && e.button !== 0) || (!folded && e.target.closest("button, input"))) return;
     const at = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, far: false };
     at.timer = setTimeout(() => {
       at.on = true;
@@ -251,6 +287,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
   for (const k of ["pointerup", "pointercancel"]) window.addEventListener(k, lift, true);
   piece.addEventListener("contextmenu", (e) => { if (!e.target.closest("button") || folded) e.preventDefault(); });
   // A plain tap on what is left of it only says how; a keyboard's Enter has no finger to hold it with.
+  band.addEventListener("keydown", (e) => { if (e.target === band && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); fold(false); } });
   band.addEventListener("click", (e) => {
     if (e.detail === 0) return void fold(false);
     band.animate?.([{ translate: "0 0" }, { translate: "0 5px" }, { translate: "0 0" }], { duration: 260, easing: "ease-out" });

@@ -27,21 +27,56 @@ function tone(out, { at = 0, f, to = f, glide = 0.06, level = 1, attack = 0.006,
   }
   return out;
 }
+// The first ones were bare sines on an even beat with a bell's harsh overtones, and sounded like a machine (the owner, 26 December: "지금
+// 효과음 너무 기계적이야"; what they should be: "찌링뿅 뾰로롱 빙빵… 좀 작게"). These are struck as something small and wooden is: a soft knock,
+// a warm tone of two strings a hair apart, overtones that die first, a small room round it; and no two notes come quite evenly.
+/** One plucked note into `out`. at: s; f: Hz; level; long: s until it is gone. */
+function pluck(out, { at, f, level = 1, long = 0.7 }) {
+  for (const [mult, part, life] of [[1, 0.62, 1], [1.0025, 0.4, 0.9], [2.003, 0.13, 0.45], [3.93, 0.09, 0.12]]) {
+    if (f * mult < RATE / 2.3) tone(out, { at, f: f * mult, level: level * part, attack: 0.007 / Math.sqrt(mult), until: long * life });
+  }
+  return knock(out, at, level * 0.05);
+}
+/** The knock of the finger: a few ms of dull noise. */
+function knock(out, at, level) {
+  const first = Math.round(at * RATE);
+  let dull = 0;
+  let seed = 7 + first;
+  for (let i = 0; i < 0.012 * RATE && first + i < out.length; i++) {
+    seed = (seed * 16807) % 2147483647;
+    dull += 0.22 * (seed / 1073741823.5 - 1 - dull);
+    out[first + i] += level * 3 * dull * (1 - i / (0.012 * RATE));
+  }
+  return out;
+}
+/** The small room it is in: a few soft echoes, each duller than the one before. */
+function roomy(dry, wet = 0.2) {
+  const out = Float32Array.from(dry);
+  for (const [ms, much] of [[23, 0.7], [37, 0.6], [53, 0.45], [79, 0.34], [113, 0.24], [151, 0.15]]) {
+    const late = Math.round((ms / 1000) * RATE);
+    let dull = 0;
+    for (let i = late; i < out.length; i++) {
+      dull += 0.35 * (dry[i - late] - dull);
+      out[i] += wet * much * dull;
+    }
+  }
+  return out;
+}
+/** A drop: it goes from f to `to` as it closes, round, with a little of its octave. */
+const drop = (out, { at = 0, f, to, level = 1, glide = 0.07, until = 0.16 }) => {
+  tone(out, { at, f, to, glide, level, attack: 0.009, until });
+  return tone(out, { at, f: f * 2, to: to * 2, glide, level: level * 0.12, attack: 0.009, until: until * 0.55 });
+};
 const SOUNDS = {
-  // "띠리링": E6, G#6, B6, then E7 a hair later: a major arpeggio that rises like a spark.
-  chime() {
-    const out = new Float32Array(RATE * 1.2);
-    [1318.5, 1661.2, 1975.5, 2637].forEach((f, i) => {
-      for (const [mult, level] of [[1, 1], [2.76, 0.18], [5.4, 0.06]]) if (f * mult < RATE / 2.2) tone(out, { at: i * 0.065, f: f * mult, level: level * (i === 3 ? 0.6 : 1), until: (i === 3 ? 0.9 : 0.5) / mult });
-    });
-    return out;
-  },
-  // "뿅": one small round drop going up (two things came together), or down (they came apart).
-  up: () => tone(new Float32Array(RATE * 0.16), { f: 430, to: 1180, attack: 0.005, until: 0.12 }),
-  down: () => tone(new Float32Array(RATE * 0.16), { f: 880, to: 460, attack: 0.005, until: 0.12 }),
+  // "찌링": two notes together with a breath between them, and a third over them that rings on.
+  chime: () => roomy([[0, 784, 0.8, 0.5], [0.075, 987.8, 0.75, 0.6], [0.165, 1174.7, 0.8, 0.75], [0.285, 1568, 0.55, 1.05]].reduce((out, [at, f, level, long]) => pluck(out, { at, f, level, long }), new Float32Array(RATE * 1.5)), 0.24),
+  // "뾰롱": a round drop going up and a smaller one after it (two things came together); "뿅" down, one (they came apart).
+  up: () => roomy(drop(drop(new Float32Array(RATE * 0.42), { f: 392, to: 698, level: 0.95 }), { at: 0.085, f: 587, to: 1046, level: 0.5, until: 0.2 })),
+  down: () => roomy(drop(new Float32Array(RATE * 0.36), { f: 660, to: 392, glide: 0.09, until: 0.19 })),
 };
 const made = {};
-const samplesOf = (name) => (made[name] ||= SOUNDS[name]());
+/** The sound itself, 24 kHz (made once). */
+export const samplesOf = (name) => (made[name] ||= SOUNDS[name]());
 
 let outlet = null; // { ctx }
 let shutting = 0;
@@ -115,9 +150,9 @@ async function sound(app, name, level, apple) {
 }
 
 /** "띠리링", softly, with a little shimmer. soft: half as loud. */
-export const chime = (app, { soft = false } = {}) => sound(app, "chime", soft ? 0.08 : 0.18, !soft);
+export const chime = (app, { soft = false } = {}) => sound(app, "chime", soft ? 0.075 : 0.15, !soft);
 /** "뿅". */
-export const pop = (app, { up = true } = {}) => sound(app, up ? "up" : "down", up ? 0.13 : 0.09, false);
+export const pop = (app, { up = true } = {}) => sound(app, up ? "up" : "down", up ? 0.12 : 0.1, false);
 
 /** A short buzz (a thing lifted or put in its place), where the phone can. */
 export function buzz(app, ms = 8) {
