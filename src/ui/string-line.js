@@ -136,12 +136,12 @@ const svgEl = (name, cls) => {
 /**
  * Lines run out to each of `els`, one after another. from: { x, y } where the press was; step: ms from one to the next;
  * wait: ms before the first; pull: how far they give, px; in order: as given rather than the nearest first; on(el, i): told as
- * each one's line sets out. gate(el): a line sets out only once this is true for its thing, `step` after the one before at the
- * earliest (they are called as something comes to them: 설정's tiles as its line passes); kick() looks again. foot(): nothing
- * of them is drawn below this y on the screen. Returns
- * { stop(), kick() }.
+ * each one's line sets out. gate(box): a line sets out only once this is true for its thing, `step` after the one before at the
+ * earliest (they are called as something comes to them: 설정's tiles as its line passes); kick(moved) looks again. foot(): nothing
+ * of them is drawn below this y on the screen. stand: they stand still, so where they are is asked again only when kick says they
+ * have moved. Returns { stop(), kick(moved) }.
  */
-export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ordered = false, on = null, gate = null, foot = null } = {}) {
+export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ordered = false, on = null, gate = null, foot = null, stand = false } = {}) {
   const list = [...els].filter((el) => el?.isConnected);
   const corner = new Map(list.map((el) => [el, parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0]));
   const boxOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: corner.get(el) }; };
@@ -163,6 +163,7 @@ export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ord
   const born = performance.now();
   let raf = 0;
   let last = wait - step; // when the latest was let out
+  let moved = false;
   const draw = (l, b) => {
     const d = edgeHalves(l.box, { b, top: l.top });
     l.halves[0].setAttribute("d", d.left);
@@ -173,10 +174,14 @@ export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ord
     let going = false;
     // The window they were called in goes: they go with it, nothing of them is left standing (the owner, 27 December: "잔모양이 남는다").
     if (list[0].closest(".closing, .leaving") || !list.some((el) => el.isConnected)) return layer.remove();
+    // (Everything is asked of the page before anything is drawn: between two drawings each question made it measure itself anew.)
+    // (What a line lies on may still be coming to its place: the line goes with it.)
+    if (!stand || moved) for (const l of lines) if (!l.over && l.el.isConnected) l.box = boxOf(l.el);
+    moved = false;
     if (foot) layer.style.clipPath = `inset(0 0 ${Math.max(0, innerHeight - foot()).toFixed(1)}px 0)`;
     for (const l of lines) {
       if (gate && !l.open) {
-        if (now - born < last + step || !l.el.isConnected || !gate(l.el)) continue;
+        if (now - born < last + step || !l.el.isConnected || !gate(l.box)) continue;
         l.open = true;
         l.at = last = now - born;
       }
@@ -195,8 +200,6 @@ export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ord
       }
       if (t < 1.2) going = true;
       else if (gate) l.over = true;
-      // (What it lies on may still be coming to its place: the line goes with it.)
-      if (l.el.isConnected) l.box = boxOf(l.el);
       if (!quiet) draw(l, swing(t, pull));
     }
     if (going && layer.isConnected) raf = requestAnimationFrame(frame);
@@ -205,6 +208,9 @@ export function callLines(els, { from = null, step = 62, wait = 0, pull = 5, ord
   raf = requestAnimationFrame(frame);
   return {
     stop() { cancelAnimationFrame(raf); layer.remove(); },
-    kick() { if (layer.isConnected) raf ||= requestAnimationFrame(frame); },
+    kick(again = false) {
+      moved ||= again;
+      if (layer.isConnected) raf ||= requestAnimationFrame(frame);
+    },
   };
 }

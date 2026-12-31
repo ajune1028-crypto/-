@@ -48,6 +48,9 @@ const click = async (page, sel) => {
     // Let a sheet that is sliding in come to rest, so the press lands where the element will be.
     // Only motion that carries this element counts, and never for long: a screen that is not
     // in front may not advance its animations at all.
+    // (One of home's windows tells its name first and unfolds after that: a person presses what they see.)
+    const sky = el.closest(".sky");
+    for (let i = 0; i < 90 && sky?.isConnected && (sky.classList.contains("folded") || sky.querySelector(".sky-move").getAnimations().some((a) => a.playState !== "finished")); i++) await new Promise((r) => setTimeout(r, 16));
     const moving = document.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.contains(el) && a.effect.getComputedTiming().iterations !== Infinity);
     await Promise.race([Promise.all(moving.map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 500))]);
     // What is there now (a menu may have been drawn again while it came to rest).
@@ -15468,7 +15471,8 @@ scenario("창이 닫힐 때: it goes up whole - its paper and words solid to the
         return { paper: o(w.querySelector(".sky-paper")), head: o(w.querySelector(".sheet-head")), body: o(w.querySelector(".sky-body")), tip: tip.left + tip.width / 2, tipTop: tip.top, cut, foot: w.querySelector(".sky-move").getBoundingClientRect().bottom, home: document.querySelector(".half.creative").getBoundingClientRect().left }; })()`);
       assert.ok(now.paper > 0.99 && now.head > 0.99 && now.body > 0.99, side + " at " + t + " ms nothing of it is seen through: " + JSON.stringify(now));
       assert.deepEqual(now.cut, [], side + " its tip is whole");
-      assert.ok(Math.abs(now.tip - (now.home - 1.5)) < 1.2, side + " and where home's own is: " + now.tip);
+      const at = side === "creative" ? now.home + (384 - now.home) / 2 : side ? now.home / 2 - 1 : now.home - 1.5;
+      assert.ok(Math.abs(now.tip - at) < 1.6, side + " and in the middle of what it folds up: " + [now.tip, at]);
       assert.ok(now.tipTop > line - 3, side + " its line goes no higher than home's: " + now.tipTop + " / " + line);
       feet.push(now.foot);
     }
@@ -15883,4 +15887,114 @@ scenario("햇살 폰: the search field has its own line, wide enough for its hin
     const cut = await page.eval(`(() => { const f = document.querySelector("#home-search"); const s = getComputedStyle(f); const c = document.createElement("canvas").getContext("2d"); c.font = s.font; return { room: f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), need: c.measureText(f.placeholder).width }; })()`);
     assert.ok(cut.room >= cut.need, JSON.stringify(cut));
   }
+});
+
+// "먼저 글자가 바뀌고 창작에서 막 새방그런거로 그리고 같이 그때 방만들때 그거 색깔 그거 뜸… 그리고서 화살표… 그쪽으로 가면서 그 오른쪽 그거
+// 눌렀으면 오른쪽으로 가고. 그리고서 펼쳐지는거지… 그 다시 들어갈때도 마찬가지로" (the owner, 31 December); before it "플러스 누르고 닫을때.
+// 무슨 애니메이션이 뜨고 막 그러는등.. 이상한 문제가 있어", "너무 빨라", "끊기고".
+scenario("홈 ＋: first the name changes, in my colour; then the arrow goes along the line to the side that was pressed; there it unfolds, solid, not fast - and shut, it folds up, the arrow goes home, the name is the old one again; a room's form comes down over the kinds", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true });
+  await homeWith(page, 14, { board: true });
+  await page.front();
+  // What is on the screen at every moment for `ms` from now.
+  const watch = (side, ms) => page.eval(`(() => { const T = window.__film = []; const t0 = performance.now();
+    const o = (e) => { if (!e) return 0; let v = 1; for (; e && e !== document.body; e = e.parentElement) { const c = getComputedStyle(e); if (c.visibility === "hidden" || c.filter === "opacity(0)") return 0; v *= Number(c.opacity); } return v; };
+    const r = (e) => { const b = e?.getBoundingClientRect(); return b && b.width ? b : null; };
+    const line = r(document.querySelector(".home-line .sky-line")).top + 40;
+    (function look() {
+      const w = [...document.querySelectorAll(".sky-window")].at(-1); const name = document.querySelector(".half.${side || "creative"} .half-title"), h2 = w?.querySelector(".sheet-head h2");
+      const paper = w && r(w.querySelector(".sky-paper")), back = w && r(w.querySelector(".sky-back")), mover = w && r(w.querySelector(".sky-move"));
+      const run = w && o(w.querySelector(".sky-line")) > 0.5 && [...w.querySelectorAll(".sky-run")].at(-1); const tips = [...document.querySelectorAll(".dip-sign")].filter((e) => o(e) > 0.5).map(r);
+      T.push({ t: performance.now() - t0, foot: mover ? mover.bottom - line : 0, left: mover ? Math.max(0, mover.left) : null, top: paper ? Math.max(paper.top, back.top) - line : null, see: w && o(w.querySelector(".sky-body")) ? o(w.querySelector(".sky-paper")) : 1,
+        name: o(name), mine: o(h2), bloom: !!h2?.classList.contains("bloom"), tip: tips[0] ? tips[0].left + tips[0].width / 2 : null, tipY: tips[0] ? tips[0].top - line : null, tips: tips.length, colour: run ? parseFloat(getComputedStyle(run).strokeDashoffset) : null,
+        plus: o(document.querySelector("#add-${side || "creative"}")), shut: o(document.querySelector(".sky-sheet.one-half > .sheet-close")) });
+      if (performance.now() - t0 < ${ms}) requestAnimationFrame(look); else window.__filmed = true;
+    })(); window.__filmed = false; return true; })()`);
+  const seen = async () => { await page.waitFor("window.__filmed", 6000); return page.eval("window.__film"); };
+  const when = (film, is, what) => { const f = film.find(is); assert.ok(f, "never: " + what); return f.t; };
+  const calm = (film, all, what) => {
+    let was = null;
+    for (const f of film) {
+      assert.ok(f.see > 0.99, what + ": its paper is solid: " + JSON.stringify(f));
+      if (f.top !== null) assert.ok(f.top > -1, what + ": it never lies over the names: " + JSON.stringify(f));
+      assert.ok(Math.min(f.name, f.mine) < 0.12, what + ": never two names over each other: " + JSON.stringify(f));
+      assert.ok(f.tips <= 1, what + ": one arrow: " + JSON.stringify(f));
+      if (was && f.t - was.t < 40) assert.ok(Math.abs(f.foot - was.foot) < all * 0.2 * Math.max(1, (f.t - was.t) / 17), what + ": no leap: " + JSON.stringify([was, f]));
+      if (was && f.t - was.t < 40 && f.tip !== null && was.tip !== null) assert.ok(Math.abs(f.tip - was.tip) < 24, what + ": the arrow goes, it does not leap: " + JSON.stringify([was, f]));
+      was = f;
+    }
+  };
+  for (const [side, size] of [["creative", 1], ["daily", 1], ["creative", 1.3]]) {
+    if (size !== 1) {
+      await page.eval(`(() => { const s = window.__app.store; s.set("settings", { ...(s.get("settings", {}) || {}), textScale: ${size} }); setTimeout(() => location.reload(), 30); return true; })()`);
+      await pause(700);
+      await page.waitFor(`window.__app?.booted && document.querySelectorAll(".room-cell").length >= 14`);
+      await pause(700);
+    }
+    const [centre, mid] = [190.5, side === "daily" ? 95 : 288];
+    await watch(side, 1500);
+    await click(page, "#add-" + side);
+    const came = await seen();
+    const all = came.at(-1).foot;
+    assert.ok(all > 180 && Math.abs(came.at(-1).tip - mid) < 4, "it stands open, its arrow in the middle of its half: " + JSON.stringify(came.at(-1)));
+    calm(came, all, side + " coming");
+    const gone = when(came, (f) => f.name < 0.05, "the old name goes");
+    const told = when(came, (f) => f.mine > 0.95, "the new name comes");
+    const there = when(came, (f) => f.tip !== null && Math.abs(f.tip - mid) < Math.abs(centre - mid) * 0.2, "the arrow is there");
+    const opens = when(came, (f) => f.foot > all * 0.06, "it unfolds");
+    const wide = when(came, (f) => f.foot > all * 0.95, "it is open");
+    assert.ok(gone < there && told < opens + 60 && there <= opens, "the name, then the arrow, then it unfolds: " + [gone, told, there, opens, wide].map(Math.round));
+    assert.ok(came.some((f) => f.bloom && f.foot < 2), "the new name takes my colour as it comes");
+    assert.ok(wide - opens > 230 && wide - opens < 520, "not too fast: " + (wide - opens));
+    for (const f of came) if (f.foot < 1 && f.tip !== null) assert.ok(Math.abs(f.tipY - came[0].tipY) < 0.7, "along home's line: " + JSON.stringify([came[0].tipY, f]));
+    await watch(side, 1500);
+    await click(page, ".sky-sheet .sheet-close");
+    const went = await seen();
+    calm(went, all, side + " going");
+    const folds = when(went, (f) => f.foot < all * 0.95, "it folds up");
+    const shut = when(went, (f) => f.foot < all * 0.03, "it is folded up");
+    const leaves = when(went, (f) => f.tip !== null && Math.abs(f.tip - mid) > 6, "the arrow goes home");
+    const back = when(went.slice(5), (f) => f.name > 0.95, "the old name is there");
+    assert.ok(shut - folds > 200 && shut - folds < 560, "not too fast: " + (shut - folds));
+    assert.ok(leaves > shut - 20 && back > leaves, "it folds up, then the arrow goes, then the name: " + [folds, shut, leaves, back].map(Math.round));
+    assert.ok(Math.abs(went.at(-1).tip - centre) < 1.2 && went.at(-1).left === null, "home as before: " + JSON.stringify(went.at(-1)));
+    const last = went.filter((f) => f.colour !== null).at(-1);
+    assert.ok(last.colour > 0.9, "its colour has gathered in the arrow by then: " + last.colour);
+    for (const f of [...came, ...went]) assert.ok(Math.max(f.plus, f.shut) > 0.9 && Math.min(f.plus, f.shut) < 0.1, "one button there: " + JSON.stringify([f.t, f.plus, f.shut]));
+  }
+  // A quick hand, that knows where a kind is, presses it before it is uncovered: it is chosen, not the room under it.
+  await click(page, "#add-creative");
+  await pause(250);
+  const kind = await page.eval(`(() => { const r = document.querySelector('.kind[data-kind="creative-draw"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, document.querySelector(".sky").classList.contains("folded")]; })()`);
+  await page.tap(kind[0], kind[1]);
+  await page.waitFor(`document.querySelector("#room-name")`, 1500);
+  await pause(900);
+  await click(page, ".sky-sheet .sheet-close");
+  await page.waitFor(`!document.querySelector(".sky-window, .sky-sheet")`, 3000);
+  // Pressed again while it is still going it comes back from where it is.
+  await click(page, "#add-creative");
+  await pause(1300);
+  await click(page, ".sky-sheet .sheet-close");
+  await pause(200);
+  await watch("creative", 1000);
+  await click(page, "#add-creative");
+  const again = await seen();
+  assert.ok(Math.min(...again.map((f) => f.foot)) > 20 && again.at(-1).foot > 250, "from where it was: " + JSON.stringify([again[0], again.at(-1)]));
+  // From the kinds to the form of a room: its paper comes down over them, and until it has passed they are there.
+  await pause(400);
+  await watch("", 1500);
+  await click(page, '.kind[data-kind="creative-song"]');
+  for (let i = 0; i < 5; i++) {
+    const kinds = await page.eval(`(() => { const [a, b] = document.querySelectorAll(".sky-window"); if (!b) return null; const r = (e) => e.querySelector(".sky-move").getBoundingClientRect().bottom; return [r(a), r(b)]; })()`);
+    if (kinds) assert.ok(kinds[0] > 250, "the kinds stand still under it: " + kinds);
+    await pause(70);
+  }
+  const over = await seen();
+  assert.ok(over.at(-1).left < 1 && over.at(-1).foot > 250, JSON.stringify(over.at(-1)));
+  calm(over.filter((f) => f.left === 0), over.at(-1).foot, "over them");
+  assert.equal(await page.eval(`document.querySelectorAll(".sky-window").length`), 1);
+  await click(page, ".sky-sheet .sheet-close");
+  await page.waitFor(`!document.querySelector(".sky-window, .sky-sheet")`, 3000);
+  assert.ok(await page.eval(`(() => { const a = document.getElementById("app"); return !a.classList.contains("sky-open") && !a.classList.contains("sky-tip") && !a.dataset.skyGoing && !a.dataset.skySide && !a.dataset.skyOver; })()`), "nothing of it stays");
+  await page.shot(out("plus-shut.png"));
 });

@@ -11,8 +11,15 @@
 //  - the line gives once like a string, pulled first where the press was;
 //  - my colour runs from there to both its ends and stays while something is there;
 //  - a little light comes out under it;
-//  - and what came sits down in it, the first thing first.
-// It leaves the same way back. With 동작 줄이기 it is simply there, its line in my colour.
+//  - and what came is there as the line passes it, on paper that is solid from the first moment to the last.
+//
+// One thing after another, each begun softly as the one before it comes to rest, so that there is always one thing to look at (the owner,
+// 31 December: "먼저 글자가 바뀌고 창작에서 막 새방… 그리고서 화살표… 오른쪽 그거 눌렀으면 오른쪽으로 가고. 그리고서 펼쳐지는거지…
+// 그 다시 들어갈때도 마찬가지로", and before it "끊기고", "닫을때 무슨 애니메이션이 뜨고 막 그러는", "너무 빨라"):
+//  1. the name changes, the new one in my colour;
+//  2. the tip of home's own line goes along it to where this will open: to the half whose + was pressed;
+//  3. there it unfolds. And back: it folds up into home's line, the tip goes home along it, the name is the old one again.
+// With 동작 줄이기 it is simply there, its line in my colour.
 //
 // The line is its handle. 설정 is drawn out of the line at rest by a finger (there is no button for it), and an open window
 // is drawn as far as one likes, to the foot of the screen ("더 맨 아래까지 내릴 수 있게"): let go slowly it stays there,
@@ -22,17 +29,23 @@ import { h, icon, swallowPress } from "./dom.js";
 import { bloomLabel } from "./motion.js";
 import { callLines, handWay } from "./string-line.js";
 import { FOOT, letGoAt } from "./sky-stops.js";
-import { dipLine, bendOf } from "./dip-line.js";
+import { dipLine, bendOf, lineIn } from "./dip-line.js";
 import { currentTheme } from "./theme.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const REACH = 26; // px kept above and below the line for its swing
-const IN = { duration: 440, easing: "cubic-bezier(0.2, 0.86, 0.24, 1)" };
-const UP = 330; // ms: all the way up and gone
+// How it unfolds, and how it folds up again (theme.css has the same two for the line's colour: --sky-in, --sky-out).
+const IN = { duration: 600, easing: "cubic-bezier(0.32, 0.05, 0.14, 1)" };
+const OUT = { duration: 560, easing: "cubic-bezier(0.36, 0.05, 0.18, 1)" };
+const WORD = 110; // ms for a name to go; the other one comes after that
+const TURN = 290; // ms for the tip to go along home's line
+// A step of what is there already: it grew a little, or a finger let go of its line.
+const STEP = { duration: 340, easing: "cubic-bezier(0.2, 0.86, 0.24, 1)" };
 const HALVES = ["daily", "creative"];
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const open = new WeakMap(); // the home's root → the place as it stands open now
+const places = new WeakMap(); // a place's element → the place
 
 /**
  * Where the halves meet, in px from home's left (home.js splitStyle): the middle of the thin line as it is seen there. theme.css draws it
@@ -52,31 +65,40 @@ function rowOf(root) {
   const head = root.querySelector(".half-head")?.getBoundingClientRect();
   const from = title ? Math.round(title.bottom - top + 2) : 0;
   const left = title ? title.left - root.getBoundingClientRect().left + (parseFloat(getComputedStyle(name).paddingLeft) || 0) : 16;
-  return { middle: title ? (title.top + title.bottom) / 2 - top : 0, left, from, line: head ? head.bottom - top : from };
+  // (Where the line is drawn, to the part of a pixel: a window's line that began beside it was seen to step, the owner's photo of 31
+  // December: its arrow and a stump of it hung over home's line.)
+  const own = root.querySelector(":scope > .home-wrap .home-line .sky-line")?.getBoundingClientRect();
+  return { middle: title ? (title.top + title.bottom) / 2 - top : 0, left, from, line: own?.height ? own.top + own.height / 2 - top : head ? head.bottom - top : from };
 }
-const cancelGlides = (n) => { for (const a of n?.getAnimations?.() || []) if (a.id === "sky") a.cancel(); };
 
 /**
  * Something comes into the row under the names: `inside`, an element as tall as it needs. side: "daily" or "creative" when
  * it is about that half only (the other half stays as it is), else it is across both. over: the names step aside and it
  * begins in their place (its first row is --sky-first tall, its middle --sky-lead lower: on the names' own line). from: the
- * x (px on the screen) it was called from. It lies over the rooms; they do not move. Returns { el (put on the page by whoever
- * calls, then enter()), mover (what goes down with the line), enter(), leave(done), take(), to(h), go(h), first(), most(),
+ * x (px on the screen) it was called from. It lies over the rooms; they do not move. Returns { el, settle() (its place is measured:
+ * called before el is put on the page), mover (what goes down with the line), enter(), leave(done), take(), to(h), go(h), first(), most(),
  * rest(), row(), height(), line(), nudge(), side }: h is how far down the line stands, in px from where the place begins.
  */
 export function skyPlace(root, inside, { side = null, from = null, kind = "", over = false } = {}) {
   const line = dipLine();
   const clip = h("div", { class: "sky-clip" }, inside);
   const mover = h("div", { class: "sky-move" }, h("span", { class: "sky-light", "aria-hidden": "true" }), clip, line.el);
-  // Its paper goes down with the line, but begins softly under the names, and that beginning stands still.
+  // Its paper comes out of home's line and goes down with it, solid; over the line, in the row under the names, there is only its soft
+  // beginning, that stands still.
   const paper = h("span", { class: "sky-paper" });
-  // (Nothing of it shows above where it begins, so what moves in it never comes over the names.)
-  const el = h("div", { class: "sky " + kind + (over ? " sky-over" : ""), data: side ? { side } : {} }, h("div", { class: "sky-back", "aria-hidden": "true" }, paper), mover);
-  const moving = [paper, mover, inside];
+  const el = h("div", { class: "sky " + kind + (over ? " sky-over" : ""), data: side ? { side } : {} }, h("span", { class: "sky-row", "aria-hidden": "true" }), h("div", { class: "sky-back", "aria-hidden": "true" }, paper), mover);
   let row = null; // the head as it stood before (rowOf)
   let begins = 0; // px from the root's top to where the place begins
   let rest = 0; // how tall the row is with nothing in it
   let tall = 0; // and with this in it
+  // (Asked of the page once, then known: to ask it again while anything moves makes it measure all of home anew.)
+  let ground = { left: 0, top: 0, width: 0, height: 0 }; // the root, on the screen
+  let off = 0; // px from the root's left to where the place begins
+  let across = 0; // how wide it is
+  let way = null; // where it is on its way: { y (px off its place at the start), z (at the end), go: Animation, all }
+  let waits = null; // another came down over it: it is gone once this is settled
+  let lands = () => {}; // tells that it has come all the way down (or will not)
+  let there = false; // it has
   let byHand = false; // drawn to a height of its own; else it is as tall as what is in it
   let gone = false;
   let sizes = null;
@@ -94,62 +116,63 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
   /** At its lowest there is only up from there: its tip says so (the owner: "맨끝까지 내렸을때는. 이렇게 되는건 인정할게"). */
   const atFoot = () => tall >= me.most() - 2;
   /** Where home's own tip stands, from this one's left. */
-  const homeTip = () => pillarOf(root) - (el.getBoundingClientRect().left - root.getBoundingClientRect().left);
-  /** The line goes from `a` px off its place to `z` px off; what is inside stands still meanwhile. */
-  const glide = (a, z, how, keep = false) => {
-    moving.forEach(cancelGlides);
-    if (still() || !mover.animate) return null;
-    const go = (n, p, q) => {
-      const anim = n.animate([{ transform: `translateY(${p}px)` }, { transform: `translateY(${q}px)` }], { ...how, fill: keep ? "both" : "none" });
-      anim.id = "sky";
-      return anim;
-    };
-    go(inside, -a, -z);
-    go(paper, a, z);
-    return go(mover, a, z);
-  };
+  const homeTip = () => pillarOf(root) - off;
+  const halt = () => { for (const a of way?.all || []) a.cancel(); way = null; };
+  /** How far it is on its way, 0 to 1. */
+  const far = () => (way ? way.go.effect.getComputedTiming().progress ?? (way.go.playState === "finished" ? 1 : 0) : 1);
+  /** How far down its line stands at this moment. */
+  const now = () => (way ? tall + way.y + (way.z - way.y) * far() : tall);
   /**
-   * All the way up and gone: the foot of the paper goes from `from` px down to where the place begins, solid to the last (what has not
-   * gone yet is never seen through: the owner, 27 December), what is on it standing still as it is covered; its line goes with it as far
-   * as home's own and stays there.
+   * The line goes from `y` px off its place to `z` px off, what is inside standing still on the screen meanwhile: the paper is drawn over
+   * it, or away. keep: it stays where it has come to.
    */
-  const rise = (from) => {
-    [...moving, line.el].forEach(cancelGlides);
+  const glide = (y, z, how, keep = false) => {
+    halt();
     if (still() || !mover.animate) return null;
-    const at = Array.from({ length: 23 }, (_, i) => { const t = i / 22; return from * (1 - (0.4 * t * t * (3 - 2 * t) + 0.6 * (1 - (1 - t) * (1 - t)))); });
-    const go = (n, f) => {
-      const anim = n.animate(at.map((foot) => ({ transform: `translateY(${f(foot).toFixed(2)}px)` })), { duration: UP, easing: "linear", fill: "both" });
+    const go = (n, s) => {
+      const anim = n.animate([{ transform: `translateY(${s * y}px)` }, { transform: `translateY(${s * z}px)` }], { duration: how.duration, easing: how.easing, fill: keep ? "both" : "none" });
       anim.id = "sky";
       return anim;
     };
-    go(inside, (foot) => tall - foot);
-    go(paper, (foot) => foot - tall);
-    go(line.el, (foot) => Math.max(0, rest - foot));
-    return go(mover, (foot) => foot - tall);
+    const all = [go(inside, -1), go(paper, 1), go(mover, 1)];
+    const mine = (way = { y, z, all, go: all[2] });
+    all[2].finished.then(() => { if (way === mine && !keep) way = null; }, () => {});
+    return all[2];
   };
+  /** Its place across. All is asked of home first, and only then said. */
   const fit = () => {
-    const box = root.getBoundingClientRect();
-    if (side) {
-      const r = halfOf(root, side)?.getBoundingClientRect();
-      if (r) Object.assign(el.style, { left: r.left - box.left + "px", width: r.width - (side === "daily" ? 2 : 0) + "px", right: "auto" });
-    }
+    const r = side && halfOf(root, side)?.getBoundingClientRect();
+    const pillar = side ? 0 : pillarOf(root);
+    ground = root.getBoundingClientRect();
+    off = r ? r.left - ground.left : 0;
+    across = r ? r.width - (side === "daily" ? 2 : 0) : ground.width;
+    if (r) Object.assign(el.style, { left: off + "px", width: across + "px", right: "auto" });
     // (It dips where the halves meet, as home's own does; that of one half in its middle.)
-    line.size(el.clientWidth, side ? el.clientWidth / 2 : pillarOf(root) - (el.getBoundingClientRect().left - box.left));
+    line.size(across, side ? across / 2 : pillar - off);
+  };
+  /** The head of home and its place there. */
+  const settle = () => {
+    row = rowOf(root);
+    begins = row.from;
+    rest = row.line - begins;
+    fit();
+    el.style.top = begins + "px";
+    const vars = { "--sky-from": begins + "px", "--sky-rest": rest + "px", "--sky-first": row.from + "px", "--sky-lead": Math.max(0, 2 * row.middle - row.from) + "px", "--sky-left": row.left + "px" };
+    for (const [name, value] of Object.entries(vars)) el.style.setProperty(name, value);
   };
   const me = {
     el,
     mover,
     side,
+    settle,
     row: () => row,
     height: () => tall,
     line: () => begins + tall,
-    /** Where on the screen its tip is. */
-    tip: () => el.getBoundingClientRect().left + line.x(),
     rest: () => rest,
     /** Where on the screen the line is now, on its way or at rest. */
-    lineNow: () => mover.getBoundingClientRect().bottom,
+    lineNow: () => ground.top + begins + now(),
     /** The lowest it goes: the foot of the screen. */
-    most: () => Math.max(rest, root.clientHeight - begins - FOOT),
+    most: () => Math.max(rest, ground.height - begins - FOOT),
     /** As tall as it opens by itself. */
     first() {
       if (!byHand) return tall;
@@ -161,61 +184,82 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     },
     /** shut: a finger draws it out: it begins as the line under the names. */
     enter({ shut = false } = {}) {
-      const box = root.getBoundingClientRect();
-      // Whatever was there (or is just leaving) goes at once and this one starts from where its line is: the window
-      // changes. (The other half's own goes back up by itself.)
-      const others = [...document.querySelectorAll(".sky")].filter((n) => n !== el && !(side && n.dataset.side && n.dataset.side !== side));
-      const tip = open.get(root)?.tip();
-      const lowest = Math.max(0, ...others.map((n) => (n.querySelector(".sky-move") || n).getBoundingClientRect().bottom - box.top));
+      if (!row) settle();
+      const others = [...document.querySelectorAll(".sky")].filter((n) => n !== el);
+      // (Opened again while it is still going: it comes back from where it is.)
+      const again = others.map((n) => places.get(n)).find((it) => it?.side === side && it.side && it.unfolded());
+      const begin = again ? again.lineNow() - ground.top - begins : rest;
       open.get(root)?.drop();
-      others.forEach((n) => n.remove());
-      {
-        row = rowOf(root);
-        begins = over ? 0 : row.from;
-        rest = row.line - begins;
-        el.style.top = begins + "px";
-        const vars = { "--sky-from": begins + "px", "--sky-rest": rest + "px", "--sky-first": row.from + "px", "--sky-lead": Math.max(0, 2 * row.middle - row.from) + "px", "--sky-left": row.left + "px" };
-        for (const [name, value] of Object.entries(vars)) el.style.setProperty(name, value);
-        fit();
-        open.set(root, me);
-        root.classList.add("sky-open", "sky-tip");
-        if (side) root.dataset.skySide = side;
-        else delete root.dataset.skySide;
-        if (over) root.dataset.skyOver = side || "both";
-        else delete root.dataset.skyOver;
-        put(shut ? rest : null);
+      places.set(el, me);
+      open.set(root, me);
+      root.classList.add("sky-open");
+      delete root.dataset.skyGoing;
+      if (side) root.dataset.skySide = side;
+      else delete root.dataset.skySide;
+      if (over) root.dataset.skyOver = side || "both";
+      else delete root.dataset.skyOver;
+      const x = from === null ? across / 2 : from - ground.left - off;
+      el.style.setProperty("--x", ((100 * x) / Math.max(1, across)).toFixed(1) + "%");
+      put(shut ? rest : null);
+      // One tip, that of home's own line: it goes along it to where this opens, comes down with it, and goes back the same way (the
+      // owner, 27 December: "하나에서 잘 나오는 그런 느낌이여야… 저 화살표가 여기에도 나오는").
+      const own = lineIn(root.querySelector(":scope > .home-wrap .home-line"));
+      const mid = side ? across / 2 : homeTip();
+      const landed = new Promise((done) => (lands = done));
+      landed.then(() => (there = true));
+      const unfold = () => {
+        if (gone || !el.classList.contains("folded")) return;
+        el.classList.remove("folded");
+        root.classList.add("sky-tip");
+        const go = glide(begin - tall, 0, IN);
+        line.ride(again ? again.tipAt() - off : own ? own.x() - off : homeTip(), mid, go, 7);
+        own?.slide(off + mid, 0); // (under it, where it is wanted again when this goes)
+        if (go) go.finished.then(lands, lands);
+        else lands();
+      };
+      // What was there stays as it stands, and this one's paper comes down over it. (The other half's own folds up by itself, and so does
+      // what is wider than this one: only its words and its arrow are taken at once.)
+      for (const n of others) {
+        const it = places.get(n);
+        if (!it || shut || (side && it.side === side)) n.remove();
+        else if (side) it.hush();
+        else it.under(landed, begins + tall);
       }
-      const r = el.getBoundingClientRect();
-      const x = (from ?? r.left + r.width / 2) - r.left;
-      // One tip, that of home's own line (or of the window before): it comes down with this one and goes back up with it (the owner,
-      // 27 December: "하나에서 잘 나오는 그런 느낌이여야… 저 화살표가 여기에도 나오는").
-      if (shut) line.at(x);
-      else line.from(tip === undefined ? homeTip() : tip - r.left);
-      el.style.setProperty("--x", ((100 * x) / Math.max(1, r.width)).toFixed(1) + "%");
-      if (!shut) {
-        const was = (lowest || begins + rest) - begins;
-        glide(was - tall, 0, IN);
-        line.pluck(was < tall - 2 ? 13 : 7);
+      el.classList.add("folded");
+      if (shut) {
+        el.classList.remove("folded");
+        root.classList.add("sky-tip");
+        line.at(x);
+        own?.slide(homeTip() + off, 0);
+        lands();
+      } else if (again || still() || !over) {
+        if (again) el.classList.add("again");
+        unfold();
+      } else {
+        root.classList.remove("sky-tip"); // (home's line has the arrow)
+        glide(begin - tall, begin - tall, { duration: TURN, easing: "linear" }, true);
+        if (side && own) own.slide(off + mid, TURN, unfold);
+        // (Whatever becomes of that line, this opens.)
+        setTimeout(unfold, side && own ? TURN + 400 : WORD);
       }
-      let high = root.clientHeight;
       sizes = new ResizeObserver(() => {
         if (gone) return;
+        const high = ground.height;
         fit();
         if (byHand) {
           // The screen turned, or a keyboard came: at its foot it stays at its foot.
           const most = me.most();
-          if (tall > most || (high !== root.clientHeight && Math.abs(tall - (most + high - root.clientHeight)) < 2)) put(most);
-          high = root.clientHeight;
+          if (tall > most || (high !== ground.height && Math.abs(tall - (most + high - ground.height)) < 2)) put(most);
           return;
         }
-        high = root.clientHeight;
-        const now = measure();
-        if (Math.abs(now - tall) < 1) return;
-        const before = tall;
-        tall = now;
+        const own = measure();
+        if (Math.abs(own - tall) < 1) return;
+        const at = now();
+        const grows = own > tall;
+        tall = own;
         say();
-        glide(before - now, 0, { ...IN, duration: 320 });
-        line.pluck(now > before ? 6 : -5);
+        glide(at - own, 0, STEP);
+        line.pluck(grows ? 6 : -5);
       });
       sizes.observe(inside);
       sizes.observe(root);
@@ -223,8 +267,8 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     /** A finger takes hold of the line, wherever it is on its way. Returns how far down it is. */
     take() {
       if (gone) return tall;
-      const at = mover.getBoundingClientRect().bottom - root.getBoundingClientRect().top - begins;
-      moving.forEach(cancelGlides);
+      const at = now();
+      halt();
       put(Math.max(rest, at));
       return tall;
     },
@@ -240,10 +284,10 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
       const land = () => put(own ? null : h);
       if (h >= from - 0.5) {
         land();
-        glide(from - tall, 0, { ...IN, duration: 340 });
+        glide(from - tall, 0, STEP);
       } else {
-        const anim = glide(0, h - from, { ...IN, duration: 300 }, true);
-        if (anim) anim.finished.then(() => { if (!gone && tall === from) { land(); moving.forEach(cancelGlides); } }, () => {});
+        const anim = glide(0, h - from, { ...STEP, duration: 300 }, true);
+        if (anim) anim.finished.then(() => { if (!gone && tall === from) { land(); halt(); } }, () => {});
         else land();
       }
       line.pluck(h > from + 2 ? 8 : h < from - 2 ? -6 : 4);
@@ -254,37 +298,73 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     held(x, s, way) {
       // Where it can go no further it lies flat: it does not swell round the finger (the owner, 27 December: "튀어나온 거… 제한된다는 느낌").
       const free = Math.max(0, Math.min(1, (s < 0 ? tall - rest : me.most() - tall) / 40));
-      line.hold(x - el.getBoundingClientRect().left, s * free, s < 0 || way < 0 ? 0 : 7 * free, atFoot() ? -1 : tall <= rest + 1 ? 1 : way);
+      line.hold(x - ground.left - off, s * free, s < 0 || way < 0 ? 0 : 7 * free, atFoot() ? -1 : tall <= rest + 1 ? 1 : way);
     },
     letGo: (up) => line.free(up),
     /** Another comes in its stead: this one is no longer what is open. */
     drop() {
       gone = true;
       sizes?.disconnect();
-      moving.forEach(cancelGlides);
+      halt();
     },
-    /** Back up, the rooms with it; `done` once it is gone. */
+    /** Whether (x, y) on the screen is where it will be, while it is still on its way there. */
+    coming: (x, y) => !there && !gone && x >= ground.left + off && x <= ground.left + off + across && y > ground.top + begins && y < ground.top + begins + tall,
+    /** Whether its paper is out at all (it is not yet, or no longer, home's line alone). */
+    unfolded: () => !el.classList.contains("folded"),
+    /** Where its tip is, from the root's left. */
+    tipAt: () => off + line.x(),
+    /** Another comes over it: it stands still until that one has `landed`, its foot no lower than that one's (px from the root's top). */
+    under(landed, foot) {
+      if (waits) return;
+      const at = now();
+      waits = landed;
+      el.classList.add("under");
+      glide(at - tall, Math.min(at, foot - begins) - tall, IN, true);
+      landed.then(gone ? () => {} : () => el.remove());
+    },
+    /** Its words and its arrow make room at once (another has them now), while it folds up. */
+    hush: () => el.classList.add("hushed"),
+    /**
+     * Back the way it came: it folds up into home's line, solid to the last (the owner, 27 December: "아직 안 사라진 거는 좀 불투명하게
+     * 하면 안 될 것 같아"), that line has its tip again and takes it home, and the old name is there. `done` once it is gone.
+     */
     leave(done = () => {}) {
       if (gone) return;
+      const at = now();
+      const out = me.unfolded();
       gone = true;
+      lands();
       sizes?.disconnect();
-      const at = mover.getBoundingClientRect().bottom - root.getBoundingClientRect().top - begins - tall;
+      // (From only a little way down it is soon back.)
+      const ms = Math.round(OUT.duration * Math.max(0.5, Math.min(1, Math.sqrt(Math.max(0, at - rest) / Math.max(1, tall - rest)))));
+      el.style.setProperty("--sky-out", ms + "ms");
       el.classList.add("leaving");
-      if (open.get(root) === me) {
+      const mine = open.get(root) === me;
+      if (mine) {
         open.delete(root);
-        root.classList.remove("sky-open");
-        delete root.dataset.skySide;
-        delete root.dataset.skyOver;
+        root.dataset.skyGoing = side || "both";
       }
-      const anim = rise(tall + at);
-      line.back(homeTip());
       const end = () => {
         el.remove();
-        if (!open.get(root)) root.classList.remove("sky-tip");
+        if (mine && !open.get(root)) delete root.dataset.skyGoing;
         done();
       };
-      if (anim) anim.finished.then(end, end);
-      else end();
+      const home = () => {
+        if (!open.get(root)) {
+          root.classList.remove("sky-open", "sky-tip");
+          delete root.dataset.skySide;
+          delete root.dataset.skyOver;
+          const own = lineIn(root.querySelector(":scope > .home-wrap .home-line"));
+          if (out) own?.slide(off + line.x(), 0);
+          own?.slide(pillarOf(root), TURN);
+        }
+        el.classList.add("folded");
+        if (still() || el.classList.contains("hushed")) end();
+        else setTimeout(end, 300);
+      };
+      const go = out ? glide(at - tall, rest - tall, { ...OUT, duration: ms }, true) : null;
+      if (go) go.finished.then(home, () => (waits ? waits.then(end, end) : end()));
+      else home();
     },
   };
   return me;
@@ -402,11 +482,12 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
     if (still()) return;
     for (const el of things) el.classList.add("asleep");
     const wake = (el) => el.classList.remove("asleep");
-    const run = callLines(things, { ordered: true, step: 34, wait: 40, pull: 3, on: wake, foot: () => place.lineNow(), gate: (el) => { const r = el.getBoundingClientRect(); return r.height > 4 && r.top + 20 < place.lineNow() - 6; } });
-    const look = () => run.kick();
-    const soon = [60, 160, 260, 360, 460, 700].map((ms) => setTimeout(look, ms));
+    // (They stand still while the paper is drawn over them: where they are is asked once, and again only when they are scrolled.)
+    const run = callLines(things, { ordered: true, step: 34, wait: 40, pull: 3, on: wake, stand: true, foot: () => place.lineNow(), gate: (b) => b.h > 4 && b.y + 20 < place.lineNow() - 6 });
+    const look = (e) => run.kick(e?.type === "scroll");
+    const soon = Array.from({ length: 16 }, (_, i) => setTimeout(look, 90 + 80 * i));
     // (Whatever happens, nothing stays unseen.)
-    soon.push(setTimeout(() => { if (taken <= place.rest() + 1) things.forEach(wake); }, 1300));
+    soon.push(setTimeout(() => { if (taken <= place.rest() + 1) things.forEach(wake); }, 1700));
     body.addEventListener("scroll", look, { passive: true });
     woken = look;
     closers.push(() => { soon.forEach(clearTimeout); run.stop(); things.forEach(wake); });
@@ -418,17 +499,29 @@ export function openSkySheet(root, title, build, { from = null, side = null, not
     const on = e.target.closest?.(".home-wrap");
     if (!on || !root.contains(on) || e.target.closest(".add, .home-foot button, .home-top button, .home-line")) return;
     swallowPress(e);
+    // (Still unfolding: a quick hand presses what will be there, and has it.)
+    if (place.coming(e.clientX, e.clientY)) {
+      const at = [...panel.querySelectorAll("button:enabled")].find((b) => { const r = b.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+      return void at?.click();
+    }
     close();
   };
   window.addEventListener("pointerdown", elsewhere, true);
   closers.push(() => window.removeEventListener("pointerdown", elsewhere, true));
   document.addEventListener("keydown", onKey);
+  // (Measured before anything is put on the page: after that every question makes the page lay all of home out again, and that was
+  // the hitch when the + was pressed. The owner, 31 December: "끊기고".)
+  place.settle();
   // It stands on the screen before it is filled: what fits itself to its place there (a room's page) can measure it.
   root.append(scrim);
   const made = build(body, close, (fn) => closers.push(fn));
   place.enter({ shut: drawn });
   if (made?.wake) wakeAsPassed(made.wake);
-  if (note) bloomLabel(name);
+  // (Its name takes my colour once it is there to be read.)
+  if (note) {
+    const told = setTimeout(() => bloomLabel(name), still() ? 0 : WORD + 20);
+    closers.push(() => clearTimeout(told));
+  }
   // Whatever lies over the screen and is not a window of home steps aside (햇살 out of an edge).
   document.dispatchEvent(new CustomEvent("sheet-open"));
   close.line = line;

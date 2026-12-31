@@ -14,10 +14,16 @@ const TIP = [8.6, 7.4]; // px: half as wide, and as far out
 const TALL = 40; // px drawn over and under it
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 let ids = 0;
+const made = new WeakMap(); // the drawing → its line
+/** The line that is drawn in `el`; null when there is none. */
+export const lineIn = (el) => made.get(el?.querySelector(".sky-line")) || null;
+/** A soft start and a soft end, 0 to 1. */
+const softly = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10));
 
 /**
- * hair: it is the thin line under the names too, only about its tip in my colour. plain: a line without a tip. Returns { el, size(w,
- * rest: where its tip is at rest), at(x), hold(x, s, give), free(), pluck(px), x() }.
+ * hair: home's own, thin, only about its tip in my colour. Else it is that same line with a window at it, all of it in my colour while the
+ * window is there (its colour runs over it from the tip and back: theme.css .sky-run). plain: a line without a tip. Returns { el, size(w,
+ * rest: where its tip is at rest), at(x), slide(z, ms, then), ride(x, z, go), hold(x, s, give), free(), pluck(px), x() }.
  */
 export function dipLine({ hair = false, plain = false } = {}) {
   const svg = document.createElementNS(NS, "svg");
@@ -29,26 +35,27 @@ export function dipLine({ hair = false, plain = false } = {}) {
     to.append(el);
     return el;
   };
-  const run = { class: "sky-run", pathLength: "1" };
   const under = hair ? null : add("path", { class: "sky-under" });
   const tip = plain ? null : add("path", { class: "dip-in" });
-  // (Its two halves, so that my colour runs along them from where it is taken hold of.)
-  const lines = hair ? [add("path", { class: "hair-line" }), add("path", { class: "hair-line" })] : [add("path", run), add("path", run)];
+  // (Everything along it is in two halves, from the tip out: so my colour runs along them from there.)
+  const twice = (attrs) => [0, 1].map(() => add("path", attrs));
+  const lines = plain ? [[], []] : [0, 1].map(() => [add("path", { class: "hair-line" })]);
   // (While its tip is away with a window, home's line is whole there: css shows this then.)
   const whole = hair ? add("path", { class: "hair-line hair-whole" }) : null;
-  let mine = null;
   let fade = null;
-  if (hair) {
+  if (!plain) {
     const id = "dip-" + (ids += 1);
     fade = add("linearGradient", { id, gradientUnits: "userSpaceOnUse", y1: "0", y2: "0" }, add("defs", {}));
     for (const [at, a] of [[0, 0], [0.26, 1], [0.74, 1], [1, 0]]) add("stop", { offset: at, "stop-opacity": a, class: "hair-stop" }, fade);
-    mine = [0, 1].map(() => add("path", { class: "hair-mine", stroke: `url(#${id})` }));
+    twice({ class: "hair-mine", stroke: `url(#${id})` }).forEach((p, i) => lines[i].push(p));
   }
+  if (!hair) twice({ class: "sky-run", pathLength: "1" }).forEach((p, i) => lines[i].push(p));
   const mark = plain ? null : add("path", { class: "dip-sign" });
   let w = 0;
   let rest = 0;
   const c = { x: 0, s: 0, d: 0, t: 1, vx: 0, vs: 0, vd: 0, vt: 0 };
   const goal = { x: 0, s: 0, d: 0, t: 1, held: false };
+  let along = null; // its tip is on its way: { x, z, far(), pluck, then }
   let raf = 0;
   let last = 0;
   const draw = () => {
@@ -58,10 +65,7 @@ export function dipLine({ hair = false, plain = false } = {}) {
     // "저게 선이 있으면 안 돼. 저기에서는".)
     const d = dipPath(w, { x: c.x, deep: Math.max(0, c.d), half: HALF, s, gap: mark ? TIP[0] : 0 });
     under?.setAttribute("d", d.under);
-    [d.left, d.right].forEach((p, i) => {
-      lines[i].setAttribute("d", p);
-      mine?.[i].setAttribute("d", p);
-    });
+    [d.left, d.right].forEach((p, i) => { for (const l of lines[i]) l.setAttribute("d", p); });
     if (fade) {
       // (Taken hold of, more of it wakes.)
       const wide = WIDE + Math.max(0, c.d) * 3;
@@ -81,13 +85,32 @@ export function dipLine({ hair = false, plain = false } = {}) {
   const step = (now) => {
     raf = 0;
     if (!svg.isConnected) return;
+    if (along) {
+      const p = along.far();
+      if (p !== null) c.x = along.x + (along.z - along.x) * p;
+      c.vx = 0;
+      if (p !== null && p > 0.9 && along.pluck) {
+        c.vs += along.pluck * 27;
+        along.pluck = 0;
+      }
+      if (p !== null && p > 0.88 && along.then) {
+        const { then } = along;
+        along.then = null;
+        then();
+      }
+      // (What it went with was stopped on its way: from there it goes on by itself.)
+      if (along && (p === null || p >= 1)) along = null;
+    }
+    const x = c.x;
     const quiet = cordStep(c, goal, (now - last) / 1000 || 0.016);
+    if (along) Object.assign(c, { x, vx: 0 });
     last = now;
     draw();
-    if (!quiet) raf = requestAnimationFrame(step);
+    if (!quiet || along) raf = requestAnimationFrame(step);
   };
   const go = () => {
     if (still()) {
+      along = null;
       Object.assign(c, { x: goal.x, s: goal.held ? goal.s : 0, d: goal.d, t: goal.t, vx: 0, vs: 0, vd: 0, vt: 0 });
       return draw();
     }
@@ -97,7 +120,7 @@ export function dipLine({ hair = false, plain = false } = {}) {
   };
   // (Never at its very ends: there it is tied.)
   const within = (x) => Math.max(Math.min(HALF, w * 0.3), Math.min(w - Math.min(HALF, w * 0.3), x));
-  return {
+  const me = {
     el: svg,
     x: () => c.x,
     size(width, at = null) {
@@ -113,21 +136,33 @@ export function dipLine({ hair = false, plain = false } = {}) {
     },
     /** Where it is taken hold of now; from there it goes to its place. */
     at(x) {
+      along = null;
       c.x = within(x);
       c.vx = 0;
       draw();
       go();
     },
-    /** Its tip comes out of another's, that stood at x: from there it goes to its own place. */
-    from(x) {
-      c.x = x;
+    /** Its tip goes along the line to z in so many ms (0: it is there at once), and stays there; `then` as it is about to arrive. */
+    slide(z, ms, then = null) {
+      Object.assign(goal, { x: z, s: 0, d: 0, t: 1, held: true });
+      // (Its clock begins with its first picture: what the page has to do first does not eat the beginning of the way.)
+      let t0 = 0;
+      along = still() || !ms ? null : { x: c.x, z, then, far: () => softly((performance.now() - (t0 ||= performance.now())) / ms) };
+      if (along) return go();
+      Object.assign(c, { x: z, vx: 0 });
+      draw();
+      then?.();
+    },
+    /**
+     * Its tip goes from x to z together with `anim` (the paper's own movement: one clock for both), lying flat; pluck: how far the line
+     * gives as it lands. Without anim it is there at once.
+     */
+    ride(x, z, anim = null, pluck = 0) {
+      Object.assign(goal, { x: z, s: 0, d: 0, t: 1, held: false });
+      along = anim && { x, z, pluck, far: () => anim.effect.getComputedTiming().progress };
+      c.x = anim ? x : z;
       c.vx = 0;
       draw();
-      go();
-    },
-    /** And back to x, where that one takes over again. */
-    back(x) {
-      Object.assign(goal, { x, s: 0, d: 0, t: 1, held: true });
       go();
     },
     /** Which way its tip points while nobody holds it: 1 down, -1 up. */
@@ -138,6 +173,7 @@ export function dipLine({ hair = false, plain = false } = {}) {
     },
     /** A finger has it at x, `s` px off its rest, and it gives `give` px round there; way: 1 down, -1 it is being pushed up. */
     hold(x, s = 0, give = 7, way = 1) {
+      along = null;
       Object.assign(goal, { x: within(x), s, d: give, t: way, held: true });
       go();
     },
@@ -154,6 +190,8 @@ export function dipLine({ hair = false, plain = false } = {}) {
       go();
     },
   };
+  made.set(svg, me);
+  return me;
 }
 
 const BEND = 14; // px, at most
