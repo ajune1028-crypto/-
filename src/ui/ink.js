@@ -15,12 +15,13 @@ import { giveOver, giveDrop, giveOff } from "./give.js";
 import { h, icon, iconButton, closeOnOutside, mount, flashHint } from "./dom.js";
 import { getSettings, setSetting } from "../identity.js";
 import { placePieces, railParts, railBand, RAIL_TOP, RAIL_FOOT } from "./ink-pieces.js";
-import { INK_COLORS, thinPoints, withStops, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
+import { INK_COLORS, thinPoints, withStops, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, GROWN_MAX, scaleStrokesOps, scaledPoints, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
 import { smudgeMask, smudgeDabs, premultiply, unpremultiply } from "../core/smudge.js";
 import { notePen, penRecently } from "./fingers.js";
 import { closeLoop, insideLoop as loopHas } from "../core/board.js";
 import { cardStamp, cardState, QUAD } from "./ink-gpu.js";
 import { brushLook, strokePoints, outline, dabs, settledMarks, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
+import { sizeFrame } from "./size-frame.js";
 import { LIGHT_MS } from "./live-ink.js";
 import { cutPieces, freshStrips } from "../core/tiles.js";
 import { fillMask, maskRings, simplifyRing, ringsToPoints, pointsToRings } from "../core/fill.js";
@@ -949,6 +950,22 @@ export class InkLayer {
     return { ids: sel.ids, loop: sel.loop, rect: { left: x0, top: y0, right: x1, bottom: y1 } };
   }
 
+  /** The box round the lines it holds, on the screen: { x, y, w, h }, and in stroke units (`units`). */
+  selectionBox() {
+    const sel = this.selection;
+    if (!sel) return null;
+    const ink = this.ink();
+    let box = null;
+    for (const id of sel.ids) {
+      const s = ink.get(id);
+      if (s) box = boxAround(box, boxOf(s));
+    }
+    if (!box) return null;
+    const [x0, y0] = this.toClient(box[0], box[1]);
+    const [x1, y1] = this.toClient(box[2], box[3]);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, units: box };
+  }
+
   /** Holds these strokes (after a change made new ones of them), keeping the loop. */
   setSelection(ids, loop = this.selection?.loop) {
     this.selection = ids.length && loop ? { ids: new Set(ids), loop } : null;
@@ -971,7 +988,9 @@ export class InkLayer {
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#2f7bf0";
     g.save();
     g.beginPath();
-    for (let i = 0; i < loop.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, loop[i] + shift.dx, loop[i + 1] + shift.dy);
+    const k = shift.k || 1;
+    const at = (v, by, round) => (k === 1 ? v + by : round + (v - round) * k);
+    for (let i = 0; i < loop.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, at(loop[i], shift.dx, shift.ax), at(loop[i + 1], shift.dy, shift.ay));
     if (closed) {
       g.closePath();
       g.globalAlpha = 0.07;
@@ -1441,7 +1460,7 @@ export class InkLayer {
     // moves); while a line is being drawn only that line is painted over it each frame.
     const shift = this.shift;
     const ink = this.ink();
-    const scene = [w, hgt, shift ? `${shift.dx},${shift.dy},${shift.ids.size}` : "", currentTheme()].join("|");
+    const scene = [w, hgt, shift ? `${shift.dx},${shift.dy},${shift.k || 1},${shift.ids.size}` : "", currentTheme()].join("|");
     const key = [scene, t.a, t.b, t.c, t.d, t.e, t.f].join("|");
     const live = this.live;
     // 문지르기 being drawn is the picture itself, smudged further as the finger goes on.
@@ -1547,8 +1566,10 @@ export class InkLayer {
     const pg = pic.getContext("2d");
     pg.setTransform(t);
     for (const s of strokes) {
-      const pts = shift && shift.ids.has(s.id) ? s.pts.map((v, i) => (i % 3 === 0 ? v + shift.dx : i % 3 === 1 ? v + shift.dy : v)) : s.pts;
-      this.paint(pg, pts, s.c, widthOf(s), brushOf(s), !!s.q, opacityOf(s), !!s.a);
+      const held = !!shift && shift.ids.has(s.id);
+      const k = (held && shift.k) || 1;
+      const pts = !held ? s.pts : k !== 1 ? withStops(scaledPoints(s.pts, shift.ax, shift.ay, k), s.zs?.map((v, i) => (i % 2 ? v * k : v))) : s.pts.map((v, i) => (i % 3 === 0 ? v + shift.dx : i % 3 === 1 ? v + shift.dy : v));
+      this.paint(pg, pts, s.c, widthOf(s) * k, brushOf(s), !!s.q, opacityOf(s), !!s.a);
     }
     this.kept = { key, scene, version, canvas: pic, doc: ink, t, count: strokes.length, lastId: last?.id ?? null, ids: null };
     return true;
@@ -1732,7 +1753,9 @@ export class InkLayer {
     const g = carry.shown.getContext("2d");
     g.clearRect(0, 0, w, hgt);
     g.drawImage(carry.rest, 0, 0);
-    g.drawImage(carry.load, shift.dx * t.a, shift.dy * t.d);
+    // Made larger or smaller in hand (`k` round `ax`, `ay`): the picture of it, stretched; put down it is drawn sharp again.
+    const k = shift.k || 1;
+    g.drawImage(carry.load, shift.dx * t.a + (k === 1 ? 0 : ((shift.ax * t.a + t.e) * (1 - k))), shift.dy * t.d + (k === 1 ? 0 : ((shift.ay * t.d + t.f) * (1 - k))), w * k, hgt * k);
     // It is the picture until the screen's is made again with the lines where they were put down.
     this.kept = { key: "carried", scene, version: ink.version, canvas: carry.shown, doc: ink, t, ids: null, stale: true, turn: 0 };
     return true;
@@ -2986,7 +3009,55 @@ let lassoMenuNow = null;
 export function lassoActions({ ink, doc, clock, by, commit, carry = null }) {
   let colours = false;
   if (carry) ink.onGive = (ids) => carry(carryStrokes(doc(), ids, ink.unitsPerPx()));
+  // Its corners make what it holds larger or smaller (ui/size-frame.js), as on the whiteboard. It stands where the lines
+  // are on the screen, and follows them when the page scrolls or is zoomed.
+  const sizer = sizeFrame({
+    id: "ink-size",
+    begin() {
+      const box = ink.selectionBox();
+      const sel = ink.selection;
+      if (!box) return null;
+      const lines = [...sel.ids].map((id) => doc().get(id)).filter(Boolean);
+      let to = null;
+      return {
+        least: Math.min(1, 12 / Math.max(box.w, box.h)),
+        most: Math.max(1, Math.min(40, ...lines.map((s) => GROWN_MAX / widthOf(s)))),
+        scale(k, right, low) {
+          to = { k, ax: box.units[right ? 2 : 0], ay: box.units[low ? 3 : 1] };
+          ink.shift = { dx: 0, dy: 0, ids: sel.ids, ...to };
+          lassoMenuNow?.el.classList.add("moving");
+          const [ax, ay] = [right ? box.x + box.w : box.x, low ? box.y + box.h : box.y];
+          sizer.stand({ x: ax + (box.x - ax) * k, y: ay + (box.y - ay) * k, w: box.w * k, h: box.h * k });
+          ink.renderSoon();
+        },
+        drop() {
+          ink.shift = null;
+          if (!to || to.k === 1) return void show(ink.selectionInfo());
+          const order = doc().strokes().map((s) => s.id).filter((id) => sel.ids.has(id));
+          const made = scaleStrokesOps(clock, doc(), order, to.ax, to.ay, to.k, by);
+          commit(made);
+          ink.setSelection(made.ids, sel.loop.map((v, i) => Math.round(i % 2 ? to.ay + (v - to.ay) * to.k : to.ax + (v - to.ax) * to.k)));
+        },
+        cancel() {
+          ink.shift = null;
+          ink.render();
+          show(ink.selectionInfo());
+        },
+      };
+    },
+  });
+  sizer.el.classList.add("over-page");
+  let following = 0;
+  function follow() {
+    following = 0;
+    if (lassoMenuNow?.ink !== ink || !ink.host.isConnected) return void sizer.el.remove();
+    // (An undo took what it held: nothing is held.)
+    if (ink.selection && ![...ink.selection.ids].some((id) => doc().get(id)?.rm % 2 === 0)) return void ink.clearSelection();
+    if (!sizer.pulling) sizer.stand(ink.live?.moving || !ink.selection ? null : ink.selectionBox());
+    following = requestAnimationFrame(follow);
+  }
   const hide = () => {
+    sizer.el.remove();
     if (lassoMenuNow?.ink === ink) {
       lassoMenuNow.el.remove();
       lassoMenuNow = null;
@@ -3025,7 +3096,8 @@ export function lassoActions({ ink, doc, clock, by, commit, carry = null }) {
           h("button", { class: "icon-btn", id: "ink-lasso-off", type: "button", "aria-label": "올가미 풀기", onclick: () => ink.clearSelection() }, icon("close"))]);
     lassoMenuNow?.el.remove();
     lassoMenuNow = { ink, el };
-    document.body.append(el);
+    document.body.append(sizer.el, el);
+    if (!following) follow();
     const r = info.rect;
     const w = el.offsetWidth;
     const ht = el.offsetHeight;

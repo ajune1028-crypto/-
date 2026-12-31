@@ -56,6 +56,8 @@ const FIELD_OK = {
   // Plain text on the board: its colour (the ink colours) and size (1 small, 2, 3 large).
   color: (v) => INK_COLORS.includes(v),
   size: (v) => v === 1 || v === 2 || v === 3,
+  // Words made larger or smaller by hand: their letters in tenths of a pixel; null: as `size` says.
+  fs: (v) => v === null || isInt(v, 40, 8000),
   // Any card's colour of its own: a people colour (0-7); null: the colour of whoever placed it.
   tint: (v) => v === null || isInt(v, 0, 7),
   // A song card's own speed (as a clip's): it plays that many times as fast, pitch kept.
@@ -600,12 +602,14 @@ export function keepOf(item) {
   if (item.kind === "note") {
     if (item.color) keep.color = item.color;
     if (item.size) keep.size = item.size;
+    if (item.fs) keep.fs = item.fs;
   }
   if (item.tint !== null && item.tint !== undefined) keep.tint = item.tint;
   if (item.kind === "photo") {
     if (typeof item.frame === "boolean") keep.frame = item.frame;
     if (item.round === false) keep.round = false;
   }
+  if (item.kind !== "song" && Number.isInteger(item.w) && item.w !== 200) keep.w = item.w;
   if (item.kind === "song") {
     if ((item.speed || 1) !== 1) keep.speed = item.speed;
     if (item.muted) keep.muted = true;
@@ -618,7 +622,7 @@ export function keepOf(item) {
 export function keptFields(kind, from, data) {
   const out = {};
   if (!from) return out;
-  const allowed = kind === "note" ? ["color", "size", "tint"] : kind === "song" ? ["tint", "speed", "muted", "chords"] : kind === "photo" ? ["tint", "frame", "round"] : ["tint"];
+  const allowed = kind === "note" ? ["color", "size", "tint", "fs", "w"] : kind === "song" ? ["tint", "speed", "muted", "chords"] : kind === "photo" ? ["tint", "frame", "round", "w"] : ["tint"];
   for (const k of allowed) {
     const v = from[k];
     if (v === undefined || v === null || !FIELD_OK[k](v)) continue;
@@ -642,8 +646,8 @@ export function setItemOps(clock, board, itemId, fields) {
   const prev = {};
   for (const [k, v] of Object.entries(fields)) {
     if (!FIELD_OK[k]) continue;
-    next[k] = k === "text" ? String(v).slice(0, 4000) : k === "muted" || k === "chords" || k === "frame" || k === "round" ? !!v : k === "data" || k === "color" || k === "speed" ? v : k === "tint" ? (v === null ? null : Math.round(v)) : Math.round(v);
-    prev[k] = k === "tint" ? item.tint ?? null : k === "speed" ? item.speed ?? 1 : k === "chords" ? item.chords ?? true :
+    next[k] = k === "text" ? String(v).slice(0, 4000) : k === "muted" || k === "chords" || k === "frame" || k === "round" ? !!v : k === "data" || k === "color" || k === "speed" ? v : k === "tint" || k === "fs" ? (v === null ? null : Math.round(v)) : Math.round(v);
+    prev[k] = k === "tint" || k === "fs" ? item[k] ?? null : k === "speed" ? item.speed ?? 1 : k === "chords" ? item.chords ?? true :
       k === "frame" ? item.frame ?? photoFramed(item) : k === "round" ? item.round ?? true : item[k];
   }
   return { ops: [{ t: "iset", id: clock.next(), i: itemId, f: next }], atoms: [{ k: "set", item: itemId, prev, next }] };
@@ -931,6 +935,21 @@ export function lassoOps(clock, board, stroke, by) {
   return { ops: [op], atoms: [{ k: "lasso-add", lasso: op.id }], id: op.id };
 }
 
+/** A loop with other points (what it holds was made larger): the old one goes, the new one keeps its colour. */
+export function redrawLassoOps(clock, board, lassoId, pts, by) {
+  const loop = board.lassosById.get(lassoId);
+  if (!loop || loop.rm % 2 === 1) return { ops: [], atoms: [] };
+  const gone = removeLassoOps(clock, board, lassoId);
+  const op = { t: "lasso", id: clock.next(), pts: pts.map((v) => Math.round(v)), by };
+  const ops = [...gone.ops, op];
+  const atoms = [...gone.atoms, { k: "lasso-add", lasso: op.id }];
+  if (loop.tint != null) {
+    ops.push({ t: "lacl", id: clock.next(), la: op.id, tint: loop.tint });
+    atoms.push({ k: "lasso-tint", lasso: op.id, prev: null, next: loop.tint });
+  }
+  return { ops, atoms, id: op.id };
+}
+
 export function moveLassoOps(clock, board, lassoId, dx, dy) {
   const loop = board.lassosById.get(lassoId);
   if (!loop || loop.rm % 2 === 1) return { ops: [], atoms: [] };
@@ -995,7 +1014,7 @@ export function removeLassoOps(clock, board, lassoId) {
 export function cardMiddle(item) {
   if (item.kind === "song") return [item.x + item.w / 2, item.y + SONG_CARD_H / 2];
   if (item.kind === "photo") return [item.x + item.w / 2, item.y + (Math.round((item.w * item.data.h) / item.data.w) + 10) / 2];
-  const em = [13, 16, 22.4][(item.size || 2) - 1] || 16;
+  const em = item.fs ? item.fs / 10 : [13, 16, 22.4][(item.size || 2) - 1] || 16;
   const room = item.w - 10;
   let wide = 0;
   let rows = 0;
@@ -1009,11 +1028,15 @@ export function cardMiddle(item) {
   return [item.x + 5 + wide / 2, item.y + 2.5 + (rows * em * 1.42) / 2];
 }
 
-/** Every card inside a loop (by its middle), of any kind, oldest first. */
+/** Whether a loop takes a card: its middle is inside; a photo also when a third of it is (the owner: "올가미가 사진에도 닿게해주고"). */
+const loopHasCard = (pts, item) => insideLoop(pts, ...cardMiddle(item)) ||
+  (item.kind === "photo" && loopTakes(pts, [item.x, item.y, item.x + item.w, item.y + (item.w * item.data.h) / item.data.w]));
+
+/** Every card inside a loop, of any kind, oldest first. */
 export function itemsInLoop(board, lassoId) {
   const loop = board.lassos().find((l) => l.id === lassoId);
   if (!loop) return [];
-  return board.items().filter((item) => insideLoop(loop.pts, ...cardMiddle(item)));
+  return board.items().filter((item) => loopHasCard(loop.pts, item));
 }
 
 /** The drawings inside a loop (by the middle of each stroke); strokes count in `unit`s per board pixel. */

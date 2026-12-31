@@ -121,18 +121,19 @@ export function openColorWheel({ anchor, color, recent = [], onPick, onRecent = 
   // Above the tools it came from, over the button (below them when there is no room above), inside
   // the screen: the brushes and colours stay in view beneath it.
   const a = anchor.getBoundingClientRect();
-  const toolsEl = anchor.closest(".ink-tools, .board-rail");
+  const toolsEl = anchor.closest(".ink-tools, .board-glass, .toolbar") || anchor.closest(".board-rail");
   const tools = toolsEl?.getBoundingClientRect() || a;
   const w = box.offsetWidth;
   const ht = box.offsetHeight;
-  if (toolsEl && (toolsEl.classList.contains("rail") || toolsEl.classList.contains("board-rail"))) {
-    // Beside the rail (the drawing tools' or the whiteboard's), on the side with the room, at the
+  if (toolsEl && (toolsEl.classList.contains("rail") || tools.height > tools.width)) {
+    // Beside a bar that stands (the drawing tools' or the whiteboard's), on the side with the room, at the
     // button's height: none of the rail's buttons is covered.
     const left = tools.left + tools.width / 2 < innerWidth / 2 ? tools.right + 8 : tools.left - w - 8;
     box.style.left = Math.max(8, Math.min(innerWidth - w - 8, left)) + "px";
     box.style.top = Math.max(8, Math.min(innerHeight - ht - 8, a.top + a.height / 2 - ht / 2)) + "px";
     box.dataset.tip = left > tools.left ? "left" : "right";
   } else {
+    // (A bar lying at the foot, as the whiteboard's on a phone: the wheel is over it, not on it.)
     const over = tools.top - ht - 14 >= 8;
     box.style.left = Math.max(8, Math.min(innerWidth - w - 8, a.left + a.width / 2 - w / 2)) + "px";
     box.style.top = (over ? tools.top - ht - 14 : Math.min(innerHeight - ht - 8, tools.bottom + 14)) + "px";

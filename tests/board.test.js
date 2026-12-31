@@ -649,3 +649,24 @@ test("a finger's loop takes what it goes round of the part in view: by its middl
   assert.ok(!loopTakes(loop, [320, 20, 500, 80]), "beside it");
   assert.ok(!loopTakes(loop, [40, 20, 40, 80]), "nothing of it is in view");
 });
+
+test("a card made larger keeps its size through a copy and an undo; a loop takes a photo it holds a third of", async () => {
+  const { itemsInLoop, lassoOps, redrawLassoOps, tintLassoOps, keepOf, keptFields } = await import("../src/core/board.js");
+  const { board, clock, commit, note } = setup();
+  const n = note(0, 0, "큰 글");
+  const big = commit(setItemOps(clock, board, n.id, { fs: 483.4, w: 610 }));
+  assert.deepEqual([board.item(n.id).fs, board.item(n.id).w], [483, 610]);
+  const keep = keepOf(board.item(n.id));
+  assert.deepEqual([keptFields("note", keep).fs, keptFields("note", keep).w], [483, 610]);
+  commit({ ops: invertBoardOps(board, clock, big.atoms, "undo") });
+  assert.deepEqual([board.item(n.id).fs, board.item(n.id).w], [null, 200]);
+  assert.equal(board.apply({ t: "iset", id: clock.next(), i: n.id, f: { fs: 3 } }), "unknown", "never too small to see");
+  const pic = commit(addItemOps(clock, board, { kind: "photo", x: 1000, y: 0, data: { src: "data:image/jpeg;base64,AAAA", w: 200, h: 200 }, by: "m1" }));
+  const loop = commit(lassoOps(clock, board, [1110, -20, 1230, -20, 1230, 220, 1110, 220], "m1"));
+  assert.deepEqual(itemsInLoop(board, loop.id).map((i) => i.id), [pic.id], "not its middle, but nearly half of it");
+  commit(tintLassoOps(clock, board, loop.id, 4));
+  const again = commit(redrawLassoOps(clock, board, loop.id, [0, 0, 500.4, 0, 500, 500], "m1"));
+  assert.deepEqual(board.lassos().map((l) => [l.id, l.pts, l.tint]), [[again.id, [0, 0, 500, 0, 500, 500], 4]]);
+  commit({ ops: invertBoardOps(board, clock, again.atoms, "undo") });
+  assert.deepEqual(board.lassos().map((l) => [l.id, l.tint]), [[loop.id, 4]]);
+});

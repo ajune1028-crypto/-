@@ -37,9 +37,10 @@ import {
   addItemOps, setItemOps, removeItemOps, linkOps, unlinkOps, invertBoardOps, playOrder, cardsSong,
   cardFromClip, clipFromCard, cardFromSound, songCardData, splitCardOps, saveSlotOps, useSlotOps, songWidth, keepOf, keptFields, slotOrder, orderOps, nameSlotOps,
   lassoOps, moveLassoOps, removeLassoOps, lassoOrder, orderColor, MAX_PHOTO_CHARS, itemsInLoop, insideLoop,
-  tintLassoOps, rowLayout, boxLoop, strokesInLoop, ORDER_COLORS, PASTEL_COLORS, photoFramed, foundCardNotesOps,
+  tintLassoOps, redrawLassoOps, rowLayout, boxLoop, strokesInLoop, loopTakes, ORDER_COLORS, PASTEL_COLORS, photoFramed, foundCardNotesOps,
 } from "../core/board.js";
-import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps } from "../core/ink.js";
+import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps, scaleStrokesOps, drawingAt, strokeBox, boxAround, widthOf as lineWidth, GROWN_MAX } from "../core/ink.js";
+import { sizeFrame } from "./size-frame.js";
 import { InkLayer, inkColor, drawInkTools, watchPick, pickingNow } from "./ink.js";
 import { LiveInk } from "./live-ink.js";
 import { giveOver, giveDrop, giveOff } from "./give.js";
@@ -94,6 +95,10 @@ export function mountBoardRoom(body, app, session, frame) {
   let inkQueued = false;
   let linkFrom = null;
   let cutting = false; // 분할: the next tap on a song card cuts it there
+  // 함께: more than one thing in hand, or a drawing by itself ({ cards, strokes: sets of ids, adding: a tap takes one more
+  // in or lets it go }). While there is one, no card is `selected`.
+  let picked = null;
+  let lastSong = null; // 늘이기 and 줄이기 mean the song that was in hand last
   const lassoing = () => mode === "lasso"; // 올가미 (its own mode): one finger draws loops
   let soloLasso = null; // the loop whose cards are playing
   const repeating = new Set(); // loops whose ▶ goes round again (반복; this device)
@@ -362,6 +367,7 @@ export function mountBoardRoom(body, app, session, frame) {
     cutting = false;
     // A new mode starts clean: no card chosen, no menu standing over the board.
     selected = null;
+    picked = null;
 
     closeExtra?.();
     draw();
@@ -375,6 +381,7 @@ export function mountBoardRoom(body, app, session, frame) {
     content.classList.toggle("far", zoom < 0.5);
     if (menu) placeMenu(false);
     if (writer) placeWriter();
+    placeFrame();
     inkSoon();
   }
 
@@ -410,7 +417,7 @@ export function mountBoardRoom(body, app, session, frame) {
       el.style.top = item.y + "px";
       el.style.width = widthOf(item) + "px";
       wearColor(el, item.tint != null ? memberColor(item.tint, currentTheme()) : colorOf(item.by), currentTheme());
-      el.classList.toggle("chosen", item.id === selected);
+      el.classList.toggle("chosen", item.id === selected || !!picked?.cards.has(item.id));
       el.classList.toggle("link-from", item.id === linkFrom);
       el.classList.toggle("muted", !!item.muted);
       el.classList.toggle("cut-ready", cutting && item.kind === "song");
@@ -424,6 +431,7 @@ export function mountBoardRoom(body, app, session, frame) {
       if (item.kind === "note") {
         el.style.setProperty("--tc", item.tint != null ? memberColor(item.tint, currentTheme()) : inkColor(item.color || "black"));
         el.dataset.size = String(item.size || 2);
+        wearSize(el, item.fs ? item.fs / 10 : null);
       }
       const key = item.kind + "|" + (item.text ?? "") + "|" + order.indexOf(item.id) + "|" + !!item.muted + "|" + (item.speed || 1) + "|" + (item.chords !== false) + "|" + (item.kind === "song" ? songMode() : "");
       if (el.dataset.key !== key || el.shownData !== item.data) {
@@ -445,7 +453,9 @@ export function mountBoardRoom(body, app, session, frame) {
     drawLassos();
     surface.classList.toggle("lassoing", lassoing());
     drawRail();
+    if (selected && board.item(selected)?.kind === "song") lastSong = selected;
     placeMenu(true);
+    placeFrame();
     // A hint shows for a few seconds after it changes, then fades (it never stays over the board).
     const said = hintText(items);
     if (hint.textContent !== said) {
@@ -679,7 +689,7 @@ export function mountBoardRoom(body, app, session, frame) {
       const [dx, dy] = loopDrag?.id === l.id ? [loopDrag.dx, loopDrag.dy] : [0, 0];
       const cls = loopDrag?.id === l.id ? ' class="held"' : "";
       const tint = l.tint != null ? ` style="--lc:${memberColor(l.tint, currentTheme())}"` : "";
-      return `<path data-lasso="${l.id}"${cls}${tint} d="${linePath(l.pts, true, dx, dy)}" />`;
+      return `<path data-lasso="${l.id}"${cls}${tint} d="${linePath((loopDrag?.id === l.id && loopDrag.pts) || l.pts, true, dx, dy)}" />`;
     }).join("");
     if (loopGroup.dataset.html !== html) {
       loopGroup.dataset.html = html;
@@ -812,11 +822,201 @@ export function mountBoardRoom(body, app, session, frame) {
     draw();
   }
 
+  // ---- 함께: things chosen one by one -------------------------------------------------
+  const PICKED = "picked";
+  /** What is in hand, those gone (an undo, a friend's 지우기) left out. */
+  function pickedHolds() {
+    const ink = session.doc(INK_DOC);
+    return {
+      cards: [...(picked?.cards || [])].map((id) => board.item(id)).filter((i) => i && !i.removed),
+      strokes: ink.strokes().filter((s) => picked?.strokes.has(s.id)).map((s) => s.id),
+    };
+  }
+  /** More of these: the card in hand, and from now a tap on another takes it in too. */
+  function pickMore(cards = [], strokes = []) {
+    picked = { cards: new Set(cards), strokes: new Set(strokes), adding: true };
+    selected = null;
+    cursor = null;
+    draw();
+  }
+  /** One more in, or one that was in let go. */
+  function toggleCard(id) {
+    if (!picked.cards.delete(id)) picked.cards.add(id);
+    draw();
+  }
+  function drawingUnder(cx, cy) {
+    const p = toBoard(cx, cy);
+    return drawingAt(session.doc(INK_DOC).strokes(), p.x * INK_UNIT, p.y * INK_UNIT, (12 / zoom) * INK_UNIT);
+  }
+  /** A tap on the board where no card is: the drawing there is taken in hand (전체 and 이동). True when there was one. */
+  function pickDrawing(cx, cy) {
+    if ((mode !== "all" && mode !== "move") || readOnly() || pen.tool) return false;
+    const ids = drawingUnder(cx, cy);
+    if (!ids.length) return false;
+    if (picked?.adding) {
+      const had = ids.some((i) => picked.strokes.has(i));
+      for (const i of ids) had ? picked.strokes.delete(i) : picked.strokes.add(i);
+    } else picked = { cards: new Set(), strokes: new Set(ids), adding: false };
+    selected = null;
+    draw();
+    return true;
+  }
+
+  // ---- 크기 (ui/size-frame.js): the corners of what is in hand --------------------------
+  const lettersOf = (el) => parseFloat(getComputedStyle(el.querySelector(".card-text") || el).fontSize) || 16;
+  function wearSize(el, px) {
+    el.classList.toggle("sized", !!px);
+    if (px) el.style.setProperty("--fs", px + "px");
+    else el.style.removeProperty("--fs");
+  }
+  /** What a pull on the frame would change: the chosen card, the things taken together, or what the 올가미 holds. */
+  function inHand() {
+    if (readOnly() || writer || cutting || pen.tool || mode === "link" || mode === "write") return null;
+    if (picked) return { ...pickedHolds(), loop: null };
+    if (selected) {
+      const item = board.item(selected);
+      return item && !item.removed ? { cards: [item], strokes: [], loop: null } : null;
+    }
+    const loop = lassoing() && !drawingLoop && !loopDrag?.moving ? theLoop() : null;
+    return loop ? { ...loopHolds(loop.id), loop } : null;
+  }
+  const cardEl = (id) => content.querySelector(`.card[data-id="${id}"]`);
+  /** The box round it all, in board pixels: [x0, y0, x1, y1]. */
+  function boxOfHand(held) {
+    let box = null;
+    for (const c of held.cards) {
+      const el = cardEl(c.id);
+      if (el) box = boxAround(box, [el.offsetLeft, el.offsetTop, el.offsetLeft + el.offsetWidth, el.offsetTop + el.offsetHeight]);
+    }
+    const ink = session.doc(INK_DOC);
+    for (const id of held.strokes) {
+      const s = ink.get(id);
+      if (s && s.b !== "erase") box = boxAround(box, strokeBox(s).map((v) => v / INK_UNIT));
+    }
+    return box;
+  }
+  const sizer = sizeFrame({ begin: () => takeForSize() });
+  surface.append(sizer.el);
+  function placeFrame() {
+    if (sizer.pulling) return;
+    const held = inHand();
+    const box = held && boxOfHand(held);
+    content.classList.toggle("framed", !!box);
+    if (!box) return void sizer.stand(null);
+    const one = held.cards.length === 1 && !held.strokes.length && !held.loop ? held.cards[0] : null;
+    // A song's length across is its time: by itself it is pulled at its right end only.
+    sizer.stand(onScreen(box), { corners: one?.kind !== "song", side: !!one && one.kind !== "photo" });
+  }
+  const onScreen = ([x0, y0, x1, y1]) => ({ x: plane.x + x0 * zoom, y: plane.y + y0 * zoom, w: (x1 - x0) * zoom, h: (y1 - y0) * zoom });
+
+  /** The things in hand under a pull: shown as they go, put down as one undo step. */
+  function takeForSize() {
+    const held = inHand();
+    const box = held && boxOfHand(held);
+    if (!box) return null;
+    const ink = session.doc(INK_DOC);
+    const cards = held.cards.map((c) => {
+      const el = cardEl(c.id);
+      const css = getComputedStyle(el);
+      return { id: c.id, kind: c.kind, x: c.x, y: c.y, w: c.w, el, fs: c.kind === "note" ? lettersOf(el) : 0, rim: c.kind === "note" && css.boxSizing === "border-box" ? ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((n, k) => n + parseFloat(css[k]), 0) : 0 };
+    });
+    const strokeIds = new Set(held.strokes);
+    const loop = held.loop;
+    let now = null; // what to write when it is let go: { k, ax, ay } or { w }
+    // How far it may go: letters 4 to 800 px, a photo from 60 px, a line no thicker than the document takes.
+    let least = 0.05;
+    let most = 40;
+    for (const c of cards) {
+      least = Math.max(least, (c.kind === "note" ? 4 / c.fs : 0), 60 / c.w);
+      most = Math.min(most, 20000 / c.w, c.fs ? 800 / c.fs : 40);
+    }
+    for (const id of strokeIds) most = Math.min(most, GROWN_MAX / lineWidth(ink.get(id)));
+    least = Math.min(1, least);
+    most = Math.max(1, most);
+    const at = (c, { k, ax, ay }) => ({
+      x: ax + (c.x - ax) * k, y: ay + (c.y - ay) * k,
+      w: c.kind === "note" ? (c.w - c.rim) * k + c.rim : c.w * k, fs: c.fs * k,
+    });
+    const show = () => {
+      const moving = {};
+      for (const c of cards) {
+        const to = now?.k ? at(c, now) : { x: c.x, y: c.y, w: now?.w ?? c.w, fs: c.fs };
+        c.el.style.left = to.x + "px";
+        c.el.style.top = to.y + "px";
+        c.el.style.width = to.w + "px";
+        if (c.fs && now?.k) wearSize(c.el, to.fs);
+        moving[c.id] = { x: to.x, y: to.y };
+      }
+      if (loop && now?.k) loopDrag = { id: loop.id, dx: 0, dy: 0, pts: scaledLoop() };
+      if (strokeIds.size && now?.k) boardInk.shift = { ids: strokeIds, dx: 0, dy: 0, k: now.k, ax: now.ax * INK_UNIT, ay: now.ay * INK_UNIT };
+      drawLassos();
+      drawLines(moving);
+      inkSoon();
+      const p = now?.k ? [now.ax + (box[0] - now.ax) * now.k, now.ay + (box[1] - now.ay) * now.k, now.ax + (box[2] - now.ax) * now.k, now.ay + (box[3] - now.ay) * now.k] : null;
+      const seen = strokeIds.size || !p ? p || boxOfHand(held) : boxOfHand(held);
+      const one = cards.length === 1 && !strokeIds.size && !loop ? cards[0] : null;
+      sizer.stand(onScreen(seen), { corners: one?.kind !== "song", side: !!one && one.kind !== "photo" });
+    };
+    const scaledLoop = () => loop.pts.map((v, i) => (i % 2 ? now.ay + (v - now.ay) * now.k : now.ax + (v - now.ax) * now.k));
+    const rest = () => { loopDrag = null; boardInk.shift = null; };
+    return {
+      least, most,
+      scale(k, right, low) {
+        now = { k, ax: right ? box[2] : box[0], ay: low ? box[3] : box[1] };
+        show();
+      },
+      side(px) {
+        now = { w: Math.round(clamp(px / zoom, 60, 20000)) };
+        show();
+      },
+      drop() {
+        rest();
+        if (!now || now.k === 1) return void draw();
+        const atoms = [];
+        const put = (doc, made) => {
+          if (!made.ops.length) return made;
+          session.commit(doc, made.ops);
+          atoms.push(...(doc === "board" ? made.atoms : made.atoms.map((a) => ({ ...a, doc }))));
+          return made;
+        };
+        for (const c of cards) {
+          if (!now.k) { put("board", setItemOps(session.clock, board, c.id, { w: now.w })); continue; }
+          const to = at(c, now);
+          put("board", setItemOps(session.clock, board, c.id, { x: to.x, y: to.y, w: clamp(c.kind === "note" ? Math.ceil(to.w) : to.w, 60, 20000), ...(c.fs ? { fs: clamp(to.fs * 10, 40, 8000) } : {}) }));
+        }
+        if (strokeIds.size && now.k) {
+          const made = put(INK_DOC, scaleStrokesOps(session.clock, ink, held.strokes, now.ax * INK_UNIT, now.ay * INK_UNIT, now.k, session.memberId));
+          if (picked) picked.strokes = new Set(made.ids);
+        }
+        if (loop && now.k) loopRedrawn(loop.id, put("board", redrawLassoOps(session.clock, board, loop.id, scaledLoop(), session.memberId)).id);
+        record(atoms);
+        draw();
+        inkSoon();
+      },
+      cancel() {
+        now = null;
+        rest();
+        for (const c of cards) wearSize(c.el, board.item(c.id)?.fs ? board.item(c.id).fs / 10 : null);
+        draw();
+        inkSoon();
+      },
+    };
+  }
+  /** The loop was made again (another id): what was chosen for it goes on. */
+  function loopRedrawn(id, now) {
+    if (!now) return;
+    if (repeating.delete(id)) repeating.add(now);
+    if (soloLasso === id) soloLasso = now;
+    if (loopKinds.has(id)) loopKinds.set(now, loopKinds.get(id));
+    if (focusLoop === id) focusLoop = now;
+  }
+
   const KIND_NAMES = { all: "전체", song: "곡", note: "글", draw: "그림" };
   const kindOf = (id) => loopKinds.get(id) || "all";
 
   /** What a loop holds of a kind: { cards, strokes } (drawings count for 그림 and 전체). */
   function loopHolds(id, kind = kindOf(id)) {
+    if (id === PICKED) return pickedHolds();
     const loop = board.lassos().find((l) => l.id === id);
     if (!loop) return { cards: [], strokes: [] };
     const cards = itemsInLoop(board, id).filter((c) => kind === "all" || (kind === "song" && c.kind === "song") || (kind === "note" && c.kind === "note") || (kind === "draw" && c.kind === "photo"));
@@ -854,6 +1054,7 @@ export function mountBoardRoom(body, app, session, frame) {
         atoms.push(...made.atoms.map((a) => ({ ...a, doc: INK_DOC })));
       }
     }
+    if (id === PICKED && picked) picked.strokes = new Set([...held.strokes, ...atoms.filter((a) => a.k === "ink+").map((a) => a.s)]);
     record(atoms);
     draw();
     inkSoon();
@@ -1116,7 +1317,9 @@ export function mountBoardRoom(body, app, session, frame) {
    * 지우기 stood alone on a second line).
    */
   function placeMenu(build) {
+    if (picked && !cutting && mode !== "link") return void placeTogether(build);
     const item = selected ? board.item(selected) : null;
+    if (menu?.together) letMenu();
     if (!item || item.removed || cutting || mode === "link") {
       if (!menu) return;
       menu.stopGuard?.();
@@ -1131,7 +1334,7 @@ export function mountBoardRoom(body, app, session, frame) {
       // A tap on the empty board only lets the card go; one on another card chooses that card at
       // once (the card itself and the tool bars still work).
       menu.stopGuard = closeOnOutside(
-        (t) => menu?.contains(t) || !!content.querySelector(`.card[data-id="${selected}"]`)?.contains(t),
+        (t) => menu?.contains(t) || sizer.el.contains(t) || !!content.querySelector(`.card[data-id="${selected}"]`)?.contains(t),
         () => { selected = null; draw(); }, menu, (t) => !!t.closest?.(".card[data-id]"));
     }
     if (menu.forItem !== item.id) {
@@ -1139,7 +1342,7 @@ export function mountBoardRoom(body, app, session, frame) {
       menu.view = "main";
     }
     const coming = item.kind === "song" ? originalLine(item) : "";
-    const key = [item.id, item.kind, !!item.muted, playsAlone(item.id), readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, menu.view, songMode(), !!settings().piano, item.data?.notes?.length || 0, item.frame, item.round, coming, currentTheme()].join("|");
+    const key = [item.id, item.kind, !!item.muted, playsAlone(item.id), readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, mode === "song", menu.view, songMode(), !!settings().piano, item.data?.notes?.length || 0, item.frame, item.round, coming, currentTheme()].join("|");
     if (menu.dataset.key === key) return;
     menu.dataset.key = key;
     const can = !readOnly();
@@ -1154,6 +1357,8 @@ export function mountBoardRoom(body, app, session, frame) {
     const tint = () => can && tool("card-tint", { color: item.tint != null ? memberColor(item.tint, currentTheme()) : colorOf(item.by) }, "색", () => see("tints"));
     const copy = (fn) => tool("card-copy", "copy", "복사", fn);
     const cut = (fn) => can && tool("card-cutout", "cut", "잘라내기", () => cutOut(fn));
+    // 함께: the next taps take more in, to move, size, colour or copy them as one.
+    const more = () => can && tool("card-with", "gather", "함께", () => pickMore([item.id]), { label: "다른 것도 함께 고르기" });
     const away = () => can && tool("card-delete", "trash", "지우기", () => removeSelected());
     const views = {
       // 색 for a song or a photo card: the people colours, and 기본 (whoever placed it).
@@ -1177,6 +1382,10 @@ export function mountBoardRoom(body, app, session, frame) {
         can && tool("card-mute", item.muted ? "muted" : "sound", "음소거", () => set({ muted: !item.muted }), { pressed: !!item.muted }),
         copy(() => copyCard(item.id)),
         cut(() => copyCard(item.id)),
+        // (노래's own two: they stood in the bar only while no song was chosen, so they could never be pressed for one.)
+        can && mode === "song" && tool("card-longer", "stretch", "늘이기", () => stretchChosen(1.4)),
+        can && mode === "song" && tool("card-shorter", "squeeze", "줄이기", () => stretchChosen(1 / 1.4)),
+        mode !== "song" && more(),
         away(),
         settings().piano && tool("card-sound", { original: "wave", both: "mixed" }[songMode()] || "note", { original: "원본", both: "둘 다" }[songMode()] || "피아노", () => toggleSoundMode()),
         settings().piano && tool("card-notes", "roll", "음 편집", () => editCardNotes(item.id)),
@@ -1185,10 +1394,11 @@ export function mountBoardRoom(body, app, session, frame) {
       ],
       note: () => [
         can && tool("card-edit", "pen", "고치기", () => write(item.id)),
-        can && tool("card-size", "textSize", ["작게", "보통", "크게"][(item.size || 2) - 1], () => set({ size: ((item.size || 2) % 3) + 1 }), { label: "글자 크기" }),
+        can && tool("card-size", "textSize", ["작게", "보통", "크게"][(item.size || 2) - 1], () => set({ size: ((item.size || 2) % 3) + 1, ...(item.fs ? { fs: null } : {}) }), { label: "글자 크기" }),
         can && tool("card-color", { color: inkColor(item.color || "black") }, "색", () => see("colors")),
         copy(() => copyLasso({ cards: [board.item(item.id)] })),
         cut(() => copyLasso({ cards: [board.item(item.id)] }, { quiet: true })),
+        more(),
         away(),
       ],
       photo: () => [
@@ -1198,6 +1408,7 @@ export function mountBoardRoom(body, app, session, frame) {
         can && tool("card-round", "corner", "둥글게", () => set({ round: item.round === false }), { label: "모서리 둥글게", pressed: item.round !== false }),
         copy(() => copyPhoto(item.id)),
         cut(() => copyPhoto(item.id)),
+        more(),
         away(),
       ],
       other: () => [tint(), away()],
@@ -1207,6 +1418,47 @@ export function mountBoardRoom(body, app, session, frame) {
     hand.hold(menu, () => setChildren(menu, views[view]().filter(Boolean)));
     hand.say(view === "tints" ? h("span", { id: "card-owner" }, h("span", { class: "hand-swatch small", style: { background: colorOf(item.by) } }), `${josa(owner, "이", "가")} 넣었어요`)
       : coming ? h("span", { id: "card-arrival", text: coming === NO_ORIGINAL && can ? coming + PUT_AGAIN : coming }) : null);
+  }
+
+  function letMenu() {
+    if (!menu) return;
+    menu.stopGuard?.();
+    menu = null;
+    hand.hold(null);
+    hand.say(null);
+  }
+
+  /** The bar while several things, or a drawing, are in hand: what can be done with all of them. */
+  function placeTogether(build) {
+    const held = pickedHolds();
+    const many = held.cards.length + (held.strokes.length ? 1 : 0);
+    if (!many && !picked.adding) {
+      picked = null;
+      return void letMenu();
+    }
+    if (!build && menu?.together) return;
+    if (!menu?.together) {
+      letMenu();
+      menu = h("div", { id: "card-menu", role: "toolbar", "aria-label": "함께 고른 것" });
+      menu.together = true;
+      menu.view = "main";
+    }
+    const key = [many, picked.adding, menu.view, currentTheme(), readOnly()].join("|");
+    if (menu.dataset.key === key) return;
+    menu.dataset.key = key;
+    menu.dataset.view = "together";
+    const tool = toolsIn(menu);
+    const see = (view) => { menu.view = view; placeMenu(true); };
+    const dot = (i) => h("button", { type: "button", class: "menu-dot", data: { tint: String(i) }, "aria-label": "색 " + (i + 1), style: { background: memberColor(i, currentTheme()) }, onclick: (e) => { e.stopPropagation(); menu.view = "main"; tintLasso(PICKED, i); } });
+    const row = menu.view === "tints" ? [tool("card-back", "back", "뒤로", () => see("main"), { cls: "back" }), ...PALETTE.map((_, i) => dot(i))] : [
+      tool("card-with", "gather", "함께", () => { picked.adding = !picked.adding; draw(); }, { label: "다른 것도 함께 고르기", pressed: picked.adding }),
+      many > 0 && tool("card-tint", "palette", "색", () => see("tints")),
+      many > 0 && tool("card-copy", "copy", "복사", () => copyLasso(pickedHolds())),
+      many > 0 && tool("card-cutout", "cut", "잘라내기", () => cutOut(() => copyLasso(pickedHolds(), { quiet: true }))),
+      many > 0 && tool("card-delete", "trash", "지우기", () => removeSelected()),
+    ];
+    hand.hold(menu, () => setChildren(menu, row.filter(Boolean)));
+    hand.say(picked.adding ? h("span", { id: "card-with-say", text: many > 1 ? `${many}개를 함께 골랐어요` : "함께 고를 것을 누르세요" }) : null);
   }
 
   // ---- looking around ----------------------------------------------------------------
@@ -1259,8 +1511,9 @@ export function mountBoardRoom(body, app, session, frame) {
 
   /** 늘이기 / 줄이기 on the right: the chosen song card. */
   function stretchChosen(f) {
-    if (!selected || board.item(selected)?.kind !== "song") return void toast(root, "늘이거나 줄일 노래 카드를 먼저 눌러 고르세요", 2600);
-    stretchCard(selected, f);
+    const id = selected && board.item(selected)?.kind === "song" ? selected : lastSong;
+    if (!id || board.item(id)?.kind !== "song" || board.item(id).removed) return void toast(root, "늘이거나 줄일 노래 카드를 먼저 눌러 고르세요", 2600);
+    stretchCard(id, f);
   }
 
   /** The song card under a point, if any. */
@@ -1306,6 +1559,7 @@ export function mountBoardRoom(body, app, session, frame) {
   let pan = null;
   const fingers = watchFingers(surface, () => {
     gesture?.();
+    sizer.letGo();
     letPan();
     boardInk?.cancelTouch();
   });
@@ -1330,9 +1584,10 @@ export function mountBoardRoom(body, app, session, frame) {
       // 전체 and 노래, as in the song room: a quick swipe that starts on a card moves the board (the owner,
       // 12 December: "한 번의 스와이프로 이동되는 거 없애고. 왜냐면 화면 옮기는 데 불편하고"); held, a card
       // is lifted and moves; the chosen one follows at once. 이동 is for moving: there a card moves at once.
-      const holdToMove = (mode === "all" || mode === "song") && selected !== id;
+      const together = !!picked?.cards.has(id);
+      const holdToMove = (mode === "all" || mode === "song") && selected !== id && !together;
       // In a loop, the card comes with what is gathered there (the chosen one still moves by itself).
-      const bundle = selected !== id ? bundleAt(e.clientX, e.clientY, id) : null;
+      const bundle = together && !readOnly() ? { id: PICKED } : selected !== id ? bundleAt(e.clientX, e.clientY, id) : null;
       let taken = null;
       if (holdToMove && !readOnly()) {
         start.timer = setTimeout(() => {
@@ -1412,6 +1667,8 @@ export function mountBoardRoom(body, app, session, frame) {
         if (start.moved && giveDrop(root, () => (taken ? copyLasso(loopHolds(bundle.id), { quiet: true }) : item.kind === "song" ? copyCard(id) : copyLasso({ cards: [board.item(id)] }, { quiet: true })))) return void cancel();
         if (taken && start.moved) return void taken.drop();
         taken?.cancel();
+        if (picked?.adding && !start.moved) return void toggleCard(id);
+        picked = null;
         if (start.lifted && !start.moved) {
           selected = id;
           return void draw();
@@ -1568,6 +1825,7 @@ export function mountBoardRoom(body, app, session, frame) {
   // 스크롤 하면 이동되는기능은 없애주고 이동 전체 그런거에서"). A tap still chooses a card; a second
   // finger zooms and draws nothing.
   surface.addEventListener("pointerdown", (e) => {
+    if (sizer.el.contains(e.target)) return;
     if (!lassoing() || fingers.pinching || e.button > 0 || e.target.closest(".loop-bar")) return;
     e.stopPropagation();
     if (readOnly()) return;
@@ -1695,7 +1953,8 @@ export function mountBoardRoom(body, app, session, frame) {
   /** While a loop is nearly closed, the cards its line goes round light up with it (null: none). */
   function previewHold(pts) {
     for (const el of content.querySelectorAll(".card")) {
-      const inside = !!pts && insideLoop(pts, (el.offsetLeft + el.offsetWidth / 2) / sx, el.offsetTop + el.offsetHeight / 2);
+      const [x, y, w, tall] = [el.offsetLeft / sx, el.offsetTop, el.offsetWidth / sx, el.offsetHeight];
+      const inside = !!pts && (el.classList.contains("photo") ? loopTakes(pts, [x, y, x + w, y + tall]) : insideLoop(pts, x + w / 2, y + tall / 2));
       el.classList.toggle("lasso-glow", inside);
     }
   }
@@ -1716,7 +1975,7 @@ export function mountBoardRoom(body, app, session, frame) {
 
   /** What a loop holds, in hand: the cards, the drawings and the line move as one; let go, one undo step. */
   function takeBundle(loop) {
-    focusLoop = loop.id;
+    if (loop.id !== PICKED) focusLoop = loop.id;
     const held = loopHolds(loop.id);
     const cards = held.cards.map((i) => ({ id: i.id, x: i.x, y: i.y, el: content.querySelector(`.card[data-id="${i.id}"]`) }));
     const strokeIds = new Set(held.strokes);
@@ -1730,6 +1989,7 @@ export function mountBoardRoom(body, app, session, frame) {
       }
       loopDrag = { id: loop.id, dx, dy };
       drawLassos();
+      if (loop.id === PICKED || lassoing()) sizer.stand(null);
       drawLines(Object.fromEntries(cards.map((c) => [c.id, { x: c.x + dx, y: c.y + dy }])));
       // The drawings it holds show where they are going.
       boardInk.shift = strokeIds.size ? { ids: strokeIds, dx: dx * INK_UNIT, dy: dy * INK_UNIT } : null;
@@ -1758,12 +2018,13 @@ export function mountBoardRoom(body, app, session, frame) {
           atoms.push(...made.atoms);
         }
         const shifted = moveLassoOps(session.clock, board, loop.id, dx, dy);
-        session.commit("board", shifted.ops);
+        if (shifted.ops.length) session.commit("board", shifted.ops);
         atoms.push(...shifted.atoms);
         if (strokeIds.size) {
           const inked = moveStrokesOps(session.clock, session.doc(INK_DOC), [...strokeIds], dx * INK_UNIT, dy * INK_UNIT, session.memberId);
           session.commit(INK_DOC, inked.ops);
           atoms.push(...inked.atoms.map((a) => ({ ...a, doc: INK_DOC })));
+          if (loop.id === PICKED && picked) picked.strokes = new Set(inked.atoms.filter((a) => a.k === "ink+").map((a) => a.s));
         }
         record(atoms);
         draw();
@@ -1782,10 +2043,10 @@ export function mountBoardRoom(body, app, session, frame) {
   surface.addEventListener("pointerdown", (e) => {
     if (e.target.closest(".card") || e.target.closest(".badge") || fingers.pinching || lassoing() || pen.tool) return;
     letPan();
-    const mine = pan = { id: e.pointerId, x: e.clientX, y: e.clientY, px: panX, py: panY, moved: false, bundle: bundleAt(e.clientX, e.clientY), taken: null, timer: 0 };
+    const mine = pan = { id: e.pointerId, x: e.clientX, y: e.clientY, px: panX, py: panY, moved: false, bundle: pickedAt(e.clientX, e.clientY) || bundleAt(e.clientX, e.clientY), taken: null, timer: 0 };
     surface.setPointerCapture?.(e.pointerId);
     // Inside a loop in 전체: held, what it holds is taken in hand (a swipe moves the board, as over a card).
-    if (mine.bundle && mode === "all") mine.timer = setTimeout(() => {
+    if (mine.bundle && mine.bundle.id !== PICKED && mode === "all") mine.timer = setTimeout(() => {
       if (pan !== mine || mine.moved) return;
       mine.taken = takeBundle(mine.bundle);
       buzz();
@@ -1798,7 +2059,7 @@ export function mountBoardRoom(body, app, session, frame) {
       pan.moved = true;
       clearTimeout(pan.timer);
       // 이동 is for moving: there what the loop holds comes along at once.
-      if (pan.bundle && mode === "move") pan.taken = takeBundle(pan.bundle);
+      if (pan.bundle && (mode === "move" || pan.bundle.id === PICKED)) pan.taken = takeBundle(pan.bundle);
     }
     if (pan.taken) giveOver(e.clientX, e.clientY);
     if (pan.taken) return void pan.taken.move(e.clientX - pan.x, e.clientY - pan.y);
@@ -1812,8 +2073,9 @@ export function mountBoardRoom(body, app, session, frame) {
     if (pan?.taken) {
       if (pan.moved && !giveDrop(root, () => copyLasso(loopHolds(pan.bundle.id), { quiet: true }))) pan.taken.drop();
       else pan.taken.cancel();
-    } else if (pan && !pan.moved) {
+    } else if (pan && !pan.moved && !pickDrawing(e.clientX, e.clientY)) {
       selected = null;
+      picked = null;
       linkFrom = null;
       cutting = false;
       draw();
@@ -1823,6 +2085,14 @@ export function mountBoardRoom(body, app, session, frame) {
     pan = null;
   });
   surface.addEventListener("pointercancel", (e) => { if (pan && e.pointerId === pan.id) letPan(); });
+
+  /** On what is in hand (a drawing has no element of its own): it goes with the finger at once. */
+  function pickedAt(x, y) {
+    if (!picked || readOnly()) return null;
+    const box = boxOfHand(pickedHolds());
+    const p = toBoard(x, y);
+    return box && p.x >= box[0] && p.x <= box[2] && p.y >= box[1] && p.y <= box[3] ? { id: PICKED } : null;
+  }
 
   /** The one finger on the board stops here: nothing it had in hand is moved. */
   function letPan() {
@@ -1910,6 +2180,11 @@ export function mountBoardRoom(body, app, session, frame) {
     const inked = atoms.filter((a) => a.doc === INK_DOC);
     const rest = atoms.filter((a) => a.doc !== INK_DOC);
     if (inked.length) session.commit(INK_DOC, invertInkOps(session.doc(INK_DOC), session.clock, inked, dir));
+    if (picked) {
+      // A drawing in hand stays there: the lines that went are the ones that came, as they were.
+      const [out, back] = dir === "undo" ? ["ink+", "ink-"] : ["ink-", "ink+"];
+      if (inked.some((a) => a.k === out && picked.strokes.has(a.s))) for (const a of inked) if (a.k === back) picked.strokes.add(a.s);
+    }
     if (rest.length) session.commit("board", invertBoardOps(board, session.clock, rest, dir));
     draw();
     inkSoon();
@@ -2254,6 +2529,11 @@ export function mountBoardRoom(body, app, session, frame) {
 
   function removeSelected() {
     if (readOnly()) return;
+    if (picked) {
+      const held = pickedHolds();
+      picked = null;
+      return void deleteLasso(held);
+    }
     const loop = !selected && lassoing() ? theLoop() : null;
     if (loop) return void deleteLasso(loopHolds(loop.id));
     if (!selected) return;

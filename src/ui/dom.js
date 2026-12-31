@@ -103,6 +103,8 @@ const ICONS = {
   roll: '<rect x="4" y="4.5" width="16" height="15" rx="2.2"/><path d="M7.5 9h4M10.5 12.5h5.5M13 16h3.5"/>',
   // 잘라내기: what is copied is gone from where it was.
   cut: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M5 15.5V6.4c0-.8.6-1.4 1.4-1.4h9.1" stroke-dasharray="2.6 2.9"/>',
+  // 함께: two things, both chosen.
+  gather: '<rect x="4" y="4" width="10.4" height="10.4" rx="2.4"/><path d="M17.6 9.6a2.4 2.4 0 012.4 2.4v5.6a2.4 2.4 0 01-2.4 2.4H12a2.4 2.4 0 01-2.4-2.4"/><path d="M6.9 9.3l1.7 1.8 3-3.5"/>',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M5 15.5V6.4c0-.8.6-1.4 1.4-1.4h9.1"/>',
   book: '<path d="M5 4.5h9.5A2.5 2.5 0 0117 7v12.5H7.5A2.5 2.5 0 015 17z"/><path d="M5 17a2.5 2.5 0 012.5-2.5H17"/><path d="M9 8.5h5"/>',
   // A panel floating on its own (찾기와 집 like 레퍼런스).

@@ -1638,6 +1638,18 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .paper { isolation: isolate; }
 .paper > .layers { position: relative; z-index: 1; }
 .paper.inking > .layers { pointer-events: none; }
+/* 크기 틀 (ui/size-frame.js): round what is in hand on a board; its dots are a photo's on a note. */
+.size-frame { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; border-radius: 0.5rem; box-shadow: 0 0 0 1.5px var(--accent-ink); }
+.size-frame[hidden], .size-side[hidden] { display: none; }
+.size-frame > * { pointer-events: auto; touch-action: none; }
+.size-frame.no-corners { box-shadow: none; } .size-frame.no-corners > .pic-corner { display: none; }
+.size-side { position: absolute; right: -1.3rem; top: 50%; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; margin-top: -1.3rem; cursor: ew-resize; }
+.size-frame.low:not(.no-corners) > .size-side { right: -3.1rem; }
+/* (The frame is the line round it: no second one.) */
+.board-content.framed .card.chosen:not(.song) { outline: none; } .board-content.framed .card.photo.chosen:not(.bare) { box-shadow: var(--gloss-edge), 0 6px 18px rgb(30 50 100 / 0.2); }
+.size-side::after { content: ""; width: 0.5rem; height: 1.5rem; border-radius: 999px; background: #fff; border: 2px solid var(--accent-ink); box-sizing: border-box; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
+.size-frame.over-page { position: fixed; z-index: 69; }
+.size-frame.pulling > :not(:active) { opacity: 0.45; }
 /* 종이에 사진 (ui/paper-pics.js): the picture under the words, what takes hold of it over them. */
 .paper-pics, .pic-grips { position: absolute; inset: 0; pointer-events: none; } .pic-grips { z-index: 3; }
 .paper-pic { position: absolute; display: block; border-radius: 0.5rem; object-fit: cover; -webkit-user-drag: none; }
@@ -1904,6 +1916,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card.memo .card-text { color: var(--tc, var(--ink)); font-size: 1rem; font-weight: 600; line-height: 1.45; }
 .card.memo[data-size="1"] .card-text { font-size: 0.82rem; }
 .card.memo[data-size="3"] .card-text { font-size: 1.4rem; font-weight: 700; line-height: 1.3; }
+.card.memo.sized .card-text { font-size: var(--fs); line-height: 1.38; }
 .card.memo.chosen { box-shadow: none; outline: 2px dashed color-mix(in srgb, var(--ink) 40%, transparent); outline-offset: 2px; }
 .menu-dot { width: 1.35rem; height: 1.35rem; margin: 0 0.05rem; padding: 0; border-radius: 50%; border: 2px solid var(--paper); box-shadow: 0 0 0 1px var(--line); }
 .menu-dot[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }

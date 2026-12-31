@@ -16382,3 +16382,137 @@ scenario("노트 색: a coloured note says what its colour is - written straight
   await page.waitFor(`!document.querySelector("#ref-papers .scrap.pc-tone")`);
   assert.deepEqual(await said(), [[false, ""], [false, ""]]);
 });
+
+// The owner, 25 December: "모든 그 크기나 그런거나 올가미로 등등 뭐든 크기나 캔바처럼… 크기 그런거 조정 가능이고"; 12 December:
+// "크기조절을, 이미지 터치로도 되고, 여러 개도 다른것도 눌러서 되게", "올가미도 가능", "화질 안꺄지게".
+scenario("화이트보드 크기: a photo, words and a drawing pulled larger by a corner; several taken together; what a loop holds; one undo each; my friend sees it", async ({ open, out }) => {
+  const a = await open({ dev: "a", width: 390, height: 844, mobile: true });
+  const id = await createBoard(a);
+  const b = await open({ dev: "b", hash: "r-" + id, width: 390, height: 844, mobile: true });
+  await joinNew(b, { name: "나래" }); await b.waitFor(q("#board"));
+  await a.front();
+  await a.eval(`(async () => { const s = window.__app.session, { addItemOps } = await import("/src/core/board.js"), { strokeOps } = await import("/src/core/ink.js");
+    const c = document.createElement("canvas"); c.width = 160; c.height = 120; const g = c.getContext("2d"); g.fillStyle = "#6aa6d8"; g.fillRect(0, 0, 160, 120); g.fillStyle = "#f3d27a"; g.beginPath(); g.arc(110, 40, 20, 0, 7); g.fill();
+    const board = s.doc("board"); const put = (kind, x, y, data) => s.commit("board", addItemOps(s.clock, board, { kind, x, y, data, by: s.memberId }).ops);
+    put("photo", 30, 60, { src: c.toDataURL("image/jpeg"), w: 160, h: 120 }); put("note", 40, 260, { text: "바다가 보이는 방" });
+    const line = (pts) => s.commit("k:board", strokeOps(s.clock, s.doc("k:board"), { pts, color: "blue", width: 2, size: 4, by: s.memberId }).ops);
+    const ring = (cx, cy, r) => { const out = []; for (let i = 0; i <= 24; i++) out.push(Math.round((cx + r * Math.cos(i * Math.PI / 12)) * 6.25), Math.round((cy + r * Math.sin(i * Math.PI / 12)) * 6.25), 50); return out; };
+    line(ring(100, 400, 40)); line(ring(100, 400, 18)); line(ring(290, 400, 30)); })()`);
+  await a.waitFor(`document.querySelectorAll(".card").length === 2`);
+  await pause(300);
+  await a.eval(`window.__app.session.doc("board").items().map((i) => i.kind + i.x)`);
+  const item = (p, kind) => p.eval(`(() => { const i = window.__app.session.doc("board").items().find((i) => i.kind === "${kind}"); return { x: i.x, y: i.y, w: i.w, fs: i.fs ?? null }; })()`);
+  const at = (p, sel) => p.eval(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const pull = async (corner, dx, dy, shot) => {
+    const [x, y] = await at(a, `#size-frame [data-at="${corner}"]`);
+    assert.equal(await a.eval(`document.elementFromPoint(${x}, ${y})?.dataset.at`), corner, "the dot is under the finger");
+    await a.touch("start", [[x, y]]);
+    for (let i = 1; i <= 5; i++) { await a.touch("move", [[x + (dx * i) / 5, y + (dy * i) / 5]]); await pause(16); }
+    if (shot) await a.shot(out(shot));
+    await a.touch("end");
+    await pause(120);
+  };
+  // A photo, touched: its corner goes out, the other stays.
+  await a.tap(...(await at(a, ".card.photo")));
+  await a.waitFor(`!${q("#size-frame")}.hidden`);
+  await a.shot(out("size-photo.png"));
+  await pull("se", 100, 75);
+  const photo = await item(a, "photo");
+  assert.ok(photo.x === 30 && photo.y === 60 && photo.w > 285 && photo.w < 315, JSON.stringify(photo));
+  await b.waitFor(`window.__app.session.doc("board").items().find((i) => i.kind === "photo").w === ${photo.w}`);
+  await click(a, "#board-undo");
+  assert.equal((await item(a, "photo")).w, 200, "one undo");
+  // Words: their letters, on the same lines.
+  await a.tap(330, 620);
+  await pause(80);
+  await a.tap(...(await at(a, ".card.memo .card-text")));
+  await a.waitFor(`document.querySelector(".card.memo.chosen") && !${q("#size-frame")}.hidden`);
+  const lines = () => a.eval(`(() => { const el = document.querySelector(".card.memo .card-text"), r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; })()`);
+  const before = await lines();
+  await pull("se", 80, 12, "size-words.png");
+  const words = await item(a, "note");
+  assert.ok(words.fs > 200 && words.w > 260 && await lines() === before, JSON.stringify(words));
+  // A drawing, touched on its line: all of it, and not the one beside it.
+  await a.tap(330, 660);
+  await pause(80);
+  const box = await a.eval(`(() => { const r = document.getElementById("board-content").getBoundingClientRect(); return [r.left, r.top]; })()`);
+  await a.tap(box[0] + 140, box[1] + 400);
+  await a.waitFor(`document.getElementById("card-with") && !${q("#size-frame")}.hidden`);
+  await a.shot(out("size-drawing.png"));
+  await pull("se", 45, 45, "size-drawing-pull.png");
+  const inks = await a.eval(`window.__app.session.doc("k:board").strokes().map((s) => [s.z, Math.min(...s.pts.filter((_, i) => i % 3 === 0)), Math.max(...s.pts.filter((_, i) => i % 3 === 0))])`);
+  assert.equal(inks.length, 3);
+  assert.equal(inks.filter((s) => s[0] > 50).length, 2, "both rings, not the third: " + JSON.stringify(inks));
+  // With another: 함께, then the photo; pulled, both grow as one step.
+  await click(a, "#card-with");
+  await a.tap(...(await at(a, ".card.photo")));
+  await a.waitFor(`document.getElementById("card-with-say")?.textContent.startsWith("2")`);
+  await a.shot(out("size-together.png"));
+  const was = await item(a, "photo");
+  await pull("nw", 30, 60);
+  const less = await item(a, "photo");
+  assert.ok(less.w < was.w && less.x > was.x && less.y > was.y, JSON.stringify([was, less]));
+  await click(a, "#board-undo");
+  assert.deepEqual(await item(a, "photo"), was);
+  // What a loop holds.
+  await click(a, "#mode-lasso");
+  const ring = []; for (let i = 0; i <= 20; i++) ring.push([box[0] + 125 + 125 * Math.cos(i * Math.PI / 10), box[1] + 140 + 105 * Math.sin(i * Math.PI / 10)]);
+  await a.touch("start", [ring[0]]); for (const p of ring.slice(1)) { await a.touch("move", [p]); await pause(12); } await a.touch("end");
+  await a.waitFor(`window.__app.session.doc("board").lassos().length === 1 && !${q("#size-frame")}.hidden`);
+  const loop = await a.eval(`window.__app.session.doc("board").lassos()[0].pts.length`);
+  await pull("se", -40, -30, "size-loop.png");
+  assert.ok((await item(a, "photo")).w < was.w);
+  assert.deepEqual(await a.eval(`window.__app.session.doc("board").lassos().map((l) => l.pts.length)`), [loop], "the loop went with it");
+  await click(a, "#board-undo");
+  assert.deepEqual(await item(a, "photo"), was);
+  assert.equal(await a.eval(`window.__app.session.doc("board").lassos().length`), 1);
+});
+
+for (const [kind, name, where] of [["creative-draw", "그림 방", ".draw-layer"], ["creative-anim", "애니메이션 방", ".anim-page"]]) scenario(`올가미 크기 (${name}): what the 올가미 holds is pulled larger by a corner, its line thicker with it; one undo`, async ({ open, out }) => {
+  const a = await open({ dev: "a", width: 390, height: 844, mobile: true });
+  await click(a, "#add-creative");
+  await click(a, `[data-kind="${kind}"]`);
+  await fill(a, "#room-name", name); await fill(a, "#my-name", "가람"); await click(a, "#create-room");
+  await click(a, "#invite-done");
+  await a.waitFor(`document.querySelector("canvas")?.inkLayer || [...document.querySelectorAll("canvas")].some((c) => c.inkLayer)`);
+  await a.eval(`window.__ink = () => [...document.querySelectorAll("canvas")].map((c) => c.inkLayer).filter(Boolean).at(-1)`);
+  await pause(400);
+  const lines = () => a.eval(`window.__ink().ink().strokes().map((s) => [s.z || s.w * 20, ...s.pts])`);
+  const r = await a.eval(`(() => { const r = window.__ink().host.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.4]; })()`);
+  await a.touch("start", [[r[0] - 40, r[1]]]); for (let i = 1; i <= 12; i++) { await a.touch("move", [[r[0] - 40 + i * 6, r[1] + (i % 4) * 12]]); await pause(16); } await a.touch("end");
+  await pause(300);
+  const [was] = await lines();
+  assert.ok(was, "a line is there");
+  await click(a, "#ink-lasso");
+  const at = (i) => [r[0] + 75 * Math.cos((i * Math.PI) / 10), r[1] + 15 + 60 * Math.sin((i * Math.PI) / 10)];
+  await a.touch("start", [at(0)]); for (let i = 1; i <= 20; i++) { await a.touch("move", [at(i)]); await pause(12); } await a.touch("end");
+  await a.waitFor(q("#ink-size") + ` && ${q("#ink-lasso-menu")}`);
+  await pause(60);
+  const [x, y] = await a.eval(`(() => { const r = document.querySelector('#ink-size [data-at="se"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await a.touch("start", [[x, y]]); for (let i = 1; i <= 6; i++) { await a.touch("move", [[x + i * 10, y + i * 6]]); await pause(16); }
+  await a.shot(out(`lasso-size-${kind}.png`));
+  await a.touch("end");
+  await pause(200);
+  const [now, ...more] = await lines();
+  const wide = (s) => { const xs = s.slice(1).filter((_, i) => i % 3 === 0); return Math.max(...xs) - Math.min(...xs); };
+  assert.equal(more.length, 0);
+  assert.ok(wide(now) > wide(was) * 1.4 && now[0] > was[0] * 1.4 && Math.abs(now[0] / was[0] - wide(now) / wide(was)) < 0.1, JSON.stringify([was[0], wide(was), now[0], wide(now)]));
+  assert.ok(await a.eval(`!!${q("#ink-size")} && !${q("#ink-size")}.hidden`), "still held");
+  await click(a, kind === "creative-draw" ? "#draw-undo" : "#anim-undo");
+  assert.deepEqual((await lines())[0], was);
+  await a.waitFor(`!${q("#ink-lasso-menu")} && !${q("#ink-size")}`);
+});
+
+// (A check of 31 December: 잇기 → 줄 색 → 고른 색 laid its wheel over the bar it came from.)
+scenario("줄 색 원판: on a phone the colour wheel stands over the bar, none of whose buttons it covers", async ({ open, out }) => {
+  const a = await open({ dev: "a", width: 390, height: 844, mobile: true });
+  await createBoard(a);
+  await click(a, "#mode-link");
+  await click(a, "#line-colors");
+  await click(a, '[data-line="own"]');
+  await a.waitFor(q(".color-wheel, #color-wheel"));
+  await pause(300);
+  await a.shot(out("line-wheel.png"));
+  const over = await a.eval(`(() => { const w = document.querySelector(".color-wheel, #color-wheel").getBoundingClientRect(); return [...document.querySelectorAll(".toolbar button, .board-glass button")].filter((b) => { const r = b.getBoundingClientRect(); return r.width && !b.classList.contains("ink-tab") && r.left < w.right && r.right > w.left && r.top < w.bottom && r.bottom > w.top; }).map((b) => b.id || b.className); })()`);
+  assert.deepEqual(over, []);
+});
