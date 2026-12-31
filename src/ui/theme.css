@@ -181,6 +181,8 @@
 }
 
 * { box-sizing: border-box; }
+/* (The trial's own base style keeps every picture to the width of what it is in: ours have their own sizes.) */
+img { max-width: none; }
 [hidden] { display: none !important; }
 
 /* In a room the browser never zooms the page (two fingers on a bar, a double tap): the room zooms what

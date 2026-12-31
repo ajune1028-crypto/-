@@ -14970,6 +14970,7 @@ scenario("색이 번질 때: what the new colour has not reached yet keeps its o
     await page.eval(`(() => { window.__film = []; const t0 = performance.now(); const look = () => { window.__film.push([Math.round(performance.now() - t0), getComputedStyle(document.querySelector(".half.creative .add svg")).color, document.querySelectorAll(".ground-turn").length, document.querySelectorAll(".light-hit").length]); requestAnimationFrame(look); }; look(); })()`);
     await click(page, '#accents [data-key="green"]');
     await page.waitFor(`document.querySelector(".light-run")`, 2500);
+    assert.deepEqual(await page.eval(`(() => { const all = [...document.querySelectorAll(".ground-turn .sand")]; return [all.length > 20, all.every((s) => s.offsetWidth === 160 && s.offsetHeight === 78)]; })()`), [true, true], theme + ": its sand is there, every piece in its own size");
     await pause(170);
     await page.shot(out("spread-" + theme + "-1.png"));
     await page.waitFor(`!document.querySelector(".light-run")`, 3000);
