@@ -15515,9 +15515,45 @@ scenario("비서를 열면: my houses in one line, and under 오늘 · 어제 ·
   await page.waitFor(`!${q('#ref-papers [data-kind="sound"].on')}`, 4000);
 });
 
+// The owner, 26 December: "화이트보드에서 좀 멀리 있다가 갑자기 훅 확대를 한다던가 갑자기 옆으로 훅 간다던가 그러면 렉 걸리거든".
+// One 문지르기 on a board had its whole picture made at one go, and a very long crayon line was painted at one go too: on the
+// owner's own board, at a phone's speed, the page stood still for 0.6 to 2.8 seconds after a quick zoom.
+scenario("화이트보드 훅 확대: a full board with a 문지르기 and one very long line goes on moving after a quick zoom, and ends up the same picture", async ({ open, dist }) => {
+  if (dist) return; // (it puts things in with the modules themselves)
+  const page = await open({ width: 390, height: 844 });
+  await createBoard(page, { room: "렉" });
+  await page.eval(`(async () => {
+    const m = await import("/src/core/ink.js"); const s = window.__app.session, d = s.doc("k:board");
+    const put = (pts, brush, size, color) => s.commit("k:board", m.strokeOps(s.clock, d, { pts, brush, size, color, width: 2, by: s.memberId }).ops);
+    const long = []; for (let i = 0; i < 1500; i++) long.push(Math.round(1200 + Math.cos(i / 9) * (200 + i * 0.7)), Math.round(2000 + Math.sin(i / 9) * (200 + i * 0.7)), 50);
+    put(long, "crayon", 10, "blue");
+    for (let k = 0; k < 6; k++) { const p = []; for (let i = 0; i < 60; i++) p.push(300 + i * 30, 900 + k * 380 + (i % 7) * 12, 50); put(p, "pencil", 6, "red"); }
+    const rub = []; for (let i = 0; i < 90; i++) rub.push(400 + i * 22, 1900 + Math.round(Math.sin(i / 6) * 160), 50);
+    put(rub, "smudge", 24, "black");
+  })()`);
+  await pause(1500);
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  await page.eval(`(() => { const l = document.querySelector("canvas.ink-canvas, #board-body canvas, canvas").inkLayer || [...document.querySelectorAll("canvas")].map((c) => c.inkLayer).find(Boolean); window.__ink = l;
+    window.__held = []; for (const k of ["runJob", "runUnder"]) { const was = l[k].bind(l); l[k] = (b) => { const t = performance.now(); try { return was(b); } finally { __held.push(Math.round(performance.now() - t)); } }; } })()`);
+  await page.touch("start", [[155, 420], [235, 420]]);
+  for (let i = 1; i <= 6; i++) { await page.touch("move", [[155 - i * 22, 420], [235 + i * 22, 420]]); await pause(8); }
+  await page.touch("end");
+  await page.waitFor("window.__held.length > 3 && !window.__ink.job && !window.__ink.underJob", 40000);
+  const held = await page.eval("window.__held");
+  assert.ok(Math.max(...held) < 800, "never long at one go (ms): " + held.join());
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  // In parts, the same picture as made at one go.
+  const off = await page.eval(`(() => { const l = window.__ink, a = l.kept.canvas, ga = document.createElement("canvas"); ga.width = a.width; ga.height = a.height; ga.getContext("2d").drawImage(a, 0, 0);
+    const one = ga.getContext("2d").getImageData(0, 0, a.width, a.height).data; l.kept = null; l.lines = null; l.urgent = true; l.render(); l.urgent = false;
+    const b = l.kept.canvas, gb = document.createElement("canvas"); gb.width = b.width; gb.height = b.height; gb.getContext("2d").drawImage(b, 0, 0); const two = gb.getContext("2d").getImageData(0, 0, b.width, b.height).data;
+    let n = 0, ink = 0; for (let i = 3; i < one.length; i += 4) { if (one[i] > 8) ink++; if (Math.abs(one[i] - two[i]) > 6) n++; } return { n, ink }; })()`);
+  assert.ok(off.ink > 2000 && off.n < off.ink * 0.002, JSON.stringify(off));
+});
+
 // The owner, 26 December: "처음에 들어왔을때. 잇기 모드로서 화이트보드에서 막 사진과 사진을 이었다던가 그런 게 안 보였다가
 // 내가 잇기 기능을 쓴 이후로 다시 보여." A picture's height came only once it was read, after its lines were drawn.
-scenario("이은 선: photos joined are seen joined as soon as the board opens, just as in 잇기", async ({ open, out }) => {
+scenario("이은 선: photos joined are seen joined as soon as the board opens, just as in 잇기", async ({ open, out, dist }) => {
+  if (dist) return; // (it puts things in with the modules themselves)
   const page = await open({ width: 390, height: 844 });
   await createBoard(page, { room: "이은 보드" });
   await page.eval(`(async () => {
@@ -15538,5 +15574,7 @@ scenario("이은 선: photos joined are seen joined as soon as the board opens, 
   await page.shot(out("lines-in.png"));
   await click(page, "#mode-link");
   assert.equal(came, await line(), "the same line as in 잇기");
+  // The picture holding the lines has them inside its own box, and one of its units is one of the board's.
+  assert.ok(await page.eval(`(() => { const s = document.querySelector(".board-lines"), b = s.getBoundingClientRect(), p = s.querySelector("path").getBoundingClientRect(), k = b.width / s.viewBox.baseVal.width, c = document.querySelector(".card.photo").getBoundingClientRect(); return p.left >= b.left && p.right <= b.right && p.top >= b.top && p.bottom <= b.bottom && Math.abs(k - c.width / document.querySelector(".card.photo").offsetWidth) < 0.02 && Math.abs(p.top - c.bottom) < 3; })()`), "the lines lie inside their picture's own box, where the cards are");
   assert.ok(came.startsWith("M") && Math.abs(+came.split(" ")[1] - ends[0]) <= 1, "from the picture's foot: " + came + " " + ends);
 });
