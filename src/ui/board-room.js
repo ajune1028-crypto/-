@@ -176,6 +176,8 @@ export function mountBoardRoom(body, app, session, frame) {
   };
   let modes = null;
   let pieces = null;
+  let railTools = []; // this mode's small tools, in their order (drawRail)
+  const railButtons = new Map(); // each by its id, kept from draw to draw wherever it stands
   function buildModes() {
     const look = barLook();
     const list = look.order.filter((k) => !look.hidden.has(k)).map((k) => MODE_LIST.find(([m]) => m === k));
@@ -196,9 +198,9 @@ export function mountBoardRoom(body, app, session, frame) {
     }
     placePieces();
   }
-  /** The two pieces where they are kept; a mode without tools of its own has no glass standing for them. */
+  /** The modes and this mode's small tools where they are kept: `rail` holds the tools that do not stand by themselves. */
   function placePieces() {
-    pieces?.place({ modes: [modes], tools: [rail] }, new Set(rail.childElementCount ? [] : ["tools"]));
+    pieces?.place({ modes: [modes], tools: { el: rail, each: railTools } });
   }
   const roomShell = () => frame.top.closest?.(".room");
 
@@ -787,7 +789,7 @@ export function mountBoardRoom(body, app, session, frame) {
   function besideRail(box, anchor) {
     const area = body.getBoundingClientRect();
     const r = (anchor || rail).getBoundingClientRect();
-    const all = (rail.closest(".board-glass") || toolbar).getBoundingClientRect();
+    const all = ((anchor || rail).closest(".board-glass") || toolbar).getBoundingClientRect();
     // (What the 올가미 holds stands in a line over the bar at the foot: the window opens over that too.)
     const line = loopBar.hidden ? null : loopBar.getBoundingClientRect();
     const mid = r.left + r.width / 2 - box.offsetWidth / 2;
@@ -1047,8 +1049,8 @@ export function mountBoardRoom(body, app, session, frame) {
 
   /** A tool. One already standing there stays the same button and changes in place: a finger on it keeps its press. */
   function railButton(id, iconName, label, onclick, { text, pressed, main = false } = {}) {
-    let b = rail.querySelector(`button[id="${id}"]`);
-    if (!b) b = h("button", { class: "rail-btn", id, type: "button" }, text ? h("span", { class: "rail-text" }) : icon(iconName), h("span", { class: "rail-cap" }));
+    let b = railButtons.get(id);
+    if (!b) railButtons.set(id, b = h("button", { class: "rail-btn", id, type: "button" }, text ? h("span", { class: "rail-text" }) : icon(iconName), h("span", { class: "rail-cap" })));
     if (text) b.querySelector(".rail-text").textContent = text;
     else setIcon(b, iconName);
     b.querySelector(".rail-cap").textContent = label;
@@ -1099,13 +1101,10 @@ export function mountBoardRoom(body, app, session, frame) {
       ],
       lasso: loopTools(),
     }[mode];
-    const had = rail.childElementCount;
-    setChildren(rail, tools.filter(Boolean));
-    rail.hidden = !rail.childElementCount;
-    if (!had !== !rail.childElementCount) placePieces();
-    hand.fit();
+    railTools = tools.filter(Boolean);
+    placePieces();
     // Choosing a colour or size keeps the words being written in focus (and the keyboard up).
-    for (const b of rail.querySelectorAll("#write-color, #write-size")) b.addEventListener("pointerdown", (e) => e.preventDefault());
+    for (const id of ["write-color", "write-size"]) if (railButtons.has(id)) railButtons.get(id).onpointerdown = (e) => e.preventDefault();
   }
 
   // ---- a chosen card's tools: the bar at the foot holds them (ui/room-hand.js) -------------
@@ -2344,7 +2343,7 @@ export function mountBoardRoom(body, app, session, frame) {
   function openSlots() {
     closeExtra?.();
     const menu = h("div", { class: "slot-menu", id: "slot-menu", role: "dialog", "aria-label": "순서 칸" });
-    const anchor = rail.querySelector("#order-slots");
+    const anchor = railButtons.get("order-slots");
     let count = Math.max(SLOTS_SHOWN, ...board.slots().map((s) => s.n));
     const paint = () => {
       const saved = new Map(board.slots().map((s) => [s.n, s]));

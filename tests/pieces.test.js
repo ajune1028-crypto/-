@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PIECES, defaultLayout, wholeLayout, putPiece, putStack, turnStack, clearSpot, BOARD_SET, turnThere, fromOldBars } from "../src/core/pieces.js";
+import { PIECES, defaultLayout, wholeLayout, putPiece, putStack, turnStack, sendHome, clearSpot, BOARD_SET, INK_SET, turnThere, fromOldBars } from "../src/core/pieces.js";
 
 // The owner (27 November): "그 바… 기능마다 있는거 따로 분리할 수 있게… 끝부분에꺼가 좀 튀어나오는데 그거 꾹
 // 누르면… 각자거를 빼서 어디다가 눌 수도 있고. 다시 조립할 수도… 분리된거는 아래에 조그마낫게 뭐가 튀어나오고…
@@ -163,4 +163,51 @@ test("where someone had put the bars before, the pieces stand", () => {
   const [modes, tools] = left.stacks.slice(2);
   assert.deepEqual([modes.x, modes.turn, tools.x, tools.turn], [0, 0, 1, 0]);
   assert.ok(modes.y > 0.4 && modes.y < 0.8, "about where it was along its edge: " + modes.y);
+});
+
+// The owner (31 December, of the whiteboard's 순서 · 늘이기 · 줄이기 · 빠르기 on one glass): "하나하나 못하는 문제가 있고… 뭘 어디에
+// 넣는거지? 어떻게 빼고". The small tools are one piece made of single things, and each may stand by itself.
+test("a small tool taken out by itself: the others stay where they are, and it stands where it was put", () => {
+  let l = wholeLayout(null, BOARD_SET);
+  l = putPiece(l, "tools:stretch-in", { x: 0, y: 0.4, turn: 0 });
+  assert.equal(board(l), "plate:modes | hand:tools | float:tools:stretch-in", "only that one left the bar at the foot");
+  // Kept and read again, it is the same; a single is there once only, whatever was kept.
+  assert.equal(board(wholeLayout(JSON.parse(JSON.stringify(l)), BOARD_SET)), board(l));
+  assert.equal(board(wholeLayout({ stacks: [{ pieces: ["tools:a", "tools:a"], x: 0, y: 0 }, { pieces: ["tools:a", "zzz:a", "tools:"], x: 1, y: 0 }] }, BOARD_SET)), "plate:modes | hand:tools | float:tools:a");
+  // A second one brought to it: one glass of two, in the order they were put.
+  l = putPiece(l, "tools:board-speed", { stack: 2, end: "start" });
+  assert.equal(board(l), "plate:modes | hand:tools | float:tools:board-speed+tools:stretch-in");
+  // The whole of the others taken to the right side goes without them.
+  const right = putStack(l, 1, { x: 1, y: 0.3, turn: 0 });
+  assert.equal(board(right), "plate:modes | hand: | float:tools:board-speed+tools:stretch-in | float:tools");
+  // (The brush rail knows no singles: nothing of the kind is read into it.)
+  assert.deepEqual(wholeLayout({ stacks: [{ dock: true, pieces: PIECES }, { pieces: ["tools:pen"], x: 0, y: 0 }] }, INK_SET), defaultLayout());
+});
+
+test("a small tool put back among the others has its own place there again: it is no longer named by itself", () => {
+  let l = putPiece(wholeLayout(null, BOARD_SET), "tools:stretch-in", { x: 0, y: 0.4 });
+  assert.equal(board(putPiece(l, "tools:stretch-in", { stack: 1, end: "end" })), "plate:modes | hand:tools");
+  // The same when a glass of singles is let go over them, or the others come to it.
+  l = putPiece(l, "tools:board-speed", { stack: 2, end: "end" });
+  assert.equal(board(putStack(l, 2, { stack: 1, end: "end" })), "plate:modes | hand:tools");
+  assert.equal(board(putStack(l, 1, { stack: 2, end: "start" })), "plate:modes | hand: | float:tools");
+  // The others stand at the right; one let go over the bar at the foot stays at the foot, by itself.
+  const right = putStack(putPiece(wholeLayout(null, BOARD_SET), "tools:stretch-in", { x: 0, y: 0.4 }), 1, { x: 1, y: 0.3 });
+  assert.equal(board(putPiece(right, "tools:stretch-in", { stack: 1, end: "end" })), "plate:modes | hand:tools:stretch-in | float:tools");
+});
+
+test("제자리로: a glass by itself goes back in one go - a single among its fellows wherever they stand, the others to their homes, in their usual order", () => {
+  let l = putPiece(wholeLayout(null, BOARD_SET), "tools:stretch-in", { x: 0, y: 0.4 });
+  assert.equal(board(sendHome(l, 2, BOARD_SET)), "plate:modes | hand:tools");
+  // The others stand at the right: it goes to them there.
+  l = putStack(l, 1, { x: 1, y: 0.3 });
+  const alone = l.stacks.findIndex((s) => s.pieces.includes("tools:stretch-in"));
+  assert.equal(board(sendHome(l, alone, BOARD_SET)), "plate:modes | hand: | float:tools");
+  // The whole of them, and the modes with them: each to its own.
+  l = putPiece(l, "modes", { stack: l.stacks.findIndex((s) => s.pieces.includes("tools")), end: "end" });
+  assert.equal(board(sendHome(l, l.stacks.findIndex((s) => s.pieces.includes("tools")), BOARD_SET)), "plate:modes | hand:tools | float:tools:stretch-in");
+  // The brush rail's pieces take their usual places among those that are there; a home itself goes nowhere.
+  const rail = putPiece(defaultLayout(), "color", { x: 0.7, y: 0.4 });
+  assert.deepEqual(sendHome(rail, 1), defaultLayout());
+  assert.deepEqual(sendHome(rail, 0), rail);
 });
