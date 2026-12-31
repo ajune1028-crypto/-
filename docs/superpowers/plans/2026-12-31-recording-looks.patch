@@ -1,0 +1,80 @@
+diff --git a/src/ui/room-window.js b/src/ui/room-window.js
+index 704b2a0..dfc7953 100644
+--- a/src/ui/room-window.js
++++ b/src/ui/room-window.js
+@@ -168,6 +168,31 @@ function setBars(el, n) {
+ }
+ const BAR = 2.7; // px from one bar to the next
+ 
++// LAB: the looks to choose from
++const lab = () => document.documentElement.dataset.rec || "";
++let labIds = 0;
++/** The voice as sand lying in the glass: soft hills from its foot, as high as it is loud there. */
++function hill(digits, n) {
++  const v = waveBars(digits, n);
++  const soft = v.map((y, i) => ((v[i - 1] ?? y * 0.5) + 2 * y + (v[i + 1] ?? y * 0.5)) / 4);
++  const pts = [[-4, 18.4 - soft[0] * 7], ...soft.map((y, i) => [((i + 0.5) / n) * 100, 18.4 - y * 13.4]), [104, 18.4 - soft.at(-1) * 7]];
++  const run = pts.map(([x, y], i) => { const next = pts[i + 1]; return i === 0 ? `M${x} ${y.toFixed(2)}` : next ? `Q${x.toFixed(2)} ${y.toFixed(2)} ${((x + next[0]) / 2).toFixed(2)} ${((y + next[1]) / 2).toFixed(2)}` : `L${x} ${y.toFixed(2)}`; }).join("");
++  return run + "L104 24L-4 24Z";
++}
++function voice(digits, box, wide) {
++  const kind = lab();
++  if (kind === "a") return null;
++  if (kind === "b") return svg("svg", { class: "pv-voice", viewBox: "0 0 100 20", preserveAspectRatio: "none", "aria-hidden": "true", ...(box || {}) }, svg("path", { d: hill(digits, Math.max(3, Math.min(16, Math.round(wide / 9)))) }));
++  if (kind === "c") {
++    const id = "pv-light-" + ++labIds;
++    const n = Math.max(3, Math.min(9, Math.round(wide / 18)));
++    return svg("svg", { class: "pv-voice", viewBox: "0 0 100 20", preserveAspectRatio: "none", "aria-hidden": "true", ...(box || {}) },
++      svg("defs", {}, svg("linearGradient", { id }, ...waveBars(digits, n).map((v, i) => svg("stop", { offset: ((i + 0.5) / n).toFixed(3), "stop-color": "currentColor", "stop-opacity": (0.02 + 0.24 * v).toFixed(3) })))),
++      svg("rect", { width: 100, height: 20, fill: `url(#${id})` }));
++  }
++  return null;
++}
++
+ /** The recordings on their rows as they lie in the room, each a piece of coloured glass with its own wave. */
+ function songView(p, piano) {
+   const clips = p.clips || [];
+@@ -184,7 +209,7 @@ function songView(p, piano) {
+       const [tone, digits, muted] = p.waves?.[i] || [];
+       const row = used.indexOf(lane);
+       return row >= 0 && h("span", { class: "pv-clip" + (muted ? " muted" : ""), style: { left: pct(x - from), width: pct(w), "--row": String(row), ...(tone != null ? clipLook(tone) : {}) } },
+-        digits && !(piano && p.notes.length) && wave(digits));
++        digits && !(piano && p.notes.length) && (lab() ? voice(digits, null, w * 1.7) : wave(digits)), lab() === "d" && w > 9 && svg("svg", { class: "pv-go", viewBox: "0 0 10 10" }, svg("path", { d: "M2.6 1.7 8.4 5 2.6 8.3Z" })));
+     }),
+     // The notes only where the piano is on: without it the room shows its takes, and so does this.
+     (piano ? p.notes : []).map(([x, w, y]) => h("span", { class: "pv-note", style: { left: pct(x - from), width: pct(w), top: 8 + y * 0.62 + "%" } })));
+@@ -237,6 +262,15 @@ function boardView(p, pic, small = 0) {
+     if (!look) return void el.append(card());
+     if (k === "s") {
+       const worn = Object.entries(clipLook(look[0])).map(([n, v]) => n + ":" + v).join(";");
++      if (lab()) {
++        const g = svg("g", { class: "pv-rec", style: worn });
++        const r = Math.min(2.2, hgt / 2.6);
++        const id = "pv-in-" + ++labIds;
++        const v = voice(look[1], { x, y, width: w, height: hgt }, (w / (near ? near[2] : 100)) * (small || 170));
++        g.append(svg("rect", { x, y, width: w, height: hgt, rx: r, class: "pv-ground" }), ...(v ? [svg("clipPath", { id }, svg("rect", { x, y, width: w, height: hgt, rx: r })), svg("g", { "clip-path": `url(#${id})` }, v)] : []), svg("rect", { x: x + 0.35, y: y + 0.3, width: Math.max(0.5, w - 0.7), height: hgt * 0.42, rx: r * 0.8, class: "pv-shine" }), svg("rect", { x, y, width: w, height: hgt, rx: r, class: "pv-edge" }));
++        if (lab() === "d" && w > 9) g.append(svg("path", { class: "pv-go", d: `M${x + hgt * 0.36} ${y + hgt * 0.24}L${x + hgt * 0.92} ${y + hgt * 0.5}L${x + hgt * 0.36} ${y + hgt * 0.76}Z` }));
++        return void el.append(g);
++      }
+       const line = wave(look[1], { x: x + 1.2, y: y + hgt * 0.16, width: Math.max(1, w - 2.4), height: hgt * 0.68, style: worn });
+       if (near) setBars(line, Math.max(3, Math.min(look[1].length * 2, Math.round((((w - 2.4) / near[2]) * small) / BAR))));
+       return void el.append(card({ style: worn }), line);
+diff --git a/src/ui/theme.css b/src/ui/theme.css
+index 90c0ba2..8b92dfd 100644
+--- a/src/ui/theme.css
++++ b/src/ui/theme.css
+@@ -4289,3 +4289,14 @@ html.kb-up .note-float:focus-within { top: calc(var(--vv-top, 0px) + var(--vv-h,
+ /* A sheet that asks something is alone while it does. */
+ html:has(#app .scrim:not(.closing)) .note-float { visibility: hidden; pointer-events: none; }
+ .note-float .ink-tools.row { flex-wrap: nowrap; justify-content: safe center; overflow-x: auto; scrollbar-width: none; zoom: 0.8; }
++
++/* LAB */
++:root[data-rec] .pv-clip { overflow: hidden; background: linear-gradient(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.08) 46%, transparent), color-mix(in oklab, var(--ground, color-mix(in srgb, var(--c) 21%, var(--page))) 62%, var(--page)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent), 0 1px 3px color-mix(in srgb, var(--c) 16%, transparent); }
++:root[data-rec] .pv-clip:not([style*="--ground: #"]) { background: linear-gradient(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.08) 46%, transparent), color-mix(in srgb, var(--c) 21%, var(--page)); }
++.pv-clip .pv-voice { position: absolute; inset: 0; width: 100%; height: 100%; }
++.pv-voice { color: var(--c); } .pv-voice path { fill: color-mix(in oklab, var(--c) 34%, transparent); stroke: none; }
++.pv-rec { --c: var(--tint); }
++.pv-ground { fill: color-mix(in oklab, var(--ground, color-mix(in srgb, var(--c) 21%, var(--page))) 62%, var(--page)); } .pv-rec:not([style*="--ground:#"]) .pv-ground { fill: color-mix(in srgb, var(--c) 21%, var(--page)); }
++.pv-edge { fill: none; stroke: color-mix(in srgb, var(--c) 34%, transparent); stroke-width: 0.9px; vector-effect: non-scaling-stroke; }
++.pv-shine { fill: rgb(255 255 255 / 0.32); } :root[data-theme="dark"] .pv-shine { fill: rgb(255 255 255 / 0.06); }
++.pv-clip .pv-go { position: absolute; left: 0.3rem; top: 50%; width: 0.62rem; height: 0.62rem; translate: 0 -50%; } .pv-go { fill: color-mix(in oklab, var(--c) 74%, var(--page-ink)); opacity: 0.8; }
