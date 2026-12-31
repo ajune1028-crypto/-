@@ -18,7 +18,7 @@ import { inkColor } from "./ink.js";
 import { validPreview, nearBoard, nearCards } from "../core/preview.js";
 import { saidName } from "../core/face.js";
 import { validLast } from "../core/room-last.js";
-import { saidPeople, daySize, nameSize, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
+import { saidPeople, saidWide, daySize, nameSize, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
 import { lookOf, beadOf, cutPath, pieceSize, seatShape, lineIn, placeUnder, SHAPE_PATHS, SHAPE_ROOM, PAGE_W, PAGE_H } from "../core/home-look.js";
 import { houseShape } from "./house.js";
 import { nameWidth, textWidth, HOUSE } from "./room-houses.js";
@@ -487,6 +487,8 @@ export function roomFaces(room, photos = {}, place = 4) {
 /** As many faces and names as `room` rem have place for, and how many more there are. said: how wide the first names are together. */
 function seat(el, room, said = []) {
   const { faces, named, more } = saidPeople(Number(el.dataset.n), room, said);
+  // (How wide it will be: its faces come and go by moving, so for a moment it stands wider or narrower than that.)
+  el.wide = saidWide({ faces, named, more }, said);
   [...el.querySelectorAll(".face")].forEach((f, i) => f.classList.toggle("away", i >= faces));
   const put = (q, text) => { const t = el.querySelector(q); if (t.textContent !== text) t.textContent = text; };
   // (Rooms from before names were kept have only colours: the count says the rest.)

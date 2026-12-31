@@ -23,18 +23,23 @@ import { bloomLabel } from "./motion.js";
 import { callLines, handWay } from "./string-line.js";
 import { FOOT, letGoAt } from "./sky-stops.js";
 import { dipLine, bendOf } from "./dip-line.js";
+import { currentTheme } from "./theme.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const REACH = 26; // px kept above and below the line for its swing
 const IN = { duration: 440, easing: "cubic-bezier(0.2, 0.86, 0.24, 1)" };
-const OUT = { duration: 280, easing: "cubic-bezier(0.4, 0.1, 0.3, 1)" };
+const UP = 330; // ms: all the way up and gone
 const HALVES = ["daily", "creative"];
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const open = new WeakMap(); // the home's root → the place as it stands open now
 
-/** Where the halves meet, in px from home's left (home.js splitStyle). */
-export const pillarOf = (root) => (root.clientWidth * (parseFloat(root.style.getPropertyValue("--pillar")) || 50)) / 100;
+/**
+ * Where the halves meet, in px from home's left (home.js splitStyle): the middle of the thin line as it is seen there. theme.css draws it
+ * just beside the edge (--split), its grey 1.5 px out in the light, its white half a px out in the dark (the owner, 27 December:
+ * "세모가 오른쪽으로 기울었지않아?").
+ */
+export const pillarOf = (root) => (root.clientWidth * (parseFloat(root.style.getPropertyValue("--pillar")) || 50)) / 100 - (currentTheme() === "dark" ? 0.5 : 1.5);
 const halfOf = (root, side) => root.querySelector(`:scope > .home-wrap .half.${side}`);
 /**
  * The head of home at rest, in px from the top of the root: the names' middle and their left in their half, where the row
@@ -102,6 +107,25 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
     go(inside, -a, -z);
     go(paper, a, z);
     return go(mover, a, z);
+  };
+  /**
+   * All the way up and gone: the foot of the paper goes from `from` px down to where the place begins, solid to the last (what has not
+   * gone yet is never seen through: the owner, 27 December), what is on it standing still as it is covered; its line goes with it as far
+   * as home's own and stays there.
+   */
+  const rise = (from) => {
+    [...moving, line.el].forEach(cancelGlides);
+    if (still() || !mover.animate) return null;
+    const at = Array.from({ length: 23 }, (_, i) => { const t = i / 22; return from * (1 - (0.4 * t * t * (3 - 2 * t) + 0.6 * (1 - (1 - t) * (1 - t)))); });
+    const go = (n, f) => {
+      const anim = n.animate(at.map((foot) => ({ transform: `translateY(${f(foot).toFixed(2)}px)` })), { duration: UP, easing: "linear", fill: "both" });
+      anim.id = "sky";
+      return anim;
+    };
+    go(inside, (foot) => tall - foot);
+    go(paper, (foot) => foot - tall);
+    go(line.el, (foot) => Math.max(0, rest - foot));
+    return go(mover, (foot) => foot - tall);
   };
   const fit = () => {
     const box = root.getBoundingClientRect();
@@ -252,7 +276,7 @@ export function skyPlace(root, inside, { side = null, from = null, kind = "", ov
         delete root.dataset.skySide;
         delete root.dataset.skyOver;
       }
-      const anim = glide(at, rest - tall, OUT, true);
+      const anim = rise(tall + at);
       line.back(homeTip());
       const end = () => {
         el.remove();
@@ -476,7 +500,8 @@ let saying = 0;
 
 /**
  * A notice on home is said by the half it is about, in the row under its name: the name lights up once in my colour, the
- * line under it takes it for as long, and nothing is covered. side: that half. Too long for it, it goes across both. With
+ * line under it takes it for as long, and nothing is covered. side: that half. Too long for it, it goes on into the other
+ * from its own end: 창작's from the right (the owner, 27 December: "오른쪽거를 창작방을 넣었는데. 완쪽에 나타나는건 좀.."). With
  * a window across both there it takes that row for as long (its name or its small words); with the bar about every room
  * there, it hangs from the line. `el`: the notice (ui/dom.js toast made it); returns whether it was put here.
  */
@@ -505,10 +530,18 @@ export function skySay(root, el, ms, side = "daily") {
   const inset = row.left;
   el.style.setProperty("--row", row.line - row.from + "px");
   const over = !!now && !now.side;
-  put(half.left + inset, least(half.right));
-  if (over || el.scrollHeight > (row.line - row.from) * 1.02 || el.scrollWidth > el.clientWidth + 1) put(box.left + inset, least(box.right));
   root.classList.add("sky-saying");
-  root.dataset.saying = side;
+  let both = over;
+  if (over) put(box.left + inset, least(box.right));
+  else {
+    // As wide as its words in one line, or as the screen.
+    Object.assign(el.style, { left: "0", right: "auto", width: "max-content" });
+    const wide = Math.min(Math.ceil(el.getBoundingClientRect().width) + 1, box.width - inset - 8);
+    const from = side === "creative" && wide > half.width - inset - 8 ? half.right - 8 - wide : half.left + inset;
+    both = from < half.left || from + wide > half.right;
+    put(from, from + wide);
+  }
+  root.dataset.saying = both ? "both" : side;
   if (over || now?.side === side) now.nudge();
   else {
     // The half's own line, where it is at rest: only the colour runs, and a little light.

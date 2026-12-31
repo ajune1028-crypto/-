@@ -5,6 +5,8 @@
 /** How wide n faces are, each lapped behind the one before, in rem (ui/theme.css .room-people). */
 export const facesWide = (n) => (n > 0 ? 1.02 + (n - 1) * 0.82 : 0);
 const PLUS = 1; // rem: "+3" and the gap before it
+/** How wide what saidPeople() says is once it stands, in rem. */
+export const saidWide = ({ faces, named, more }, said = []) => facesWide(Math.max(faces, more > 0 ? 1 : 0)) + (named ? 0.36 + said[named - 1] : 0) + (more > 0 && faces ? PLUS : 0);
 
 /**
  * Of n people in a room, how many faces and how many names are written on `room` rem of its card, and how many more there

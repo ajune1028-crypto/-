@@ -4,8 +4,9 @@
 import { h, icon } from "./dom.js";
 import { getSettings, setSetting } from "../identity.js";
 import { applyTheme, applyAccent, applyTextScale, applyTintAmount, tintAmount, ACCENTS } from "./theme.js";
-import { spreadFrom, readySpread } from "./spread.js";
+import { spreadFrom, readySpread, readyFor } from "./spread.js";
 import { chime, ready } from "./chime.js";
+import { openColorWheel } from "./color-wheel.js";
 
 /** Returns change(key, value): kept, and seen at once everywhere. */
 export const lookChanger = (app) => (key, value) => {
@@ -35,8 +36,9 @@ export function wearTheme(app, change, el, value) {
  */
 const RUN_MS = 520;
 function holder(row) {
+  const bare = h("b");
   const sand = h("i");
-  const el = h("span", { class: "worn", "aria-hidden": "true" }, sand);
+  const el = h("span", { class: "worn", "aria-hidden": "true" }, bare, sand);
   row.prepend(el);
   let was = null;
   const fill = (hex) => sand.style.setProperty("--c", hex === "clear" ? "#b4bdcc" : hex);
@@ -62,7 +64,7 @@ function holder(row) {
     el.style.left = now.x + "px";
     el.style.top = now.y + "px";
     clearTimeout(later);
-    for (const a of [...el.getAnimations(), ...sand.getAnimations()]) a.cancel();
+    for (const n of [el, bare, sand]) for (const a of n.getAnimations()) a.cancel();
     if (!run || !from || (from.x === now.x && from.y === now.y) || matchMedia("(prefers-reduced-motion: reduce)").matches) {
       fill(on.dataset.accent);
       return Promise.resolve();
@@ -80,7 +82,7 @@ function holder(row) {
       { transform: "none" },
     ], { duration: RUN_MS });
     // Bare on its way; the bare glass is gone where it has taken a colour.
-    el.animate([{ background: "transparent" }, { background: "var(--bare-glass)", offset: 0.18 }, { background: "var(--bare-glass)", offset: 0.6 }, { background: "transparent" }], { duration: RUN_MS });
+    bare.animate([{ opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], { duration: RUN_MS });
     sand.animate([
       { transform: "scale(1)", opacity: 1 },
       { transform: "scale(0.5)", opacity: 0, offset: 0.16 },
@@ -110,6 +112,7 @@ export function colourSwatches(app, change) {
   const lay = (b, key, hex) => {
     if (b.getAttribute("aria-pressed") === "true") return;
     ready(app);
+    readyFor(lightOf(hex));
     paint(hex);
     const value = key === "blue" ? null : hex;
     setSetting(app.store, "accent", value); // (kept at once, whatever becomes of the movement)
@@ -126,11 +129,30 @@ export function colourSwatches(app, change) {
       style: own ? { background: hex, "--c": hex } : {}, onclick: () => lay(b, key, hex) });
     accents.append(b);
   }
-  const well = h("input", { type: "color", id: "accent-own", value: current === "clear" ? "#3a3d46" : current, "aria-label": "직접 고르기",
-    oninput: () => { last = null; change("accent", well.value); well.parentElement.dataset.accent = well.value; well.parentElement.style.setProperty("--well", well.value); paint(well.value); wrap(); } });
-  // (In its middle the colour I chose by hand, or the one I wear.)
+  // Any colour at all, from the same wheel as my own colour's (the owner, 27 December: "프로필색은 이렇게 되는데. 색유리색도 이렇게 만들어줘 지금서로
+  // 달라서"). A finger on it colours the dot and its glass; lifted, the colour spreads from where it was. In the dot's middle: the one I chose by
+  // hand.
   const byHand = !ACCENTS.some(([, , hex]) => hex === current);
-  accents.append(h("span", { class: "swatch own", data: { accent: byHand ? current : "" }, title: "직접 고르기", style: byHand ? { "--well": current } : {} }, well));
+  const own = h("button", { class: "swatch own", id: "accent-own", type: "button", data: { accent: byHand ? current : "" }, "aria-label": "직접 고르기", title: "직접 고르기", style: byHand ? { "--well": current } : {},
+    onclick: () => openColorWheel({
+      anchor: own, color: own.dataset.accent || getSettings(app.store).accent || ownHex("blue"), recent: getSettings(app.store).inkRecent || [],
+      onRecent: (list) => setSetting(app.store, "inkRecent", list),
+      alive: () => own.isConnected && own.getClientRects().length > 0,
+      onPick: (hex, done, from) => {
+        last = null;
+        const there = own.getAttribute("aria-pressed") === "true";
+        own.dataset.accent = hex;
+        own.style.setProperty("--well", hex);
+        paint(hex);
+        if (there) accents.querySelector(".worn > i")?.style.setProperty("--c", hex);
+        else wrap();
+        if (!done) return;
+        setSetting(app.store, "accent", hex);
+        chime(app, { soft: true });
+        spreadFrom(from, () => change("accent", hex), hex);
+      },
+    }) });
+  accents.append(own);
   paint(current);
   const wrap = holder(accents);
   if (typeof ResizeObserver === "function") new ResizeObserver(() => wrap(false)).observe(accents);

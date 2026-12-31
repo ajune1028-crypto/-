@@ -5748,7 +5748,7 @@ scenario("song 올가미: drawn round two clips it gathers them; together they m
   for (let k = 1; k < pts.length; k++) for (let i = 1; i <= 6; i++) await page.touch("move", [[pts[k - 1][0] + ((pts[k][0] - pts[k - 1][0]) * i) / 6, pts[k - 1][1] + ((pts[k][1] - pts[k - 1][1]) * i) / 6]]);
   await page.touch("end");
   await page.waitFor(`document.querySelectorAll(".clip.grouped").length === 2 && ${q("#group-menu")}`);
-  assert.equal(await text(page, "#group-menu .group-count"), "클립 2개");
+  assert.equal(await text(page, ".hand-say .group-count"), "클립 2개");
   assert.ok(!(await page.eval(`document.getElementById("timeline").classList.contains("lassoing")`)), "the 올가미 puts itself away once it has gathered");
   // Together: mute, then speed.
   await click(page, "#group-mute");
@@ -5773,9 +5773,19 @@ scenario("song 올가미: drawn round two clips it gathers them; together they m
   await page.waitFor(`${song}.layout().map((c) => c.start).join() === ${JSON.stringify(before.join())}`);
   // Alone: ▶ plays just them.
   await click(page, "#group-play");
-  await page.waitFor(`${q("#group-play")}?.textContent === "■ 멈춤"`);
+  await page.waitFor(`${q("#group-play .hand-name")}?.textContent === "멈춤"`);
   await click(page, "#group-play");
-  // Copy, then 지우기, then ✕.
+  // An empty place lets them go, and the bar is the room's own again (it had stayed theirs: 27 December, "이거 터치가 안돼").
+  const empty = await page.eval(`(() => { const r = document.getElementById("timeline").getBoundingClientRect(); return [r.left + 120, r.bottom - 30]; })()`);
+  await page.touch("start", [empty]);
+  await page.touch("end");
+  await page.waitFor(`!document.getElementById("group-menu") && !document.querySelector(".clip.grouped") && ${q("#undo")}.getClientRects().length`);
+  // Copy, then 지우기.
+  await click(page, "#song-lasso");
+  await page.touch("start", [pts[0]]);
+  for (let k = 1; k < pts.length; k++) for (let i = 1; i <= 6; i++) await page.touch("move", [[pts[k - 1][0] + ((pts[k][0] - pts[k - 1][0]) * i) / 6, pts[k - 1][1] + ((pts[k][1] - pts[k - 1][1]) * i) / 6]]);
+  await page.touch("end");
+  await page.waitFor(`document.querySelectorAll(".clip.grouped").length === 2`);
   await click(page, "#group-copy");
   await page.waitFor(`window.__app.store.get("basket", [])[0]?.item?.kind === "song-clips"`);
   await click(page, "#group-delete");
@@ -14960,6 +14970,7 @@ scenario("색이 번질 때: what the new colour has not reached yet keeps its o
     await page.eval(`(() => { window.__film = []; const t0 = performance.now(); const look = () => { window.__film.push([Math.round(performance.now() - t0), getComputedStyle(document.querySelector(".half.creative .add svg")).color, document.querySelectorAll(".ground-turn").length, document.querySelectorAll(".light-hit").length]); requestAnimationFrame(look); }; look(); })()`);
     await click(page, '#accents [data-key="green"]');
     await page.waitFor(`document.querySelector(".light-run")`, 2500);
+    assert.deepEqual(await page.eval(`(() => { const all = [...document.querySelectorAll(".ground-turn .sand")]; return [all.length > 20, all.every((s) => s.offsetWidth === 160 && s.offsetHeight === 78)]; })()`), [true, true], theme + ": its sand is there, every piece in its own size");
     await pause(170);
     await page.shot(out("spread-" + theme + "-1.png"));
     await page.waitFor(`!document.querySelector(".light-run")`, 3000);
@@ -15068,6 +15079,259 @@ scenario("방의 문: who has a profile comes in as that with one press, no name
   await click(d, "#create-room");
   await d.waitFor(TODAY);
   assert.equal(await d.eval(`window.__app.session.room.member(window.__app.session.me.id).name`), "나래");
+});
+
+// "이거 터치가 안돼. 분할 눌렀더니 그때부터인지" (the owner, 27 December, a three minute song in the song room with the 올가미 lit): its middle lies
+// far off the screen, so no loop ever took it, and a touch chose nothing.
+scenario("노래 방 올가미: a song longer than the screen is taken by a loop round what is seen of it, whole or cut; with the 올가미 on a touch takes a clip and lets it go again; an empty place puts it off", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true });
+  await createSongRoom(page);
+  await page.eval(`(() => { const s = window.__app.session, a = s.clock.next(), b = s.clock.next(), at = Date.now(); s.commit("song", [{ t: "src", id: a, dur: 180000, peaks: "", by: s.memberId, at, notes: [], name: "긴 노래.m4a" }, { t: "clip", id: b, src: a, row: 0, start: 3000, offset: 0, length: 180000, by: s.memberId, at }]); })()`);
+  await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 1`);
+  for (let i = 0; i < 6; i++) await click(page, "#zoom-out");
+  await page.eval(`(document.getElementById("timeline").scrollLeft = 0, true)`);
+  await pause(200);
+  const T = await page.eval(`(() => { const r = document.getElementById("timeline").getBoundingClientRect(), c = document.querySelector(".clip[data-id]").getBoundingClientRect(); return { l: r.left, r: r.right, t: c.top, b: c.bottom, x: c.left }; })()`);
+  const tap = async (x, y) => { await page.touch("start", [[x, y]]); await pause(50); await page.touch("end"); await pause(260); };
+  const loop = async () => {
+    const pts = [[T.x - 14, T.t - 8], [T.r - 6, T.t - 6], [T.r - 5, T.b + 20], [T.x - 16, T.b + 18], [T.x - 14, T.t]];
+    await page.touch("start", [pts[0]]);
+    for (let k = 1; k < pts.length; k++) for (let i = 1; i <= 6; i++) await page.touch("move", [[pts[k - 1][0] + ((pts[k][0] - pts[k - 1][0]) * i) / 6, pts[k - 1][1] + ((pts[k][1] - pts[k - 1][1]) * i) / 6]]);
+    await page.touch("end");
+    await pause(260);
+  };
+  const lit = () => page.eval(`document.querySelector("#song-lasso").getAttribute("aria-pressed") === "true"`);
+  const taken = () => page.eval(`document.querySelectorAll(".clip.grouped").length`);
+  await click(page, "#song-lasso");
+  await loop();
+  assert.equal(await taken(), 1, "the loop round what is seen of it takes it");
+  await page.shot(out("song-lasso-long.png"));
+  await tap(T.x + 100, T.b + 160);
+  assert.equal(await taken(), 0, "an empty place lets it go");
+  // Cut in view: a loop round both takes both.
+  await tap(T.x + 150, T.b - 12);
+  await click(page, "#clip-split");
+  await page.waitFor(`document.querySelectorAll(".clip[data-id]").length === 2`);
+  await click(page, "#song-lasso");
+  await loop();
+  assert.equal(await taken(), 2, "both halves");
+  await tap(T.x + 100, T.b + 160);
+  assert.equal(await taken(), 0);
+  // By a touch, one after another.
+  await click(page, "#song-lasso");
+  await tap(T.x + 60, T.b - 12);
+  assert.equal(await taken(), 1, "touched: taken");
+  assert.ok(await lit(), "and the 올가미 stays for the next");
+  await tap(T.x + 220, T.b - 12);
+  assert.equal(await taken(), 2);
+  await tap(T.x + 60, T.b - 12);
+  assert.equal(await taken(), 1, "touched again: let go");
+  await tap(T.x + 100, T.b + 160);
+  assert.ok(!(await lit()), "an empty place puts the 올가미 off");
+  assert.equal(await taken(), 1, "what was gathered stays");
+});
+
+// "한이쯤 부터 터치하거나 누르면 저거 켜지게해줘. 약간 사용성이 떨어져서. … 버그 생기지 않는가 관점에 따라서 어떤 거에 따라서 한번 확인을" (the owner, 27
+// December, a ring round the free strip under the round buttons, above the line).
+scenario("설정을 여는 자리: a touch or a pull anywhere from under the names to the line brings 설정; a list's 날짜 · 이름, a notice's 되돌리기, a window that is out there, a held room and a thrown 햇살 keep what is theirs", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true });
+  await homeWith(page, 3, { board: true, setup: `s.set("houses", [{ id: "h1", name: "집", color: 4, at: 1, rooms: [] }]);` });
+  const out1 = `document.querySelector(".sky-window:not([data-side]):not(.leaving)")`;
+  const isOpen = () => page.eval(`!!${out1}`);
+  const tap = async (x, y, ms = 50) => { await page.touch("start", [[x, y]]); await pause(ms); await page.touch("end"); await pause(420); };
+  const pull = async (x, y, dy, n = 10) => { await page.touch("start", [[x, y]]); for (let i = 1; i <= n; i++) { await page.touch("move", [[x, y + (dy * i) / n]]); await pause(14); } };
+  const shut = async () => { await page.waitFor(out1); await pause(350); await click(page, ".sky-window .sheet-close, .sky-window #sheet-close").catch(() => {}); if (await isOpen()) await page.touch("start", [[190, 670]]).then(() => page.touch("end")); await page.waitFor(`!document.querySelector(".sky-window")`, 4000); await pause(250); };
+  const Y = await page.eval(`(() => { const l = document.querySelector(".home-line .sky-line").getBoundingClientRect(); const s = document.getElementById("home-more").getBoundingClientRect(); return { line: l.top + 40.5, sun: s.bottom }; })()`);
+  // Anywhere in it.
+  for (const [x, y] of [[330, Y.sun + 10], [40, Y.sun + 14], [250, Y.line - 22]]) {
+    await tap(x, y);
+    assert.ok(await isOpen(), `touched at ${x}, ${y.toFixed(0)}`);
+    await shut();
+  }
+  await pull(320, Y.sun + 12, 230);
+  assert.ok(await isOpen(), "pulled down from there it comes with the finger");
+  const foot = await page.eval(`${out1}.querySelector(".sky-move").getBoundingClientRect().bottom`);
+  assert.ok(Math.abs(foot - (Y.line + 230)) < 60, `its foot is by the finger: ${foot.toFixed(0)} for ${(Y.line + 230).toFixed(0)}`);
+  await page.touch("end");
+  await shut();
+  // The round buttons keep their own edge.
+  await tap(await page.eval(`(() => { const r = document.getElementById("home-more").getBoundingClientRect(); return r.left + r.width / 2; })()`), Y.sun - 5);
+  assert.ok(!(await isOpen()), "the edge of 햇살 is 햇살's");
+  await page.waitFor(`document.querySelector("#home-panel, .home-panel")`);
+  await page.eval(`document.querySelector("#panel-close")?.click()`);
+  await pause(500);
+  // A room put away: its notice is said in that very row, and its 되돌리기 is its own.
+  await page.eval(`window.__app.root && import("/src/ui/dom.js").then((m) => m.toast(window.__app.root, "'집'에 넣었어요", 4000, { label: "되돌리기", run: () => { window.__undone = true; } }))`);
+  await page.waitFor(`document.querySelector(".toast.at-top button")`, 3000);
+  const undo = await page.eval(`(() => { const r = document.querySelector(".toast.at-top button").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  assert.ok(undo[1] > Y.sun - 20 && undo[1] < Y.line + 14, "it stands in the strip");
+  await tap(...undo);
+  assert.ok(await page.eval("window.__undone === true") && !(await isOpen()), "되돌리기 pressed, 설정 not brought");
+  await pause(400);
+  // The list's own head.
+  await page.eval(`(() => { const s = window.__app.store; s.set("settings", { ...s.get("settings", {}), roomView: "list" }); location.reload(); return true; })()`);
+  await pause(600);
+  await page.waitFor(`document.querySelector('.half.daily .list-by-one[data-by="name"]')`);
+  await pause(300);
+  const name = await page.eval(`(() => { const r = document.querySelector('.half.daily .list-by-one[data-by="name"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await tap(...name);
+  assert.ok(!(await isOpen()) && (await page.eval(`document.querySelector('.half.daily .list-by-one[data-by="name"]').getAttribute("aria-pressed") === "true"`)), "이름 is 이름's");
+  await pull(...name, 200);
+  assert.ok(await isOpen(), "pulled down from there it is the line's");
+  await page.touch("end");
+  await shut();
+  assert.equal(await page.eval(`document.querySelector('.half.daily .list-by-one[data-by="name"] .list-way').classList.contains("back")`), false, "and the list is not turned round by it");
+  // Another window out there.
+  await click(page, "#add-creative");
+  await page.waitFor(`document.querySelector('.sky-window[data-side="creative"]')`);
+  await pause(600);
+  await tap(330, Y.line - 22);
+  assert.ok(!(await isOpen()), "over the half where 새 방 is out the strip is that window's");
+  await page.shot(out("strip-new-room.png"));
+  // 햇살 thrown down through it is 햇살's; a room in hand is put down by a touch there, nothing else.
+  await page.eval(`(() => { const s = window.__app.store; s.set("settings", { ...s.get("settings", {}), roomView: "board" }); location.reload(); return true; })()`);
+  await pause(600);
+  await page.waitFor(`document.querySelectorAll(".half.daily .room-cell").length === 3`);
+  await pause(400);
+  const sun = await page.eval(`(() => { const r = document.getElementById("home-more").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.touch("start", [sun]);
+  for (let i = 1; i <= 6; i++) { await page.touch("move", [[sun[0] - i * 4, sun[1] + i * 26]]); await pause(10); }
+  await page.touch("end");
+  await page.waitFor(`document.querySelector(".home-panel, #home-panel")`, 3000);
+  assert.ok(!(await isOpen()), "햇살 came, not 설정");
+  await page.eval(`(() => { location.reload(); return true; })()`);
+  await pause(600);
+  await page.waitFor(`document.querySelectorAll(".half.daily .room-cell").length === 3`);
+  await pause(400);
+  const cell = await page.eval(`(() => { const r = document.querySelector(".half.daily .room-cell").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.touch("start", [cell]);
+  await pause(620);
+  await page.touch("end");
+  await page.waitFor(`document.querySelector(".home-picked")`, 2000);
+  await tap(40, Y.line - 22);
+  assert.ok(!(await isOpen()), "a room in hand: no 설정");
+});
+
+// "이거 오른쪽거를 창작방을 넣었는데. 완쪽에 나타나는건 좀.. 버그인것 같아" (the owner, 27 December).
+scenario("집에 넣었어요: said by the half the room is in, wherever the finger let go: a room of 창작 put into a house at the left of the screen is told of under 창작", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true });
+  await homeWith(page, 1, { board: true, setup: `s.set("rooms", [...s.get("rooms"), { id: "makezzzzzzzz", kind: "creative-board", name: "판", memberId: "m1", at: now, local: true }]); s.set("houses", [{ id: "h1", name: "집", color: 4, at: 1, rooms: [] }, { id: "h2", name: "둘", color: 2, at: 2, rooms: [] }]);` });
+  const at = await homeSpot(page, "makezzzzzzzz");
+  assert.ok(at.cx > 192);
+  await page.touch("start", [[at.cx, at.cy]]);
+  await pause(620);
+  await page.waitFor(`document.querySelector('.house-arc .dock-house[data-house="h1"]')`, 3000);
+  await pause(700);
+  const to = await page.eval(`(() => { const r = document.querySelector('.house-arc .dock-house[data-house="h1"] .dock-body').getBoundingClientRect(); return [r.left + r.width / 2 - 8, r.top + r.height / 2]; })()`);
+  for (let i = 1; i <= 14; i++) { await page.touch("move", [[at.cx + ((to[0] - at.cx) * i) / 14, at.cy + ((to[1] - at.cy) * i) / 14]]); await pause(16); }
+  await pause(120);
+  await page.touch("end");
+  await page.waitFor(`document.querySelector(".toast.at-top")`, 3000);
+  await pause(200);
+  await page.shot(out("said-by-its-half.png"));
+  const told = await page.eval(`(() => { const r = document.querySelector(".toast.at-top").getBoundingClientRect(); return { left: r.left, side: window.__app.root.dataset.saying, text: document.querySelector(".toast.at-top").textContent }; })()`);
+  assert.match(told.text, /에 넣었어요/);
+  assert.equal(told.side, "creative");
+  const mid = await page.eval(`(() => { const r = document.querySelector(".toast.at-top").getBoundingClientRect(); return { from: r.left, to: r.right, mid: (r.left + r.right) / 2, wide: innerWidth }; })()`);
+  assert.ok(mid.mid > 230 && mid.to > 340 && mid.to <= mid.wide - 6, "under 창작: " + JSON.stringify(mid));
+});
+
+// "이거 크기 바꾸는데 이렇게 됨.. 곂치는버그" (the owner, 28 December: a low wide card, the round mark over "어제 저녁").
+scenario("카드 크기마다: name, day, round mark, houses, people and star never lie on one another, whatever size a room is drawn to, with or without a picture, small letters and large", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true });
+  const lay = (text) => page.eval(`(() => { const s = window.__app.store, now = Date.now();
+    const rooms = [], spots = {}, inside = [];
+    const kinds = { daily: ["daily-text"], creative: ["creative-board", "creative-song", "creative-draw", "creative-anim"] };
+    const names = ["언", "우리 가족 방", "긴 이름을 가진 방 하나", "7", "Trip to the sea"];
+    for (const side of ["daily", "creative"]) { let y = 0, i = 0;
+      for (const w of [1, 1.3, 1.54, 1.6, 2]) for (const h of [1, 1.3, 1.54, 1.6, 1.69, 1.75, 2, 2.6]) {
+        const id = (side.slice(0, 3) + i + "zzzzzzzzzz").slice(0, 12);
+        rooms.push({ id, kind: kinds[side][i % kinds[side].length], name: names[(i * 3 + 1) % 5], memberId: "m1", at: now - 86400000 * (i % 9) - i * 3600000, local: true, preview: i % 2 ? undefined : side === "daily" ? { t: "text", line: "모래가 뜨거웠다.", runs: [["오늘은 바다에 갔다. 파도가 높았다. ", 0], ["모래가 뜨거웠다.", 3]] } : null, who: i % 4 === 1 ? [{ n: "나래", c: 4 }, { n: "다온", c: 2 }, { n: "라온", c: 5 }, { n: "마루", c: 1 }] : undefined, people: i % 4 === 1 ? [4, 2, 5, 1] : undefined });
+        spots[id] = [0, y, w, h]; y += Math.ceil(h * 10) / 10 + 0.06; if (i % 3) inside.push(id); i++; } }
+    s.set("rooms", rooms); s.set("homeBoard", spots); s.set("settings", { ...s.get("settings", {}), roomView: "board", textScale: ${text} });
+    s.set("houses", [{ id: "h1", name: "집", color: 4, at: 1, rooms: inside }, { id: "h2", name: "둘", color: 2, at: 2, rooms: inside.filter((_, k) => k % 2) }]);
+    setTimeout(() => location.reload(), 40); return true; })()`);
+  const over = () => page.eval(`(() => { const bad = [];
+    const seen = (e) => e && e.getClientRects().length && getComputedStyle(e).visibility !== "hidden" && Number(getComputedStyle(e).opacity) > 0.05;
+    const ink = (e) => { const r = document.createRange(); r.selectNodeContents(e); const b = [...r.getClientRects()].filter((x) => x.width > 1 && x.height > 1); const c = e.getBoundingClientRect(); return b.length ? { l: Math.max(c.left, Math.min(...b.map((x) => x.left))), t: Math.max(c.top, Math.min(...b.map((x) => x.top)) + 2), r: Math.min(c.right, Math.max(...b.map((x) => x.right))), b: Math.min(c.bottom, Math.max(...b.map((x) => x.bottom)) - 2) } : null; };
+    const box = (e) => { const x = e.getBoundingClientRect(); return { l: x.left, t: x.top, r: x.right, b: x.bottom }; };
+    for (const cell of document.querySelectorAll(".home-board .room-cell")) {
+      const parts = [["name", ".room-name", ink], ["day", ".room-when", ink], ["mark", ".room-logo", box], ["houses", ".room-houses", box], ["people", ".room-people", box], ["star", ".room-star svg", box]].map(([n, q, how]) => { const e = cell.querySelector(q); return seen(e) ? [n, how(e)] : null; }).filter((x) => x && x[1]);
+      for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) { const [a, p] = parts[i], [b, q] = parts[j]; const x = Math.min(p.r, q.r) - Math.max(p.l, q.l), y = Math.min(p.b, q.b) - Math.max(p.t, q.t);
+        // (On the smallest the house sits on the mark's shoulder on purpose, and stands where the mark was when that is off.)
+        if (x > 1.5 && y > 1.5 && !(cell.dataset.look === "icon" && a === "mark" && b === "houses")) bad.push([cell.dataset.look, cell.dataset.w + "x" + cell.dataset.h, cell.querySelector(".room-row").dataset.roomKind, a + "/" + b, x.toFixed(0) + "x" + y.toFixed(0)].join(" ")); }
+      const c = box(cell); for (const [n, p] of parts) if (n !== "star" && (p.l < c.l - 3 || p.r > c.r + 3 || p.b > c.b + 3)) bad.push([cell.dataset.look, cell.dataset.w + "x" + cell.dataset.h, n, "out of its card"].join(" "));
+    } return bad; })()`);
+  for (const text of [1, 1.3]) {
+    await lay(text);
+    await pause(700);
+    await page.waitFor(`document.querySelectorAll(".home-board .room-cell").length === 80`);
+    await pause(900);
+    const bad = await over();
+    await page.shot(out("card-sizes-" + text + ".png"));
+    assert.deepEqual(bad, [], "letters × " + text);
+  }
+});
+
+// "여기에 선이감쌀때. 집이 가려짐 집까지 감싸지말고. 집은 그 특별대우로 그 선위에 가게끔" (the owner, 28 December, a room cut by hand, held).
+scenario("든 방의 집: where the line round a held room of the smallest size goes over its house, the house stands on the line (a shape cut by hand, a marble, a small page), whole, where it was; put down, all is as before", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, dark: true });
+  await homeWith(page, 3, { board: true, setup: `s.set("houses", [{ id: "h1", name: "집", color: 4, at: 1, rooms: rooms.map((r) => r.id) }, { id: "h2", name: "둘", color: 2, at: 2, rooms: rooms.map((r) => r.id) }]);
+    rooms.forEach((r, i) => { r.preview = i < 2 ? { t: "text", line: "모래가 뜨거웠다.", runs: [["오늘은 바다에 갔다.", 0]] } : undefined; }); s.set("rooms", rooms);
+    s.set("homeBoard", { [rooms[0].id]: [0, 0, 1, 1], [rooms[1].id]: [1, 0, 1, 1], [rooms[2].id]: [0, 2, 1, 1] });
+    s.set("homeLooks", { [rooms[0].id]: { s: "cut", b: 100, cut: [40, 60, 110, 30, 90, 110, 160, 120, 230, 40, 290, 60, 270, 200, 215, 215, 165, 118, 120, 210, 40, 180] } });` });
+  const ids = await page.eval(`window.__app.store.get("rooms").map((r) => r.id)`);
+  for (const [i, id] of ids.entries()) {
+    const at = await homeSpot(page, id);
+    const was = await page.eval(`(() => { const r = document.querySelector('.room-cell[data-room="${id}"] .room-houses').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+    await page.touch("start", [[at.cx, at.cy - 8]]);
+    await pause(620);
+    await page.touch("end");
+    await page.waitFor(`document.querySelector('.room-cell.picked[data-room="${id}"]')`, 2500);
+    await pause(900);
+    const now = await page.eval(`(() => { const c = document.querySelector('.room-cell[data-room="${id}"]'), o = c.querySelector(":scope > .houses-over .room-houses"), e = c.querySelector(":scope > .tile-edge"), own = c.querySelector(".room-row .room-houses"); if (!o) return null; const r = o.getBoundingClientRect();
+      return { at: [r.left, r.top, r.width, r.height], over: !!(e.compareDocumentPosition(o) & Node.DOCUMENT_POSITION_FOLLOWING) && Number(getComputedStyle(o.parentElement).zIndex) >= Number(getComputedStyle(e).zIndex), one: getComputedStyle(own).visibility, seen: getComputedStyle(o).visibility }; })()`);
+    assert.ok(now?.over && now.one === "hidden" && now.seen === "visible", JSON.stringify(now));
+    now.at.forEach((v, k) => assert.ok(Math.abs(v - was[k]) < 1.2, `where it was: ${was} / ${now.at}`));
+    await page.shot(out("held-house-" + i + ".png"));
+    await page.touch("start", [[330, 420]]);
+    await page.touch("end");
+    await page.waitFor(`!document.querySelector(".room-cell.picked")`, 3000);
+    await pause(500);
+    assert.ok(await page.eval(`!document.querySelector(".houses-over") && !document.querySelector(".house-over")`), "nothing of it stays");
+  }
+});
+
+// "거의 다 갔을 때 반쪽만 세모가 있다가 다시 원래대로 돌아오는 약간 그런 이상한 애니메이션", "아직 안 사라진 거는 좀 불투명하게 하면 안 될 것 같아" (the
+// owner, 27 December, of 새 방 going back up).
+scenario("창이 닫힐 때: it goes up whole - its paper and words solid to the last, its tip never cut in two at the edge of its half - its line stays at home's own and what was under it is there again", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true });
+  await homeWith(page, 3, { board: true });
+  for (const [side, press] of [["creative", "#add-creative"], ["daily", "#add-daily"], ["", "#home-settings"]]) {
+    await click(page, press);
+    await page.waitFor(`document.querySelector(".sky-window")`);
+    await pause(1300);
+    const line = await page.eval(`(() => { const l = document.querySelector(".home-line .sky-line").getBoundingClientRect(); return l.top + 40; })()`);
+    await page.eval(`(() => { document.querySelector(".sky-sheet .sheet-close").click(); for (const a of document.getAnimations()) if (a.id === "sky" || a.animationName === "sky-back") a.pause(); return true; })()`);
+    await pause(350);
+    let feet = [];
+    for (const t of [60, 150, 230, 300]) {
+      const now = await page.eval(`(() => { for (const a of document.getAnimations()) if (a.id === "sky" || a.animationName === "sky-back") a.currentTime = ${t};
+        const w = document.querySelector(".sky-window"), o = (e) => { let v = 1; for (; e && e !== document.body; e = e.parentElement) v *= Number(getComputedStyle(e).opacity); return v; };
+        const tip = w.querySelector(".dip-sign").getBoundingClientRect(); const cut = []; for (let e = w.querySelector(".dip-sign").ownerSVGElement; e && e !== document.body; e = e.parentElement) { const c = getComputedStyle(e); if (c.overflowX !== "visible") { const r = e.getBoundingClientRect(); if (tip.left < r.left - 0.5 || tip.right > r.right + 0.5) cut.push(e.className.baseVal ?? e.className); } }
+        return { paper: o(w.querySelector(".sky-paper")), head: o(w.querySelector(".sheet-head")), body: o(w.querySelector(".sky-body")), tip: tip.left + tip.width / 2, tipTop: tip.top, cut, foot: w.querySelector(".sky-move").getBoundingClientRect().bottom, home: document.querySelector(".half.creative").getBoundingClientRect().left }; })()`);
+      assert.ok(now.paper > 0.99 && now.head > 0.99 && now.body > 0.99, side + " at " + t + " ms nothing of it is seen through: " + JSON.stringify(now));
+      assert.deepEqual(now.cut, [], side + " its tip is whole");
+      assert.ok(Math.abs(now.tip - (now.home - 1.5)) < 1.2, side + " and where home's own is: " + now.tip);
+      assert.ok(now.tipTop > line - 3, side + " its line goes no higher than home's: " + now.tipTop + " / " + line);
+      feet.push(now.foot);
+    }
+    assert.ok(feet.every((f, i) => !i || f < feet[i - 1] - 4), "its foot goes up all the while: " + feet);
+    if (side === "") await page.shot(out("shut-settings.png"));
+    await page.eval(`(() => { for (const a of document.getAnimations()) if (a.id === "sky" || a.animationName === "sky-back") a.play(); return true; })()`);
+    await page.waitFor(`!document.querySelector(".sky-window")`, 3000);
+    await pause(300);
+  }
 });
 
 // ---- nothing of mine gets lost (the owner, 26 and 31 December: "막 저장안돼고. 그다음에 구굴이나 그런거") ------------------

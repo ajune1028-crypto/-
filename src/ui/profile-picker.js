@@ -6,7 +6,8 @@ import { h, icon, inputRow, mount, toast } from "./dom.js";
 import { faceOf } from "./face.js";
 import { faceEditor } from "./face-editor.js";
 import { colorChoice } from "./my-color.js";
-import { myOwnColor } from "./theme.js";
+import { myOwnColor, currentTheme } from "./theme.js";
+import { personColor } from "../core/paint.js";
 import { photosToWear } from "../faces.js";
 import { pictureOf } from "./preview-pic.js";
 import { getSettings } from "../identity.js";
@@ -62,7 +63,13 @@ export function profileEditor({ app, id, onChange }) {
     } });
   const name = inputRow("profile-name", "이름", { maxLength: 20, value: now().name, placeholder: "친구에게 보일 이름",
     onchange: () => { const v = name.input.value.trim(); if (v && v !== now().name) { keep({ name: v }); face.redraw(); } } });
-  const colors = colorChoice({ app, now: () => asPerson(store, now()), onPick: (c, done) => { if (done) { keep({ color: c.hex || c.color }); face.redraw(); back.hidden = false; } } });
+  const colors = colorChoice({ app, now: () => asPerson(store, now()), onPick: (c, done) => {
+    // (While a finger is on the wheel my face wears it already.)
+    if (!done) return document.querySelectorAll('.profile[aria-pressed="true"] .face, .profile-editor .face').forEach((f) => f.style.setProperty("--c", personColor(c, currentTheme())));
+    keep({ color: c.hex || c.color });
+    face.redraw();
+    back.hidden = false;
+  } });
   const back = h("button", { class: "chip", id: "color-own-back", type: "button", text: "글라스 색 따라가기", hidden: now().color === null,
     onclick: () => { keep({ color: null }); back.hidden = true; colors.redraw(); face.redraw(); } });
   const el = h("div", { class: "profile-editor", data: { profile: id } }, face.el,

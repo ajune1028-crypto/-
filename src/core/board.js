@@ -847,6 +847,19 @@ export function insideLoop(pts, x, y) {
   return wn !== 0;
 }
 
+/**
+ * Whether a finger's loop takes a box [x0, y0, x1, y1]: its middle is inside, or a third of it. The box is the part that is in
+ * view: a song of three minutes has its middle far off the screen, where no loop can go (the owner, 27 December).
+ */
+export function loopTakes(pts, [x0, y0, x1, y1]) {
+  if (x1 - x0 < 1 || y1 - y0 < 1) return false;
+  if (insideLoop(pts, (x0 + x1) / 2, (y0 + y1) / 2)) return true;
+  const [across, down] = [12, 3];
+  let held = 0;
+  for (let i = 0; i < across; i++) for (let j = 0; j < down; j++) if (insideLoop(pts, x0 + ((i + 0.5) / across) * (x1 - x0), y0 + ((j + 0.5) / down) * (y1 - y0))) held++;
+  return held * 3 >= across * down;
+}
+
 /** Where segment p1-p2 crosses p3-p4 (strictly inside both), or null. */
 function crossing(x1, y1, x2, y2, x3, y3, x4, y4) {
   const d = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3);

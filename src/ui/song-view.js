@@ -16,6 +16,7 @@ import { solfege } from "../audio/notes.js";
 import { fromBase64, PEAKS_PER_SECOND } from "../audio/peaks.js";
 import { beatMs } from "../core/beat.js";
 import { clipSpan, EDGE_SLIVER_MS } from "../core/song.js";
+import { loopTakes } from "../core/board.js";
 
 const LONG_PRESS_MS = 380;
 const SLOP_PX = 8;
@@ -713,15 +714,18 @@ export class Timeline {
       const pts = loop.pts;
       loop = null;
       this.loopPath.removeAttribute("d");
-      if (pts.length < 8) return void this.on.lasso?.([]);
-      // The clips whose middle lies inside the loop (closed the shortest way).
+      // Each clip as it is in view (a long one goes on far past the screen), in the lanes' own coordinates.
       const lanes = this.lanes.getBoundingClientRect();
-      const ids = [];
-      for (const [id, entry] of this.clipEls) {
-        const b = entry.el.getBoundingClientRect();
-        if (inside(pts, b.left + b.width / 2 - lanes.left, b.top + b.height / 2 - lanes.top)) ids.push(id);
-      }
-      this.on.lasso?.(ids);
+      const view = this.el.getBoundingClientRect();
+      const seen = (el) => {
+        const b = el.getBoundingClientRect();
+        return [Math.max(b.left, view.left + this.headW) - lanes.left, Math.max(b.top, view.top) - lanes.top, Math.min(b.right, view.right) - lanes.left, Math.min(b.bottom, view.bottom) - lanes.top];
+      };
+      const clips = [...this.clipEls].map(([id, entry]) => [id, seen(entry.el)]);
+      // A touch, not a loop: the clip under it.
+      const far = Math.max(...pts.map((v, i) => Math.abs(v - pts[i % 2])));
+      if (far <= SLOP_PX) return void this.on.lassoTap?.(clips.find(([, [x0, y0, x1, y1]]) => pts[0] >= x0 && pts[0] <= x1 && pts[1] >= y0 && pts[1] <= y1)?.[0] ?? null);
+      this.on.lasso?.(clips.filter(([, box]) => loopTakes(pts, box)).map(([id]) => id));
     };
     this.el.addEventListener("pointerup", end);
     this.el.addEventListener("pointercancel", (e) => { if (loop && e.pointerId === loop.id) { loop = null; this.loopPath.removeAttribute("d"); } });
@@ -903,14 +907,4 @@ export function timeText(ms, whole = false) {
   const m = Math.floor(t / 60);
   const s = t - m * 60;
   return whole ? `${m}:${String(Math.floor(s + 1e-6)).padStart(2, "0")}` : `${m}:${s.toFixed(1).padStart(4, "0")}`;
-}
-
-/** Whether (x, y) lies inside the polygon [x0, y0, x1, y1, …] (closed the shortest way). */
-function inside(pts, x, y) {
-  let hit = false;
-  for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
-    const [xi, yi, xj, yj] = [pts[i], pts[i + 1], pts[j], pts[j + 1]];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
-  }
-  return hit;
 }
