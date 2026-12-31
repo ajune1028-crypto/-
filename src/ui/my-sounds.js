@@ -9,19 +9,21 @@
 // 비서's list of takes is the same on every device with my code, and a take's sound is looked for here,
 // then in my place.
 
-import { MySounds, cardOp, partOps, goneOp, cutParts, MAX_SOUND_PARTS } from "../core/my-sounds.js";
-import { sealFor, openFor } from "../core/me.js";
-import { myCodeOf } from "../identity.js";
-import { refSounds, addRefSound, removeRefSound } from "../reference.js";
+import { MySounds, cardOp, partOps, goneOp, roadOp, cutParts, MAX_SOUND_PARTS } from "../core/my-sounds.js";
+import { sealFor, openFor, placeOf } from "../core/me.js";
+import { myCodeOf, roomEntry } from "../identity.js";
+import { refSounds, addRefSound, throwRefSound } from "../reference.js";
 import { encodeAdpcm, decodeAdpcm } from "../audio/adpcm.js";
 import { decodeWav, encodeWav } from "../audio/wav.js";
 import { toMono, resample } from "../audio/dsp.js";
 import { toBase64, fromBase64 } from "../core/b64.js";
-import { shareRateFor } from "./share-take.js";
+import { shareRateFor, payloadFor, sharedSound, stillToSend } from "./share-take.js";
 import { soundFromRoom } from "./originals.js";
 
 const DOC = "sounds";
 const PART_PAUSE_MS = 120; // between parts: the store takes them one by one
+const ROOM_FIRST_MS = 1200; // a take put into a room begins to go there within this
+const ROOM_WAIT_MS = 60000; // ...and is waited for this long, so it is kept once and not twice
 const CARD_MAX = 150000; // a card's sealed size; a very long take's notes beyond it stay on its device
 const GONE = "mySoundsGone"; // takes taken out of 비서 here that my place has not heard of yet
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -123,6 +125,8 @@ export function startMySounds({ app, me }) {
       await append([cardOp(key, sealed, { at: card.at, dev: deviceId() })]);
     }
     if (d.progress(key) === 1) return true;
+    const road = app.transport?.files;
+    if (road) return byRoad(road, key, entry, secret);
     let data = await packed(key);
     // Not on this device (a page that kept nothing made it, or one that lost what it kept): the room it was
     // made in has its original. Asked of that room once a page.
@@ -147,6 +151,48 @@ export function startMySounds({ app, me }) {
       await pause(PART_PAUSE_MS);
     }
     return true;
+  }
+
+  /**
+   * By the files' own road, in a few seconds (the owner, 31 December: "내가 원하는거는.딱딱 되는거야"). A take that
+   * goes into an open room is kept there once, and my place only notes that it stands on the road; any other goes
+   * sealed with my code, under a name of this device's own (two devices never write into one file).
+   */
+  async function byRoad(road, key, entry, secret) {
+    const openly = () => stillToSend(app).some((w) => w.key === key && !roomEntry(store, w.room)?.key);
+    if (entry.from?.room && !roomEntry(store, entry.from.room)?.key && !(await road.has(key))) {
+      await pause(ROOM_FIRST_MS);
+      for (const end = Date.now() + ROOM_WAIT_MS; openly() && Date.now() < end;) await pause(300);
+    }
+    let name = "";
+    if (!(await road.has(key))) {
+      let payload = await payloadFor(app, key);
+      if (!payload && entry.from?.room && !looked.has(key)) {
+        looked.add(key);
+        const got = await soundFromRoom(app, entry.from.room, key);
+        if (got) {
+          await app.blobs.put(key, encodeWav(got.samples, got.rate), "audio/wav");
+          payload = await payloadFor(app, key);
+        }
+      }
+      if (!payload) return false; // nowhere here: another of my devices may send it
+      name = `me-${await placeOf(secret)}-${key}-${deviceId()}`;
+      await road.put(name, { type: "sealed", data: await sealFor(secret, payload) });
+    }
+    if (code() !== secret) return false; // another code was put in meanwhile: that place asks for it itself
+    await append([roadOp(key, name)]);
+    return true;
+  }
+
+  /** The file my place names on the road, as samples; null when it is not (or no longer) to be had. */
+  async function fromRoad(d, key) {
+    const name = d?.road.get(key);
+    const road = app.transport?.files;
+    if (name === undefined || !road) return null;
+    const got = await road.get(name || key);
+    const file = name && got ? await openFor(code(), got.data) : got;
+    const sound = file && typeof file.data === "string" && typeof file.type === "string" ? await sharedSound(file) : null;
+    return sound ? { samples: sound.samples, rate: sound.rate } : null;
   }
 
   /** One take at a time, in the order asked; a take asked again while waiting is asked once. */
@@ -199,7 +245,7 @@ export function startMySounds({ app, me }) {
       let changed = false;
       for (const s of refSounds(store)) {
         if (s.blob && d.isGone(s.blob)) {
-          removeRefSound(store, s.id);
+          throwRefSound(store, s.id); // (it can be taken out again here as well)
           changed = true;
         }
       }
@@ -234,12 +280,29 @@ export function startMySounds({ app, me }) {
       store.set(GONE, [...new Set([...store.get(GONE, []), key])].slice(-200));
       if (channel()) sweep();
     },
+    /** Taken out again after it was thrown away: back in 비서 on my other devices too. */
+    async unforget(key) {
+      if (!key) return;
+      store.set(GONE, store.get(GONE, []).filter((k) => k !== key));
+      const d = channel() && (await current().catch(() => null));
+      const entry = refSounds(store).find((s) => s.blob === key);
+      if (d?.isGone(key) && entry) {
+        try {
+          await append([cardOp(key, await sealFor(code(), cardOf(entry)), { at: Math.max(Date.now(), d.gone.get(key) + 1), dev: deviceId() })]);
+        } catch (err) {
+          console.warn(err);
+        }
+      }
+      this.keep(key);
+    },
     /** A take's sound from my place: { samples, rate } or null (not there, or not whole yet). */
     sound(key) {
       if (!key) return Promise.resolve(null);
       if (!decoded.has(key)) {
         const p = (async () => {
           const d = await current().catch(() => null);
+          const whole = await fromRoad(d, key).catch(() => null);
+          if (whole) return whole;
           const parts = d?.whole(key);
           if (!parts) return null;
           const secret = code();
@@ -274,8 +337,10 @@ export function startMySounds({ app, me }) {
 export async function takeBytes(app, key) {
   if (!key) return null;
   const kept = await app.blobs.get(key).catch(() => null);
-  if (kept?.data) return kept;
-  const sound = await app.mySounds?.sound(key);
+  if (kept?.data && kept.type !== "audio/adpcm") return kept;
+  // Brought from a room it may be kept here in the app's own small form, which nothing else plays: as a WAV, then.
+  const small = kept?.data ? decodeAdpcm(new Uint8Array(kept.data)) : null;
+  const sound = small || (await app.mySounds?.sound(key));
   if (!sound) return null;
   const wav = encodeWav(sound.samples, sound.rate);
   return { data: wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength), type: "audio/wav" };

@@ -92,6 +92,23 @@ export class BlobStore {
     }), this.waitMs, false);
   }
 
+  /** Lets a file go, from the memory and from the device. */
+  async delete(id) {
+    this.memory.delete(id);
+    this.saved.delete(id);
+    const db = await this.db();
+    if (!db) return;
+    await within(new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE, "readwrite");
+        tx.objectStore(STORE).delete(id);
+        tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
+    }), this.waitMs, null);
+  }
+
   /** Whether a file is kept here, told without reading it (a long take is tens of megabytes). */
   async has(id) {
     if (this.memory.has(id)) return true;

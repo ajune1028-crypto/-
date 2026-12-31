@@ -135,14 +135,14 @@ export function lengthLabel(ms, cls = "") {
 }
 
 /**
- * How far its original has gone up to the room ("올리는 중 40%", then "저장됨" for a moment; null: it is not
- * going), beside its length in `head`. Told in place: the rest of the rectangle is never made again for it, so
+ * That its original is in the room, all of it ("저장됨", for a moment; nothing while it goes: a sound put in is
+ * simply there), beside its length in `head`. Told in place: the rest of the rectangle is never made again for it, so
  * a finger resting there keeps its touch (a touch stays with the element it began on). `instead`: what stands
  * there when nothing goes up (its notes being looked for).
  */
 export function showSending(head, up, instead = "") {
   let el = head?.querySelector(".rec-sending");
-  const said = up === "saved" ? "저장됨" : typeof up === "number" ? `올리는 중 ${Math.round(up * 100)}%` : instead;
+  const said = up === "saved" ? "저장됨" : instead;
   if (!head || !said) return void el?.remove();
   if (!el) head.insertBefore(el = h("span", { class: "rec-sending" }), head.querySelector(".rec-len"));
   if (el.textContent === said) return;

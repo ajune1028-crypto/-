@@ -53,6 +53,40 @@ export function removeRefSound(store, id) {
   store.set(SOUNDS, refSounds(store).filter((s) => s.id !== id));
 }
 
+// Thrown out (the owner, 26 December: "자기 녹음이 막 사라지면 어떡하지 이런 느낌"): kept aside for thirty days, its sound
+// untouched, so it can be taken out again.
+const THROWN = "reference-sounds-thrown";
+const THROWN_DAYS = 30;
+const MAX_THROWN = 40;
+
+/** What was thrown out and can still come back, newest first. */
+export function thrownSounds(store, now = Date.now()) {
+  const here = new Set(refSounds(store).map((s) => s.id));
+  return (store.get(THROWN, []) || []).filter((s) => s && !here.has(s.id) && now - s.thrown < THROWN_DAYS * 86400000);
+}
+
+export function throwRefSound(store, id, now = Date.now()) {
+  const sound = refSounds(store).find((s) => s.id === id);
+  if (!sound) return null;
+  store.set(THROWN, [{ ...sound, thrown: now }, ...thrownSounds(store, now)].slice(0, MAX_THROWN));
+  removeRefSound(store, id);
+  return sound;
+}
+
+/** Back in the list, where it was by its time. The recording, or null when it is no longer there. */
+export function bringBackSound(store, id) {
+  const all = store.get(THROWN, []) || [];
+  const found = all.find((s) => s && s.id === id);
+  if (!found) return null;
+  const { thrown, ...sound } = found;
+  store.set(THROWN, all.filter((s) => s !== found));
+  const now = refSounds(store).filter((s) => s.id !== id);
+  const at = now.findIndex((s) => (s.at || 0) < (sound.at || 0));
+  now.splice(at < 0 ? now.length : at, 0, sound);
+  store.set(SOUNDS, now);
+  return sound;
+}
+
 // 노트 (검토 9절, the day's plan 6): one sheet instead of the message-like memos, written straight on.
 // A line that begins with □ is a to-do, ☑ one done. Kept on this device like the rest of 비서.
 const NOTE = "reference-note";

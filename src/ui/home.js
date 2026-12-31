@@ -11,7 +11,7 @@ import { myThingsPage } from "./my-things.js";
 import { settingsPages } from "./settings-pages.js";
 import { profilesPage, asPerson, comingAs, broughtBy } from "./profile-picker.js";
 import { mainProfile, profiles } from "../profiles.js";
-import { rememberRoom, forgetRoom } from "../identity.js";
+import { rememberRoom, forgetRoom, bringBackRoom } from "../identity.js";
 import { boardLayout, boardRows, moveSpot, resizeSpot, pullEdges, pullIcon, pinchSpot, inLine, fitSpot, sizeChoices, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
 import { edgeSpeed } from "../core/edge-scroll.js";
 import { RoomSession } from "../sync/session.js";
@@ -1851,7 +1851,7 @@ export function showHome(app) {
         page,
         facts && h("p", { class: "info-facts", text: facts }) || "",
         story,
-        h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { forgetRoom(app.store, room.id); close(); draw(); toast(root, "목록에서 뺐어요. 방은 그대로 있어요"); } }));
+        h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { const out = forgetRoom(app.store, room.id); close(); draw(); toast(root, "목록에서 뺐어요. 방은 그대로 있어요", 4000, out && { label: "되돌리기", run: () => { bringBackRoom(app.store, out); draw(); } }); } }));
       paintPage();
       // Its story: when it was made, who has been in, what was made together (ui/room-story.js).
       roomHistory(app, room).then((hist) => {
@@ -2077,9 +2077,9 @@ export function showHome(app) {
         : serverKind === "firebase" ? "서버에 연결하지 못해서 방을 이 기기에만 만들었어요. 인터넷을 확인해 주세요"
         : "아직 서버가 없어서 방은 이 기기에만 있어요")
       : app.store.available ? null : "이 기기에는 방 목록이 저장되지 않아요";
-    // A window that is out (설정 while 방 보기 changes, 햇살) stays where it is while home draws itself again behind
+    // A window that is out (설정 while 방 보기 changes, 햇살, 비서 being written in) stays where it is while home draws itself again behind
     // it: never lifted off, so it keeps its scroll and does not slide in again.
-    const out = [...(panelCtl?.isOpen() ? panelCtl.nodes : []), ...root.querySelectorAll(":scope > .scrim:not(.closing)")];
+    const out = [...(panelCtl?.isOpen() ? panelCtl.nodes : []), ...root.querySelectorAll(":scope > .scrim:not(.closing), :scope > .float")];
     // The notice takes its own row above the halves, so it never lies over a button.
     mountKeeping(root, out,
       notice && h("div", { class: "notice", id: "notice", role: "status", text: notice }),
@@ -2499,7 +2499,10 @@ export function showHome(app) {
   // 21 November: "처음 이 앱을 들어왔을 때 생기는… 코드"). Tests open with ?dev and skip it. Not over a
   // window that is out (비서 holding a sound just shared from the recorder app, 햇살's window): it would
   // close it, one window at a time; it waits for the next time home comes up clear.
-  const welcome = app.welcome && !myCode(app.store).shown && setTimeout(() => {
+  const welcome = app.welcome && !myCode(app.store).shown && setTimeout(async () => {
+    // Someone the page knows may have a home already: no new code is handed over before that is told (sync/know-me.js).
+    await app.known;
+    if (myCode(app.store).shown) return;
     if (!alive || document.querySelector(".scrim:not(.closing)") || document.getElementById("reference") || panelCtl?.isOpen()) return;
     openMyCodeIntro(app, root, (title, build) => sheet(title, build), { onChange: codeChanged });
   }, 450);

@@ -1199,7 +1199,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
       const files = await session.load("files");
       const file = files.file(att.file);
       if (!file) {
-        line.textContent = `녹음을 받는 중이에요 ${Math.round(files.progress(att.file) * 100)}%`;
+        line.textContent = "곧 들려요";
         return false;
       }
       const pcm = decodeAdpcm(fromBase64(file.data));

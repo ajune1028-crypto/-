@@ -155,15 +155,31 @@ export function roomEntry(store, id) {
   return store.get("rooms", []).find((r) => r.id === id) || null;
 }
 
+/** Off my list (the room itself stays). What is given back puts it there again as it was (`bringBackRoom`). */
 export function forgetRoom(store, id) {
+  const rooms = store.get("rooms", []);
+  const index = rooms.findIndex((r) => r.id === id);
+  const looks = store.get("homeLooks", null);
+  const out = { index, room: rooms[index] || null, look: looks?.[id], pic: store.get("pv:" + id, null), door: store.get("door:" + id, null) };
   store.remove?.("pv:" + id);
   store.remove?.("door:" + id);
-  const looks = store.get("homeLooks", null);
   if (looks && looks[id]) {
     const { [id]: gone, ...rest } = looks;
     store.set("homeLooks", rest);
   }
-  store.set("rooms", store.get("rooms", []).filter((r) => r.id !== id));
+  store.set("rooms", rooms.filter((r) => r.id !== id));
+  return out.room ? out : null;
+}
+
+export function bringBackRoom(store, out) {
+  if (!out?.room) return;
+  const { id } = out.room;
+  const rooms = store.get("rooms", []).filter((r) => r.id !== id);
+  rooms.splice(out.index, 0, out.room);
+  store.set("rooms", rooms);
+  if (out.look) store.set("homeLooks", { ...(store.get("homeLooks", null) || {}), [id]: out.look });
+  // Its picture can be made again: left out when there is no room for it.
+  for (const [key, value] of [["pv:" + id, out.pic], ["door:" + id, out.door]]) if (value) store.trySet?.(key, value);
 }
 
 // 나의 고유 코드 (core/me.js): made the first time it is asked for, kept on this device. `shown` is

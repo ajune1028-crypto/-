@@ -21,7 +21,7 @@ import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.
 import { currentTheme, onThemeChange } from "./theme.js";
 import { Plane } from "./plane.js";
 import { openNoteEditor } from "./note-editor.js";
-import { timeText, wavePath, arrivalLine, NO_ORIGINAL, PUT_AGAIN } from "./song-view.js";
+import { timeText, wavePath, arrivalLine, NO_ORIGINAL, PUT_AGAIN, SOON } from "./song-view.js";
 import { sayInside, wearColor, waveBars, waveView, BAR_PX, playButton as cardPlay, lengthLabel, showSending, showPlaying, showReading, endPlaying, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
 import { Originals } from "./originals.js";
 import { SPEEDS } from "./song-room.js";
@@ -2843,7 +2843,7 @@ export function mountBoardRoom(body, app, session, frame) {
   function whyNot(card) {
     if (card.data.blob && originals.kept(card.data.blob)) return "녹음을 읽지 못했어요. 잠시 뒤에 다시 눌러 주세요";
     const p = roomFiles?.namedProgress(card.data.blob) || 0;
-    return p > 0 && p < 1 ? `원본 받는 중 ${Math.round(p * 100)}% · 다 오면 들려요` : NO_ORIGINAL;
+    return p > 0 && p < 1 ? SOON : NO_ORIGINAL;
   }
 
   /** It plays (or is about to play) by itself. */

@@ -6,6 +6,7 @@
 
 import { h, icon, iconButton, toast, closeOnOutside, flashHint } from "./dom.js";
 import { openTimelapse } from "./timelapse.js";
+import { keepFile } from "./save-file.js";
 import { personColor } from "../core/paint.js";
 import { currentTheme } from "./theme.js";
 import { watchFingerTaps, toggleBare } from "./fingers.js";
@@ -458,6 +459,7 @@ export function mountDrawRoom(body, app, session, frame) {
     const list = doc.layers().filter((l) => l.visible).map((l) => ({ strokes: session.doc(inkDocOf(l.id)).strokes(), opacity: l.opacity, mode: l.mode }));
     if (!list.some((l) => l.strokes.length)) return void toast(root, "아직 그린 것이 없어요");
     openTimelapse({
+      app,
       root,
       layers: list,
       pageW: PAGE_W,
@@ -488,13 +490,7 @@ export function mountDrawRoom(body, app, session, frame) {
     paintLayers(g, doc.layers().map((layer) => ({ ...layer, strokes: session.doc(inkDocOf(layer.id)).strokes() })), w, hgt, [w / PAGE_W, 0, 0, hgt / PAGE_H, 0, 0]);
     out.toBlob((blob) => {
       if (!blob) return void toast(root, "저장하지 못했어요");
-      const url = URL.createObjectURL(blob);
-      const a = h("a", { href: url, download: `${session.room.meta("name") || "그림"}.png` });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      toast(root, "그림을 이미지로 저장했어요");
+      keepFile(app, new File([blob], `${session.room.meta("name") || "그림"}.png`, { type: "image/png" }), "그림을 이미지로");
     }, "image/png");
   }
 

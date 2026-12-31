@@ -26,6 +26,7 @@ import { ColourCount, GifWriter, gifDelays } from "../core/gif.js";
 import { UndoStack } from "../core/undo.js";
 import { getSettings, setSetting, roomEntry } from "../identity.js";
 import { buzz } from "./chime.js";
+import { keepFile } from "./save-file.js";
 import { memberColor, personColor } from "../core/paint.js";
 import { currentTheme } from "./theme.js";
 import { plateChip } from "./room-plate.js";
@@ -722,16 +723,6 @@ export function mountAnimRoom(body, app, session, frame) {
 
   const fileName = () => String(session.room.meta("name") || "플립북").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60);
 
-  /** The file handed to the browser to keep (on a phone, in its downloads). */
-  function handOver(blob, name) {
-    const url = URL.createObjectURL(blob);
-    const a = h("a", { href: url, download: name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 8000);
-  }
-
   /**
    * GIF로 저장: once through as it plays (back and forth once for 왕복), at its own speed and holds;
    * 반복·왕복 go round for ever, 한 번 plays once. On 투명 paper what is not drawn stays see-through, a
@@ -809,13 +800,12 @@ export function mountAnimRoom(body, app, session, frame) {
     const name = fileName();
     const file = new File([bytes], `${name}.gif`, { type: "image/gif" });
     toolbar.dataset.gif = String(file.size);
-    handOver(file, file.name);
     // 보내기: the phone's share sheet (a chat app, a friend) with the GIF, from a tap of its own.
     let canSend = false;
     try {
       canSend = !!navigator.canShare?.({ files: [file] });
     } catch {}
-    toast(root, "GIF로 저장했어요", 2600, canSend ? { label: "보내기", run: () => navigator.share({ files: [file], title: name }).catch(() => {}) } : null);
+    keepFile(app, file, "GIF로", { action: canSend ? { label: "보내기", run: () => navigator.share({ files: [file], title: name }).catch(() => {}) } : null });
   }
 
   /**
@@ -896,8 +886,7 @@ export function mountAnimRoom(body, app, session, frame) {
     saveButton.dataset.cap = "저장";
     const blob = new Blob(parts, { type: rec.mimeType || type || "video/webm" });
     toolbar.dataset.saved = String(blob.size);
-    handOver(blob, `${fileName()}.${(rec.mimeType || type).includes("mp4") ? "mp4" : "webm"}`);
-    toast(root, "영상으로 저장했어요");
+    keepFile(app, new File([blob], `${fileName()}.${(rec.mimeType || type).includes("mp4") ? "mp4" : "webm"}`, { type: blob.type }), "영상으로");
   }
 
   // ---- changes, undo --------------------------------------------------------------------------------

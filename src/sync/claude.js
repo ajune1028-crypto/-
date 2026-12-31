@@ -78,10 +78,12 @@ export class ClaudeTransport {
       }
     };
     const liveAnswer = use("room");
+    const personAnswer = use("user");
     const db = await use("db");
     log((db ? "db ok " : "db none ") + took());
     if (!db) return null;
     const transport = new ClaudeTransport(db, null, { coalesceMs, firstSnapshotMs, callTimeoutMs, retryMs, log });
+    transport.person = personAnswer;
     liveAnswer.then((live) => {
       log((live ? "live ok " : "live none ") + took());
       transport.setLive(live);
@@ -92,6 +94,7 @@ export class ClaudeTransport {
   constructor(db, live, { coalesceMs, firstSnapshotMs, callTimeoutMs = 8000, retryMs = 300, log = () => {} }) {
     this.db = db;
     this.live = live;
+    this.person = null; // a promise of the page's `user` answer
     this.coalesceMs = coalesceMs;
     this.firstSnapshotMs = firstSnapshotMs;
     this.callTimeoutMs = callTimeoutMs;
@@ -124,6 +127,28 @@ export class ClaudeTransport {
   setLive(live) {
     this.live = live;
     if (live) for (const channel of this.channels) channel.joinLive();
+  }
+
+  /** The opaque id of whoever is signed in here, or null (the page does not tell). */
+  async whoAmI() {
+    const user = await this.person;
+    if (!user || typeof user.id !== "function") return null;
+    const id = await bounded(() => user.id(), this.callTimeoutMs);
+    return typeof id === "string" && id ? id : null;
+  }
+
+  /** The person's own private place (`data/users/<id>`: only they can read it), where the code of their home is kept. */
+  myKey(id) {
+    const doc = () => this.db.collection("data/users/" + id).doc("home");
+    return {
+      read: async () => {
+        const snap = await this.call("my key", () => doc().get());
+        // Not there as far as this device remembers is not the same as not there: nothing is written over on that.
+        if (!snap.exists && snap.metadata?.fromCache) throw new Error("not known");
+        return snap.exists ? snap.data() : null;
+      },
+      write: (body) => this.call("my key", () => doc().set(body)),
+    };
   }
 
   /** One store call outside a room's log: time-limited, and tried once more on "unavailable". */
