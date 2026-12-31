@@ -16063,6 +16063,58 @@ scenario("떠 있는 노트: in a room a new note from 비서 comes in a small w
   await page.waitFor(`!document.getElementById("note-float")`);
 });
 
+scenario("떠 있는 노트, 방으로 끌기: a photo and a drawing held in the floating note and let go over the room lie there where the finger was; within the note they only move", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await page.interceptChooser(true);
+  await createBoard(page, { room: "바다 보드" });
+  await click(page, "#room-reference");
+  await page.waitFor(q("#ref-new-note"));
+  await click(page, "#ref-new-note");
+  await page.waitFor(q("#note-float .typing"));
+  await pause(300);
+  await click(page, "#note-float #hand-add");
+  await page.waitFor(q("#photo"));
+  await click(page, "#photo");
+  await page.setFiles("#photo-file", [fixtures.photo]);
+  await page.waitFor(q("#note-float .pic-grip"));
+  await pause(500);
+  const pics = () => page.eval(`document.querySelectorAll("#note-float .paper-pic").length`);
+  const items = () => page.eval(`window.__app.session.doc("board").items().length`);
+  const grip = () => page.eval(`(() => { const g = document.querySelector("#note-float .pic-grip").getBoundingClientRect(), n = document.querySelector("#note-float .note-papers").getBoundingClientRect(); return [g.left + g.width / 2, (Math.max(g.top, n.top) + Math.min(g.bottom, n.bottom)) / 2]; })()`);
+  const go = async (a, b, shot) => { await page.touch("start", [a]); await pause(60); for (let i = 1; i <= 10; i++) { await page.touch("move", [[a[0] + ((b[0] - a[0]) * i) / 10, a[1] + ((b[1] - a[1]) * i) / 10]]); await pause(16); } await pause(250); if (shot) await page.shot(out(shot)); await page.touch("end"); await pause(350); };
+  if (!(await page.eval(`!!document.querySelector("#note-float .pic-grip.held")`))) await click(page, "#note-float .pic-grip");
+  const g = await grip();
+  await go(g, [g[0], g[1] + 30]);
+  assert.equal(await pics(), 1, "moved about in its own note, it is not put in again");
+  if (!(await page.eval(`!!document.querySelector("#note-float .pic-grip.held")`))) await click(page, "#note-float .pic-grip");
+  await go(await grip(), [150, 230], "note-to-room.png");
+  assert.equal(await items(), 1);
+  const c = await page.eval(`(() => { const r = document.querySelector("#board .card[data-id]").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()`);
+  assert.ok(c[0] < 150 && c[2] > 150 && c[1] < 230 && c[3] > 230, "where the finger was: " + c);
+  assert.equal(await pics(), 1, "the note keeps its own");
+  assert.equal(await page.eval(`document.querySelectorAll(".room-ghost").length`), 0);
+  await page.shot(out("note-to-room-after.png"));
+  // A drawing held by the 올가미 of the note.
+  await page.tap(330, 130);
+  await click(page, "#note-float #pen");
+  const L = `document.querySelector("#note-float canvas.ink").inkLayer`;
+  await page.waitFor(`!document.querySelector("#note-float .ink-tools").hidden`);
+  await pause(300);
+  const n = await page.eval(`(() => { const r = document.querySelector("#note-float .note-papers").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.5]; })()`);
+  const rub = async (pts) => { await page.touch("start", [pts[0]]); for (let k = 1; k < pts.length; k++) for (let j = 1; j <= 5; j++) { await page.touch("move", [[pts[k - 1][0] + ((pts[k][0] - pts[k - 1][0]) * j) / 5, pts[k - 1][1] + ((pts[k][1] - pts[k - 1][1]) * j) / 5]]); await pause(8); } await page.touch("end"); await pause(150); };
+  const o = (x, y) => [n[0] + x, n[1] + y];
+  await rub([o(-40, 0), o(40, 5)]);
+  await page.waitFor(`${L}.ink().strokes().length === 1`);
+  await click(page, "#note-float #ink-lasso");
+  await rub([o(-65, -30), o(65, -30), o(65, 35), o(-65, 35), o(-65, -29)]);
+  await page.waitFor(`${L}.selection`);
+  await go(o(0, 2), [250, 330], "note-ink-to-room.png");
+  const drawn = await page.eval(`window.__app.session.doc("k:board").strokes().length`);
+  assert.equal(drawn, 1, "the drawing lies on the board");
+  assert.equal(await page.eval(`${L}.ink().strokes().length`), 1);
+  await page.shot(out("note-ink-to-room-after.png"));
+});
+
 // The owner, 26 December: "무슨 색깔을 다르게 하던데 그거 색깔 다르게 하는 기준이 뭐고 그런 걸 1도 모르겠거든".
 scenario("노트 색: a coloured note says what its colour is - written straight from home and in no house yet - and is plain once it is in a house", async ({ open, out }) => {
   const page = await open({ width: 390, height: 844, mobile: true });

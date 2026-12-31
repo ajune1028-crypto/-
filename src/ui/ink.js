@@ -1134,7 +1134,7 @@ export class InkLayer {
       if (live.moving) {
         const [x, y] = this.point(e);
         this.shift = { dx: x - live.x0, dy: y - live.y0, ids: this.selection.ids };
-        if (this.onGive) giveOver(e.clientX, e.clientY);
+        if (this.onGive) giveOver(e.clientX, e.clientY, { el: c, mark: "pen", name: "그림" });
         return void this.renderSoon();
       }
       if (live.loop) {

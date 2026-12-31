@@ -303,7 +303,7 @@ export class PaperPics {
         w = Math.min(w, (up ? d.was.y + d.was.h : (most ?? Infinity) - d.was.y) / k);
         d.now = { x: left ? d.was.x + d.was.w - w : d.was.x, y: up ? d.was.y + d.was.h - w * k : d.was.y, w, h: w * k };
       } else d.now = { ...d.was, x: Math.max(0, Math.min(wide - d.was.w, d.was.x + dx)), y: Math.max(0, Math.min((most ?? Infinity) - d.was.h, d.was.y + dy)) };
-      if (!d.corner) giveOver(e.clientX, e.clientY);
+      if (!d.corner) giveOver(e.clientX, e.clientY, { el, mark: "photo", name: "사진", src: this.ink().pic(id)?.src });
       this.stand(this.els.get(id), d.now);
     });
     const up = (e) => {

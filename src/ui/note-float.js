@@ -99,6 +99,12 @@ export function openNoteFloat(app, id = null, { write = !id } = {}) {
       });
     });
 
+    const intoRoom = (item, at = null) => {
+      const room = app.here;
+      if (!room?.put || !room.takes?.(item)) return false;
+      room.put(item, at);
+      return true;
+    };
     async function start(panel) {
       const opened = await openNote(app, entry, { hold: !!draft && !noteEntry(app.store, id) });
       if (!alive) return void opened.session.close();
@@ -124,15 +130,14 @@ export function openNoteFloat(app, id = null, { write = !id } = {}) {
         book, wrote: keeper.wrote, adds, small: true,
         // Words chosen here, into the room I am in.
         toRoom: (text) => {
-          const room = app.here;
-          const item = { kind: "text", text };
-          if (!room?.put || !room.takes?.(item)) return void toast(app.root, app.here ? "이 방에는 글을 놓을 수 없어요" : "방에 들어가면 그 방에 놓을 수 있어요", 2600);
-          room.put(item);
+          if (!intoRoom({ kind: "text", text })) return void toast(app.root, app.here ? "이 방에는 글을 놓을 수 없어요" : "방에 들어가면 그 방에 놓을 수 있어요", 2600);
           toast(app.root, "방에 놓았어요", 2000);
         },
       });
       off.push(() => { if (keeper.kept()) book.tidy(); }, () => screen.close(), session.on("change", () => { name(); keeper.tell(); }), () => keeper.end());
-      // What is let go over the window goes into the note (ui/give.js).
+      // What is held in it and let go over the room lies there (at: the finger), from the copy just made; what is let go over the
+      // window goes into the note (ui/give.js).
+      panel.give = (at) => { const item = basketItems(app.store)[0]?.item; return !!item && intoRoom(item, at); };
       panel.take = () => { const item = basketItems(app.store)[0]?.item; return !!item && screen.takes(item) && (screen.put(item), true); };
       if (write) {
         const input = screen.editorNow()?.input;

@@ -4,6 +4,7 @@
 
 import { toast } from "./dom.js";
 import { secretaryFace } from "./secretary-face.js";
+import { carryMarble } from "./carry.js";
 
 const NEAR = 130; // px from the icon at which 비서 looks up
 const ROUND = 12; // px around the icon that still count as on it
@@ -11,6 +12,7 @@ const ROUND = 12; // px around the icon that still count as on it
 let door = null; // the icon something is near now
 let note = null; // the note floating beside the room (ui/note-float.js), while the finger is over it
 let on = false;
+let out = null; // held in the floating note and taken out of it, over the room: { x, y, marble }
 
 const shut = () => {
   door?.classList.remove("looks", "takes");
@@ -20,12 +22,27 @@ const shut = () => {
   note?.classList.remove("takes");
   note = null;
 };
+const back = () => {
+  out?.marble.remove();
+  out = null;
+};
 
-/** Something held is at (x, y) on the screen: whether letting go there gives it to 비서. */
-export function giveOver(x, y) {
+/**
+ * Something held is at (x, y) on the screen: whether letting go there gives it to 비서. of: { el: where it is held, mark, name,
+ * src: its picture }: what is held in the floating note itself goes out of it into the room.
+ */
+export function giveOver(x, y, of = null) {
   const float = document.getElementById("note-float");
   const f = float?.take && float.getBoundingClientRect();
-  if (f && x > f.left && x < f.right && y > f.top && y < f.bottom) {
+  const mine = !!f && float.contains(of?.el);
+  const within = f && x > f.left && x < f.right && y > f.top && y < f.bottom;
+  if (mine && within) return shut(), back(), false;
+  if (mine) {
+    out ||= { marble: carryMarble(of.mark || "photo", of.name || "", of.src) };
+    Object.assign(out, { x, y });
+    out.marble.to(x, y);
+  }
+  if (within) {
     if (note !== float) shut();
     note = float;
     note.classList.add("takes");
@@ -54,7 +71,14 @@ export function giveDrop(root, take) {
   const b = door;
   const given = on;
   const into = note;
+  const room = out;
   shut();
+  back();
+  if (!given && room) {
+    const float = document.getElementById("note-float");
+    if (take({ quiet: true }) !== false) toast(root, float?.give?.({ x: room.x, y: room.y }) ? "방에 놓았어요" : "이 방에는 놓을 수 없어요", 2400);
+    return true;
+  }
   if (!given) return false;
   // Over my note: into it, from the copy just made.
   if (into) {
@@ -69,4 +93,4 @@ export function giveDrop(root, take) {
 }
 
 /** Let go of without being put down (a second finger, a call coming in). */
-export const giveOff = shut;
+export const giveOff = () => { shut(); back(); };

@@ -24,12 +24,12 @@ export function drawnOut(vx, vy) {
 }
 
 /**
- * mark: its icon's name; name: the room's. Returns { el, to(x, y), small(on), show(on), shown(), box(), into(rect),
+ * mark: its icon's name; name: the room's; src: a picture to show instead of the icon. Returns { el, to(x, y), small(on), show(on), shown(), box(), into(rect),
  * remove() }: to() where the finger is; small() while a house is about to take it; show(false) while the room itself is
  * in the hand; into() it goes into the house at `rect` and is gone.
  */
-export function carryMarble(mark, name) {
-  const ball = h("span", { class: "ghost-icon" }, icon(mark));
+export function carryMarble(mark, name, src = null) {
+  const ball = h("span", { class: "ghost-icon" + (src ? " pic" : ""), style: src ? { backgroundImage: `url("${src}")` } : {} }, !src && icon(mark));
   const el = h("div", { class: "room-ghost", "aria-hidden": "true" }, ball, h("span", { class: "ghost-name", text: name }));
   document.body.append(el);
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
