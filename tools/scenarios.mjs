@@ -2977,7 +2977,7 @@ scenario("text room: a photo hidden in words sparkles; held 0.6 second it grows 
   await a.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); const i = ta.value.indexOf("바다"); ta.focus(); ta.setSelectionRange(i, i + 2); return true; })()`);
   await a.waitFor(`document.activeElement === ${TODAY}.querySelector("textarea")`);
   await a.interceptChooser(true);
-  await click(a, "#photo");
+  await click(a, "#sel-photo");
   await a.setFiles("#photo-file", [fixtures.photo]);
   await a.waitFor(`${TODAY}.querySelector(".draw .w.sparkle")?.textContent === "바다"`, 8000);
   await b.waitFor(`${TODAY}.querySelector(".draw .w.sparkle")?.textContent === "바다"`, 8000);
@@ -3055,7 +3055,7 @@ scenario("text room: a photo hidden in words sparkles; held 0.6 second it grows 
   assert.ok(await b.eval(`!!${TODAY}.querySelector(".draw .w.sparkle")`), "it stays in the words");
   await a.front();
   await a.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); const i = ta.value.indexOf("바다"); ta.focus(); ta.setSelectionRange(i, i + 2); document.dispatchEvent(new Event("selectionchange")); return true; })()`);
-  await a.waitFor(`${q("#sel-unattach")} && !${q("#sel-unattach")}.hidden && ${q("#sel-unattach")}.textContent.includes("사진 빼기")`);
+  await a.waitFor(`${q("#sel-unattach")} && !${q("#sel-unattach")}.hidden && ${q("#sel-unattach")}.getAttribute("aria-label") === "사진 빼기"`);
   await click(a, "#sel-unattach");
   await a.waitFor(`!${TODAY}.querySelector(".draw .w.sparkle")`);
   await b.waitFor(`!${TODAY}.querySelector(".draw .w.sparkle")`, 8000);
@@ -3073,7 +3073,7 @@ scenario("text room 사진: its light is the colour of who hid it, and inside, o
   const choose = (page, word) => page.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); const i = ta.value.indexOf(${JSON.stringify(word)}); ta.focus(); ta.setSelectionRange(i, i + ${JSON.stringify(word)}.length); document.dispatchEvent(new Event("selectionchange")); return true; })()`);
   await choose(a, "바다");
   await a.interceptChooser(true);
-  await click(a, "#photo");
+  await click(a, "#sel-photo");
   await a.setFiles("#photo-file", [fixtures.photo]);
   for (const p of [a, b]) await p.waitFor(`${TODAY}.querySelector(".draw .w.sparkle")?.textContent === "바다"`, 8000);
   // The light, read as colours: the rim (who hid it), the inside (who last changed it), and whose words they are.
@@ -3095,9 +3095,9 @@ scenario("text room 사진: its light is the colour of who hid it, and inside, o
   // The friend changes it (hides another photo in the same words): their colour comes inside.
   await b.front();
   await choose(b, "바다");
-  await b.waitFor(`${q("#sel-photo")} && !${q("#sel-tools")}.hidden && ${q("#sel-photo")}.textContent.includes("사진 바꾸기")`);
+  await b.waitFor(`${q("#sel-photo")} && !${q("#sel-tools")}.hidden && ${q("#sel-photo")}.textContent.includes("바꾸기")`);
   await b.interceptChooser(true);
-  await click(b, "#photo");
+  await click(b, "#sel-photo");
   await b.setFiles("#photo-file", [fixtures.photo]);
   await a.waitFor(`window.__app.session.sheet(${TODAY}.dataset.day).attachments().length === 2`, 8000);
   for (const p of [a, b]) {
@@ -3145,7 +3145,7 @@ scenario("text room 사진: its light is the colour of who hid it, and inside, o
   await a.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); const i = ta.value.indexOf("갔던"); ta.focus(); ta.setSelectionRange(i - 1, i + 2); document.dispatchEvent(new Event("selectionchange")); return true; })()`);
   await a.waitFor(`!${q("#sel-tools")}.hidden`);
   await pause(200);
-  assert.ok(await a.eval(`${q("#sel-unattach")}.hidden`), "no 사진 빼기 for a photo that is gone");
+  assert.ok(await a.eval(`${q("#sel-unattach")}?.hidden ?? true`), "no 사진 빼기 for a photo that is gone");
 });
 
 // The owner (3 December): "그 글자에 넣은 텍스트를 어디에서 검색하면 그 텍스트의 사진까지 볼 수 있게… '사진도 볼까요?'…
@@ -3166,7 +3166,7 @@ scenario("햇살 사진: the photos hidden in words gather in 햇살's 사진 (n
   await page.waitFor(`window.__app.session.sheet(${TODAY}.dataset.day).text() === "우리 바다 갔던 날"`);
   await page.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); const i = ta.value.indexOf("바다"); ta.focus(); ta.setSelectionRange(i, i + 2); document.dispatchEvent(new Event("selectionchange")); return true; })()`);
   await page.interceptChooser(true);
-  await click(page, "#photo");
+  await click(page, "#sel-photo");
   await page.setFiles("#photo-file", [fixtures.photo]);
   await page.waitFor(`${TODAY}.querySelector(".draw .w.sparkle")?.textContent === "바다"`, 8000);
   const photo = await page.eval(`window.__app.session.sheet(${TODAY}.dataset.day).attachments()[0].data`);
@@ -3233,10 +3233,14 @@ scenario("text room 선택 도구: chosen words get 표시·사진·녹음·잠�
   // 노을이: 표시 in yellow, then 잠금.
   await choose(a, 7, 10);
   const shown = (sel) => `(${q(sel)} && !${q(sel)}.hidden)`;
-  await a.waitFor(`!${q("#sel-tools")}.hidden && ${shown("#sel-lock")} && ${q('#sel-tools [data-hl="yellow"]')}`);
+  await a.waitFor(`!${q("#sel-tools")}.hidden && ${shown("#sel-lock")}`);
+  await click(a, "#sel-mark");
+  await a.waitFor(q('#sel-tools [data-hl="yellow"]'));
   await click(a, '#sel-tools [data-hl="yellow"]');
   await a.waitFor(`${sheet(a)}.marks().length === 1`);
   await b.waitFor(`[...${TODAY}.querySelectorAll('.w.hl[data-hl="yellow"]')].map((w) => w.textContent).join("") === "노을이"`);
+  if (await a.eval(`!!${q("#sel-back")}`)) await click(a, "#sel-back");
+  await a.waitFor(shown("#sel-lock"));
   await click(a, "#sel-lock");
   await a.waitFor(`${sheet(a)}.locks().length === 1 && ${shown("#sel-unlock")} && !${shown("#sel-lock")}`);
   await b.waitFor(`${TODAY}.querySelector(".w.locked.lock-end")?.textContent === "노을이"`);
@@ -3287,7 +3291,7 @@ scenario("text room 선택 도구: chosen words get 표시·사진·녹음·잠�
   await b.waitFor(`!${q("#sound-reveal")}`, 2000);
   await a.front();
   await choose(a, 0, 3);
-  await a.waitFor(`${shown("#sel-unattach")} && ${q("#sel-unattach")}.textContent.includes("녹음 빼기")`);
+  await a.waitFor(`${shown("#sel-unattach")} && ${q("#sel-unattach")}.getAttribute("aria-label") === "녹음 빼기"`);
   await click(a, "#sel-unattach");
   await a.waitFor(`!${sheet(a)}.attachments().some((x) => x.kind === "sound")`);
   await b.waitFor(`!${TODAY}.querySelector(".w.sparkle.sound")`, 8000);
@@ -3369,25 +3373,6 @@ scenario("room 배경: a gradient from 방 설정 lies behind the room for the f
   await a.waitFor(q("#bg-none"));
   await click(a, "#bg-none");
   for (const p of [a, b]) await p.waitFor(`!document.querySelector(".room").classList.contains("has-bg")`);
-});
-
-scenario("text room: 사진 with no words chosen hides the photo in the word at the caret; on an empty sheet it says to write first", async ({ open, fixtures }) => {
-  const page = await open();
-  await createRoom(page);
-  await page.interceptChooser(true);
-  // An empty sheet: nothing to hide a photo in.
-  await click(page, "#photo");
-  await page.waitFor(`document.querySelector(".toast")?.textContent.includes("먼저 글을")`);
-  await focusEnd(page);
-  await page.type("바다에 갔어 노을이 예뻤어");
-  const day = await page.eval(`${TODAY}.dataset.day`);
-  await page.waitFor(`window.__app.session.sheet(${JSON.stringify(day)}).text() === "바다에 갔어 노을이 예뻤어"`);
-  // The caret right after 갔어.
-  await page.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); ta.focus(); ta.setSelectionRange(6, 6); document.dispatchEvent(new Event("selectionchange")); return true; })()`);
-  await click(page, "#photo");
-  await page.setFiles("#photo-file", [fixtures.photo]);
-  await page.waitFor(`window.__app.session.sheet(${JSON.stringify(day)}).attachments().length === 1`, 8000);
-  await page.waitFor(`[...${TODAY}.querySelectorAll(".w.sparkle")].map((w) => w.textContent.trim()).join(" ") === "갔어"`);
 });
 
 scenario("text room: two fingers never zoom smaller than the screen; with the pen there is room to draw, and lines past the paper are kept whole", async ({ open }) => {
@@ -14523,8 +14508,100 @@ scenario("저장: 비서 shows the paper I wrote, chosen, among my houses and no
   assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 2);
 });
 
+// The owner, 26 December: "넣기 했는데 무슨 글자에 넣기가 된다고 하고… 사진은 그냥 거기 사진을 올리는 느낌으로 하는 거야. 그리고 사진 크기도",
+// "텍스트 방에도 똑같이 적용하는 건데".
+for (const place of ["note", "room"]) {
+  scenario(`종이에 사진 (${place === "note" ? "노트" : "글 방"}): 넣기 → 사진 lays it under the words with no words chosen, seen at once; a corner makes it larger, a drag moves it, the words make way and come back; ↶ takes each step back`, async ({ open, fixtures, out }) => {
+    const page = await open({ width: 384, height: 735, mobile: true });
+    await page.interceptChooser(true);
+    const typing = place === "note" ? ".book .typing" : ".sheet.today .typing";
+    if (place === "note") {
+      await page.waitFor(q("#home-note"));
+      await click(page, "#home-note");
+    } else {
+      await createRoom(page);
+      await click(page, typing);
+    }
+    await page.waitFor(`document.activeElement?.classList.contains("typing")`);
+    await page.type("바다에 갔다");
+    await page.eval(`(() => { document.activeElement.blur(); return 1; })()`);
+    const add = async () => {
+      await click(page, "#hand-add");
+      await page.waitFor(q("#photo"));
+      await click(page, "#photo");
+      await page.setFiles("#photo-file", [fixtures.photo]);
+    };
+    const box = () => page.eval(`(() => { const r = document.querySelector(".paper-pic")?.getBoundingClientRect(); return r && [r.left, r.top, r.width, r.height].map(Math.round); })()`);
+    const words = () => page.eval(`document.querySelector("${typing}").value`);
+    await add();
+    await page.waitFor(q(".paper-pic"));
+    await pause(500);
+    const first = await box();
+    await page.shot(out(`paper-pic-${place}.png`));
+    const [paperW, wordsFoot] = await page.eval(`(() => { const p = document.querySelector("${typing}").closest(".layers").getBoundingClientRect(); const l = document.querySelector("${typing}").closest(".layers").querySelector(".draw").firstElementChild.getBoundingClientRect(); return [p.width, l.bottom]; })()`);
+    assert.ok(first[2] > paperW * 0.35 && first[2] <= paperW, "as large as a photo is looked at: " + first);
+    assert.ok(first[1] >= wordsFoot - 2, "under the words");
+    assert.equal((await words()).trim(), "바다에 갔다", "no word is written for it");
+    // Written on below it.
+    await page.eval(`(() => { const t = document.querySelector("${typing}"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return 1; })()`);
+    await page.type("저녁은 조개구이");
+    await pause(300);
+    const under = () => page.eval(`(() => { const l = [...document.querySelector("${typing}").closest(".layers").querySelector(".draw").children].filter((e) => /[가-힣]/.test(e.textContent)).at(-1).getBoundingClientRect(); return Math.round(l.top); })()`);
+    assert.ok(await under() >= (await box())[1] + (await box())[3] - 6, "what I write next is below it");
+    // Taken hold of; a corner pulled in makes it smaller, then dragged aside.
+    await page.eval(`(() => { document.activeElement.blur(); return 1; })()`);
+    await click(page, ".pic-grip");
+    await page.waitFor(q(".pic-grip.held"));
+    const before = await box();
+    const corner = [before[0] + before[2], before[1] + before[3]];
+    await page.touch("start", [corner]);
+    for (let i = 1; i <= 6; i++) { await page.touch("move", [[corner[0] - 14 * i, corner[1] - 10 * i]]); await pause(16); }
+    await page.touch("end");
+    await pause(200);
+    const smaller = await box();
+    assert.ok(smaller[2] < before[2] - 50 && Math.abs(smaller[0] - before[0]) <= 2 && Math.abs(smaller[1] - before[1]) <= 3, "smaller, its other corner where it was: " + [before, smaller]);
+    assert.ok(Math.abs(smaller[3] / smaller[2] - before[3] / before[2]) < 0.03, "its shape kept");
+    assert.ok(await under() - (smaller[1] + smaller[3]) < 60, "the words came up after it");
+    const mid = [smaller[0] + smaller[2] / 2, smaller[1] + 20];
+    await page.touch("start", [mid]);
+    for (let i = 1; i <= 6; i++) { await page.touch("move", [[mid[0] - 8 * i, mid[1]]]); await pause(16); }
+    await page.touch("end");
+    await pause(200);
+    assert.ok((await box())[0] < smaller[0] - 30 || (await box())[0] <= (await page.eval(`Math.round(document.querySelector("${typing}").getBoundingClientRect().left)`)) + 1, "moved");
+    await page.shot(out(`paper-pic-held-${place}.png`));
+    // Above the words: they go under it.
+    const at = await box();
+    await page.touch("start", [[at[0] + at[2] / 2, at[1] + 20]]);
+    for (let i = 1; i <= 8; i++) { await page.touch("move", [[at[0] + at[2] / 2, at[1] + 20 - 14 * i]]); await pause(16); }
+    await page.touch("end");
+    await pause(250);
+    const top = await box();
+    const hit = await page.eval(`(() => { const r = document.querySelector(".paper-pic").getBoundingClientRect(); return [...document.querySelector("${typing}").closest(".layers").querySelector(".draw").children].filter((e) => /[가-힣]/.test(e.textContent)).filter((e) => { const l = e.getBoundingClientRect(); return (l.top + l.bottom) / 2 > r.top && (l.top + l.bottom) / 2 < r.bottom; }).length; })()`);
+    assert.equal(hit, 0, "no words under the photo at " + top);
+    await click(page, ".pic-tool[data-pic='drop']");
+    await page.waitFor(`!document.querySelector(".paper-pic")`);
+    assert.deepEqual((await words()).split("\n").filter(Boolean), ["바다에 갔다", "저녁은 조개구이"]);
+    await click(page, "#undo");
+    await page.waitFor(q(".paper-pic"));
+    await pause(200);
+    assert.deepEqual(await box(), top, "back where it was");
+    // Kept.
+    if (place === "note") {
+      await pause(700);
+      await click(page, "#back");
+      await page.waitFor(q("#home-note"));
+      await page.eval(`(() => { location.hash = "#n-" + window.__app.store.get("notes", [])[0].id; return 1; })()`);
+      await page.waitFor(q(".paper-pic"), 5000);
+      await click(page, "#back");
+      await page.waitFor(q("#home-note"));
+      await click(page, "#home-reference");
+      await page.waitFor(q("#ref-papers .scrap[data-kind='note'] .pc-photo"));
+    }
+  });
+}
+
 // "내가 만든 노트그거를(비서) 내방에 넣기도 가능하고 아주 자연스럽게" (10 December): all of it, not its first paper's words.
-scenario("노트를 방에: a note of two papers with a drawing goes into a whiteboard with both papers' words and the drawing (저장 → 방), and into a writing room from 비서's ＋", async ({ open, out }) => {
+scenario("노트를 방에: a note of two papers with a drawing goes into a whiteboard with both papers' words and the drawing and the photo (저장 → 방), and from 비서's ＋", async ({ open, out, fixtures }) => {
   const page = await open({ width: 384, height: 735, mobile: true });
   const boardId = await createBoard(page, { room: "여행 보드" });
   await page.eval(`history.back()`);
@@ -14545,6 +14622,13 @@ scenario("노트를 방에: a note of two papers with a drawing goes into a whit
   await pause(300);
   await page.eval(`(async () => { const m = await import("/src/core/ink.js"); const s = window.__app.session, key = "k:" + [...document.querySelectorAll(".book .sheet:not(.coming)")].at(-1).dataset.day;
     const ink = await s.load(key); s.commit(key, m.strokeOps(s.clock, ink, { pts: [1000, 2000, 50, 2500, 3000, 50, 4000, 2200, 50], color: "#e8590c", width: 2, by: s.memberId }).ops); return 1; })()`);
+  // And a photo on it.
+  await page.interceptChooser(true);
+  await click(page, "#hand-add");
+  await page.waitFor(q("#photo"));
+  await click(page, "#photo");
+  await page.setFiles("#photo-file", [fixtures.photo]);
+  await page.waitFor(q(".paper-pic"));
   await pause(700);
   // 저장 → 방 → the whiteboard.
   await click(page, "#note-save");
@@ -14558,7 +14642,7 @@ scenario("노트를 방에: a note of two papers with a drawing goes into a whit
   await page.waitFor(toastSays("'여행 보드' 방에 놓았어요"), 8000);
   assert.equal(await page.eval(`window.__app.store.get("notes", []).length`), 1, "the note stays mine");
   await click(page, ".toast-act");
-  await page.waitFor(`document.querySelectorAll(".card").length === 2 && window.__app.session.doc("k:board").strokes().length === 1`, 8000);
+  await page.waitFor(`document.querySelectorAll(".card").length === 3 && document.querySelectorAll(".card.photo").length === 1 && window.__app.session.doc("k:board").strokes().length === 1`, 8000);
   await pause(500);
   await page.shot(out("note-on-board.png"));
   // The same note from 비서, by its ＋, here.
@@ -14569,6 +14653,7 @@ scenario("노트를 방에: a note of two papers with a drawing goes into a whit
   await click(page, "#ref-papers .scrap[data-kind='note'] .pc-put");
   await page.waitFor(`window.__app.session.doc("k:board").strokes().length === 2`, 8000);
   assert.ok(await page.eval(`[...document.querySelectorAll(".card")].some((c) => c.textContent.includes("첫 장의 말") && c.textContent.includes("둘째 장의 말"))`), "both papers' words");
+  assert.equal(await page.eval(`document.querySelectorAll(".card.photo").length`), 2, "the photo too");
   assert.ok(boardId);
 });
 

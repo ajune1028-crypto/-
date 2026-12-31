@@ -1627,6 +1627,16 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .paper { isolation: isolate; }
 .paper > .layers { position: relative; z-index: 1; }
 .paper.inking > .layers { pointer-events: none; }
+/* 종이에 사진 (ui/paper-pics.js): the picture under the words, what takes hold of it over them. */
+.paper-pics, .pic-grips { position: absolute; inset: 0; pointer-events: none; } .pic-grips { z-index: 3; }
+.paper-pic { position: absolute; display: block; border-radius: 0.5rem; object-fit: cover; -webkit-user-drag: none; }
+.pic-grip { position: absolute; pointer-events: auto; touch-action: pan-y pinch-zoom; cursor: pointer; border-radius: 0.5rem; outline: 0; } .paper.inking .pic-grip { pointer-events: none; }
+.pic-grip.held { touch-action: none; cursor: grab; box-shadow: 0 0 0 2px var(--accent-ink); }
+.pic-corner { position: absolute; display: none; width: 2.6rem; height: 2.6rem; } .held > .pic-corner { display: grid; place-items: center; }
+.pic-corner::after { content: ""; width: 0.95rem; height: 0.95rem; border-radius: 50%; background: #fff; border: 2.5px solid var(--accent-ink); box-sizing: border-box; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
+.pic-corner.nw { left: -1.3rem; top: -1.3rem; cursor: nwse-resize; } .pic-corner.ne { right: -1.3rem; top: -1.3rem; cursor: nesw-resize; } .pic-corner.sw { left: -1.3rem; bottom: -1.3rem; cursor: nesw-resize; } .pic-corner.se { right: -1.3rem; bottom: -1.3rem; cursor: nwse-resize; }
+.pic-tools { position: absolute; z-index: 1; left: 50%; top: calc(100% + 0.9rem); translate: -50% 0; display: none; gap: 0.15rem; padding: 0.2rem; border-radius: 999px; color: var(--ink); background: var(--paper); box-shadow: 0 4px 14px rgb(0 0 0 / 0.22); white-space: nowrap; } .held > .pic-tools { display: flex; } .going > .pic-tools { visibility: hidden; }
+.pic-tool { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 2.5rem; padding: 0 0.8rem; border: 0; border-radius: 999px; background: none; color: inherit; font: inherit; font-size: 0.85rem; font-weight: 680; } .pic-tool svg { width: 1.1rem; height: 1.1rem; } .pic-tool:active { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .paper canvas.ink.on { pointer-events: auto; touch-action: none; cursor: crosshair; }
 .paper canvas.ink[data-tool="eraser"] { cursor: cell; }
 /* 브러쉬 고리 (ui/ink.js ringAt): the brush under a mouse or a pen held above the paper, the very width it
@@ -4156,7 +4166,7 @@ html:not(.in-room) #reference:not(.docked) { max-height: min(70vh, 44rem); }
 /* (The edges of its other papers.) */
 .mini[data-pages="2"]::before, .mini[data-pages="3"]::before, .mini[data-pages="3"]::after { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--page); box-shadow: 0 0 0 1px color-mix(in srgb, var(--page-ink) 12%, transparent); translate: 0.16rem 0.18rem; } .mini[data-pages="3"]::after { z-index: -2; translate: 0.32rem 0.36rem; }
 .mini-page { position: absolute; left: 0; top: 0; display: block; transform-origin: 0 0; overflow: hidden; border-radius: 0.9rem; background: var(--rule-img, none); }
-.mini-words { display: block; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; font-weight: 560; text-align: left; } .mini-ink { position: absolute; inset: 0; background: center / 100% 100% no-repeat; }
+.mini-words { display: block; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; font-weight: 560; text-align: left; } .mini-photo { position: absolute; height: auto; border-radius: 0.4rem; } .mini-ink { position: absolute; inset: 0; background: center / 100% 100% no-repeat; }
 .note-tile { position: relative; display: grid; justify-items: center; align-content: start; gap: 0.06rem; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; } .note-tile > .mini { isolation: isolate; margin-bottom: 0.34rem; transition: translate 0.2s var(--ease); }
 .note-tile b { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.8rem; font-weight: 680; letter-spacing: -0.02em; } .note-tile em { font-style: normal; font-size: 0.7rem; font-weight: 600; color: var(--muted); } .note-tile:active { scale: 0.97; }
 

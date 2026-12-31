@@ -29,7 +29,7 @@ export function paperBook({ session }) {
   const keys = () => pagesOf(facts(), session.days().filter((k) => !session.isLoaded("s:" + k) || hasSomething(k)));
   /** Whether there is anything on a paper (a paper emptied and taken away stays away). */
   function hasSomething(key) {
-    return session.sheet(key).chars().length > 0 || (session.isLoaded("k:" + key) && session.doc("k:" + key).strokes().length > 0);
+    return session.sheet(key).chars().length > 0 || (session.isLoaded("k:" + key) && (session.doc("k:" + key).strokes().length > 0 || session.doc("k:" + key).pics().length > 0));
   }
   const paper = () => paperOf(session.room.meta("paper"));
   const size = () => measures(paper());

@@ -10,6 +10,7 @@ import { ROOT } from "../core/crdt.js";
 import { dayKey } from "../core/time.js";
 import { addItemOps } from "../core/board.js";
 import { copyInkOps, landStrokesOps, BOARD_INK_UNIT } from "../core/ink.js";
+import { copyPicOps } from "../core/paper-pics.js";
 import { drawn } from "./room-things.js";
 import { roomEntry } from "../identity.js";
 
@@ -29,7 +30,7 @@ async function papersOf({ session, book }) {
   for (const key of book.keys()) {
     const sheet = await session.load("s:" + key);
     const ink = await session.load("k:" + key);
-    if (sheet.chars().length || ink.strokes().length) out.push({ sheet, ink });
+    if (sheet.chars().length || ink.strokes().length || ink.pics().length) out.push({ sheet, ink });
   }
   return { papers: out, files: await session.channel.load("files") };
 }
@@ -53,6 +54,8 @@ export async function putNoteInto(app, from, { note = null, room = null }) {
         to.commit("s:" + key, text.ops);
         const ink = copyInkOps(to.clock, to.doc("k:" + key), p.ink.strokes(), note.me);
         to.commit("k:" + key, ink.ops);
+        const was = p.sheet.ids();
+        to.commit("k:" + key, copyPicOps(to.clock, to.doc("k:" + key), p.ink.pics(), note.me, new Map(was.map((id, i) => [id, text.ids[i]]))).ops);
       }
       if (files.length) to.commit("files", files);
       await sent(to);
@@ -80,6 +83,11 @@ export async function putNoteInto(app, from, { note = null, room = null }) {
           to.commit("board", addItemOps(to.clock, board, { kind: "photo", x: right, y, data: { src: a.data, w: a.w, h: a.h }, by: me }).ops);
           y += 220;
         }
+        for (const a of p.ink.pics()) {
+          const wide = 240;
+          to.commit("board", addItemOps(to.clock, board, { kind: "photo", x: right, y, data: { src: a.src, w: a.w, h: a.h, ...(a.file ? { file: a.file } : {}) }, by: me }).ops);
+          y += Math.round((wide * a.h) / a.w) + 30;
+        }
         if (p.sheet.attachments().some((a) => a.kind === "sound" && p.sheet.spanOf(a))) left.push("녹음");
         // What is drawn on the paper lies under its words.
         const strokes = drawn(p.ink, 320)?.strokes;
@@ -95,19 +103,23 @@ export async function putNoteInto(app, from, { note = null, room = null }) {
     }
     const day = dayKey(Date.now(), to.room.meta("tz") || undefined);
     const sheet = await to.loadSheet(day);
+    const ink = await to.load("k:" + day);
     for (const p of papers) {
-      if (!p.sheet.chars().length) continue;
+      if (!p.sheet.chars().length && !p.ink.pics().length) continue;
       if (sheet.text() && !sheet.text().endsWith("\n")) {
         const id = to.clock.next();
         to.commit("s:" + day, [{ t: "ins", id, after: sheet.ids().at(-1) || ROOT, v: "\n", by: me, at: Date.now() }]);
       }
+      const first = sheet.ids().at(-1) || null;
       const made = placeTextOps(sheet, to.clock, liftText(p.sheet, p.sheet.ids()), { after: sheet.ids().at(-1) || ROOT, by: me });
       to.commit("s:" + day, made.ops);
+      const was = p.sheet.ids();
+      to.commit("k:" + day, copyPicOps(to.clock, ink, p.ink.pics(), me, new Map([...was.map((id, i) => [id, made.ids[i]]), [null, first]])).ops);
     }
     if (files.length) to.commit("files", files);
     await sent(to);
     if (papers.some((p) => p.ink.strokes().length)) left.push("그림");
-    return { at: papers.some((p) => p.sheet.chars().length) ? day : null, left };
+    return { at: papers.some((p) => p.sheet.chars().length || p.ink.pics().length) ? day : null, left };
   } finally {
     to.close();
   }

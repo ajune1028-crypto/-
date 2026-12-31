@@ -21,6 +21,7 @@
 // Used by the text room's sheets ("k:<day>" documents) and meant for the
 // photo room and the whiteboard as well.
 
+import { picOk, picPlaceOk } from "./paper-pics.js";
 import { cmpId, validId } from "./crdt.js";
 import { brushLook } from "./brush.js";
 
@@ -61,6 +62,7 @@ export class InkDoc {
   constructor() {
     this.version = 0;
     this.byId = new Map();
+    this.picMap = new Map(); // photos laid on the paper (core/paper-pics.js): id → { id, src, w, h, file, x, y, s, ch, by, at, rm, set }
     this.waiting = new Map();
     this.seen = new Set();
     this.unknown = [];
@@ -100,14 +102,26 @@ export class InkDoc {
       this.waiting.delete(op.id);
       return "applied";
     }
+    if (op.t === "pic") {
+      if (!picOk(op)) return this.setAside(op);
+      this.picMap.set(op.id, { id: op.id, src: op.src, w: op.w, h: op.h, ...(op.file ? { file: op.file } : {}), x: op.x, y: op.y, s: op.s, ch: op.ch, by: op.by, at: op.at, rm: 0, set: op.id });
+      this.done(op);
+      for (const waiting of this.waiting.get(op.id) || []) this.apply(waiting);
+      this.waiting.delete(op.id);
+      return "applied";
+    }
+    if (op.t === "pset") {
+      if (!picPlaceOk(op)) return this.setAside(op);
+      const pic = this.picMap.get(op.p);
+      if (!pic) return this.wait(op.p, op);
+      // The latest place is where it lies.
+      if (cmpId(op.id, pic.set) > 0) this.picMap.set(op.p, { ...pic, x: op.x, y: op.y, s: op.s, ch: op.ch, set: op.id });
+      return this.done(op);
+    }
     if (op.t === "srm") {
       if (!validId(op.s) || !isInt(op.n, 1, 1e9)) return this.setAside(op);
-      const stroke = this.byId.get(op.s);
-      if (!stroke) {
-        if (!this.waiting.has(op.s)) this.waiting.set(op.s, []);
-        this.waiting.get(op.s).push(op);
-        return "pending";
-      }
+      const stroke = this.byId.get(op.s) || this.picMap.get(op.s);
+      if (!stroke) return this.wait(op.s, op);
       if (op.n > stroke.rm) stroke.rm = op.n;
       return this.done(op);
     }
@@ -128,6 +142,12 @@ export class InkDoc {
     return "applied";
   }
 
+  wait(id, op) {
+    if (!this.waiting.has(id)) this.waiting.set(id, []);
+    this.waiting.get(id).push(op);
+    return "pending";
+  }
+
   setAside(op) {
     if (this.unknown.length < MAX_UNKNOWN) this.unknown.push(op);
     return "unknown";
@@ -135,6 +155,15 @@ export class InkDoc {
 
   get(id) {
     return this.byId.get(id) || null;
+  }
+
+  pic(id) {
+    return this.picMap.get(id) || null;
+  }
+
+  /** The photos lying on it, oldest first. */
+  pics() {
+    return [...this.picMap.values()].filter((p) => p.rm % 2 === 0).sort((a, b) => cmpId(a.id, b.id));
   }
 
   /** Visible strokes, oldest first (the order they are painted in). */
@@ -451,8 +480,12 @@ export function invertInkOps(ink, clock, atoms, dir) {
   const ops = [];
   const counters = new Map();
   for (const atom of undo ? atoms.slice().reverse() : atoms) {
-    const stroke = ink.get(atom.s);
+    const stroke = ink.get(atom.s) || ink.pic?.(atom.s);
     if (!stroke) continue;
+    if (atom.k === "pset") {
+      ops.push({ t: "pset", id: clock.next(), p: atom.s, ...(undo ? atom.from : atom.to) });
+      continue;
+    }
     const rm = counters.has(atom.s) ? counters.get(atom.s) : stroke.rm;
     const shown = rm % 2 === 0;
     const want = atom.k === "ink+" ? !undo : undo;

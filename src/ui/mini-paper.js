@@ -20,6 +20,7 @@ export function miniPaper(note, { wide = 5.4, tone = null } = {}) {
   return h("span", { class: "mini" + (tone === null ? "" : " tone"), data: { pages: String(pages), tone: tone === null ? null : String(tone % 3) }, style: { width: wide + "rem", height: high * k + "rem" } },
     h("span", { class: "mini-page", data: { rule: paper.rule }, style: { width: m.w + "rem", height: high + "rem", transform: `scale(${k})`, padding: `${MARGIN.top}rem ${MARGIN.side}rem 0`, fontSize: m.size + "rem", lineHeight: m.line + "rem", "--pp-line": m.line + "rem", "--pp-top": MARGIN.top + "rem" } },
       h("span", { class: "mini-words", text: note.page ?? note.words ?? "" }),
+      note.photo?.at && h("img", { class: "mini-photo", src: note.photo.img, alt: "", draggable: "false", style: { left: note.photo.at[0] + "rem", top: note.photo.at[1] + "rem", width: note.photo.at[2] + "rem", aspectRatio: `${note.photo.w} / ${note.photo.h}` } }),
       note.ink && h("i", { class: "mini-ink", style: { backgroundImage: `url("${note.ink}")` } })));
 }
 

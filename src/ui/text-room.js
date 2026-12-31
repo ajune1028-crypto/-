@@ -2,7 +2,7 @@
 
 import { h, icon, iconButton, setChildren, toast, toggle, openSheet, flashHint, nextFrame, closeOnOutside } from "./dom.js";
 import { roomHand, toolsIn } from "./room-hand.js";
-import { shrinkPhoto } from "./photo.js";
+import { shrinkPhoto, photoFile } from "./photo.js";
 import { watchPickers } from "./picker-watch.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { onThemeChange, reducedMotion, currentTheme } from "./theme.js";
@@ -18,6 +18,8 @@ import { audioContext } from "../audio/engine.js";
 import { decodeAudioFile } from "../audio/decode.js";
 import { resample, louder } from "../audio/dsp.js";
 import { keepRawTake, takeWhere } from "./keep-take.js";
+import { PaperPics } from "./paper-pics.js";
+import { MAX_PIC_CHARS } from "../core/paper-pics.js";
 import { samplesOf, sayMissing } from "./takes.js";
 import { fileOpsFrom } from "./room-things.js";
 import { soundTitle } from "./names.js";
@@ -89,8 +91,10 @@ export function mountTextRoom(body, app, session, frame = {}) {
   photoInput.addEventListener("change", async () => {
     const file = photoInput.files?.[0];
     photoInput.value = "";
-    if (!file || !chosen) return;
-    const target = chosen;
+    if (!file) return;
+    // No words chosen: it lies on the paper as it is (the owner: "사진은 그냥 거기 사진을 올리는 느낌").
+    if (!photoFor?.hide) return void layPhoto(await photoFile(file, { previewChars: MAX_PIC_CHARS }).catch(() => null));
+    const target = photoFor.hide;
     const photo = await shrinkPhoto(file).catch(() => null);
     if (!photo) return void toast(app.root, "이 사진은 읽을 수 없어요", 3200);
     const changing = touching(target.editor.sheet.attachments(), target).some((a) => a.kind === "photo");
@@ -99,6 +103,13 @@ export function mountTextRoom(body, app, session, frame = {}) {
     record(made.atoms.map((atom) => ({ ...atom, doc: target.editor.doc })), false);
     toast(app.root, changing ? "사진을 바꿨어요. 앞 사진은 되돌리기로 돌아와요" : "사진을 숨겼어요. 반짝이는 글자를 꾹 누르면 나와요", 3600);
   });
+  let photoFor = null; // what the next photo is for: { hide } the words it hides in, or { day, ch }: where it lies
+  function layPhoto(photo) {
+    if (!photo) return void toast(app.root, "이 사진은 읽을 수 없어요", 3200);
+    const on = editors.get(photoFor?.day) || editors.get(here());
+    on?.pics?.lay(photo, photoFor?.ch);
+    photoFor = null;
+  }
   const stopPhotoWatch = watchPickers([photoInput], () => toast(app.root, "사진 고르는 창이 열리지 않았어요. Claude 앱이라면 크롬에서 같은 방을 열어 주세요.", 4200));
   const readOnlyNow = () => !!session.transport.readOnly;
   // While the keyboard is up (ui/keyboard.js), this row sits right on it, icons only, and 내리기 puts the
@@ -126,7 +137,12 @@ export function mountTextRoom(body, app, session, frame = {}) {
     add: {
       items: (tool) => {
         const items = [
-          tool("photo", "photo", "사진", (e) => { if (!wordsFor("사진은")) e.preventDefault(); }, { forFile: "photo-file", label: "글자에 사진 숨기기" }),
+          tool("photo", "photo", "사진", (e) => {
+            if (readOnlyNow()) return void (e.preventDefault(), toast(app.root, "이 방은 읽기만 할 수 있어요", 2400));
+            // (Where the caret is now: the phone's own window for photos takes it away.)
+            const ed = editors.get(here());
+            photoFor = sel ? { hide: { editor: sel.editor, ch: sel.ch, to: sel.to } } : ed && { day: ed.day, ch: ed.pics?.spot() };
+          }, { forFile: "photo-file", label: "종이에 사진 올리기" }),
           tool("add-sound", "wave", "녹음", () => { if (wordsFor("녹음은")) openSoundSheet(chosen); }, { label: "글자에 녹음 숨기기" }),
           ...(frame.adds?.(tool) || []),
         ];
@@ -365,7 +381,8 @@ export function mountTextRoom(body, app, session, frame = {}) {
         onReveal: (att, from, first) => (att.kind === "sound" ? revealSound(day, att, from, first) : revealPhoto(day, att, from, first)),
         onAttGone: (gone, erased) => attGone(editor, gone, erased),
         onDay: (ed, head) => dayMenu(ed, head),
-        ...(book ? { page: { label: "노트 종이", hint: day === book.first() ? "떠오른 것을 그냥 써요" : "" }, onWritten: (ed) => book.settle(ed) } : {}),
+        ...(book ? { page: { label: "노트 종이", hint: day === book.first() ? "떠오른 것을 그냥 써요" : "" } } : {}),
+        onWritten: (ed) => { ed.pics?.settle(); book?.settle(ed); },
         onSelect: (ed) => {
           const range = ed.selectionRange();
           const word = range || ed.wordAround();
@@ -415,15 +432,25 @@ export function mountTextRoom(body, app, session, frame = {}) {
           record(made.atoms.map((atom) => ({ ...atom, doc: inkDoc })), false);
         },
       });
+      editor.pics = new PaperPics({
+        app, session, editor, record, inkDoc, ink: () => session.doc(inkDoc), readOnly: readOnlyNow,
+        room: () => (book && book.size().h !== null ? book.size().room * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) : null),
+        nextPaper: book ? () => { const key = book.put(day); drawBook(); return editors.get(key)?.pics; } : null,
+        copy: (pic) => {
+          copyItem(app.store, { kind: "photo", src: pic.src, w: pic.w, h: pic.h, ...(pic.file ? { file: pic.file, room: session.roomId } : {}) }, { room: session.roomId, name: session.room.meta("name") || "" });
+          toast(app.root, "복사했어요. 비서의 바구니에 있어요", 2400);
+        },
+      });
       editor.inkKit = { ink: editor.ink, doc: () => session.doc(inkDoc), clock: session.clock, by: session.memberId, commit: keepInk };
       lasso = lassoActions({ ...editor.inkKit, carry: carryInk });
       editor.ink.setTool(pen.tool);
       editor.ink.setStyle(pen);
-      session.load(inkDoc).then(() => editor.ink?.render());
+      session.load(inkDoc).then(() => { editor.ink?.render(); editor.pics?.render(); });
       session.loadSheet(day).then(() => {
         if (!editors.has(day)) return;
         editor.render();
         editor.syncInput();
+        editor.pics?.render();
         if (!settled && !book && day === today) {
           settled = true;
           body.scrollTop = body.scrollHeight;
@@ -450,6 +477,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
     for (const [day, editor] of editors) {
       if (days.includes(day)) continue;
       editor.ink?.destroy();
+      editor.pics?.close();
       editor.destroy();
       editors.delete(day);
     }
@@ -470,6 +498,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
     for (const [key, editor] of editors) {
       if (keys.includes(key)) continue;
       editor.ink?.destroy();
+      editor.pics?.close();
       editor.destroy();
       editors.delete(key);
     }
@@ -515,6 +544,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
     for (const editor of editors.values()) {
       editor.render();
       editor.ink?.render();
+      editor.pics?.render();
     }
     buttons();
   };
@@ -522,12 +552,17 @@ export function mountTextRoom(body, app, session, frame = {}) {
   const offs = [
     session.on("change", ({ doc }) => {
       if (doc === "room") return void (book ? drawBook() : renderAll());
-      if (doc.startsWith("k:")) return void editors.get(doc.slice(2))?.ink?.render();
+      if (doc.startsWith("k:")) {
+        const on = editors.get(doc.slice(2));
+        on?.ink?.render();
+        return void on?.pics?.render();
+      }
       if (doc === "files") return;
       const editor = editors.get(doc.slice(2));
       if (!editor) return void drawList();
       editor.render();
       editor.syncInput();
+      editor.pics?.render();
       if (sel?.editor === editor) drawSel();
     }),
     session.on("peers", () => { for (const editor of editors.values()) editor.drawCarets(); }),
@@ -689,7 +724,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
     ] : [
       mix?.shows && tool("sel-mix", "palette", mix.next === 2 ? "한 색" : mix.next === 1 ? "섞기" : "처음 색", () => mixSel(), { label: mix.next === 2 ? "한 색으로" : mix.next === 1 ? "섞기" : "처음 색으로" }),
       tool("sel-mark", "marker", "형광펜", () => see("marks"), { pressed: marks.length > 0 }),
-      tool("sel-photo", "photo", kinds.has("photo") ? "바꾸기" : "사진", null, { forFile: "photo-file", label: kinds.has("photo") ? "사진 바꾸기" : "사진" }),
+      tool("sel-photo", "photo", kinds.has("photo") ? "바꾸기" : "사진", () => { if (sel) photoFor = { hide: { editor: sel.editor, ch: sel.ch, to: sel.to } }; }, { forFile: "photo-file", label: kinds.has("photo") ? "사진 바꾸기" : "사진" }),
       tool("sel-sound", "wave", "녹음", () => openSoundSheet(sel)),
       // A hidden photo or recording is taken out of the words here, never from its own view (the owner:
       // "사진 빼기는 말고 그냥 내가 내리면… 계속 보게").
@@ -992,7 +1027,16 @@ export function mountTextRoom(body, app, session, frame = {}) {
     const put = putWords({ text: name }, at);
     return put && { editor: put.ed, ch: put.ids[0], to: put.ids[put.ids.length - 1] };
   }
+  /** A photo from elsewhere: let go on a word it hides in it, else it lies on the paper. */
   async function putPhoto(item, at) {
+    const over = at && [...editors.values()].find((ed) => ed.wordAt(at.x, at.y));
+    if (!over) {
+      let small = { data: item.src, w: item.w, h: item.h };
+      if (small.data.length > MAX_PIC_CHARS) small = await shrinkPhoto(await (await fetch(small.data)).blob());
+      const on = landing(at)?.ed;
+      if (item.file && item.room && item.room !== session.roomId) await app.blobs.get(item.file).catch(() => null);
+      return void on?.pics?.lay({ src: small.data, w: item.w, h: item.h, file: item.file });
+    }
     let photo = { data: item.src, w: item.w, h: item.h };
     if (photo.data.length > MAX_ATT_CHARS) photo = await shrinkPhoto(await (await fetch(photo.data)).blob());
     const target = placeFor("사진", at);
@@ -1299,6 +1343,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
     window.removeEventListener("resize", onResize);
     for (const editor of editors.values()) {
       editor.ink?.destroy();
+      editor.pics?.close();
       editor.destroy();
     }
     toolbar.remove();
