@@ -10,6 +10,7 @@
 // and seen; the speed button plays 0.5x to 3x; the tone button switches the
 // piano between 밝게 and 어둡게. Those three are this device's own choice.
 
+import { linePieces } from "./line-pieces.js";
 import { h, icon, iconButton, setIcon, setChildren, segmented, toggle, openSheet, toast, closeOnOutside, mount } from "./dom.js";
 import { pianoChoice } from "./piano-choice.js";
 import { currentTheme, onThemeChange } from "./theme.js";
@@ -150,7 +151,10 @@ export function mountSongRoom(body, app, session, frame) {
     const b = modeSwitch.querySelector("#" + id);
     if (b) b.title = words;
   }
-  frame.top.append(h("div", { class: "plate-line song-top" }, clockTime, clock, h("span", { class: "plate-pair" }, zoomOut, h("span", { class: "plate-pair-name", "aria-hidden": "true", text: "확대" }), zoomIn), lassoButton, modeSwitch));
+  modeSwitch.id = "song-hear";
+  const line = linePieces({ store: app.store, kind: "creative-song", room: () => body.closest(".room"), top: frame.top, cls: "song-top",
+    things: [clockTime, clock, h("span", { class: "plate-pair", id: "song-zoom" }, zoomOut, h("span", { class: "plate-pair-name", "aria-hidden": "true", text: "확대" }), zoomIn), lassoButton, modeSwitch] });
+  line.start();
 
   const startButton = iconButton("to-start", "start", "처음으로", () => seek(0), "처음");
   const playButton = iconButton("play", "play", "재생", () => togglePlay(), "재생");
@@ -2103,6 +2107,7 @@ export function mountSongRoom(body, app, session, frame) {
     },
     close() {
       alive = false;
+      line.close();
       clearTimeout(wakeTimer);
       clearTimeout(findTimer);
       wideSide.removeEventListener?.("change", onWide);

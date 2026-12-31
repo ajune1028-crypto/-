@@ -180,16 +180,19 @@ export function mountBoardRoom(body, app, session, frame) {
     return { order, hidden, size: [1, 2, 3].includes(s.boardBarSize) ? s.boardBarSize : 2, icons: !!s.boardModesIcons };
   };
   let modes = null;
+  let modeButtons = []; // each mode, wherever it stands (the owner, 26 December: "통으로밖에 못하고 지금 떼어 놓지를 못하고")
   let pieces = null;
   let railTools = []; // this mode's small tools, in their order (drawRail)
   const railButtons = new Map(); // each by its id, kept from draw to draw wherever it stands
   function buildModes() {
     const look = barLook();
     const list = look.order.filter((k) => !look.hidden.has(k)).map((k) => MODE_LIST.find(([m]) => m === k));
-    modes = segmented(list.map(([m, name, id]) => [m, name, id]), mode, (m) => setMode(m), "boardMode");
+    modes = segmented(list.map(([m, name, id]) => [m, name, id]), mode, (m) => { sayMode(m); setMode(m); }, "boardMode");
     modes.classList.add("board-modes");
     // Each its sign and its name: which of them is seen is the piece's (lying down the name, standing up the sign over it).
-    for (const b of modes.querySelectorAll("button")) {
+    modeButtons = [...modes.querySelectorAll("button")];
+    for (const b of modeButtons) {
+      b.classList.add("mode-btn");
       const [, name, , sign] = MODE_LIST.find(([m]) => m === b.dataset.value);
       b.replaceChildren(h("span", { class: "seg-sign", "aria-hidden": "true" }, icon(sign)), h("span", { class: "seg-name", text: name }));
       b.setAttribute("aria-label", name);
@@ -205,7 +208,7 @@ export function mountBoardRoom(body, app, session, frame) {
   }
   /** The modes and this mode's small tools where they are kept: `rail` holds the tools that do not stand by themselves. */
   function placePieces() {
-    pieces?.place({ modes: [modes], tools: { el: rail, each: railTools } });
+    pieces?.place({ modes: { el: modes, each: modeButtons, fixed: [modes.querySelector(".seg-pill")] }, tools: { el: rail, each: railTools } });
   }
   const roomShell = () => frame.top.closest?.(".room");
 
@@ -487,13 +490,26 @@ export function mountBoardRoom(body, app, session, frame) {
       const it = !player?.playing && selected && board.item(selected);
       if (it?.kind === "song") originals.ask(recorded(it));
     }
-    if (modes) for (const b of modes.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === mode));
+    for (const b of modeButtons) if (b.getAttribute("aria-pressed") !== String(b.dataset.value === mode)) b.setAttribute("aria-pressed", String(b.dataset.value === mode));
     finder.look();
   }
 
   /** Where the mode's tools stand now, in words (they can be moved to the left). */
 
+  // What a mode is for, in a line for a moment as it is pressed (the owner, 26 December: "잠깐 누르면은… 막간을 이용한 설명 같은 것도").
+  const MODE_SAYS = {
+    all: "전체 · 놓고, 고르고, 그려요. 꾹 누르면 옮겨져요",
+    move: "이동 · 손을 대면 바로 옮겨져요",
+    write: "글쓰기 · 누른 자리에 바로 써요",
+    song: "노래 · 노래 카드를 두 손가락으로 벌리면 길어져요",
+  };
+  let modeSaid = null;
+  function sayMode(m) {
+    clearTimeout(modeSaid?.timer);
+    modeSaid = MODE_SAYS[m] ? { mode: m, timer: setTimeout(() => { modeSaid = null; if (alive) draw(); }, 2600) } : null;
+  }
   function hintText(items) {
+    if (modeSaid?.mode === mode) return MODE_SAYS[mode];
     if (cutting) return "자를 곳을 노래 카드 위에서 누르세요";
     if (lassoing()) return theLoop() ? "" : "모을 것을 둘러 그려 보세요. 한 묶음이 돼요.";
     if (!items.length) return mode === "song" ? "＋ 넣기에서 소리나 내 노래를 놓아 보세요." : `노래 방의 '보내기'나 아래 ＋ 넣기로 글·노래·사진을 놓아 보세요.`;
@@ -2696,7 +2712,7 @@ export function mountBoardRoom(body, app, session, frame) {
         h("div", { class: "row" }, h("span", { class: "label", text: "크기" }),
           segmented([["1", "작게", "bar-size-1"], ["2", "보통", "bar-size-2"], ["3", "크게", "bar-size-3"]], String(look.size), (v) => set("boardBarSize", Number(v)), "barSize")),
         h("div", { class: "row" }, h("span", { class: "label", text: "보기" }),
-          segmented([["words", "글자", "bar-words"], ["icons", "아이콘만", "bar-icons"]], look.icons ? "icons" : "words", (v) => set("boardModesIcons", v === "icons"), "barLook")),
+          segmented([["words", "아이콘과 이름", "bar-words"], ["icons", "아이콘만", "bar-icons"]], look.icons ? "icons" : "words", (v) => set("boardModesIcons", v === "icons"), "barLook")),
         h("div", { class: "row" }, h("span", { class: "label", text: "순서와 보이기" }), list),
         h("button", { type: "button", class: "btn quiet", id: "bar-reset", text: "처음대로", onclick: () => {
           for (const key of ["boardBarSize", "boardModesIcons", "boardModesOrder", "boardModesHidden"]) setSetting(app.store, key, undefined);

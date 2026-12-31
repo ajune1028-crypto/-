@@ -16,7 +16,10 @@ export const TURNS = [0, 90, 180, 270];
  * the nameplate's second line, and the bar at the foot.
  */
 export const INK_SET = { pieces: PIECES, homes: ["dock"], homeOf: () => "dock" };
-export const BOARD_SET = { pieces: ["modes", "tools"], homes: ["plate", "hand"], homeOf: (piece) => (piece === "modes" ? "plate" : "hand"), bunches: ["tools"] };
+export const BOARD_SET = { pieces: ["modes", "tools"], homes: ["plate", "hand"], homeOf: (piece) => (piece === "modes" || piece.startsWith("modes:") ? "plate" : "hand"), bunches: ["tools", "modes"] };
+
+/** The line under a room's title (그림 방, 애니메이션 방, 노래 방): each of its tools by itself, or all of them. */
+export const LINE_SET = { pieces: ["line"], homes: ["plate"], homeOf: () => "plate", bunches: ["line"] };
 
 /**
  * A bunch: a piece made of single things, each of which may stand by itself (the owner, 31 December, of the whiteboard's small

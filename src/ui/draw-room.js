@@ -4,6 +4,7 @@
 // strokes are their own drawing document, drawn with the same brushes as everywhere (ui/ink.js).
 // Two fingers zoom and move the page; one draws.
 
+import { linePieces } from "./line-pieces.js";
 import { h, icon, iconButton, toast, closeOnOutside, flashHint } from "./dom.js";
 import { openTimelapse } from "./timelapse.js";
 import { keepFile } from "./save-file.js";
@@ -55,12 +56,13 @@ export function mountDrawRoom(body, app, session, frame) {
   const layersButton = plateChip("draw-layers", "layers", "레이어", "레이어", () => showPanel(panel.hidden));
   const saveButton = plateChip("draw-save", "save", "저장", "그림을 이미지로 저장", () => saveImage());
   const replayButton = plateChip("draw-replay", "replay", "과정", "그린 과정 보기 (누가 언제 그렸는지 처음부터)", () => showReplay());
-  frame.top.append(h("div", { class: "plate-line draw-top" }, layersButton, h("span", { class: "plate-gap" }), replayButton, saveButton));
+  const line = linePieces({ store: app.store, kind: "creative-draw", room: () => body.closest(".room"), top: frame.top, cls: "draw-top", things: [layersButton, replayButton, saveButton] });
   const hand = roomHand({ id: "draw-tools", cls: "draw-tools", steps: [undoButton, redoButton], add: frame.reference ? { id: "draw-add", onclick: () => frame.reference("basket") } : null });
   const toolbar = hand.el;
   body.append(panel);
   body.after(inkTools, toolbar);
   // The rail keeps between the bars (never over the toolbar), and the page fits beside it.
+  line.start();
   const offBand = keepRailBetween(inkTools);
 
   // The brush's size is on the tools' rail (ui/ink.js), as in every room that draws.
@@ -535,6 +537,7 @@ export function mountDrawRoom(body, app, session, frame) {
     undo, stepBack: () => step("undo"),
     close() {
       alive = false;
+      line.close();
       stopOutside?.();
       for (const off of offs) off();
       view.destroy();

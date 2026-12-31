@@ -7,6 +7,7 @@
 // shows where each of them is, and their lines appear live on the frame they share. Each frame is its
 // own drawing, with the same brushes, gestures and live lines as 그림 방.
 
+import { linePieces } from "./line-pieces.js";
 import { rollTo } from "./motion.js";
 import { h, icon, iconButton, setIcon, toast, flashHint, closeOnOutside, mount } from "./dom.js";
 import { InkLayer, drawInkTools, paintStroke, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, watchPick } from "./ink.js";
@@ -386,7 +387,8 @@ export function mountAnimRoom(body, app, session, frame) {
   const prevButton = h("button", { class: "anim-step", id: "anim-prev", type: "button", "aria-label": "앞 장", text: "‹", onclick: () => stepTo(-1) });
   const nextButton = h("button", { class: "anim-step", id: "anim-next", type: "button", "aria-label": "다음 장", text: "›", onclick: () => stepTo(1) });
   const nav = h("div", { class: "anim-nav", id: "anim-nav" }, prevButton, where, nextButton);
-  frame.top.append(h("div", { class: "plate-line anim-top" }, nav, speedChip, onionButton, saveButton));
+  const line = linePieces({ store: app.store, kind: "creative-anim", room: () => body.closest(".room"), top: frame.top, cls: "anim-top", things: [nav, speedChip, onionButton, saveButton] });
+  line.start();
   const bgThumb = h("canvas", { class: "anim-thumb", width: 54, height: 72, "aria-hidden": "true" });
   const bgCell = h("button", { class: "anim-frame anim-bg", id: "anim-bg", type: "button", role: "option", data: { frame: BG }, "aria-label": "배경 (모든 장 밑에)" }, bgThumb, h("span", { class: "anim-num", text: "배경" }),
     h("span", { class: "anim-peers" }));
@@ -1024,6 +1026,7 @@ export function mountAnimRoom(body, app, session, frame) {
     },
     close() {
       alive = false;
+      line.close();
       stopPlay();
       sound.close();
       closeMenu?.();

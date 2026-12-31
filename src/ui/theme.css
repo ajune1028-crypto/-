@@ -3517,7 +3517,8 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .anim-step:active { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .anim-step:disabled { opacity: 0.3; }
 .plate-where.anim-where { flex: 0 1 auto; min-width: 2.2rem; padding: 0; text-align: center; }
-.plate-gap { flex: 1 1 auto; }
+.piece-home .plate-line { flex: 1; min-width: 0; } .piece-home .draw-top > #draw-layers { margin-right: auto; } .board-glass #draw-layers { min-width: 0; font-size: inherit; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) #draw-layers.plate-chip { position: relative; font-size: 0.62rem; } .board-glass:is([data-turn="0"], [data-turn="180"]) #draw-layers .plate-chip-name { font-size: 0.62rem; }
 /* 그림 방's: the layer one draws on, by its name, and how many there are. */
 .draw-top #draw-layers { min-width: 0; font-size: 0.86rem; }
 .draw-top #draw-layers .plate-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3911,32 +3912,56 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .board-glass:is([data-turn="0"], [data-turn="180"]) .board-rail { flex-direction: column; }
 /* 모드: lying down their names, standing up each its sign over its small name; the names keep a breath of paper round them, so what lies under never eats them. */
 .board-modes { max-width: 27rem; touch-action: none; }
-.board-modes .seg-sign { display: none; }
-.board-modes .seg-sign svg { display: block; width: 1.22rem; height: 1.22rem; }
-.board-modes .seg-name { white-space: nowrap; }
+.mode-btn .seg-sign { display: block; }
+.mode-btn .seg-sign svg { display: block; width: 1.22rem; height: 1.22rem; }
+.mode-btn .seg-name { white-space: nowrap; }
 .board-modes button.aim { color: var(--accent-ink); }
 .board-modes button.aim::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: color-mix(in srgb, var(--accent-ink) 13%, transparent); }
 .room-top .board-modes { flex: 1; }
-.room[data-modes-icons="true"] .board-modes .seg-sign { display: block; }
-.room[data-modes-icons="true"] .board-modes .seg-name { display: none; }
+/* Lying down or standing, on the line, in the bar or on the board: a mode is always its sign over its small name (the owner, 26
+   December: "이렇게 돌렸을 때 통일성이 하나도 없고… 가로로 할 때 아이콘이 나오게 해 주고"). */
+.mode-btn, .room .room-top .board-modes .mode-btn { display: grid; justify-items: center; align-content: center; gap: 0.1rem; height: 2.6rem; padding: 0; border-radius: 0.95rem; font-size: 0.62rem; font-weight: 700; line-height: 1.1; }
+.room-top .board-modes .seg-pill { border-radius: 0.95rem; }
+.room-top .mode-btn .seg-sign svg { width: 1.14rem; height: 1.14rem; }
+.board-glass .ink-piece > .mode-btn { border: 0; background: none; touch-action: none; cursor: pointer; } .board-glass .ink-piece > .mode-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-ink) 12%, transparent); }
+.room[data-modes-icons="true"] .mode-btn .seg-sign { display: block; }
+.room[data-modes-icons="true"] .mode-btn .seg-name { display: none; }
 .board-glass .board-modes { padding: 0; background: none; }
-.board-glass :is(.board-modes button, .rail-btn) { color: var(--ink); }
+.board-glass :is(.mode-btn, .rail-btn) { color: var(--ink); }
 .board-glass :is(.seg-name, .rail-cap) { text-shadow: 0 0 2px var(--paper), 0 0 4px var(--paper), 0 0 7px var(--paper); }
 .board-glass :is(.seg-sign, .rail-btn) svg { filter: drop-shadow(0 0 1.5px var(--paper)); }
-.board-glass:is([data-turn="90"], [data-turn="270"]) .board-modes button { flex: none; height: 2.25rem; padding: 0 0.72rem; }
+.board-glass:is([data-turn="90"], [data-turn="270"]) .mode-btn { flex: none; width: 3rem; }
 .board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes { flex-direction: column; gap: 0.04rem; }
-.board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes button { flex: none; display: grid; justify-items: center; align-content: center; gap: 0.16rem; width: 3rem; height: 3rem; padding: 0; border-radius: 1rem; font-size: 0.62rem; font-weight: 700; line-height: 1.1; }
-.board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes .seg-sign { display: block; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .mode-btn { flex: none; display: grid; justify-items: center; align-content: center; gap: 0.16rem; width: 3rem; height: 3rem; padding: 0; border-radius: 1rem; font-size: 0.62rem; font-weight: 700; line-height: 1.1; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .mode-btn .seg-sign { display: block; }
 .board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes .seg-pill { border-radius: 1rem; }
 .board-glass .seg-pill { background: color-mix(in srgb, var(--accent-ink) 12%, color-mix(in srgb, var(--paper) 62%, transparent)); box-shadow: var(--glass-shine), inset 0 0 0 1px color-mix(in srgb, var(--accent-ink) 22%, transparent); }
-.board-glass .board-modes button[aria-pressed="true"] { color: var(--accent-ink); }
-.room[data-bar-size="1"] .board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes button { width: 2.6rem; height: 2.55rem; font-size: 0.56rem; }
-.room[data-bar-size="3"] .board-glass:is([data-turn="0"], [data-turn="180"]) .board-modes button { width: 3.5rem; height: 3.5rem; font-size: 0.7rem; }
+.board-glass .mode-btn[aria-pressed="true"] { color: var(--accent-ink); }
+.room[data-bar-size="1"] .board-glass:is([data-turn="0"], [data-turn="180"]) .mode-btn { width: 2.6rem; height: 2.55rem; font-size: 0.56rem; }
+.room[data-bar-size="3"] .board-glass:is([data-turn="0"], [data-turn="180"]) .mode-btn { width: 3.5rem; height: 3.5rem; font-size: 0.7rem; }
 .board-glass .rail-btn { flex: none; display: grid; grid-template-rows: 1.45rem auto; align-content: center; justify-items: center; align-items: center; gap: 0.1rem; width: 3rem; height: 3rem; padding: 0; border: 0; border-radius: 1rem; background: none; box-shadow: none; }
 .board-glass .rail-btn svg { width: 1.22rem; height: 1.22rem; }
 .board-glass .rail-btn .rail-cap { font-size: 0.62rem; font-weight: 700; line-height: 1.1; }
 .board-glass .rail-btn[aria-pressed="true"] { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 11%, transparent); }
 .board-glass.ink-ghost { position: fixed; }
+/* The line under any room's title as pieces (ui/line-pieces.js): lying down a tool is as it is on its line, standing up its sign over
+   its small name, as the whiteboard's. */
+.plate-line, .plate-line *, .board-glass .ink-piece > :is(.plate-chip, .plate-where, .plate-pair, .anim-nav, .mode-switch) { touch-action: none; -webkit-touch-callout: none; user-select: none; }
+.board-glass > .ink-stack:has(.plate-line, .plate-chip, .plate-where, .plate-pair, .anim-nav, .mode-switch) { padding: 0.06rem; }
+.board-glass .plate-chip { background: none; text-shadow: 0 0 3px var(--paper), 0 0 7px var(--paper); }
+.board-glass .plate-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-ink) 12%, transparent); }
+.board-glass .plate-where { flex: none; padding: 0.2rem 0.45rem; font-size: 0.95rem; text-align: center; }
+.board-glass .plate-line { flex-wrap: nowrap; }
+.board-glass .mode-switch { flex: none; width: 9.4rem; margin: 0; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .plate-line { flex-direction: column; gap: 0.08rem; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .plate-chip { flex-direction: column; gap: 0.14rem; width: 3rem; min-width: 0; height: 3rem; padding: 0; border-radius: 1rem; font-size: 0.62rem; line-height: 1.1; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .plate-chip svg { width: 1.22rem; height: 1.22rem; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .plate-chip-name { max-width: 3rem; overflow: hidden; text-overflow: ellipsis; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .plate-where { padding: 0.35rem 0; font-size: 0.78rem; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) :is(.plate-pair, .anim-nav) { flex-direction: column; width: 3rem; height: auto; border-radius: 1rem; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .plate-pair-name { font-size: 0.62rem; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .plate-pair .plate-chip { width: 2.4rem; height: 2rem; }
+.board-glass:is([data-turn="0"], [data-turn="180"]) .mode-switch { flex-direction: column; width: 3rem; } .board-glass:is([data-turn="0"], [data-turn="180"]) .mode-switch button { min-height: 2.1rem; font-size: 0.66rem; }
 .ink-arrange { position: fixed; left: 50%; top: max(0.6rem, env(safe-area-inset-top)); z-index: 96; translate: -50% 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.35rem 0.6rem; width: max-content; max-width: calc(100vw - 1rem); padding: 0.45rem 0.65rem; border: 1px solid var(--glass-edge); border-radius: 1.1rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 88%, transparent); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); font-size: 0.78rem; font-weight: 700; color: var(--ink); word-break: keep-all; text-align: center; animation: pop-in 0.18s var(--ease); }
 .ink-arrange-buttons { display: flex; gap: 0.35rem; }
 .ink-arrange .chip { height: 1.9rem; padding: 0 0.75rem; }

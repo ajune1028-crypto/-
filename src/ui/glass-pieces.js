@@ -174,7 +174,8 @@ export class GlassPieces {
       this.bunches[name] = part;
       const rest = part.each.filter((b) => !named.has(oneOf(name, b.id)));
       for (const b of part.each) if (!rest.includes(b)) parts[oneOf(name, b.id)] = [b];
-      setChildren(part.el, rest);
+      // (`fixed`: what the bunch has besides its things: the mark that runs to the chosen one.)
+      setChildren(part.el, [...(part.fixed || []), ...rest]);
       part.el.hidden = !rest.length;
       parts[name] = [part.el];
       if (!rest.length) hidden.add(name);

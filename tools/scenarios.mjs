@@ -16516,3 +16516,71 @@ scenario("줄 색 원판: on a phone the colour wheel stands over the bar, none 
   const over = await a.eval(`(() => { const w = document.querySelector(".color-wheel, #color-wheel").getBoundingClientRect(); return [...document.querySelectorAll(".toolbar button, .board-glass button")].filter((b) => { const r = b.getBoundingClientRect(); return r.width && !b.classList.contains("ink-tab") && r.left < w.right && r.right > w.left && r.top < w.bottom && r.bottom > w.top; }).map((b) => b.id || b.className); })()`);
   assert.deepEqual(over, []);
 });
+
+// The owner, 26 December, of the 그림 방's line under its title: "이거는 또 안 붙어 있다… 그 방마다 좀 다른 것 같아. 너무 비효율적이야".
+for (const [kind, name, one, onLine] of [["creative-draw", "그림 방", "draw-replay", ["draw-layers", "draw-replay", "draw-save"]], ["creative-anim", "애니메이션 방", "anim-onion-btn", ["anim-nav", "anim-speed", "anim-onion-btn", "anim-save"]], ["creative-song", "노래 방", "song-lasso", ["song-clock", "beat", "song-zoom", "song-lasso"]]]) scenario(`제목 아래 줄의 손잡이 (${name}): the tab at its end; one tool held and put at the side stands there with its name, works, is there again next time, and goes back; the whole line by its tab`, async ({ open, out }) => {
+  const a = await open({ dev: "a", width: 390, height: 844, mobile: true });
+  await click(a, "#add-creative");
+  await click(a, `[data-kind="${kind}"]`);
+  await fill(a, "#room-name", name); await fill(a, "#my-name", "가람"); await click(a, "#create-room");
+  await click(a, "#invite-done");
+  await a.waitFor(q(".room-top .piece-home > .ink-tab"));
+  await pause(400);
+  const seen = () => a.eval(`[...document.querySelectorAll(".room-top .plate-line > *")].filter((e) => e.offsetWidth).map((e) => e.id)`);
+  assert.deepEqual(await seen(), onLine);
+  assert.ok(await a.eval(`(() => { const t = document.querySelector(".room-top").getBoundingClientRect(); return t.left >= 0 && t.right <= 391 && [...document.querySelectorAll(".room-top .plate-line > *")].every((e) => e.getBoundingClientRect().right <= t.right); })()`), "the line fits");
+  await a.shot(out(`line-${kind}-0.png`));
+  const mid = (sel) => a.eval(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const drag = async (from, to, hold) => {
+    await a.touch("start", [from]); if (hold) await pause(560);
+    for (let i = 1; i <= 8; i++) { await a.touch("move", [[from[0] + ((to[0] - from[0]) * i) / 8, from[1] + ((to[1] - from[1]) * i) / 8]]); await pause(16); }
+    await a.touch("end"); await pause(500);
+  };
+  await drag(await mid("#" + one), [372, 330], true);
+  await a.waitFor(`document.querySelector(".board-glass #${one}")`);
+  await a.shot(out(`line-${kind}-1.png`));
+  const glass = await a.eval(`(() => { const g = document.querySelector(".board-glass:has(#${one})"), r = g.getBoundingClientRect(); return { at: g.dataset.at, inside: r.right <= 390 && r.left >= 0, n: document.querySelector("#${one} .plate-chip-name").offsetWidth }; })()`);
+  assert.deepEqual([glass.at, glass.inside, glass.n > 0], ["right", true, true]);
+  assert.deepEqual(await seen(), onLine.filter((x) => x !== one));
+  if (one !== "draw-replay") { const was = await a.eval(`${q("#" + one)}.getAttribute("aria-pressed")`); await a.tap(...(await mid("#" + one))); await pause(200); assert.notEqual(await a.eval(`${q("#" + one)}.getAttribute("aria-pressed")`), was, "it works there"); }
+  await a.eval(`setTimeout(() => location.reload(), 30), 1`); await pause(500);
+  await a.waitFor(`window.__app?.booted && document.querySelector(".board-glass #${one}")`);
+  await pause(300);
+  await drag(await mid(".board-glass .ink-tab"), await mid(".room-top"), false);
+  await a.waitFor(`!document.querySelector(".board-glass:not(.empty)")`);
+  assert.deepEqual(await seen(), onLine);
+  await drag(await mid(".room-top .ink-tab"), [16, 420], false);
+  await a.waitFor(`document.querySelector(".board-glass .plate-line")`);
+  await a.shot(out(`line-${kind}-2.png`));
+  assert.ok(await a.eval(`(() => { const r = document.querySelector(".board-glass:has(.plate-line)").getBoundingClientRect(); return r.left >= 0 && r.right <= 390 && r.width < 90 && !document.querySelector(".room-top").offsetHeight; })()`));
+});
+
+// The owner, 26 December: "이렇게 돌렸을 때 통일성이 하나도 없고… 통으로밖에 못하고 지금 떼어 놓지를 못하고… 가로로 할 때 아이콘이 나오게
+// 해 주고… 잠깐 누르면은… 막간을 이용한 설명 같은 것도 나오게".
+scenario("화이트보드 모드 하나씩: every mode is its sign over its name lying down and standing; one held is taken off by itself and works there; a tap says what the mode is for", async ({ open, out }) => {
+  const a = await open({ dev: "a", width: 390, height: 844, mobile: true });
+  await createBoard(a);
+  await pause(300);
+  const both = () => a.eval(`[...document.querySelectorAll(".mode-btn")].map((b) => { const s = b.querySelector(".seg-sign").getBoundingClientRect(), n = b.querySelector(".seg-name").getBoundingClientRect(); return s.height > 10 && n.height > 5 && s.bottom <= n.top + 3; })`);
+  assert.deepEqual(await both(), Array(6).fill(true));
+  await a.shot(out("modes-lying.png"));
+  const mid = (sel) => a.eval(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await a.tap(...(await mid("#mode-move")));
+  await a.waitFor(`document.getElementById("board-hint")?.textContent.startsWith("이동") || document.querySelector(".board-hint").textContent.startsWith("이동")`);
+  await a.shot(out("modes-said.png"));
+  const from = await mid("#mode-write");
+  await a.touch("start", [from]); await pause(560);
+  for (let i = 1; i <= 8; i++) { await a.touch("move", [[from[0] + ((372 - from[0]) * i) / 8, from[1] + ((360 - from[1]) * i) / 8]]); await pause(16); }
+  await a.touch("end"); await pause(500);
+  await a.waitFor(`document.querySelector(".board-glass.floating #mode-write") && document.querySelectorAll(".room-top .mode-btn").length === 5`);
+  assert.deepEqual(await both(), Array(6).fill(true));
+  await a.tap(...(await mid("#mode-write")));
+  await a.waitFor(`${q("#mode-write")}.getAttribute("aria-pressed") === "true" && ${q("#mode-move")}.getAttribute("aria-pressed") === "false"`);
+  await pause(300);
+  await a.shot(out("modes-one-off.png"));
+  // The rest by their tab to the left: they stand, just as before.
+  const tab = await mid(".room-top .ink-tab");
+  await a.touch("start", [tab]); for (let i = 1; i <= 8; i++) { await a.touch("move", [[tab[0] + ((16 - tab[0]) * i) / 8, tab[1] + ((400 - tab[1]) * i) / 8]]); await pause(16); } await a.touch("end"); await pause(500);
+  assert.deepEqual(await both(), Array(6).fill(true));
+  await a.shot(out("modes-standing.png"));
+});
