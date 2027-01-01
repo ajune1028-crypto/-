@@ -11,10 +11,19 @@ import { currentTheme, onThemeChange } from "./theme.js";
 
 const TILE = 128; // px of the tile of grains, both ways (a power of two)
 const STEPS = 48; // from the crest down to the foot
-const GRAIN = 0.54; // px across (of the page's)
 const LOW = 0.9; // of the glass's height: where the thinnest sand lies
 const TOP = 0.72; // how far up from there the loudest goes
-const DUST = 3.4; // px above its crest where a few grains still are
+/**
+ * How it lies on each paper, as the owner mixed it out of four ways (1 January: "H느낌인데. 틀은 그건데 나머지 영문자들의 장점들을 뽑고… 밝은
+ * 거에서는 그 주위에 까슬까슬한 느낌도 아주 약간 살려주고… 어두운 거에서는 F의 장점… 포슬포슬한 그런 느낌도 약간… 어둠 모드에서는 난 e가 좀 더 나아. 근데 장점
+ * 서로 섞고"). grain: px across (of the page's) · soft: from 0, packed up to its crest, to 1, coming apart toward it · dust: px above the crest
+ * where single grains still are, loose: how many of them · rough: coarser grains about the crest, which one could feel · far: the dune
+ * behind, how much of it is colour and how much grains.
+ */
+const LOOKS = {
+  light: { grain: 0.55, soft: 0.66, dust: 4.4, loose: 0.3, rough: 0.16, far: [0.6, 0.4] },
+  dark: { grain: 0.58, soft: 0.86, dust: 5, loose: 0.27, rough: 0.12, far: [0.55, 0.6] },
+};
 
 const seeded = (s) => () => {
   s = (s + 0x6d2b79f5) | 0;
@@ -92,7 +101,7 @@ function coloursOf(hex, dark, far = false) {
  * Draws the sand of a voice into a canvas of w by h px (of the page's): digits, how loud it is along its length ("0473…"); lead, how far from
  * its left end its ▶ stands (it lies low there); hex, whose colour; round, the radius of its corners where nothing else cuts them.
  */
-export function drawSand(canvas, digits, { w, h, lead = 0, hex, dark = false, fine = 2, round = 0 }) {
+export function drawSand(canvas, digits, { w, h, lead = 0, hex, dark = false, fine = 2, round = 0, look = LOOKS[dark ? "dark" : "light"] }) {
   const W = Math.max(1, Math.round(w * fine));
   const H = Math.max(1, Math.round(h * fine));
   canvas.width = W;
@@ -100,22 +109,27 @@ export function drawSand(canvas, digits, { w, h, lead = 0, hex, dark = false, fi
   const pen = canvas.getContext("2d");
   const pic = pen.createImageData(W, H);
   const px = pic.data;
-  const tile = grainsOf(Math.round(Math.max(1, GRAIN * fine) * 20) / 20);
+  const tile = grainsOf(Math.round(Math.max(1, look.grain * fine) * 20) / 20);
+  const big = grainsOf(Math.round(Math.max(1.3, look.grain * fine * 1.55) * 20) / 20);
   let seed = 0;
   for (const c of String(digits)) seed = (seed * 31 + c.charCodeAt(0)) | 0;
-  const dust = DUST * fine;
+  const dust = look.dust * fine;
   // (Low glass holds too little of it to be grains: there it is mostly the colour itself.)
   const coarse = Math.max(0.45, Math.min(1, (h - 5) / 15));
-  const shareAt = Float32Array.from({ length: STEPS + 1 }, (_, i) => 0.6 + 0.4 * smooth((i / STEPS) * 1.1));
-  const baseAt = Float32Array.from({ length: STEPS + 1 }, (_, i) => { const d = i / STEPS; return (1 - coarse) * 0.5 + coarse * (0.06 + 0.17 * (1 - d)) + (0.62 - 0.12 * (1 - coarse)) * smooth(d); });
-  const dustAt = Float32Array.from({ length: Math.ceil(dust) + 2 }, (_, i) => 0.27 * Math.max(0, 1 - i / dust) ** 2.2);
+  const soft = look.soft * coarse;
+  const shareAt = Float32Array.from({ length: STEPS + 1 }, (_, i) => 1 - soft * 0.68 * (1 - smooth((i / STEPS) * 1.1)));
+  const baseAt = Float32Array.from({ length: STEPS + 1 }, (_, i) => (1 - soft) * 0.46 * (1 - i / STEPS) + 0.08 * soft + 0.62 * smooth(i / STEPS));
+  const dustAt = Float32Array.from({ length: Math.ceil(dust) + 2 }, (_, i) => look.loose * Math.max(0, 1 - i / dust) ** 2);
+  // (The coarser ones lie about the crest, a little over it and a little into it.)
+  const rim = 2.6 * fine;
   for (const far of [true, false]) {
     const high = duneHeights(digits, W, { lead: lead * fine, px: fine, far });
     const [A, B] = coloursOf(hex, dark, far);
-    const all = far ? 0.6 : 1;
+    const all = far ? look.far[0] : 1;
     const ox = (seed >>> (far ? 7 : 3)) & 255;
     const oy = (seed >>> (far ? 2 : 11)) & 255;
-    const grain = (far ? 0.34 : 1) * (0.5 + 0.38 * coarse);
+    const grain = (far ? look.far[1] : 1) * (0.5 + 0.38 * coarse);
+    const rough = far ? 0 : look.rough * coarse;
     for (let x = 0; x < W; x++) {
       const s = H * (LOW - TOP * high[x]);
       const deep = Math.max(5 * fine, H - s);
@@ -128,11 +142,13 @@ export function drawSand(canvas, digits, { w, h, lead = 0, hex, dark = false, fi
         const k = over > 0 ? 0 : Math.min(STEPS, Math.round((-over / deep) * STEPS));
         const share = over > 0 ? dustAt[over | 0] : shareAt[k];
         const q = ((y + down) & (TILE - 1)) * TILE + along;
-        const g = tile.from[q] < share ? tile.body[q] * grain : 0;
+        const about = rough && over > -2 * rim && over < rim ? rough * (1 - Math.abs(over + rim / 2) / (rim * 1.5)) : 0;
+        const of = about && big.from[q] < about ? big : tile;
+        const g = of === big || tile.from[q] < share ? of.body[q] * grain : 0;
         const base = over > 0 ? 0 : baseAt[k] * all;
         const a = base + g * (1 - base);
         if (a < 0.004) continue;
-        const l = g ? (tile.light[q] - 0.5) * 24 + (tile.light[q] > 0.988 ? 42 : 0) : 0;
+        const l = g ? (of.light[q] - 0.5) * 26 + (of.light[q] > 0.988 ? 42 : 0) : 0;
         const p = (y * W + x) * 4;
         const under = (px[p + 3] / 255) * (1 - a);
         const out = a + under;

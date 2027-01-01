@@ -341,7 +341,8 @@ function seatShapes(cells, rem) { // (its size is a share of the place there is,
  */
 function afresh(cell) {
   const thumb = cell.querySelector(".room-thumb");
-  const shaped = !!thumb?.querySelector(".piece");
+  // (A card is laid out round its shape; the page alone, in 방 정보, holds the shape as it holds a picture.)
+  const shaped = cell.matches(".room-cell") && !!thumb?.querySelector(".piece");
   const look = (cell.dataset.look || "") + (shaped ? " shaped" : "");
   if (cell.fitted?.look === look && cell.fitted.thumb === thumb) return;
   cell.fitted = { look, thumb };

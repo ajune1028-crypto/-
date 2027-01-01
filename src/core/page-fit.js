@@ -121,7 +121,7 @@ export function duneHeights(digits, w, { px = 1, lead = 0, far = false } = {}) {
     const t = u - i;
     const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
     const v = (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t) / 2;
-    const up = lead ? 0.12 + 0.88 * ease((x - lead * 0.5) / lead) : 1;
+    const up = lead ? 0.12 + 0.88 * ease((x - lead * 0.5) / (lead * 1.5)) : 1;
     out[x] = Math.max(0, Math.min(1, (far ? 0.14 + 0.92 * v : v) * up));
   }
   return out;

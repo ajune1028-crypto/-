@@ -105,9 +105,11 @@ export function showHome(app) {
     return !!r && r.top < 140 && r.left < innerWidth / 2;
   };
   // (While 비서 lies over the top, its words would run through 비서's own name: then they stand at the bottom.)
-  placeToasts((to, el, ms, about) => to === root && alive && !overTop() && skySay(root, el, ms, about || pressedSide()));
+  placeToasts((to, el, ms, about) => to === root && alive && !overTop() && skySay(root, el, ms, about?.side || pressedSide()));
   /** Said by the half the room is in, wherever the finger was last (the owner, 27 December: "오른쪽거를 창작방을 넣었는데. 완쪽에 나타나는건 좀.."). */
-  const sayOf = (room, text, ms = 2600, action = null) => toast(root, text, ms, action, sideOf(room.kind));
+  const sayOf = (room, text, ms = 2600, action = null, sign = null) => toast(root, text, ms, action, { side: sideOf(room.kind), sign });
+  /** …of a room and a house: the house itself stands there, its name is what is read, and what became of the room after it. */
+  const sayHouse = (room, house, after, ms = 2600, action = null) => sayOf(room, [h("b", { text: house.name }), h("span", { class: "said-more", text: after })], ms, action, h("span", { class: "said-house" }, houseShape(house)));
   const drawWaiting = () => {
     if (!drawLater || holding || picked) return;
     queueMicrotask(() => { if (drawLater && !holding && !picked) draw(); });
@@ -1667,7 +1669,7 @@ export function showHome(app) {
       panelCtl?.isOpen() && panelCtl.refresh();
     };
     if ((house.rooms || []).includes(room.id)) {
-      if (!onPlanet) return void sayOf(room, `이미 '${house.name}'에 있어요`);
+      if (!onPlanet) return void sayHouse(room, house, "에 이미 있어요");
       return void takeOut(room, house, again);
     }
     putInHouse(app.store, room.id, to);
@@ -1678,7 +1680,7 @@ export function showHome(app) {
     shine(room.id, "put-glow", 1000);
     const cell = root.querySelector(`.room-cell[data-room="${CSS.escape(room.id)}"]`);
     if (cell) welcomeHouse(cell, to, app);
-    sayOf(room, `'${house.name}'에 넣었어요`, 4000, { label: "되돌리기", run: () => { takeOutOfHouse(app.store, room.id, to); again(); } });
+    sayHouse(room, house, "에 넣었어요", 4000, { label: "되돌리기", run: () => { takeOutOfHouse(app.store, room.id, to); again(); } });
   }
   /** A room taken out of one house, with a way back (to its place among them). */
   function takeOut(room, house, after) {
@@ -1687,7 +1689,7 @@ export function showHome(app) {
     buzz(app, 8);
     pop(app, { up: false });
     after();
-    sayOf(room, `'${house.name}'에서 뺐어요`, 4000, { label: "되돌리기", run: () => { putInHouse(app.store, room.id, house.id, when || 1); after(); } });
+    sayHouse(room, house, "에서 뺐어요", 4000, { label: "되돌리기", run: () => { putInHouse(app.store, room.id, house.id, when || 1); after(); } });
   }
 
   // ---- ⋮: 찾기와 집 ---------------------------------------------------------------------------

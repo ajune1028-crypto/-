@@ -633,14 +633,19 @@ let toastTimer = null;
  * A short notice at the foot that goes by itself. action { label, run }: one small button in it (a
  * GIF just saved: 보내기); only that button takes a tap, the rest of the notice never stands in the way.
  */
-/** about: whose it is where the screen has more than one place for notices (home: its half, "daily" or "creative"). */
+/**
+ * text: its words, or what they are made of (text and elements). about: whose it is where the screen has more than one place for notices
+ * (home: { side: its half, "daily" or "creative"; sign: what stands before the words, a house }).
+ */
 export function toast(root, text, ms = 2600, action = null, about = null) {
   root.querySelector(".toast")?.remove();
   clearTimeout(toastTimer);
+  const said = h("span", { class: "said" }, text);
   const el = action
     // Its button takes no focus: someone writing keeps writing (the phone's keyboard stays up).
-    ? h("div", { class: "toast with-act", role: "status" }, h("span", { text }), h("button", { class: "toast-act", type: "button", text: action.label, onpointerdown: (e) => e.preventDefault(), onclick: () => { el.remove(); action.run(); } }))
-    : h("div", { class: "toast", role: "status", text });
+    ? h("div", { class: "toast with-act", role: "status" }, said, h("button", { class: "toast-act" + (action.label === "되돌리기" ? " undoes" : ""), type: "button", "aria-label": action.label, onpointerdown: (e) => e.preventDefault(), onclick: () => { el.remove(); action.run(); } }, icon("undo"), h("span", { text: action.label })))
+    : h("div", { class: "toast", role: "status" }, said);
+  if (about?.sign) el.prepend(about.sign);
   root.append(el);
   const stay = action ? Math.max(ms, 6000) : ms;
   toastTimer = setTimeout(() => el.remove(), stay);

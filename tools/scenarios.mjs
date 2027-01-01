@@ -347,7 +347,7 @@ scenario("create: an empty room name or a bad code is refused with a reason", as
 
 // The owner: "아이콘 그거를 … 무슨 모드인지 … 동그라미 하나 원형으로 해가지고 거기에 아이콘만 있게 … 안에 있는 거
 // 좀 보여주는 거를 안에 위 왼쪽에다가".
-scenario("home: each room says what kind it is as a round logo with only its icon, on the corner of what it holds at the card's top left; nothing flashes blue; corners take the glass colour, the middle colours stay in dark", async ({ open, out }) => {
+scenario("home: each room says what kind it is as a round logo with only its icon, in the middle of its page while nothing is made in it; nothing flashes blue; corners take the glass colour, the middle colours stay in dark", async ({ open, out }) => {
   const page = await open();
   await createSongRoom(page, { room: "노래 방" });
   await click(page, "#back");
@@ -359,9 +359,10 @@ scenario("home: each room says what kind it is as a round logo with only its ico
   const rows = await page.eval(`[...document.querySelectorAll(".room-row")].map((r) => { const logo = r.querySelector(".room-logo"); return [r.querySelector(".room-name").textContent, logo?.getAttribute("aria-label") ?? "", !!logo?.querySelector("svg"), (logo?.textContent || "").trim(), getComputedStyle(logo).borderRadius]; }).sort()`);
   assert.deepEqual(rows.map((r) => r.slice(0, 4)), [["글 방", "텍스트", true, ""], ["노래 방", "노래 만들기", true, ""], ["보드 방", "화이트보드", true, ""]], "an icon only, its kind said to readers");
   assert.ok(rows.every((r) => r[4] === "50%"), "round: " + JSON.stringify(rows));
-  // The name at the very top; the box of what it holds under it, the round logo inside it at its top left.
-  const place = await page.eval(`[...document.querySelectorAll(".room-row")].map((r) => { const a = r.getBoundingClientRect(), t = r.querySelector(".room-thumb").getBoundingClientRect(), n = r.querySelector(".room-name").getBoundingClientRect(), l = r.querySelector(".room-logo").getBoundingClientRect(); return { nameTop: n.top - a.top, nameAbove: n.bottom <= t.top + 1, logoInside: l.left >= t.left && l.top >= t.top && l.right <= t.right && l.bottom <= t.bottom, logoCorner: [l.left - t.left, l.top - t.top] }; })`);
-  assert.ok(place.every((p) => p.nameTop < 20 && p.nameAbove && p.logoInside && p.logoCorner[0] < 12 && p.logoCorner[1] < 12), "name on top, the logo in the box's top left corner: " + JSON.stringify(place));
+  // The name at the very top; the box of what it holds under it. Nothing made in it yet: the round logo in the middle of its page, clear of its
+  // day (the owner, 1 January, of one squeezed in before the day: "곂침… 이건 아니라는건확실함").
+  const place = await page.eval(`[...document.querySelectorAll(".room-row")].map((r) => { const a = r.getBoundingClientRect(), t = r.querySelector(".room-thumb").getBoundingClientRect(), n = r.querySelector(".room-name").getBoundingClientRect(), l = r.querySelector(".room-logo").getBoundingClientRect(); return { nameTop: n.top - a.top, nameAbove: n.bottom <= t.top + 1, logoInside: l.left >= t.left && l.top >= t.top && l.right <= t.right && l.bottom <= t.bottom, aside: Math.abs((l.left + l.right) / 2 - (t.left + t.right) / 2), day: l.top - r.querySelector(".room-when b").getBoundingClientRect().bottom }; })`);
+  assert.ok(place.every((p) => p.nameTop < 20 && p.nameAbove && p.logoInside && p.aside < 1.5 && p.day > 0), "name on top, the logo in the middle of the page, under the day: " + JSON.stringify(place));
   // No blue flash where a finger lands (Android draws one on anything tappable unless told not to).
   const flash = await page.eval(`[...document.querySelectorAll(".room-row, .add, .icon-btn")].map((el) => getComputedStyle(el).webkitTapHighlightColor)`);
   assert.ok(flash.length > 3 && flash.every((c) => c === "rgba(0, 0, 0, 0)"), JSON.stringify(flash));
@@ -14054,8 +14055,12 @@ scenario("방 꾸미기: the smallest room is its page, its house in the middle 
   await held(card);
   await click(page, '.room-bar [data-look="star"]');
   await page.waitFor(q(`${cell(card)} .piece[data-shape="star"]`), 1500);
-  const piece = await page.eval(`(() => { const p = document.querySelector('${cell(card)} .piece').getBoundingClientRect(), t = document.querySelector('${cell(card)} .page-in').getBoundingClientRect(), day = document.querySelector('${cell(card)} .room-when').getBoundingClientRect(), w = document.querySelector('${cell(card)} .room-preview-text').getBoundingClientRect(); return { inside: p.left >= t.left - 1 && p.right <= t.right + 1 && p.top >= t.top - 1 && p.bottom <= t.bottom + 1, square: Math.abs(p.width - p.height) < 1, day: day.bottom <= p.top + 4, words: w.left > p.left + p.width * 0.2 && w.right < p.right - p.width * 0.2 }; })()`);
-  assert.deepEqual(piece, { inside: true, square: true, day: true, words: true });
+// (Laid out at once as it is when home is drawn anew: the shape in the page's place, under the day, clear of all that is said of the room.)
+  const piece = await page.eval(`(() => { const c = document.querySelector('${cell(card)}'); const box = (q) => c.querySelector(q).getBoundingClientRect(); const p = box(".piece"), on = box(".room-row"), day = box(".room-when b"), w = box(".room-preview-text"); const line = c.querySelector(".piece-dip path:last-child"), m = line.getScreenCTM().inverse();
+    const over = (r) => [[0, 0], [1, 0], [0.5, 0.5], [0, 1], [1, 1]].some(([x, y]) => line.isPointInFill(new DOMPoint(r.left + r.width * x, r.top + r.height * y).matrixTransform(m)));
+    const s = line.getBoundingClientRect();
+    return { inside: s.left >= on.left - 1 && s.right <= on.right + 1 && s.top >= on.top - 1 && s.bottom <= on.bottom + 1, square: Math.abs(p.width - p.height) < 1, day: !over(day), name: !over(box(".room-name")), words: w.left > p.left + p.width * 0.2 && w.right < p.right - p.width * 0.2 }; })()`);
+  assert.deepEqual(piece, { inside: true, square: true, day: true, name: true, words: true });
   // 올가미: as much of the page as I draw round, and no more.
   await click(page, '.room-bar [data-look="cut"]');
   await page.waitFor(`document.getElementById("cut-stage")?.getBoundingClientRect().height > 100`, 2000);
@@ -16967,4 +16972,36 @@ scenario("도구 편집 and the way out: a room of any kind left in the middle o
   await page.waitFor(`document.querySelector('.room[data-kind="daily-text"]')`, 4000);
   await pause(300);
   assert.equal(await page.eval(`!!document.querySelector(".arranging, .plate.editing")`), false);
+});
+
+// The owner (1 January, a photo of home in 어둡게: "'집'에 넣었어요 · 되돌리기" in two lines under 일상, its button at the line between the halves and
+// over the arrow there): "뭐 어디에 넣었다 이러는데. 디자인을더… 그거랑 저거 화살표랑 곂치는 문제가 발생하고. 그래서 매우 이상해".
+scenario("집에 넣었어요, on the line: the house itself stands on the line under its half's name with its words in one line beside it and ↶ (a long name over a narrow half in two small ones), clear of the line between the halves and the arrow there, however narrow the half and long the name; my colour runs along that half's line from the arrow on; ↶ takes the room out again", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, scale: 2 });
+  for (const [split, name, theme] of [[0.5, "집", "dark"], [0.36, "우리들의 여름 여행", "light"]]) {
+    await homeWith(page, 1, { board: true, setup: `s.set("rooms", [...s.get("rooms"), { id: "makezzzzzzzz", kind: "creative-board", name: "판", memberId: "m1", at: now, local: true }]); s.set("homeBoard", { home0zzzzzzz: [0, 0, 1, 1], makezzzzzzzz: [0, 0, 2, 2] }); s.set("houses", [{ id: "h1", name: ${JSON.stringify(name)}, color: 4, at: 1, rooms: [] }]); s.set("settings", { ...(s.get("settings", {}) || {}), textScale: 1.15, homeSplit: ${split}, theme: "${theme}" });` });
+    await pause(300);
+    for (const [id, side] of [["home0zzzzzzz", "daily"], ["makezzzzzzzz", "creative"]]) {
+      await ontoPlanet(page, id, '.dock-house[data-house="h1"]');
+      await page.waitFor(q(".toast.at-top"), 3000);
+      await pause(650);
+      const it = await page.eval(`(() => { const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }; const t = document.querySelector(".toast.at-top"); const line = document.querySelector(".home-line .sky-line").getBoundingClientRect(); const said = t.querySelector(".said");
+        return { middle: document.querySelector(".half.creative").getBoundingClientRect().left, line: line.top + line.height / 2, toast: box(t), house: box(t.querySelector(".house-body")), act: box(t.querySelector(".toast-act")), word: t.querySelector(".toast-act").getAttribute("aria-label"), rows: Math.round(said.clientHeight / parseFloat(getComputedStyle(said).lineHeight)), text: said.innerText, lit: box(document.querySelector(".sky-said .sky-line")), side: window.__app.root.dataset.saying }; })()`);
+      const told = `${side} ${split}: ` + JSON.stringify(it);
+      const [near, far] = side === "daily" ? [it.middle - it.toast.r, it.toast.l] : [it.toast.l - it.middle, 384 - it.toast.r];
+      assert.ok(near >= 9 && far >= 6, "within its half, clear of the line between them and its arrow: " + told);
+      assert.equal(it.side, side, told);
+      // (A long name in a narrow half: in two small lines, and what became of the room is seen, not read.)
+      assert.ok(it.rows === (split < 0.4 && side === "daily" ? 2 : 1) && it.text.startsWith(name.slice(0, 1)), "its words in one line: " + told);
+      assert.ok(Math.abs(it.house.b - it.line) < 2, "the house stands on the line: " + told);
+      assert.equal(it.word, "되돌리기");
+      assert.ok(it.act.b <= it.line && it.act.r - it.act.l < 44 && it.act.b - it.act.t >= 30, "↶ is small, and large enough for a finger: " + told);
+      const gap = side === "daily" ? it.middle - it.lit.r : it.lit.l - it.middle;
+      assert.ok(gap > 6 && gap < 12, "my colour begins beside the arrow, not across it: " + told);
+      await page.shot(out(`put-said-${side}-${split}.png`));
+      await click(page, ".toast .toast-act");
+      await page.waitFor(`!document.querySelector(".toast") && !window.__app.store.get("houses")[0].rooms.length`, 2000);
+      await page.waitFor(`!document.querySelector(".sky-said")`, 7000);
+    }
+  }
 });

@@ -4336,11 +4336,23 @@ button.set-tile { cursor: pointer; } button.set-tile:active { scale: 0.98; }
 #app > .toast.at-top:not(.hangs) { height: var(--row, 2.8rem); }
 /* A sheet opened over home lies over what home was saying too. */
 #app:has(> .scrim:not(.sky-sheet, .closing)) > .toast.at-top { z-index: 0; }
-.toast.at-top:not(.hangs) { gap: 0.4rem; } .toast.at-top:not(.hangs) .toast-act { padding-inline: 0.62rem; }
+.toast.at-top:not(.hangs) { gap: 0.36rem; } .toast.at-top:not(.hangs) .toast-act { padding-inline: 0.62rem; }
+.toast.at-top .said { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .toast.at-top .said b { font-weight: 760; }
+/* Of a room and a house: the house stands on the line (its foot is a little above the foot of its picture), and comes up out of it. */
+.said-house { --hs: 1.62rem; align-self: end; flex: none; width: var(--hs); height: var(--hs); margin-bottom: calc(var(--hs) * -0.09); transform-origin: 50% 91%; animation: said-house 0.46s 0.06s cubic-bezier(0.3, 1.7, 0.5, 1) both; }
+.said-house .house-shape { width: 100%; height: 100%; }
+@keyframes said-house { from { opacity: 0; scale: 1.25 0.1; } 40% { opacity: 1; } }
+.toast.at-top:has(.said-house) .said { white-space: nowrap; }
+/* (All of it low, by the house: as if it stood on the line too.) */
+.toast.at-top:not(.hangs):has(.said-house) { align-items: end; } .toast.at-top:not(.hangs):has(.said-house) .said { margin-bottom: 0.52rem; } .toast.at-top:not(.hangs):has(.said-house) .toast-act.undoes { margin-bottom: 0.12rem; }
+.toast.brief .said-more { display: none; } .toast.at-top.brief:has(.said-house) .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; font-size: 0.72rem; line-height: 1.2; margin-bottom: 0.3rem; }
+/* To undo it: ↶ alone, in the half's narrow row; everywhere else its word. */
+.toast-act svg { display: none; }
+.toast.at-top:not(.hangs) .toast-act.undoes { display: grid; place-items: center; width: 1.84rem; height: 1.84rem; min-height: 0; padding: 0; } .toast.at-top:not(.hangs) .toast-act.undoes svg { display: block; width: 1.1rem; height: 1.1rem; } .toast.at-top:not(.hangs) .toast-act.undoes span { display: none; }
 .toast.at-top .toast-act { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 12%, transparent); }
 .sky-saying .sky-window:not(.sky-over) .sheet-head h2, .sky-saying .sky-over .sheet-note { opacity: 0; }
 .toast.at-top.hangs { left: 50%; right: auto; translate: -50% 0; padding: 0.32rem 0.95rem 0.44rem; border: 1.7px solid var(--clear); border-top: 0; border-radius: 0 0 1rem 1rem; background: var(--sky-bg); white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { .sky-run, .sky-light, .sky-body > *, .sky-window .settings-page > *, .toast.at-top, .sky-sheet .sheet-close svg { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .sky-run, .sky-light, .sky-body > *, .sky-window .settings-page > *, .toast.at-top, .said-house, .sky-sheet .sheet-close svg { animation: none !important; } }
 
 /* ---- 비서와 노트 ----------------------------------------------------------------------------------------------
    The things one keeps, each in a shape of its own (ui/hung.js), and the one who keeps them.

@@ -29,7 +29,7 @@ import { h, icon, swallowPress } from "./dom.js";
 import { bloomLabel } from "./motion.js";
 import { callLines, handWay } from "./string-line.js";
 import { FOOT, letGoAt } from "./sky-stops.js";
-import { dipLine, bendOf, lineIn } from "./dip-line.js";
+import { dipLine, bendOf, lineIn, TIP } from "./dip-line.js";
 import { currentTheme } from "./theme.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -593,9 +593,11 @@ let saying = 0;
 
 /**
  * A notice on home is said by the half it is about, in the row under its name: the name lights up once in my colour, the
- * line under it takes it for as long, and nothing is covered. side: that half. Too long for it, it goes on into the other
- * from its own end: 창작's from the right (the owner, 27 December: "오른쪽거를 창작방을 넣었는데. 완쪽에 나타나는건 좀.."). With
- * a window across both there it takes that row for as long (its name or its small words); with the bar about every room
+ * line under it takes it for as long, from the arrow on, and nothing is covered. side: that half. It keeps to its own half, clear of the
+ * line between the two and the arrow there (the owner, 1 January, of its button lying on both: "저거 화살표랑 곂치는 문제… 매우 이상해"): in one
+ * line; else, of a room and a house, with the house and its name alone (.brief: that it went in is seen); else in two lines; and only
+ * what cannot be said in those goes on into the other half, from its own end: 창작's from the right ("오른쪽거를 창작방을 넣었는데. 완쪽에 나타나는건
+ * 좀.."). With a window across both there it takes that row for as long (its name or its small words); with the bar about every room
  * there, it hangs from the line. `el`: the notice (ui/dom.js toast made it); returns whether it was put here.
  */
 export function skySay(root, el, ms, side = "daily") {
@@ -625,25 +627,44 @@ export function skySay(root, el, ms, side = "daily") {
   const over = !!now && !now.side;
   root.classList.add("sky-saying");
   let both = over;
+  const clear = TIP[0] + 5; // from the line between the halves: its arrow is as wide as that
   if (over) put(box.left + inset, least(box.right));
   else {
-    // As wide as its words in one line, or as the screen.
+    const daily = side !== "creative";
+    const from = half.left + (daily ? inset : Math.max(inset, clear));
+    const to = daily ? half.right - clear : half.right - 8;
     Object.assign(el.style, { left: "0", right: "auto", width: "max-content" });
-    const wide = Math.min(Math.ceil(el.getBoundingClientRect().width) + 1, box.width - inset - 8);
-    const from = side === "creative" && wide > half.width - inset - 8 ? half.right - 8 - wide : half.left + inset;
-    both = from < half.left || from + wide > half.right;
-    put(from, from + wide);
+    const wide = () => Math.ceil(el.getBoundingClientRect().width) + 1;
+    if (wide() > to - from && el.querySelector(".said-more")) el.classList.add("brief");
+    const w = wide();
+    if (w <= to - from) put(from, from + w);
+    else {
+      put(from, to);
+      const said = el.querySelector(".said");
+      if (!el.classList.contains("brief") && (said.scrollWidth > said.clientWidth + 1 || said.offsetHeight > row.line - row.from)) {
+        both = true;
+        const all = Math.min(w, box.width - inset - 8);
+        if (daily) put(from, from + all);
+        else put(to - all, to);
+      }
+    }
   }
   root.dataset.saying = both ? "both" : side;
+  const house = el.querySelector(".said-house");
   if (over || now?.side === side) now.nudge();
   else {
-    // The half's own line, where it is at rest: only the colour runs, and a little light.
+    // The half's own line, from the arrow on, where it is at rest: only the colour runs, and a little light. A house comes to stand on it.
     const line = dipLine({ plain: true });
+    const from = side === "creative" ? TIP[0] : 0;
+    const wide = half.width - TIP[0];
+    Object.assign(line.el.style, { left: from + "px", right: "auto", width: wide + "px" });
     const place = h("div", { class: "sky sky-said", style: { left: half.left - box.left + "px", width: half.width + "px", right: "auto", top: row.from + "px", "--sky-rest": row.line - row.from + "px" } }, h("div", { class: "sky-move" }, h("span", { class: "sky-light", "aria-hidden": "true" }), line.el));
     root.append(place);
-    line.size(place.clientWidth);
-    line.at(place.clientWidth * 0.32);
-    line.pluck(5);
+    line.size(wide);
+    const on = house?.getBoundingClientRect();
+    line.at(on ? on.left + on.width / 2 - half.left - from : wide * 0.32);
+    if (on) setTimeout(() => line.pluck(6), 190);
+    else line.pluck(5);
     bloomLabel(halfOf(root, side).querySelector(".half-title"));
   }
   saying = setTimeout(() => {
