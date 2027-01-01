@@ -101,7 +101,7 @@ function coloursOf(hex, dark, far = false) {
  * Draws the sand of a voice into a canvas of w by h px (of the page's): digits, how loud it is along its length ("0473…"); lead, how far from
  * its left end its ▶ stands (it lies low there); hex, whose colour; round, the radius of its corners where nothing else cuts them.
  */
-export function drawSand(canvas, digits, { w, h, lead = 0, hex, dark = false, fine = 2, round = 0, look = LOOKS[dark ? "dark" : "light"] }) {
+export function drawSand(canvas, digits, { w, h, lead = 0, hex, dark = false, fine = 2, round = 0, heights = null, top = TOP, low = LOW, look = LOOKS[dark ? "dark" : "light"] }) {
   const W = Math.max(1, Math.round(w * fine));
   const H = Math.max(1, Math.round(h * fine));
   canvas.width = W;
@@ -123,7 +123,7 @@ export function drawSand(canvas, digits, { w, h, lead = 0, hex, dark = false, fi
   // (The coarser ones lie about the crest, a little over it and a little into it.)
   const rim = 2.6 * fine;
   for (const far of [true, false]) {
-    const high = duneHeights(digits, W, { lead: lead * fine, px: fine, far });
+    const high = heights ? heights(W, fine, far) : duneHeights(digits, W, { lead: lead * fine, px: fine, far });
     const [A, B] = coloursOf(hex, dark, far);
     const all = far ? look.far[0] : 1;
     const ox = (seed >>> (far ? 7 : 3)) & 255;
@@ -131,7 +131,7 @@ export function drawSand(canvas, digits, { w, h, lead = 0, hex, dark = false, fi
     const grain = (far ? look.far[1] : 1) * (0.5 + 0.38 * coarse);
     const rough = far ? 0 : look.rough * coarse;
     for (let x = 0; x < W; x++) {
-      const s = H * (LOW - TOP * high[x]);
+      const s = H * (low - top * high[x]);
       const deep = Math.max(5 * fine, H - s);
       const side = x / W;
       // (Every next tile along it begins elsewhere, so nothing is seen to come again.)
@@ -189,7 +189,7 @@ const here = new Set(); // every glass on a page
 const due = new Map(); // an element → what it is to get, in the order they were asked for
 let frame = 0;
 
-const hexOf = (rgb) => "#" + (rgb.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map((v) => Math.round(Number(v) * (rgb.startsWith("color(") ? 255 : 1)).toString(16).padStart(2, "0")).join("");
+export const hexOf = (rgb) => "#" + (rgb.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map((v) => Math.round(Number(v) * (rgb.startsWith("color(") ? 255 : 1)).toString(16).padStart(2, "0")).join("");
 function picture(key, job) {
   let c = kept.get(key);
   if (c) kept.delete(key);
