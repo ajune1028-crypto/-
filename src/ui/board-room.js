@@ -14,7 +14,7 @@
 // a drag inside it moves it with its cards, its chip drags just the loop, ✕ takes it
 // off, and it closes itself the shortest way when the end does not reach the start.
 
-import { h, icon, iconButton, setIcon, setChildren, segmented, openSheet, toast, closeOnOutside, flashHint, mount } from "./dom.js";
+import { h, icon, iconButton, setIcon, setChildren, segmented, runAcross, openSheet, toast, closeOnOutside, flashHint, mount } from "./dom.js";
 import { roomHand, toolsIn } from "./room-hand.js";
 import { boardPieces, slideModes } from "./board-pieces.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
@@ -42,6 +42,7 @@ import {
 import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps, scaleStrokesOps, drawingAt, strokeBox, boxAround, widthOf as lineWidth, GROWN_MAX } from "../core/ink.js";
 import { sizeFrame } from "./size-frame.js";
 import { InkLayer, inkColor, penFrom, drawInkTools, watchPick, pickingNow } from "./ink.js";
+import { releasePieces } from "./ink-pieces.js";
 import { LiveInk } from "./live-ink.js";
 import { giveOver, giveDrop, giveOff } from "./give.js";
 import { openColorWheel } from "./color-wheel.js";
@@ -352,6 +353,7 @@ export function mountBoardRoom(body, app, session, frame) {
   const widthOf = (item) => (stretching?.id === item.id ? stretching.w : item.w);
 
   function setMode(m) {
+    const was = mode;
     finishWriting();
     if (m !== "all" && pen.tool) setPen(null);
     // The sideways stretch is 노래's way of looking at songs in time; the other modes show the
@@ -375,6 +377,10 @@ export function mountBoardRoom(body, app, session, frame) {
 
     closeExtra?.();
     draw();
+    // One of them may stand by itself: the light runs to it over the board, as along the line.
+    const [from, to] = [was, m].map((k) => modeButtons.find((b) => b.dataset.value === k));
+    const room = roomShell();
+    if (room) runAcross(room, from, to);
   }
 
   // ---- drawing -------------------------------------------------------------------
@@ -620,12 +626,13 @@ export function mountBoardRoom(body, app, session, frame) {
     const own = settings().lineColor;
     const parts = [];
     let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const l of board.links()) {
-      const a = items.get(l.a);
-      const b = items.get(l.b);
-      const ea = content.querySelector(`.card[data-id="${l.a}"]`);
-      const eb = content.querySelector(`.card[data-id="${l.b}"]`);
-      if (!a || !b || !ea || !eb) continue;
+    /** The way from one card to the next: { d, its middle }, or null. */
+    const way = (from, to) => {
+      const a = items.get(from);
+      const b = items.get(to);
+      const ea = content.querySelector(`.card[data-id="${from}"]`);
+      const eb = content.querySelector(`.card[data-id="${to}"]`);
+      if (!a || !b || !ea || !eb) return null;
       // From the side of one card that faces the other: right to left when they stand side by side,
       // bottom to top when one stands under the other.
       const [aw, ah, bw, bh] = [widthOf(a), ea.offsetHeight, widthOf(b), eb.offsetHeight];
@@ -648,11 +655,29 @@ export function mountBoardRoom(body, app, session, frame) {
       right = Math.max(right, x1, x2);
       top = Math.min(top, y1, y2);
       bottom = Math.max(bottom, y1, y2);
+      return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
+    };
+    // Where the cards wear numbers, the way from each to the next is seen with them: songs nobody joined play from the left, by a dotted line,
+    // in the two modes that are about that (the owner, 1 January, of numbers 1 to 5 with nothing between: "잇기가 안보이는 버그도 있다").
+    if (mode === "link" || mode === "song") {
+      const under = new Set(board.withs().map((w) => w.b));
+      const row = playOrder(board).map((i) => i.id).filter((id) => !under.has(id));
+      const joined = new Set(board.links().map((l) => l.a + ">" + l.b));
+      const led = new Set(board.links().map((l) => l.b));
+      for (let k = 1; k < row.length; k++) {
+        // (A branch comes back to where it left: its own line says so.)
+        if (joined.has(row[k - 1] + ">" + row[k]) || led.has(row[k])) continue;
+        const to = way(row[k - 1], row[k]);
+        if (to) parts.push(`<path class="next" d="${to.d}" stroke="${orderColor(k, style, mine, own)}" />`);
+      }
+    }
+    for (const l of board.links()) {
+      const to = way(l.a, l.b);
+      if (!to) continue;
+      const { d, mx, my } = to;
       const color = orderColor(l.n, style, mine, own);
       const ink = contrast(color, "#ffffff") >= contrast(color, "#1d2433") ? "#ffffff" : "#1d2433";
       parts.push(`<path d="${d}" stroke="${color}" />`);
-      const mx = (x1 + x2) / 2;
-      const my = (y1 + y2) / 2;
       parts.push(`<g class="badge" data-link="${l.id}" transform="translate(${mx} ${my})"><circle r="13" fill="${color}" /><text text-anchor="middle" dy="4.5" style="fill:${ink}">${l.n}</text></g>`);
     }
     // What sounds together: a straight line, thicker, in its own colour ("곡선 말고 직선, 조금 더 굵고, 색상 변경").
@@ -2660,7 +2685,10 @@ export function mountBoardRoom(body, app, session, frame) {
       made.ops.push(...one.ops);
       made.atoms.push(...one.atoms);
     }
-    apply(made);
+    const n = made.ops.length;
+    if (!apply(made) && !n) return void toast(root, "아직 이은 줄이 없어요", 1800);
+    // (One press takes them all: it says so, and gives them back in one.)
+    if (n) toast(root, `이은 줄 ${n}개를 지웠어요`, 5000, { label: "되돌리기", run: () => step("undo") });
   }
 
   /** Slots 1, 2, 3…: keep the lines as they are now, or bring a kept order back. */
@@ -3399,6 +3427,7 @@ export function mountBoardRoom(body, app, session, frame) {
       liveInk.close();
       stopTaps();
       stopPick();
+      releasePieces(inkTools);
       inkTools.remove();
       roomEl?.style.removeProperty("--top-inset");
       roomEl?.style.removeProperty("--bottom-inset");

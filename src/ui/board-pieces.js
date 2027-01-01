@@ -56,13 +56,6 @@ export function boardPieces({ store, room, top, hand, redraw, moved, setUp }) {
     holds: true,
     // The modes' order, size and look, where the modes are.
     acts: (names, done) => (names.includes("modes") ? [{ act: "setup", sign: "sliders", text: "모드 꾸미기", run: () => { done(); setUp(); } }] : []),
-    // The line of words stands over the bar at the foot, or under the title where a piece stands down there.
-    barTop: (h) => {
-      const under = Math.round((top.parentElement || top).getBoundingClientRect().bottom) + 10;
-      const over = Math.round(hand.el.getBoundingClientRect().top) - h - 18;
-      const lies = (y) => pieces.floats.filter((g) => !g.classList.contains("empty")).reduce((n, g) => { const r = g.getBoundingClientRect(); return n + Math.max(0, Math.min(r.bottom, y + h) - Math.max(r.top, y)); }, 0);
-      return lies(under) < lies(over) ? under : over;
-    },
     // (The modes' line under the title, gone while they stand elsewhere, is there again while something is in the hand.)
     carrying: (on) => room()?.classList.toggle("piece-carried", on),
     // While they are loose, what cannot be taken steps back.

@@ -47,6 +47,12 @@ export function placePieces(panel, parts, { store, kind, hidden = new Set(), red
         const shown = fillStack(panel, stack, p, hide);
         if (!panel.querySelector(":scope > .ink-tab")) panel.append(glassTab());
         panel.classList.toggle("empty", !shown);
+      },
+      // All of it elsewhere: its place is a line at the edge of the screen, where it lay.
+      empty() {
+        const { top, foot } = railBand(panel.parentElement);
+        const tall = Math.min(150, (foot - top) * 0.4);
+        return { x: 5, y: (top + foot - tall) / 2, w: 0, h: tall };
       } }],
       read: () => railLayout(st.ctx.store, st.ctx.kind),
       write: (layout) => st.ctx.store.set(keyOf(st.ctx.kind), layout),

@@ -36,7 +36,7 @@ import { starred, toggleStar, houses, putInHouse, housesOf, putAt, takeOutOfHous
 import { openHomePanel, lastPanelEdge, rememberPanelEdge } from "./home-panel.js";
 import { houseShape, housePlan, houseColor } from "./house.js";
 import { roomHouses, seatRoomHouses, welcomeHouse } from "./room-houses.js";
-import { roomWindow, roomPage, roomLine, roomFaces, roomFoot, fitPages } from "./room-window.js";
+import { roomWindow, roomPage, roomLine, roomFaces, roomFoot, fitPages, isFitted } from "./room-window.js";
 import { facesOf } from "../faces.js";
 import { faceOf } from "./face.js";
 import { storyView } from "./room-story.js";
@@ -105,9 +105,11 @@ export function showHome(app) {
     return !!r && r.top < 140 && r.left < innerWidth / 2;
   };
   // (While 비서 lies over the top, its words would run through 비서's own name: then they stand at the bottom.)
-  placeToasts((to, el, ms, about) => to === root && alive && !overTop() && skySay(root, el, ms, about || pressedSide()));
+  placeToasts((to, el, ms, about) => to === root && alive && !overTop() && skySay(root, el, ms, about?.side || pressedSide()));
   /** Said by the half the room is in, wherever the finger was last (the owner, 27 December: "오른쪽거를 창작방을 넣었는데. 완쪽에 나타나는건 좀.."). */
-  const sayOf = (room, text, ms = 2600, action = null) => toast(root, text, ms, action, sideOf(room.kind));
+  const sayOf = (room, text, ms = 2600, action = null, sign = null) => toast(root, text, ms, action, { side: sideOf(room.kind), sign });
+  /** …of a room and a house: the house itself stands there, its name is what is read, and what became of the room after it. */
+  const sayHouse = (room, house, after, ms = 2600, action = null) => sayOf(room, [h("b", { text: house.name }), h("span", { class: "said-more", text: after })], ms, action, h("span", { class: "said-house" }, houseShape(house)));
   const drawWaiting = () => {
     if (!drawLater || holding || picked) return;
     queueMicrotask(() => { if (drawLater && !holding && !picked) draw(); });
@@ -741,7 +743,7 @@ export function showHome(app) {
       held = true;
       roomMenu(room);
     });
-    const cell = h("div", { class: "room-cell" + (row.querySelector(".piece") ? " shaped" : ""), data: { room: room.id } }, row, !packed && star);
+    const cell = h("div", { class: "room-cell", data: { room: room.id } }, row, !packed && star);
     if (spot) placeCell(cell, spot, { layer: spot.layer, piled: spot.piled });
     return cell;
   }
@@ -769,6 +771,17 @@ export function showHome(app) {
     fitPages([cell]);
     seatRoomHouses(cell, { app, live: true });
   }
+  /**
+   * Whoever changes a room's size - a finger, the line between the halves, a turned screen, larger letters - what is on it is
+   * fitted to the size it has: the size itself says so. (Fitted only where some code remembered to, a low card's day stayed as long
+   * as it had been and lay over its picture; the owner, 1 January: "마지막 거는 곂치는문제 발생하고… 번질적인 코드부터".)
+   */
+  const sizes = typeof ResizeObserver === "function" ? new ResizeObserver((list) => {
+    const cells = list.map((x) => x.target).filter((c) => c.isConnected && !isFitted(c));
+    if (!cells.length) return;
+    fitPages(cells);
+    for (const c of cells) seatRoomHouses(c, { app });
+  }) : null;
   /** Every room's small houses where there is room for them now (home was drawn, or its halves changed width). */
   const seatHousesOfAll = (live = false) => {
     fitPages(root.querySelectorAll(".half .room-cell"));
@@ -1287,9 +1300,10 @@ export function showHome(app) {
       knob?.place(c, { floor: roofs(24), tie: shape && ((x, under) => { const y = shapeAt(shape, x - lies.left, under); return y === null ? null : clearOfHouse(cell, x, y + lies.top, under); }) });
       if (!bar) return;
       bar.away(hidden);
-      const at = bar.place(c, { floor: roofs(90) });
-      // (Where it reaches up over the names, they step aside: nothing is cut across.)
-      root.classList.toggle("home-headless", !hidden && at.top < list.top - 8);
+      // (Never over the names, which stay where they are whatever comes out - the owner, 25 December: "일상창작을 언제 없애라고했어", and 1
+      // January, of this very window, which had reached up over them while they stepped aside: where there is no room for it under them,
+      // over the room, it is under the room.)
+      bar.place(c, { floor: roofs(90), ceiling: list ? list.top : 0 });
     }
     /**
      * What hangs from the room goes with it while it still glides to its place (let go, or put on another room, which it must
@@ -1462,7 +1476,7 @@ export function showHome(app) {
       dressed?.stop();
       cell.classList.remove("picked");
       delete cell.dataset.mode;
-      root.classList.remove("home-picked", "home-headless", "home-answer", "home-arranging", "home-all-move", "home-all-size", "home-topbar");
+      root.classList.remove("home-picked", "home-answer", "home-arranging", "home-all-move", "home-all-size", "home-topbar");
       for (const x of [knob, pill, bar, top]) x?.close();
       letPlanetGo();
       letDown(drawWaiting);
@@ -1655,7 +1669,7 @@ export function showHome(app) {
       panelCtl?.isOpen() && panelCtl.refresh();
     };
     if ((house.rooms || []).includes(room.id)) {
-      if (!onPlanet) return void sayOf(room, `이미 '${house.name}'에 있어요`);
+      if (!onPlanet) return void sayHouse(room, house, "에 이미 있어요");
       return void takeOut(room, house, again);
     }
     putInHouse(app.store, room.id, to);
@@ -1666,7 +1680,7 @@ export function showHome(app) {
     shine(room.id, "put-glow", 1000);
     const cell = root.querySelector(`.room-cell[data-room="${CSS.escape(room.id)}"]`);
     if (cell) welcomeHouse(cell, to, app);
-    sayOf(room, `'${house.name}'에 넣었어요`, 4000, { label: "되돌리기", run: () => { takeOutOfHouse(app.store, room.id, to); again(); } });
+    sayHouse(room, house, "에 넣었어요", 4000, { label: "되돌리기", run: () => { takeOutOfHouse(app.store, room.id, to); again(); } });
   }
   /** A room taken out of one house, with a way back (to its place among them). */
   function takeOut(room, house, after) {
@@ -1675,7 +1689,7 @@ export function showHome(app) {
     buzz(app, 8);
     pop(app, { up: false });
     after();
-    sayOf(room, `'${house.name}'에서 뺐어요`, 4000, { label: "되돌리기", run: () => { putInHouse(app.store, room.id, house.id, when || 1); after(); } });
+    sayHouse(room, house, "에서 뺐어요", 4000, { label: "되돌리기", run: () => { putInHouse(app.store, room.id, house.id, when || 1); after(); } });
   }
 
   // ---- ⋮: 찾기와 집 ---------------------------------------------------------------------------
@@ -2163,6 +2177,8 @@ export function showHome(app) {
             h("button", { class: "pill note-pill", id: "home-note", type: "button", "aria-label": "노트 바로 쓰기 (비서에 모여요)", onclick: () => startNote(app, { quick: true }) }, icon("pen"), "노트")))));
     // (Before the lists are put back to where they were: a line of houses under a name makes its room taller.)
     seatHousesOfAll();
+    sizes?.disconnect();
+    for (const c of root.querySelectorAll(".half .room-cell")) sizes?.observe(c);
     for (const list of root.querySelectorAll(".half-scroll")) {
       const side = list.closest(".half").dataset.side;
       list.scrollTop = listAt[side];

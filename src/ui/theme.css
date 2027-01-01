@@ -342,7 +342,7 @@ h1, h2, p { margin: 0; }
    buttons at the bottom (the owner, 21 November). */
 .half-head { flex: none; box-sizing: border-box; height: var(--home-head, 6.7rem); padding: 1.5rem 0.75rem 0; border-bottom: 1px solid transparent; }
 /* (The line under the names is drawn with its dip: ui/dip-line.js; where that is away it is a plain one.) */
-:is(.home-picked, .home-headless, .home-topbar) .half-head { border-bottom-color: color-mix(in srgb, var(--ink) 9%, transparent); }
+:is(.home-picked, .home-topbar) .half-head { border-bottom-color: color-mix(in srgb, var(--ink) 9%, transparent); }
 .home-wrap { --home-head: 6.7rem; }
 /* The small words under the names are for one who is new here; the third time one comes in the row is left free. */
 .home-wrap.no-notes .half-note { visibility: hidden; }
@@ -552,6 +552,8 @@ h1, h2, p { margin: 0; }
 .room-thumb.no-preview { height: 4.2rem; }
 /* A drawing's paper stays paper after dark (ink never changes with the theme), a little dimmed. */
 .room-thumb[data-paper="draw"], .room-thumb[data-paper="film"] { --page: #fffefb; --page-ink: #1b2030; --page-soft: #596275; --page-line: rgb(30 40 70 / 0.085); --page-rule: color-mix(in srgb, var(--tint) 17%, transparent); }
+:root[data-theme="dark"] :is(.pv-clip, .pv-rec) { --lit: rgb(255 255 255 / 0.09); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.pv-clip, .pv-rec) { --lit: rgb(255 255 255 / 0.09); } }
 :root[data-theme="dark"] :is(.room-thumb[data-paper="draw"], .room-thumb[data-paper="film"]) { --page: #eceae3; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.room-thumb[data-paper="draw"], .room-thumb[data-paper="film"]) { --page: #eceae3; } }
 /* Its first line: the day, a line of the page in every room alike - written in the middle, the line running from it to both
@@ -568,6 +570,13 @@ h1, h2, p { margin: 0; }
 .room-logo { flex: none; display: grid; place-items: center; width: 1.24rem; height: 1.24rem; border-radius: 50%; color: var(--page-ink); background: radial-gradient(circle at 34% 24%, rgb(255 255 255 / var(--marble-light, 0.95)) 0 8%, transparent 46%), radial-gradient(circle at 50% 112%, color-mix(in srgb, var(--tint) 34%, transparent), transparent 62%), color-mix(in srgb, var(--page) 93%, var(--tint)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 20%, transparent); }
 .room-logo svg { width: 0.72rem; height: 0.72rem; }
 .room-thumb:not(.no-preview) .room-logo { display: none; }
+/* Nothing on it yet: its kind's mark stands in the middle of the page, as on a small one, and says alone what kind of room it is; its
+   day has the whole line, as in every room (the owner, 1 January, of the mark squeezed in before the day and a film's holes at the sides
+   saying the same once more: "겹쳐도 되는데 뭔가.. 이건 아니라는건확실함"). */
+.room-thumb.no-preview[data-paper="film"] { --lines: none; }
+:is(.room-cell:not(.tile-icon, .tile-line), .info-page) .room-thumb.no-preview > .page-head { position: static; overflow: visible; }
+:is(.room-cell:not(.tile-icon, .tile-line), .info-page) .room-thumb.no-preview .room-logo { position: absolute; inset: 1.6rem 0 0.2rem; z-index: 2; width: 2.1rem; height: 2.1rem; margin: auto; }
+:is(.room-cell:not(.tile-icon, .tile-line), .info-page) .room-thumb.no-preview .room-logo svg { width: 52%; height: 52%; }
 .room-when { line-height: 1.24rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .room-when b { display: inline-block; font-size: min(var(--day, 9rem), calc(var(--day-most) * 1rem)); font-weight: 760; letter-spacing: -0.02em; color: var(--page-ink); }
 .room-when.fresh b { color: var(--page-new, var(--accent-ink)); }
@@ -585,7 +594,6 @@ h1, h2, p { margin: 0; }
 .page-head.ends::before, .page-head.ends::after, .page-head.ends .yr-word { display: none; } .yr-word { text-decoration: none; }
 .room-thumb:not(.pieced) > .page-head.ends { padding-inline: 0.5rem; } .home-board .tile-tall .room-thumb:not(.pieced) > .page-head.ends { padding-inline: 0.28rem; }
 .page-head.ends .page-day { flex: 1; min-width: 0; }
-.page-head.ends .page-day:has(> .room-logo)::after { content: ""; flex: none; width: 1.24rem; } .room-thumb:not(.no-preview) .page-head.ends .page-day::after { display: none; }
 .page-head.ends .room-when { --line: color-mix(in srgb, var(--page-ink) 24%, transparent); flex: 1; min-width: 0; display: flex; align-items: center; column-gap: 0.28rem; }
 .page-head.ends .room-when i { flex: 1 1 0; min-width: 0; display: flex; align-items: center; column-gap: 0.22rem; margin: 0; font-size: calc(min(var(--day, 9rem), calc(var(--day-most) * 1rem)) * 0.58); font-weight: 650; letter-spacing: 0; }
 /* (With no line drawn there is nothing between the day and its ends but the small space the fit counts: core/page-fit.js dayMiddle.) */
@@ -630,20 +638,28 @@ h1, h2, p { margin: 0; }
 .room-preview-text { overflow: hidden; padding: 0.05rem 0.52rem 0; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; font-size: 0.735rem; font-weight: 500; line-height: var(--lh); letter-spacing: -0.012em; color: var(--page-ink); }
 .room-preview-text > span { color: color-mix(in oklab, var(--c) 80%, var(--page-ink)); }
 .room-preview-text.cut { -webkit-mask-image: linear-gradient(#000 calc(100% - 1.3em), transparent); mask-image: linear-gradient(#000 calc(100% - 1.3em), transparent); }
-/* 노래: recordings on their rows, pieces of their singers' coloured glass, each with its own wave. */
+/* 노래: recordings on their rows, clean pieces of their singers' coloured glass, the voice lying in each as sand and a small ▶ it comes out
+   of (ui/voice-sand.js). Glass is light, not a pattern: white from above, its colour deeper toward its foot and its edge, and a little of it
+   falls on the paper under it. --glass: the glass of one in a colour as pale as the paper. */
 .room-thumb[data-paper="song"] { --lines: repeating-linear-gradient(90deg, var(--page-rule) 0 1px, transparent 1px 0.62rem) 0.45rem 0 / 100% 0.2rem no-repeat; }
 .room-preview-song { inset: 0.42rem 0.45rem 0.4rem; --lane: min(1.95rem, (100% - (var(--rows) - 1) * 0.2rem) / var(--rows)); }
-.pv-clip { --c: var(--tint); position: absolute; top: calc(50% + (var(--row, 0) - var(--rows, 1) / 2) * (var(--lane) + 0.2rem) + 0.1rem); height: var(--lane); border-radius: min(0.46rem, var(--lane) / 3); background: var(--gloss), var(--ground, color-mix(in srgb, var(--c) 21%, var(--page))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) var(--edge-share, 30%), transparent), 0 1px 3px color-mix(in srgb, var(--c) 20%, transparent); }
+.pv-clip, .pv-rec { --c: var(--tint); --lit: rgb(255 255 255 / 0.62); }
+.pv-clip { position: absolute; top: calc(50% + (var(--row, 0) - var(--rows, 1) / 2) * (var(--lane) + 0.2rem) + 0.1rem); height: var(--lane); border-radius: 0.38rem; overflow: hidden; background: linear-gradient(var(--lit), rgb(255 255 255 / 0.1) 52%, transparent), var(--glass, color-mix(in srgb, var(--c) 17%, var(--page))); box-shadow: 0 1px 2.5px color-mix(in srgb, var(--c) 20%, transparent); }
+.pv-clip::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent), inset 0 1px 0 1px var(--lit); }
 .pv-clip.muted { opacity: 0.45; }
-.pv-clip .pv-wave { position: absolute; left: 0.26rem; top: 15%; width: calc(100% - 0.52rem); height: 70%; }
-.pv-wave { overflow: visible; }
-.pv-wave path { fill: none; stroke: color-mix(in oklab, var(--c) 86%, var(--page-ink)); stroke-width: clamp(1.1px, 0.8cqw, 2.4px); stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.pv-sand { color: var(--c); opacity: 0; transition: opacity 0.22s linear; } .pv-sand.laid { opacity: 1; }
+.pv-clip .pv-sand { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pv-clip .pv-go { position: absolute; top: 50%; translate: 0 -50%; }
+.pv-go path, path.pv-go { fill: var(--go, var(--c)); stroke: var(--go, var(--c)); stroke-width: 1.3; stroke-linejoin: round; }
 .room-preview-song .pv-note { position: absolute; height: 18%; min-width: 3px; border-radius: 999px; background: color-mix(in srgb, var(--tint) 72%, var(--ink) 8%); }
 /* 화이트보드: seen from above on its dots. */
 .room-thumb[data-paper="board"] { --lines: radial-gradient(circle at 50% 50%, var(--page-dot) 0 0.6px, transparent 1.1px) 0 0 / 0.58rem 0.58rem; }
 .room-preview-board { width: 100%; height: 100%; }
 .pv-card { stroke-width: 0.35; }
-.pv-s { --c: var(--tint); fill: var(--ground, color-mix(in srgb, var(--c) 18%, var(--page))); stroke: color-mix(in srgb, var(--c) var(--edge-share, 34%), transparent); }
+.pv-s { --c: var(--tint); fill: color-mix(in srgb, var(--c) 21%, var(--page)); stroke: color-mix(in srgb, var(--c) 34%, transparent); }
+.pv-glass { fill: var(--glass, color-mix(in srgb, var(--c) 17%, var(--page))); }
+.pv-shine { fill: color-mix(in srgb, var(--lit) 62%, transparent); }
+.pv-edge { fill: none; stroke: color-mix(in srgb, var(--c) 36%, transparent); stroke-width: 0.9px; vector-effect: non-scaling-stroke; }
 .pv-n { fill: color-mix(in srgb, var(--page-ink) 20%, transparent); }
 .pv-p { fill: color-mix(in srgb, var(--page-ink) 12%, var(--page)); }
 .pv-words { font-weight: 700; letter-spacing: -0.02em; }
@@ -710,7 +726,6 @@ h1, h2, p { margin: 0; }
 .room-thumb .piece[data-shape="cut"] .piece-page > .room-preview-text { padding: 1px 14px 0; font-size: 19px; font-weight: 500; line-height: 30px; }
 .room-thumb .piece[data-shape="cut"] .piece-page > .room-preview-song { inset: 14px 14px 12px; --lane: min(56px, (100% - (var(--rows) - 1) * 7px) / var(--rows)); }
 .room-thumb .piece[data-shape="cut"] .pv-clip { border-radius: 12px; }
-.room-thumb .piece[data-shape="cut"] .pv-clip .pv-wave { left: 7px; width: calc(100% - 14px); }
 .room-thumb[data-paper="film"] .piece[data-shape="cut"] .room-preview { inset: 3px 13px; }
 /* In a shape it all stands in the room there is inside it (core/home-look.js SHAPE_ROOM); a photo fills the whole of it. */
 .room-thumb .piece:not([data-shape="cut"]) :is(.room-preview-text, .room-preview-song, .room-preview-board, .room-preview-draw) { inset: auto; left: var(--rx); top: var(--ry); width: var(--rw); height: var(--rh); }
@@ -730,7 +745,6 @@ h1, h2, p { margin: 0; }
 .home-board :is(.tile-line, .tile-icon, .tile-tall) .room-preview-text { padding: 0.02rem 0.34rem 0; font-size: 0.52rem; font-weight: 560; }
 .home-board :is(.tile-line, .tile-icon, .tile-tall) .room-preview-song { inset: 0.36rem 0.3rem; --lane: min(1.15rem, (100% - (var(--rows) - 1) * 0.16rem) / var(--rows)); }
 .home-board :is(.tile-line, .tile-icon, .tile-tall) .pv-clip { border-radius: 0.24rem; }
-.home-board :is(.tile-line, .tile-icon, .tile-tall) .pv-clip .pv-wave { left: 0.14rem; width: calc(100% - 0.28rem); }
 .group-label { margin: 1.4rem 0 0.1rem; padding: 0 0.25rem; font-size: 0.7rem; color: var(--muted); }
 .group-label + .rooms { margin-top: 0.4rem; }
 .empty { margin-top: 1.4rem; padding: 0 0.25rem; font-size: 0.8rem; color: var(--muted); }
@@ -851,6 +865,9 @@ h1, h2, p { margin: 0; }
 .seg button { position: relative; z-index: 1; }
 .seg-pill { position: absolute; z-index: 0; border-radius: 999px; background: var(--glass-bg); box-shadow: var(--glass-shine), 0 1px 3px rgb(20 40 90 / 0.16); pointer-events: none; will-change: transform; }
 .seg:not(.has-pill) > .seg-pill { display: none; }
+/* On its way from one glass to another (ui/dom.js runAcross): what it runs to takes its light as it comes. */
+.seg-pill.pill-across { position: fixed; z-index: 30; border-radius: 1rem; background: color-mix(in srgb, var(--accent-ink) 16%, color-mix(in srgb, var(--paper) 52%, transparent)); }
+.mode-btn { transition: background-color 0.16s linear; } .board-glass .ink-piece > .mode-btn.awaits[aria-pressed="true"] { background: none; } .seg:has(> .awaits) > .seg-pill { opacity: 0; }
 .seg.has-pill > button[aria-pressed="true"] { background: none; box-shadow: none; }
 
 .switch { position: relative; width: 2.9rem; height: 1.7rem; flex: none; }
@@ -1016,6 +1033,24 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .room.plate-folded .plate-title > .bar { opacity: 0; pointer-events: none; }
 .room.plate-folded .plate-band { opacity: 1; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .plate-title { transition: none; } .plate-title.held { animation: none; } }
+/* 편집 (the owner, 1 January, of a line of words that lay over the title: "제목 저거 칸에 딱 맞게 변경되게"; "편집모드인걸. 알아두었으면해"):
+   the tools of the room are being moved, and the title says so in its own glass: ‹ where it always is, 편집 where the name was, a line
+   of my colour round it, as round what is chosen. Pushed up, it comes down for as long, over what is there. */
+.plate.editing .plate-title { box-shadow: var(--glass-shine), inset 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 62%, transparent), 0 6px 18px color-mix(in srgb, var(--tint) 20%, transparent); }
+.plate.editing .plate-title > .bar > :not(#back) { visibility: hidden; }
+.plate-edit { position: absolute; inset: 0 0.18rem 0 2.6rem; display: flex; align-items: center; gap: 0.3rem; animation: hollow-in 0.16s var(--ease); }
+.plate-edit-name { flex: 1; min-width: 0; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.026em; line-height: 1.16; white-space: nowrap; color: var(--accent-ink); }
+.plate-edit-reset { flex: none; display: inline-flex; align-items: center; gap: 0.24rem; height: 2.1rem; padding: 0 0.7rem 0 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: 720; letter-spacing: -0.02em; white-space: nowrap; color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); animation: hollow-in 0.2s var(--ease); }
+.plate-edit-reset[hidden] { display: none; }
+.plate-edit-reset svg { width: 1.02rem; height: 1.02rem; }
+.plate-edit-done { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; color: var(--pick-ink); background: var(--pick-bg); box-shadow: var(--pick-shadow); }
+.plate-edit-done svg { width: 1.3rem; height: 1.3rem; stroke-width: 2.1; }
+.room.plate-folded > .plate.editing { --up: 0px !important; }
+.room.plate-folded > .plate.editing .plate-title > .bar { opacity: 1; pointer-events: auto; }
+.room.plate-folded > .plate.editing .plate-band { opacity: 0; pointer-events: none; }
+/* What cannot be moved steps back while it lasts, so what can is plain to see. */
+.room > :is(.room-body, .toolbar) { transition: opacity 0.22s var(--ease); }
+.room.room-editing > :is(.room-body, .toolbar) { opacity: 0.5; }
 .plate .bar .icon-btn { flex: none; width: 2.5rem; height: 2.5rem; }
 .plate-name { flex: 1; min-width: 0; display: grid; align-content: center; gap: 0.1rem; padding-right: 0.4rem; }
 .plate-name h1 { min-width: 0; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.026em; word-spacing: 0.06em; line-height: 1.16; white-space: nowrap; overflow: hidden; }
@@ -1909,6 +1944,8 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .plane-sheet { will-change: transform; }
 .board-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .board-lines path { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+/* Not joined, and yet the next to play: a dotted way. */
+.board-lines path.next { stroke-width: 4; stroke-dasharray: 0 11; opacity: 0.72; }
 .board-lines .badge { pointer-events: auto; cursor: pointer; }
 .board-lines .badge text { fill: #fff; font: 800 13px var(--font); }
 /* 올가미: a soft dotted line under the cards, in my colour as light (the loop's own, once chosen). Bright in its
@@ -2697,6 +2734,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-line .page-head.ruled::before { border-top: 1px solid; border-image: linear-gradient(90deg, color-mix(in srgb, var(--ink) 8%, transparent), color-mix(in srgb, var(--ink) 34%, transparent)) 1; }
 .home-board .tile-line .page-head.ruled::after { display: none; }
 .home-board .tile-line .room-when { line-height: 1.1; }
+.home-board .tile-line .page-head.two { height: auto; } .home-board .tile-line .page-head.two .room-when { text-align: right; } .home-board .tile-line .page-head.less .yr { display: none; }
 .home-board .tile-line .room-when b { font-weight: 740; letter-spacing: -0.01em; }
 .home-board .tile-line .room-foot { grid-area: foot; padding: 0; }
 /* (A name of two lines: all closer, so that nothing of it is left out.) */
@@ -2882,7 +2920,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .top-bar.leaving { animation: top-go 0.17s ease-in forwards; pointer-events: none; }
 @keyframes top-go { to { opacity: 0; translate: 0 -0.6rem; } }
 /* (Named one by one: "everything in the head" makes the browser work out the whole of home again.) */
-:is(.home-topbar, .home-headless) :is(.half-title, .half-note, .list-by, .home-top) { opacity: 0; pointer-events: none; } .home-picked :is(.half-note, .list-by) { opacity: 0; pointer-events: none; }
+.home-topbar :is(.half-title, .half-note, .list-by, .home-top) { opacity: 0; pointer-events: none; }
 /* What hangs from a room held and let go, and from the line at the top (ui/room-bar.js): a round button on a string from the
    room's own edge - the string, the ring and the edge are one line - and a tiny oval, 편집. */
 .knob-box { position: fixed; inset: 0; z-index: 86; pointer-events: none; transition: opacity 0.12s ease-out; }
@@ -2941,7 +2979,9 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    its mark alone (left) to its page alone (right). */
 .room-dress { display: grid; gap: 0.3rem; }
 .room-dress[hidden], .room-dress > [hidden] { display: none; }
-.dress-whats { display: flex; gap: 0.36rem; padding: 0.16rem 0.45rem; overflow-x: auto; scrollbar-width: none; }
+/* (A row that scrolls cuts off all that is outside it, a ring round one of its things too: it is as much larger as the ring is wide, and
+   takes no more room for it. The owner, 1 January: "핑크로 뭘. 선택하고 있는지 보여주는거 저거 좀 짤려있는 문제".) */
+.dress-whats { --ring: 0.3rem; display: flex; gap: 0.42rem; margin: calc(0.16rem - var(--ring)) 0; padding: var(--ring) 0.45rem; overflow-x: auto; scrollbar-width: none; }
 .dress-whats::-webkit-scrollbar { display: none; }
 .room-bar .dress-whats { max-width: min(17.5rem, calc(100vw - 2.2rem)); }
 .dress-what { flex: none; display: grid; place-items: center; width: 2.35rem; height: 2.35rem; border-radius: 0.8rem; color: var(--soft); background: color-mix(in srgb, var(--ink) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent); overflow: hidden; }
@@ -3424,7 +3464,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-line { position: absolute; z-index: 4; left: 0; right: 0; top: calc(var(--home-head) - 1rem); height: 1.9rem; touch-action: none; cursor: row-resize; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: opacity 0.2s var(--ease); }
 /* The free strip over it, from under the names and the round buttons on, is the line's too (home.js lineStrip). */
 .half-head { position: relative; } .line-strip { position: absolute; left: 0; right: 0; top: 4.1rem; bottom: 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-:is(.home-picked, .home-headless, .home-topbar, .home-plucked) .line-strip { pointer-events: none; }
+:is(.home-picked, .home-topbar, .home-plucked) .line-strip { pointer-events: none; }
 .home-line-knob { position: absolute; left: var(--pillar, 50%); top: 0; width: min(6rem, 60%); height: calc(100% + 0.6rem); padding: 0; translate: -50% 0; border: 0; background: none; touch-action: none; cursor: row-resize; }
 /* The line itself: thin and grey, and where the halves meet a small white tip of the paper behind it, edged in my colour (ui/dip-line.js). */
 .home-line .sky-line { bottom: auto; top: calc(1rem - 40.5px); }
@@ -3442,7 +3482,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* (With the window out the handle is the window's; while a room is held or all of them are moved, the line is for that.) */
 /* (As soon as that window folds up it is there again under it, to be pressed and to take its arrow back.) */
 .sky-open:not([data-sky-side], [data-sky-going]) .home-line, [data-sky-going] .home-line { transition: none; }
-.sky-open:not([data-sky-side], [data-sky-going]) .home-line, .home-picked .home-line, .home-plucked .home-line, .home-headless .home-line, .home-topbar .home-line { opacity: 0; pointer-events: none; }
+.sky-open:not([data-sky-side], [data-sky-going]) .home-line, .home-picked .home-line, .home-plucked .home-line, .home-topbar .home-line { opacity: 0; pointer-events: none; }
 /* 햇살's window is out: it covers what it covers, as a window does, and the round buttons it lies over
    are under it; only 햇살 stays above it and answers (the owner, 21 November: "사라지고 숨기는 게 아니라
    창 나온 거는 원래 다 가려지는데, 그 햇살 창만 안 가려지게"). */
@@ -3905,7 +3945,6 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .ink-piece { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
 .ink-piece[hidden] { display: none; }
 .ink-tools.pieced.empty { display: none; }
-.ink-tools.pieced.empty.arranging { display: flex; min-width: 3rem; min-height: 7rem; border-style: dashed; background: color-mix(in srgb, var(--tint) 6%, transparent); box-shadow: none; }
 /* A piece put somewhere stays there (placed by its left and top): the whiteboard's rules that move its
    rail to the right when the modes stand at the left are the dock's only. */
 .ink-tools.floating { top: 0; left: 0; right: auto !important; bottom: auto !important; transform: none; max-height: none; }
@@ -3937,9 +3976,18 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 :is(.ink-tools, .board-glass)[data-turn="180"] .size-thumb { top: calc(0.7rem + var(--t, 0.5) * (100% - 1.4rem)); bottom: auto; margin: -0.575rem 0 0 -0.575rem; }
 /* Coming apart: the pieces part a little, each its own outline, swaying (still when motion is turned down). */
 :is(.ink-tools, .board-glass, .piece-home, .hand).arranging, :is(.ink-tools, .board-glass, .piece-home, .hand).arranging > .ink-stack { touch-action: none; }
-:is(.ink-tools, .board-glass, .piece-home, .hand).arranging > .ink-stack { gap: 0.6rem; padding: 0.15rem; }
-:is(.ink-tools, .board-glass, .piece-home, .hand).arranging :is(.ink-piece:not(.bunch), .bunch > * > *) { padding: 0.2rem; border-radius: 0.85rem; background: color-mix(in srgb, var(--tint) 9%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent); animation: piece-sway 0.5s ease-in-out infinite alternate; cursor: grab; }
+:is(.board-glass, .piece-home, .hand).arranging > .ink-stack { gap: 0.6rem; padding: 0.15rem; }
+:is(.board-glass, .piece-home, .hand).arranging :is(.ink-piece:not(.bunch), .bunch > * > *) { padding: 0.2rem; border-radius: 0.85rem; background: color-mix(in srgb, var(--tint) 9%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent); }
+:is(.ink-tools, .board-glass, .piece-home, .hand).arranging :is(.ink-piece:not(.bunch), .bunch > * > *) { animation: piece-sway 0.5s ease-in-out infinite alternate; cursor: grab; }
 :is(.ink-tools, .board-glass, .piece-home, .hand).arranging :is(.ink-piece:not(.bunch):nth-child(4n+3), .bunch > * > :nth-child(even)) { animation-delay: -0.25s; }
+/* The brush rail's: nothing in it moves or grows as they come loose; each only gets its outline, all as wide as the rail, and the
+   lines between them stay where they were. */
+.ink-tools.arranging > .ink-stack { gap: 0.3rem; margin: -0.28rem; padding: 0.28rem; max-height: calc(var(--rail-max, calc(100dvh - 8rem)) - 0.24rem); }
+.ink-tools.floating.arranging > .ink-stack { max-height: calc(var(--float-max, calc(100dvh - 2rem)) + 0.56rem); }
+.ink-tools.arranging .ink-piece { position: relative; align-self: stretch; --sway: 0.7deg; }
+.ink-tools.arranging .ink-piece[data-piece="color"] { --sway: 1.6deg; }
+.ink-tools.arranging .ink-piece::before { content: ""; position: absolute; inset: -0.2rem; border-radius: 1rem; background: color-mix(in srgb, var(--tint) 9%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent); pointer-events: none; }
+.ink-tools.arranging .ink-piece > * { position: relative; }
 /* (In the bar at the foot they had shown no sign of being loose at all. A little lower than the bar, so their edges are whole.) */
 .room[data-kind] .hand.arranging .rail-btn { height: 2.72rem; grid-template-rows: 1.3rem auto; background: color-mix(in srgb, var(--tint) 9%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent); }
 .hand.arranging .hand-mid { align-self: stretch; padding: 0 0.22rem; }
@@ -3948,13 +3996,13 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 /* What stays where it is steps back meanwhile. */
 .hand :is(.hand-steps, .hand-line, .hand-mid > :not(.piece-home), .hand-add) { transition: opacity 0.18s var(--ease); }
 .room.pieces-loose .hand :is(.hand-steps, .hand-line, .hand-mid > :not(.piece-home), .hand-add) { opacity: 0.34; }
-:is(.ink-tools, .board-glass, .piece-home, .hand).arranging .ink-sep { display: none; }
-@keyframes piece-sway { from { rotate: -1.5deg; } to { rotate: 1.5deg; } }
+@keyframes piece-sway { from { rotate: calc(-1 * var(--sway, 1.5deg)); } to { rotate: var(--sway, 1.5deg); } }
 @media (prefers-reduced-motion: reduce) { :is(.ink-tools, .board-glass, .piece-home, .hand).arranging :is(.ink-piece, .bunch > * > *) { animation: none !important; } }
 /* 돌리기 and 제자리로, under a glass standing by itself while they are loose, where its tab was. */
 :is(.ink-tools, .board-glass).floating.acting > .ink-tab { display: none; }
 .piece-acts { position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 2; display: flex; gap: 0.12rem; width: max-content; padding: 0.2rem; border-radius: 1.1rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 78%, transparent); box-shadow: var(--glass-shine), 0 0 0 1px var(--glass-edge), 0 6px 16px color-mix(in srgb, var(--tint) 22%, transparent); touch-action: none; animation: piece-acts-in 0.2s var(--ease); }
-.piece-acts[data-over="true"] { top: auto; bottom: calc(100% + 0.4rem); }
+.piece-acts[data-at="over"] { top: auto; bottom: calc(100% + 0.4rem); }
+.piece-acts[data-at="beside"] { top: auto; bottom: 0; }
 .piece-act { display: grid; grid-template-rows: 1.2rem auto; justify-items: center; align-items: center; gap: 0.12rem; min-width: 3rem; padding: 0.34rem 0.3rem 0.32rem; border: 0; border-radius: 0.9rem; background: none; color: var(--accent-ink); font: 700 0.64rem/1 var(--font); letter-spacing: -0.02em; white-space: nowrap; }
 .piece-act svg { width: 1.12rem; height: 1.12rem; }
 .piece-act:active { background: color-mix(in srgb, var(--accent-ink) 12%, transparent); }
@@ -3966,6 +4014,17 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .hollow .seg-pill { opacity: 0.4; }
 .snap .hollow { color: var(--accent-ink) !important; background: color-mix(in srgb, var(--accent) 15%, transparent) !important; box-shadow: inset 0 0 0 1.6px color-mix(in srgb, var(--accent) 80%, transparent) !important; }
 @keyframes hollow-in { from { opacity: 0; } }
+.ink-piece.hollow > * { opacity: 0.34; } .ink-tools.arranging .ink-piece.hollow::before { display: none; }
+.hollow.lit { color: var(--accent-ink) !important; background: color-mix(in srgb, var(--accent) 15%, transparent) !important; box-shadow: inset 0 0 0 1.6px color-mix(in srgb, var(--accent) 80%, transparent) !important; }
+/* A line is a place: every one it could go into, and the one it would go into now, lit past both sides of the glass. */
+.piece-lines { position: fixed; inset: 0; z-index: 90; pointer-events: none; animation: hollow-in 0.18s var(--ease); }
+.piece-line, .piece-light { position: absolute; left: 0; top: 0; border-radius: 99px; }
+.piece-line { height: 2px; margin-top: -1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 60%, transparent) 26% 74%, transparent); }
+.piece-line.up { width: 2px; height: auto; margin: 0 0 0 -1px; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 60%, transparent) 26% 74%, transparent); }
+.piece-light { height: 3.5px; margin-top: -1.75px; background: var(--accent); box-shadow: 0 0 5px color-mix(in srgb, var(--accent) 80%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 70%, transparent); opacity: 0; transition: translate 0.18s cubic-bezier(0.3, 0.9, 0.3, 1), width 0.18s var(--ease), height 0.18s var(--ease), opacity 0.13s var(--ease); }
+.piece-light.up { width: 3.5px; height: auto; margin: 0 0 0 -1.75px; }
+.piece-light.on { opacity: 1; }
+.ink-tools .ink-piece, .board-glass .ink-piece, .ink-sep { transition: translate 0.16s cubic-bezier(0.3, 0.9, 0.3, 1); }
 /* Where it will stand, let go here. */
 .piece-spot { position: fixed; left: 0; top: 0; z-index: 7; box-sizing: border-box; border-radius: 1.3rem; pointer-events: none; background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 0 1px 3px color-mix(in srgb, var(--accent) 34%, transparent), inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 52%, transparent); animation: hollow-in 0.16s var(--ease); }
 .piece-spot[hidden] { display: none; }
@@ -3983,7 +4042,6 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 :is(.ink-tools, .board-glass, .room-top, .hand).snap[data-snap="bottom"]::after { left: 12%; right: 12%; bottom: -6px; height: 3px; }
 :is(.ink-tools, .board-glass, .room-top, .hand).snap[data-snap="left"]::after { top: 12%; bottom: 12%; left: -6px; width: 3px; }
 :is(.ink-tools, .board-glass, .room-top, .hand).snap[data-snap="right"]::after { top: 12%; bottom: 12%; right: -6px; width: 3px; }
-/* What can be done while the pieces are loose, at the top; 처음대로, 다 됐어요. */
 /* ---- 화이트보드 조각 (ui/board-pieces.js): 모드, and the tools of each, on a glass as clear as can be: the board is seen through it. ---- */
 .board-rail { display: flex; align-items: center; }
 .board-rail[hidden] { display: none; }
@@ -4060,9 +4118,6 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .board-glass:is([data-turn="0"], [data-turn="180"]) .plate-pair-name { font-size: 0.62rem; }
 .board-glass:is([data-turn="0"], [data-turn="180"]) .plate-pair .plate-chip { width: 2.4rem; height: 2rem; }
 .board-glass:is([data-turn="0"], [data-turn="180"]) .mode-switch { flex-direction: column; width: 3rem; } .board-glass:is([data-turn="0"], [data-turn="180"]) .mode-switch button { min-height: 2.1rem; font-size: 0.66rem; }
-.ink-arrange { position: fixed; left: 50%; top: max(0.6rem, env(safe-area-inset-top)); z-index: 96; translate: -50% 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.35rem 0.6rem; width: max-content; max-width: calc(100vw - 1rem); padding: 0.45rem 0.65rem; border: 1px solid var(--glass-edge); border-radius: 1.1rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 88%, transparent); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); font-size: 0.78rem; font-weight: 700; color: var(--ink); word-break: keep-all; text-align: center; animation: pop-in 0.18s var(--ease); }
-.ink-arrange-buttons { display: flex; gap: 0.35rem; }
-.ink-arrange .chip { height: 1.9rem; padding: 0 0.75rem; }
 /* 컬러드롭: a drop of the colour, its tip where it lands; a ring spreads where it filled. */
 .ink-color-now { touch-action: none; -webkit-touch-callout: none; }
 /* 바로 전 색: held, the colour dot turns over once into the colour before. */
@@ -4291,11 +4346,23 @@ button.set-tile { cursor: pointer; } button.set-tile:active { scale: 0.98; }
 #app > .toast.at-top:not(.hangs) { height: var(--row, 2.8rem); }
 /* A sheet opened over home lies over what home was saying too. */
 #app:has(> .scrim:not(.sky-sheet, .closing)) > .toast.at-top { z-index: 0; }
-.toast.at-top:not(.hangs) { gap: 0.4rem; } .toast.at-top:not(.hangs) .toast-act { padding-inline: 0.62rem; }
+.toast.at-top:not(.hangs) { gap: 0.36rem; } .toast.at-top:not(.hangs) .toast-act { padding-inline: 0.62rem; }
+.toast.at-top .said { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .toast.at-top .said b { font-weight: 760; }
+/* Of a room and a house: the house stands on the line (its foot is a little above the foot of its picture), and comes up out of it. */
+.said-house { --hs: 1.62rem; align-self: end; flex: none; width: var(--hs); height: var(--hs); margin-bottom: calc(var(--hs) * -0.09); transform-origin: 50% 91%; animation: said-house 0.46s 0.06s cubic-bezier(0.3, 1.7, 0.5, 1) both; }
+.said-house .house-shape { width: 100%; height: 100%; }
+@keyframes said-house { from { opacity: 0; scale: 1.25 0.1; } 40% { opacity: 1; } }
+.toast.at-top:has(.said-house) .said { white-space: nowrap; }
+/* (All of it low, by the house: as if it stood on the line too.) */
+.toast.at-top:not(.hangs):has(.said-house) { align-items: end; } .toast.at-top:not(.hangs):has(.said-house) .said { margin-bottom: 0.52rem; } .toast.at-top:not(.hangs):has(.said-house) .toast-act.undoes { margin-bottom: 0.12rem; }
+.toast.brief .said-more { display: none; } .toast.at-top.brief:has(.said-house) .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; font-size: 0.72rem; line-height: 1.2; margin-bottom: 0.3rem; }
+/* To undo it: ↶ alone, in the half's narrow row; everywhere else its word. */
+.toast-act svg { display: none; }
+.toast.at-top:not(.hangs) .toast-act.undoes { display: grid; place-items: center; width: 1.84rem; height: 1.84rem; min-height: 0; padding: 0; } .toast.at-top:not(.hangs) .toast-act.undoes svg { display: block; width: 1.1rem; height: 1.1rem; } .toast.at-top:not(.hangs) .toast-act.undoes span { display: none; }
 .toast.at-top .toast-act { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 12%, transparent); }
 .sky-saying .sky-window:not(.sky-over) .sheet-head h2, .sky-saying .sky-over .sheet-note { opacity: 0; }
 .toast.at-top.hangs { left: 50%; right: auto; translate: -50% 0; padding: 0.32rem 0.95rem 0.44rem; border: 1.7px solid var(--clear); border-top: 0; border-radius: 0 0 1rem 1rem; background: var(--sky-bg); white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { .sky-run, .sky-light, .sky-body > *, .sky-window .settings-page > *, .toast.at-top, .sky-sheet .sheet-close svg { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .sky-run, .sky-light, .sky-body > *, .sky-window .settings-page > *, .toast.at-top, .said-house, .sky-sheet .sheet-close svg { animation: none !important; } }
 
 /* ---- 비서와 노트 ----------------------------------------------------------------------------------------------
    The things one keeps, each in a shape of its own (ui/hung.js), and the one who keeps them.

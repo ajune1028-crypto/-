@@ -31,6 +31,7 @@ import { getSettings, setSetting, roomEntry } from "../identity.js";
 import { copyItem } from "../clipboard.js";
 import { buzz } from "./chime.js";
 import { dayJog } from "./day-jog.js";
+import { releasePieces } from "./ink-pieces.js";
 import { InkLayer, inkColor, penFrom, drawInkTools as drawInkToolsInto, lassoActions, landInk, boardStrokesCarried, watchPick, pickingNow } from "./ink.js";
 import { LiveInk } from "./live-ink.js";
 import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps } from "../core/ink.js";
@@ -1348,6 +1349,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
       editor.destroy();
     }
     toolbar.remove();
+    releasePieces(inkTools);
     inkTools.remove();
     list.remove();
     roomEl?.classList.remove("writes");

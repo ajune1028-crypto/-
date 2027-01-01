@@ -7,7 +7,7 @@
 // It draws from the board document and hands its changes over (`act`), so the board, its lines and 되돌리기 are the same thing.
 
 import { h, icon } from "./dom.js";
-import { layCards, cardLength, arrangeOps, saveSlotOps, useSlotOps, nameSlotOps, emptySlotOps, lineColorOps, slotOrder, slotWiths, slotStands } from "../core/board.js";
+import { layCards, cardLength, arrangeOps, saveSlotOps, orderSlotOps, useSlotOps, nameSlotOps, emptySlotOps, lineColorOps, slotOrder, slotWiths, slotStands } from "../core/board.js";
 import { fromBase64 } from "../core/b64.js";
 import { memberColor, PALETTE } from "../core/paint.js";
 import { waveBars, waveView, wearColor, lengthText } from "./playing.js";
@@ -458,7 +458,8 @@ export function openJoinWindow(root, ctx) {
           trusted = n;
           if (here !== n || !slotStands(board, n)) ctx.act(useSlotOps(ctx.clock, board, n, ctx.me));
         } else {
-          ctx.keep(saveSlotOps(ctx.clock, board, n, ctx.me).ops);
+          // (Joined on the board as it is kept: the lines go by 되돌리기, the slot stays.)
+          ctx.act(orderSlotOps(ctx.clock, board, n, ctx.me));
           trusted = n;
           ctx.say(`지금 순서를 ${n}번에 담았어요. 이제 여기서 바꾸면 ${n}번에 담겨요`);
         }

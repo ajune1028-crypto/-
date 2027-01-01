@@ -372,17 +372,60 @@ export function segmented(options, current, onPick, attr) {
   return el;
 }
 
+/** A light gathers into a drop where it was, runs to where it is to be and spreads out there. from, to: { x, y, w, h }; it stands at `to` already. */
+function runDrop(pill, from, to) {
+  const dx = from.x + from.w / 2 - (to.x + to.w / 2);
+  const dy = from.y + from.h / 2 - (to.y + to.h / 2);
+  const sx = from.w / to.w;
+  const sy = from.h / to.h;
+  // Drawn out along the way it runs, as a drop is.
+  const along = Math.abs(dx) >= Math.abs(dy);
+  const drop = (k, wide, tall) => `translate(${dx * k}px, ${dy * k}px) scale(${(along ? wide : tall) * (1 + (sx - 1) * k)}, ${(along ? tall : wide) * (1 + (sy - 1) * k)})`;
+  return pill.animate([
+    { transform: drop(1, 1, 1), offset: 0 },
+    { transform: drop(0.96, 0.62, 0.7), offset: 0.26, easing: "cubic-bezier(0.5, 0, 0.3, 1)" },
+    { transform: drop(0.12, 0.8, 0.66), offset: 0.7, easing: "cubic-bezier(0.2, 0.8, 0.3, 1)" },
+    { transform: "translate(0, 0) scale(1.05, 1.06)", offset: 0.88 },
+    { transform: "none", offset: 1 },
+  ], { duration: 460, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+}
+
+const calmNow = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/**
+ * The same run from one glass to another: of the choices some may stand by themselves (the whiteboard's modes), and the light goes from
+ * the one that was chosen to the one that is, wherever both stand. on: what they stand over (the room).
+ */
+export function runAcross(on, was, now) {
+  if (!was || !now || was === now || calmNow() || !now.animate) return;
+  const bar = now.closest(".seg");
+  if (bar && bar === was.closest(".seg")) return; // (along one bar its own light runs)
+  const [a, b] = [was, now].map((el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  if (!a.w || !b.w) return;
+  on.querySelectorAll(":scope > .pill-across").forEach((el) => el.remove());
+  const light = h("span", { class: "seg-pill pill-across flowing", "aria-hidden": "true", style: { left: b.x + "px", top: b.y + "px", width: b.w + "px", height: b.h + "px" } });
+  on.append(light);
+  now.classList.add("awaits");
+  const run = runDrop(light, a, b);
+  light.animate([{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }], { duration: 460, fill: "forwards" });
+  // (What it runs to takes its light as it comes.)
+  setTimeout(() => now.classList.remove("awaits"), 330);
+  const end = () => light.remove();
+  run.finished.then(end, end);
+}
+
 /**
  * The mark of what is chosen moves like water (the owner: "그냥 단지 그 모드로 가는 게 아니라… 물처럼
  * 작아졌다가 거기까지 가는"): it gathers into a drop where it was, runs to the new choice and
- * spreads out there. Whoever sets aria-pressed (this control or its screen) moves it.
+ * spreads out there. Whoever sets aria-pressed (this control or its screen) moves it. It is under that choice and nowhere else: one
+ * taken out of the bar, or another put in, moves it along with its own (the owner, 1 January, of a mode taken off by itself: its light had
+ * stayed where it had stood, for only a new choice was told to it).
  */
 function flowingPill(seg) {
   const pill = h("span", { class: "seg-pill", "aria-hidden": "true" });
   seg.prepend(pill);
   let box = null;
   let run = null;
-  const place = (animate) => {
+  const place = (how) => {
     const on = seg.querySelector('button[aria-pressed="true"]');
     if (!on || !on.offsetWidth) {
       seg.classList.remove("has-pill");
@@ -394,22 +437,14 @@ function flowingPill(seg) {
     box = to;
     Object.assign(pill.style, { left: to.x + "px", top: to.y + "px", width: to.w + "px", height: to.h + "px" });
     seg.classList.add("has-pill");
-    if (!animate || !from || (from.x === to.x && from.y === to.y) || !pill.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const dx = from.x + from.w / 2 - (to.x + to.w / 2);
-    const dy = from.y + from.h / 2 - (to.y + to.h / 2);
-    const sx = from.w / to.w;
-    const sy = from.h / to.h;
-    // Drawn out along the way it runs, as a drop is.
-    const along = Math.abs(dx) >= Math.abs(dy);
-    const drop = (k, wide, tall) => `translate(${dx * k}px, ${dy * k}px) scale(${(along ? wide : tall) * (1 + (sx - 1) * k)}, ${(along ? tall : wide) * (1 + (sy - 1) * k)})`;
+    if (!how || !from || (from.x === to.x && from.y === to.y) || !pill.animate || calmNow()) return;
     run?.cancel();
-    run = pill.animate([
-      { transform: drop(1, 1, 1), offset: 0 },
-      { transform: drop(0.96, 0.62, 0.7), offset: 0.26, easing: "cubic-bezier(0.5, 0, 0.3, 1)" },
-      { transform: drop(0.12, 0.8, 0.66), offset: 0.7, easing: "cubic-bezier(0.2, 0.8, 0.3, 1)" },
-      { transform: "translate(0, 0) scale(1.05, 1.06)", offset: 0.88 },
-      { transform: "none", offset: 1 },
-    ], { duration: 460, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+    if (how === "along") {
+      // (Its choice only makes way for another: they glide as one, ui/glass-pieces.js glide.)
+      run = pill.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+      return;
+    }
+    run = runDrop(pill, from, to);
     // While it flows it carries a little of my colour, and gives it back as it settles.
     pill.classList.add("flowing");
     const mine = run;
@@ -417,14 +452,14 @@ function flowingPill(seg) {
     run.finished.then(settle, settle);
   };
   let queued = false;
-  const soon = (animate) => {
+  const soon = (how) => {
     if (queued) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; place(animate); });
+    requestAnimationFrame(() => { queued = false; place(how); });
   };
-  new MutationObserver(() => soon(true)).observe(seg, { attributes: true, attributeFilter: ["aria-pressed"], subtree: true });
-  if (typeof ResizeObserver === "function") new ResizeObserver(() => { box = null; soon(false); }).observe(seg);
-  soon(false);
+  new MutationObserver((list) => soon(list.some((m) => m.type === "attributes") ? "run" : "along")).observe(seg, { attributes: true, attributeFilter: ["aria-pressed"], childList: true, subtree: true });
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => { box = null; soon(null); }).observe(seg);
+  soon(null);
 }
 
 export function toggle(id, label, checked, onChange) {
@@ -633,14 +668,19 @@ let toastTimer = null;
  * A short notice at the foot that goes by itself. action { label, run }: one small button in it (a
  * GIF just saved: 보내기); only that button takes a tap, the rest of the notice never stands in the way.
  */
-/** about: whose it is where the screen has more than one place for notices (home: its half, "daily" or "creative"). */
+/**
+ * text: its words, or what they are made of (text and elements). about: whose it is where the screen has more than one place for notices
+ * (home: { side: its half, "daily" or "creative"; sign: what stands before the words, a house }).
+ */
 export function toast(root, text, ms = 2600, action = null, about = null) {
   root.querySelector(".toast")?.remove();
   clearTimeout(toastTimer);
+  const said = h("span", { class: "said" }, text);
   const el = action
     // Its button takes no focus: someone writing keeps writing (the phone's keyboard stays up).
-    ? h("div", { class: "toast with-act", role: "status" }, h("span", { text }), h("button", { class: "toast-act", type: "button", text: action.label, onpointerdown: (e) => e.preventDefault(), onclick: () => { el.remove(); action.run(); } }))
-    : h("div", { class: "toast", role: "status", text });
+    ? h("div", { class: "toast with-act", role: "status" }, said, h("button", { class: "toast-act" + (action.label === "되돌리기" ? " undoes" : ""), type: "button", "aria-label": action.label, onpointerdown: (e) => e.preventDefault(), onclick: () => { el.remove(); action.run(); } }, icon("undo"), h("span", { text: action.label })))
+    : h("div", { class: "toast", role: "status" }, said);
+  if (about?.sign) el.prepend(about.sign);
   root.append(el);
   const stay = action ? Math.max(ms, 6000) : ms;
   toastTimer = setTimeout(() => el.remove(), stay);

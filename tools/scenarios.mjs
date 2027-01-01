@@ -347,7 +347,7 @@ scenario("create: an empty room name or a bad code is refused with a reason", as
 
 // The owner: "아이콘 그거를 … 무슨 모드인지 … 동그라미 하나 원형으로 해가지고 거기에 아이콘만 있게 … 안에 있는 거
 // 좀 보여주는 거를 안에 위 왼쪽에다가".
-scenario("home: each room says what kind it is as a round logo with only its icon, on the corner of what it holds at the card's top left; nothing flashes blue; corners take the glass colour, the middle colours stay in dark", async ({ open, out }) => {
+scenario("home: each room says what kind it is as a round logo with only its icon, in the middle of its page while nothing is made in it; nothing flashes blue; corners take the glass colour, the middle colours stay in dark", async ({ open, out }) => {
   const page = await open();
   await createSongRoom(page, { room: "노래 방" });
   await click(page, "#back");
@@ -359,9 +359,10 @@ scenario("home: each room says what kind it is as a round logo with only its ico
   const rows = await page.eval(`[...document.querySelectorAll(".room-row")].map((r) => { const logo = r.querySelector(".room-logo"); return [r.querySelector(".room-name").textContent, logo?.getAttribute("aria-label") ?? "", !!logo?.querySelector("svg"), (logo?.textContent || "").trim(), getComputedStyle(logo).borderRadius]; }).sort()`);
   assert.deepEqual(rows.map((r) => r.slice(0, 4)), [["글 방", "텍스트", true, ""], ["노래 방", "노래 만들기", true, ""], ["보드 방", "화이트보드", true, ""]], "an icon only, its kind said to readers");
   assert.ok(rows.every((r) => r[4] === "50%"), "round: " + JSON.stringify(rows));
-  // The name at the very top; the box of what it holds under it, the round logo inside it at its top left.
-  const place = await page.eval(`[...document.querySelectorAll(".room-row")].map((r) => { const a = r.getBoundingClientRect(), t = r.querySelector(".room-thumb").getBoundingClientRect(), n = r.querySelector(".room-name").getBoundingClientRect(), l = r.querySelector(".room-logo").getBoundingClientRect(); return { nameTop: n.top - a.top, nameAbove: n.bottom <= t.top + 1, logoInside: l.left >= t.left && l.top >= t.top && l.right <= t.right && l.bottom <= t.bottom, logoCorner: [l.left - t.left, l.top - t.top] }; })`);
-  assert.ok(place.every((p) => p.nameTop < 20 && p.nameAbove && p.logoInside && p.logoCorner[0] < 12 && p.logoCorner[1] < 12), "name on top, the logo in the box's top left corner: " + JSON.stringify(place));
+  // The name at the very top; the box of what it holds under it. Nothing made in it yet: the round logo in the middle of its page, clear of its
+  // day (the owner, 1 January, of one squeezed in before the day: "곂침… 이건 아니라는건확실함").
+  const place = await page.eval(`[...document.querySelectorAll(".room-row")].map((r) => { const a = r.getBoundingClientRect(), t = r.querySelector(".room-thumb").getBoundingClientRect(), n = r.querySelector(".room-name").getBoundingClientRect(), l = r.querySelector(".room-logo").getBoundingClientRect(); return { nameTop: n.top - a.top, nameAbove: n.bottom <= t.top + 1, logoInside: l.left >= t.left && l.top >= t.top && l.right <= t.right && l.bottom <= t.bottom, aside: Math.abs((l.left + l.right) / 2 - (t.left + t.right) / 2), day: l.top - r.querySelector(".room-when b").getBoundingClientRect().bottom }; })`);
+  assert.ok(place.every((p) => p.nameTop < 20 && p.nameAbove && p.logoInside && p.aside < 1.5 && p.day > 0), "name on top, the logo in the middle of the page, under the day: " + JSON.stringify(place));
   // No blue flash where a finger lands (Android draws one on anything tappable unless told not to).
   const flash = await page.eval(`[...document.querySelectorAll(".room-row, .add, .icon-btn")].map((el) => getComputedStyle(el).webkitTapHighlightColor)`);
   assert.ok(flash.length > 3 && flash.every((c) => c === "rgba(0, 0, 0, 0)"), JSON.stringify(flash));
@@ -14087,8 +14088,12 @@ scenario("방 꾸미기: the smallest room is its page, its house in the middle 
   await held(card);
   await click(page, '.room-bar [data-look="star"]');
   await page.waitFor(q(`${cell(card)} .piece[data-shape="star"]`), 1500);
-  const piece = await page.eval(`(() => { const p = document.querySelector('${cell(card)} .piece').getBoundingClientRect(), t = document.querySelector('${cell(card)} .page-in').getBoundingClientRect(), day = document.querySelector('${cell(card)} .room-when').getBoundingClientRect(), w = document.querySelector('${cell(card)} .room-preview-text').getBoundingClientRect(); return { inside: p.left >= t.left - 1 && p.right <= t.right + 1 && p.top >= t.top - 1 && p.bottom <= t.bottom + 1, square: Math.abs(p.width - p.height) < 1, day: day.bottom <= p.top + 4, words: w.left > p.left + p.width * 0.2 && w.right < p.right - p.width * 0.2 }; })()`);
-  assert.deepEqual(piece, { inside: true, square: true, day: true, words: true });
+// (Laid out at once as it is when home is drawn anew: the shape in the page's place, under the day, clear of all that is said of the room.)
+  const piece = await page.eval(`(() => { const c = document.querySelector('${cell(card)}'); const box = (q) => c.querySelector(q).getBoundingClientRect(); const p = box(".piece"), on = box(".room-row"), day = box(".room-when b"), w = box(".room-preview-text"); const line = c.querySelector(".piece-dip path:last-child"), m = line.getScreenCTM().inverse();
+    const over = (r) => [[0, 0], [1, 0], [0.5, 0.5], [0, 1], [1, 1]].some(([x, y]) => line.isPointInFill(new DOMPoint(r.left + r.width * x, r.top + r.height * y).matrixTransform(m)));
+    const s = line.getBoundingClientRect();
+    return { inside: s.left >= on.left - 1 && s.right <= on.right + 1 && s.top >= on.top - 1 && s.bottom <= on.bottom + 1, square: Math.abs(p.width - p.height) < 1, day: !over(day), name: !over(box(".room-name")), words: w.left > p.left + p.width * 0.2 && w.right < p.right - p.width * 0.2 }; })()`);
+  assert.deepEqual(piece, { inside: true, square: true, day: true, name: true, words: true });
   // 올가미: as much of the page as I draw round, and no more.
   await click(page, '.room-bar [data-look="cut"]');
   await page.waitFor(`document.getElementById("cut-stage")?.getBoundingClientRect().height > 100`, 2000);
@@ -16888,4 +16893,244 @@ scenario("모드를 꾹: held and let go where it is, a mode opens nothing and t
   await a.tap(...tab); await a.waitFor(q("#ink-arrange-done")); await click(a, "#ink-arrange-done"); await pause(400);
   assert.equal(await a.eval(`document.querySelectorAll(".room-top .mode-btn").length`), 6);
   await a.shot("out/mode-held.png");
+});
+
+// The owner (1 January, four photos of 글 방 with the brush rail loose): "안에 넣고 싶은데 잘 안되고… 중간에 넣으려니까 무슨 끝에 아니면 안되는
+// 문제가 있고"; of the thin lines between its parts: "원래 있는데 저거 없어지거든. 저거를 저기 사이에도 있게하고 즉 저기에도 넣을 수 있다로… 넣으려고
+// 하면 저기에 또 빛나고"; of the words that lay over the title: "제목 저거 칸에 딱 맞게 변경되게", "나가는 버튼 원래 있던거 그거 있게해주고… 누르면
+// 방이나가지는게 아니라. 그 편집창이 나가지는거로하고 자동저장되고"; and "편집모드인걸. 알아두었으면해".
+scenario("도구 편집: loose, nothing in the brush rail moves and the lines between its parts stay; the title itself turns into 편집 in its own glass, ‹ where it was; a part held over a line lights it and goes in between; let go where it was nothing changes; ‹ ends 편집 and not the room, and all is kept", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, scale: 1 });
+  await homeWith(page, 1);
+  await createRoom(page, { room: "우리" });
+  await click(page, "#pen");
+  await page.waitFor(`document.querySelectorAll("#ink-tools .ink-piece:not([hidden])").length === 4`, 3000);
+  await pause(350);
+  const box = (sel) => page.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const piece = (p) => box(`.ink-tools .ink-piece[data-piece="${p}"]:not([hidden])`);
+  const order = () => page.eval(`[...document.querySelectorAll("#ink-tools .ink-piece:not([hidden])")].map((p) => p.dataset.piece).join(" ")`);
+  const lines = () => page.eval(`[...document.querySelectorAll("#ink-tools .ink-sep")].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility === "visible").map((e) => Math.round(e.getBoundingClientRect().top))`);
+  const near = (a, b, px = 1.5) => Math.abs(a.l - b.l) < px && Math.abs(a.t - b.t) < px && Math.abs(a.r - b.r) < px && Math.abs(a.b - b.b) < px;
+
+  // As it is: four parts, a line between each two.
+  const [rail, glass, back, seps] = [await box("#ink-tools"), await box("#plate-title"), await box("#back"), await lines()];
+  assert.equal(seps.length, 3);
+  // Loose: the same lines in the same places, the rail as it was.
+  await click(page, "#ink-tools > .ink-tab");
+  await page.waitFor(`document.querySelector(".ink-tools.arranging") && ${q("#ink-arrange")}`, 2000);
+  await pause(400);
+  assert.deepEqual(await lines(), seps, "the lines between its parts stay where they are");
+  assert.ok(near(await box("#ink-tools"), rail), "and nothing of it grows or moves");
+  // The title is the one that says so: its own glass, ‹ where it is, nothing beside it, nothing over it.
+  assert.ok(near(await box("#plate-title"), glass) && near(await box("#back"), back), "the title's glass and ‹ stay");
+  const said = await page.eval(`(() => { const t = document.getElementById("plate-title"), g = t.getBoundingClientRect(); const seen = [...t.querySelectorAll("b, h1, button, .face")].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility === "visible" && !e.closest(".plate-band")).map((e) => ({ id: e.id || e.className, r: e.getBoundingClientRect() })); return { ids: seen.map((e) => e.id), inside: seen.every((e) => e.r.left >= g.left && e.r.right <= g.right && e.r.top >= g.top - 1 && e.r.bottom <= g.bottom + 1), apart: seen.every((a, i) => seen.slice(i + 1).every((b) => a.r.right <= b.r.left + 1 || b.r.right <= a.r.left + 1)), words: document.getElementById("plate-edit-name").textContent }; })()`);
+  assert.deepEqual(said, { ids: ["back", "plate-edit-name", "ink-arrange-done"], inside: true, apart: true, words: "편집" });
+
+  // 빠른 굵기, the last, taken up: each place it could go into is a line; over the one between 도구 and 색, that one is lit, past both sides
+  // of the rail (the finger and what it carries hide the rest); nothing it is aimed at has moved.
+  const from = await piece("widths");
+  const aim = { x: rail.l + (rail.r - rail.l) / 2 + 5, y: seps[0] };
+  const carry = async (a, b, steps = 14) => { for (let i = 1; i <= steps; i++) { await page.touch("move", [[a.x + ((b.x - a.x) * i) / steps, a.y + ((b.y - a.y) * i) / steps]]); await pause(12); } };
+  await page.touch("start", [[from.x, from.y]]);
+  await carry(from, aim);
+  await pause(260);
+  const lit = await page.eval(`(() => { const l = document.querySelector(".piece-light.on"); if (!l) return null; const r = l.getBoundingClientRect(); return { l: r.left, r: r.right, y: r.top + r.height / 2, glow: getComputedStyle(l).boxShadow !== "none", lines: document.querySelectorAll(".piece-line").length }; })()`);
+  assert.ok(lit && Math.abs(lit.y - seps[0]) < 2 && lit.glow, "the line between the two is lit: " + JSON.stringify({ lit, seps }));
+  assert.ok(lit.l < rail.l - 8 && lit.r > rail.r + 8, "longer than the rail is wide");
+  assert.equal(lit.lines, 3, "before 도구, and between 도구 · 색 · 크기 (after the last is where it came from)");
+  assert.ok(near(await box("#ink-tools"), rail), "the rail stands still under it");
+  await page.shot(out("between-lit.png"));
+  await page.touch("end");
+  await page.waitFor(`(() => { const o = [...document.querySelectorAll("#ink-tools .ink-piece:not([hidden])")].map((p) => p.dataset.piece); return o[1] === "widths"; })()`, 2000);
+  assert.equal(await order(), "tools widths color size", "it stands in between");
+  await page.waitFor(`!document.querySelector(".piece-lines, .ink-ghost, .hollow")`, 2000);
+  await pause(350);
+  assert.equal(await page.eval(`${q("#ink-arrange-reset")}.hidden`), false, "처음대로 is there now that something has moved");
+
+  // Taken up and let go over its own place: as it was.
+  const size = await piece("size");
+  await page.touch("start", [[size.x, size.y]]);
+  await carry(size, { x: size.x + 90, y: size.y });
+  await carry({ x: size.x + 90, y: size.y }, { x: size.x + 8, y: size.y + 10 });
+  await pause(80);
+  assert.ok(await page.eval(`document.querySelector(".hollow").classList.contains("lit") && !document.querySelector(".piece-light.on")`), "its own place answers");
+  await page.touch("end");
+  await pause(450);
+  assert.equal(await order(), "tools widths color size");
+
+  // ‹: 편집 is over, the room is not; the title is as it was; and it is kept.
+  await click(page, "#back");
+  await page.waitFor(`!document.querySelector(".arranging, #ink-arrange") && !document.querySelector(".plate.editing, .room-editing")`, 2000);
+  assert.ok(await page.eval(`location.hash.startsWith("#r-") && document.getElementById("room-title").getClientRects().length > 0 && getComputedStyle(document.getElementById("room-title")).visibility === "visible"`), "still in the room, its name back");
+  assert.deepEqual(await page.eval(`window.__app.store.get("inkRail:daily-text").stacks[0].pieces`), ["tools", "widths", "color", "size"]);
+  // They are tools again; and ‹ is the way out again.
+  await click(page, "#eraser");
+  assert.equal(await page.eval(`document.getElementById("eraser").getAttribute("aria-pressed")`), "true");
+  await click(page, "#back");
+  await page.waitFor(`!location.hash.startsWith("#r-") && document.querySelector(".home")`, 3000);
+});
+
+// The owner (1 January, a photo of home with the words of the arranging still over it): "막 나가면. 막 아직도 3번째처럼 안사라져있는게 문제고".
+// Whatever the kind of room and however it is left (the phone's own way back, a link), nothing of it is left behind.
+scenario("도구 편집 and the way out: a room of any kind left in the middle of 편집 leaves nothing on home, and come back to its tools are tools", async ({ open }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, scale: 1 });
+  await homeWith(page, 1);
+  const rooms = [];
+  const made = async (kind) => { await pause(250); rooms.push([kind, await page.eval("location.hash")]); await page.eval(`location.hash = ""`); await page.waitFor(`document.querySelector(".home")`, 3000); await pause(200); };
+  await createRoom(page, { room: "글" }); await made("daily-text");
+  await createBoard(page, { room: "판" }); await made("creative-board");
+  await createSongRoom(page); await made("creative-song");
+  for (const [kind, name] of [["creative-draw", "그림"], ["creative-anim", "애니"]]) {
+    await click(page, "#add-creative");
+    await click(page, `[data-kind="${kind}"]`);
+    await fill(page, "#room-name", name);
+    await click(page, "#create-room");
+    await page.waitFor(`location.hash.startsWith("#r-") && ${q("#invite-done")}`, 4000);
+    await click(page, "#invite-done");
+    await made(kind);
+  }
+  for (const [kind, hash] of rooms) {
+    await page.eval(`location.hash = ${JSON.stringify(hash)}`);
+    await page.waitFor(`document.querySelector('.room[data-kind="${kind}"]')`, 4000);
+    await pause(350);
+    if (kind === "daily-text") await click(page, "#pen");
+    if (kind === "creative-board") await click(page, "#board-draw").catch(() => {});
+    const tabs = await page.eval(`[...document.querySelectorAll(".ink-tab")].filter((t) => t.getClientRects().length).length`);
+    assert.ok(tabs > 0, kind + ": there is something to take hold of");
+    await page.eval(`[...document.querySelectorAll(".ink-tab")].find((t) => t.getClientRects().length).dataset.look = "1"`);
+    await click(page, '.ink-tab[data-look="1"]');
+    await page.waitFor(`document.querySelector(".arranging") && ${q("#ink-arrange")}`, 2000);
+    await page.eval(`history.length, (location.hash = "")`);
+    await page.waitFor(`document.querySelector(".home") && !document.querySelector(".room")`, 3000);
+    await pause(150);
+    const left = await page.eval(`[...document.querySelectorAll("#ink-arrange, .plate-edit, .piece-acts, .piece-lines, .ink-tools, .board-glass, .ink-tab, .arranging, .ink-ghost")].map((e) => e.className || e.id)`);
+    assert.deepEqual(left, [], kind + ": nothing of it is left on home");
+  }
+  // And back in the last of them, they are tools.
+  await page.eval(`location.hash = ${JSON.stringify(rooms[0][1])}`);
+  await page.waitFor(`document.querySelector('.room[data-kind="daily-text"]')`, 4000);
+  await pause(300);
+  assert.equal(await page.eval(`!!document.querySelector(".arranging, .plate.editing")`), false);
+});
+
+// The owner (1 January, a photo of home in 어둡게: "'집'에 넣었어요 · 되돌리기" in two lines under 일상, its button at the line between the halves and
+// over the arrow there): "뭐 어디에 넣었다 이러는데. 디자인을더… 그거랑 저거 화살표랑 곂치는 문제가 발생하고. 그래서 매우 이상해".
+scenario("집에 넣었어요, on the line: the house itself stands on the line under its half's name with its words in one line beside it and ↶ (a long name over a narrow half in two small ones), clear of the line between the halves and the arrow there, however narrow the half and long the name; my colour runs along that half's line from the arrow on; ↶ takes the room out again", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, scale: 2 });
+  for (const [split, name, theme] of [[0.5, "집", "dark"], [0.36, "우리들의 여름 여행", "light"]]) {
+    await homeWith(page, 1, { board: true, setup: `s.set("rooms", [...s.get("rooms"), { id: "makezzzzzzzz", kind: "creative-board", name: "판", memberId: "m1", at: now, local: true }]); s.set("homeBoard", { home0zzzzzzz: [0, 0, 1, 1], makezzzzzzzz: [0, 0, 2, 2] }); s.set("houses", [{ id: "h1", name: ${JSON.stringify(name)}, color: 4, at: 1, rooms: [] }]); s.set("settings", { ...(s.get("settings", {}) || {}), textScale: 1.15, homeSplit: ${split}, theme: "${theme}" });` });
+    await pause(300);
+    for (const [id, side] of [["home0zzzzzzz", "daily"], ["makezzzzzzzz", "creative"]]) {
+      await ontoPlanet(page, id, '.dock-house[data-house="h1"]');
+      await page.waitFor(q(".toast.at-top"), 3000);
+      await pause(650);
+      const it = await page.eval(`(() => { const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }; const t = document.querySelector(".toast.at-top"); const line = document.querySelector(".home-line .sky-line").getBoundingClientRect(); const said = t.querySelector(".said");
+        return { middle: document.querySelector(".half.creative").getBoundingClientRect().left, line: line.top + line.height / 2, toast: box(t), house: box(t.querySelector(".house-body")), act: box(t.querySelector(".toast-act")), word: t.querySelector(".toast-act").getAttribute("aria-label"), rows: Math.round(said.clientHeight / parseFloat(getComputedStyle(said).lineHeight)), text: said.innerText, lit: box(document.querySelector(".sky-said .sky-line")), side: window.__app.root.dataset.saying }; })()`);
+      const told = `${side} ${split}: ` + JSON.stringify(it);
+      const [near, far] = side === "daily" ? [it.middle - it.toast.r, it.toast.l] : [it.toast.l - it.middle, 384 - it.toast.r];
+      assert.ok(near >= 9 && far >= 6, "within its half, clear of the line between them and its arrow: " + told);
+      assert.equal(it.side, side, told);
+      // (A long name in a narrow half: in two small lines, and what became of the room is seen, not read.)
+      assert.ok(it.rows === (split < 0.4 && side === "daily" ? 2 : 1) && it.text.startsWith(name.slice(0, 1)), "its words in one line: " + told);
+      assert.ok(Math.abs(it.house.b - it.line) < 2, "the house stands on the line: " + told);
+      assert.equal(it.word, "되돌리기");
+      assert.ok(it.act.b <= it.line && it.act.r - it.act.l < 44 && it.act.b - it.act.t >= 30, "↶ is small, and large enough for a finger: " + told);
+      const gap = side === "daily" ? it.middle - it.lit.r : it.lit.l - it.middle;
+      assert.ok(gap > 6 && gap < 12, "my colour begins beside the arrow, not across it: " + told);
+      await page.shot(out(`put-said-${side}-${split}.png`));
+      await click(page, ".toast .toast-act");
+      await page.waitFor(`!document.querySelector(".toast") && !window.__app.store.get("houses")[0].rooms.length`, 2000);
+      await page.waitFor(`!document.querySelector(".sky-said")`, 7000);
+    }
+  }
+});
+
+// The owner (1 January, a photo of a whiteboard: 노래 chosen and taken off by itself, the light it had stood on left in the line beside 잇기):
+// "이렇게 큰모드를 뺐을때.. 다른곳으로 저렇게 이상한 문제점 발견된다. 저게 원래됐던 대로 애니메이션이 나오는 건지 모르겠구만. 잘 해결해봐. 분석하고."
+scenario("화이트보드 모드의 밝은 칸: the light under the chosen mode goes wherever that mode goes: taken off it leaves no light in the line, put back it is under it, with another taken out it moves along with its own; choosing a mode that stands by itself the light runs there as it runs along the line, and back", async ({ open, out }) => {
+  const a = await open({ width: 384, height: 686, mobile: true });
+  await createBoard(a);
+  await pause(300);
+  const mid = (sel) => a.eval(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const carry = async (sel, to) => {
+    const from = await mid(sel);
+    await a.touch("start", [from]); await pause(560);
+    for (let i = 1; i <= 10; i++) { await a.touch("move", [[from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10]]); await pause(16); }
+    await pause(60);
+    await a.touch("end"); await pause(480);
+  };
+  // Where the light in the line is, if it is seen, and the mode it is under.
+  const light = () => a.eval(`(() => { const p = document.querySelector(".room-top .board-modes > .seg-pill"); const on = [...document.querySelectorAll(".mode-btn")].find((b) => b.getAttribute("aria-pressed") === "true"); if (!p || !p.getClientRects().length || getComputedStyle(p).visibility === "hidden") return { seen: false, on: on.id };
+    const r = p.getBoundingClientRect(), under = [...document.querySelectorAll(".room-top .mode-btn")].map((b) => [b.id, Math.abs(b.getBoundingClientRect().left - r.left) + Math.abs(b.getBoundingClientRect().width - r.width)]).sort((m, n) => m[1] - n[1])[0]; return { seen: true, on: on.id, under: under[0], off: Math.round(under[1]) }; })()`);
+  await a.tap(...(await mid("#mode-song")));
+  await pause(620);
+  const at = await light();
+  assert.ok(at.seen && at.under === "mode-song" && at.off < 3, JSON.stringify(at));
+  // 노래, chosen, taken off by itself: it is lit there, and no light is left in the line.
+  await carry("#mode-song", [350, 300]);
+  await a.waitFor(`document.querySelector(".board-glass.floating #mode-song")`);
+  assert.deepEqual(await light(), { seen: false, on: "mode-song" });
+  await a.shot(out("mode-light-off.png"));
+  // Another mode: its light comes from where the last one was, over the board, and is under it then.
+  await a.tap(...(await mid("#mode-move")));
+  await a.waitFor(`document.querySelector(".pill-across")`, 600);
+  await pause(640);
+  assert.equal(await a.eval(`!!document.querySelector(".pill-across")`), false);
+  const back = await light();
+  assert.ok(back.seen && back.under === "mode-move" && back.off < 3, JSON.stringify(back));
+  // And to the one by itself.
+  await a.tap(...(await mid("#mode-song")));
+  await a.waitFor(`document.querySelector(".pill-across")`, 600);
+  await pause(640);
+  assert.deepEqual(await light(), { seen: false, on: "mode-song" });
+  // A mode in the line, and another before it taken out: the light goes along with its own.
+  await a.tap(...(await mid("#mode-link")));
+  await pause(640);
+  await carry("#mode-move", [350, 420]);
+  await a.waitFor(`document.querySelectorAll(".room-top .mode-btn").length === 4`);
+  const along = await light();
+  assert.ok(along.seen && along.on === "mode-link" && along.under === "mode-link" && along.off < 3, JSON.stringify(along));
+  await a.shot(out("mode-light-along.png"));
+});
+
+// The owner (1 January): "그리고 잇기가 안보이는 버그도 있다. 화이트보드방에서 잇기 그거가. 그냥". On their own board: five songs that wore 1 to 5 with nothing
+// between them, a slot that had been said to hold their order and was empty, and two lines gone at one press of 줄 지우기 that said nothing.
+scenario("잇기가 보인다: songs nobody joined show the way from each to the next in 잇기 and 노래, dotted; an order kept from 잇기 창 is joined on the board and comes back after the cards were moved about; 줄 지우기 says what it took and gives it back", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 800 });
+  const ids = await threeSongs(page, fixtures);
+  const ways = () => page.eval(`({ next: document.querySelectorAll(".board-lines path.next").length, joined: document.querySelectorAll(".board-lines .badge").length, n: [...document.querySelectorAll(".card.song .card-n, .card.song .order-n")].map((e) => e.textContent).join("") })`);
+  await click(page, "#mode-all");
+  assert.equal((await ways()).next, 0, "전체 is not about the order");
+  await click(page, "#mode-song");
+  await page.waitFor(`document.querySelectorAll(".board-lines path.next").length === 2`);
+  // They are there to be seen: on the board, between the cards, in the picture that holds them.
+  const seen = await page.eval(`(() => { const box = document.querySelector(".board-lines").getBoundingClientRect(); return [...document.querySelectorAll(".board-lines path.next")].every((p) => { const r = p.getBoundingClientRect(); return Math.max(r.width, r.height) > 4 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && getComputedStyle(p).stroke !== "none"; }); })()`);
+  assert.ok(seen, "the dotted ways");
+  await page.shot(out("ways-dotted.png"));
+  await click(page, "#mode-link");
+  assert.equal((await ways()).next, 2);
+  // Kept in 1 from the window: joined now.
+  await joinOpen(page);
+  await click(page, "#join-slot");
+  await click(page, "#join-go-1");
+  await page.waitFor(`window.__app.session.doc("board").links().length === 2`, 2000);
+  assert.equal(await page.eval(`window.__app.session.doc("board").slots()[0].pairs.length`), 2, "the slot holds an order");
+  await click(page, "#join-close");
+  await page.waitFor(`!${q("#join-window")}`);
+  assert.deepEqual(await page.eval(`[document.querySelectorAll(".board-lines path.next").length, document.querySelectorAll(".board-lines .badge").length]`), [0, 2]);
+  // One press takes all its lines, says so, and one press gives them back.
+  await click(page, "#unlink-all");
+  await page.waitFor(`/이은 줄 2개를 지웠어요/.test(document.querySelector(".toast")?.textContent || "") && !window.__app.session.doc("board").links().length`);
+  await click(page, ".toast .toast-act");
+  await page.waitFor(`window.__app.session.doc("board").links().length === 2`);
+  await click(page, "#unlink-all");
+  await page.waitFor(`!window.__app.session.doc("board").links().length`);
+  // The first one moved to the far right plays last; 1 brings the order back.
+  await page.eval(`(() => { const s = window.__app.session, c = s.clock; s.commit("board", [{ t: "iset", id: c.next(), i: ${JSON.stringify(ids[0])}, f: { x: 4000 } }]); return 1; })()`);
+  await joinOpen(page);
+  assert.deepEqual(await page.eval(joinRow), [ids[1], ids[2], ids[0]]);
+  await click(page, "#join-slot");
+  await click(page, "#join-go-1");
+  await page.waitFor(`window.__app.session.doc("board").links().length === 2`, 2000);
+  assert.deepEqual(await page.eval(joinRow), ids);
 });

@@ -10,7 +10,7 @@ import { dipPath, cordStep } from "./string-line.js";
 const NS = "http://www.w3.org/2000/svg";
 const HALF = 44; // px it dips to either side of a finger
 const WIDE = 33; // px my colour goes to either side of its tip
-const TIP = [8.6, 7.4]; // px: half as wide, and as far out
+export const TIP = [8.6, 7.4]; // px: half as wide, and as far out
 const TALL = 40; // px drawn over and under it
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 let ids = 0;

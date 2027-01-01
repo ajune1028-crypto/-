@@ -100,6 +100,33 @@ export function waveBars(digits, n) {
   });
 }
 
+const ease = (t) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
+/**
+ * A voice as dunes of sand (ui/voice-sand.js): how high it lies at each of `w` px along its glass, 0 (a thin layer, where nobody sings) to 1
+ * (the loudest of it), round everywhere. px: how many of them are one of the page's; lead: how far from its left end a ▶ stands: about that
+ * it lies low and rises after it, so the sound comes out of the ▶. far: the dune seen behind it, longer and softer.
+ */
+export function duneHeights(digits, w, { px = 1, lead = 0, far = false } = {}) {
+  const wide = Math.ceil(w);
+  const n = Math.max(far ? 2 : 3, Math.min(far ? 10 : 20, Math.round(w / px / (far ? 18 : 9))));
+  const loud = waveBars(digits, n);
+  const out = new Float32Array(wide);
+  if (!loud.length) return out;
+  const soft = loud.map((v, i) => ((loud[i - 1] ?? v) + 2 * v + (loud[i + 1] ?? v)) / 4);
+  const at = (i) => soft[Math.max(0, Math.min(n - 1, i))];
+  for (let x = 0; x < wide; x++) {
+    // (Behind, everything stands a little further along.)
+    const u = ((x + 0.5) / w) * n - 0.5 - (far ? 0.35 : 0);
+    const i = Math.floor(u);
+    const t = u - i;
+    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    const v = (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t) / 2;
+    const up = lead ? 0.12 + 0.88 * ease((x - lead * 0.5) / (lead * 1.5)) : 1;
+    out[x] = Math.max(0, Math.min(1, (far ? 0.14 + 0.92 * v : v) * up));
+  }
+  return out;
+}
+
 /** How wide words are, in ems: Korean letters full, others about half (enough to choose a size by). */
 export function emWidth(text) {
   let w = 0;

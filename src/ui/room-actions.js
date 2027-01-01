@@ -11,6 +11,7 @@ import { addItemOps, cardFromClip, clipFromCard, cardFromSound, setItemOps, keep
 import { shareTake, shareDone, holdFrom } from "./share-take.js";
 import { MAX_ROWS, sourceOp, addClipOps, setClipOps, noteInSeconds, unpackNote } from "../core/song.js";
 import { rememberRoom, roomEntry, getSettings } from "../identity.js";
+import { keepPicture, doorOf, hangDoor } from "./preview-pic.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -117,7 +118,16 @@ export async function duplicateRoom(app, entry) {
     } finally {
       to.close();
     }
-    rememberRoom(app.store, { id, kind: entry.kind, name, memberId: entry.memberId, local: !!entry.local });
+    // It is the same room from the first look: what home shows of the one it was made from, and how I dressed that (the owner, 1
+    // January: "복제본이면 문제가 너무 많아. 그 복제된거는 예시가 첨에 안보이고" - it had stood there empty until it was opened once).
+    const { people, who, last, worked, facts, did, preview } = roomEntry(app.store, entry.id) || entry;
+    rememberRoom(app.store, { id, kind: entry.kind, name, memberId: entry.memberId, local: !!entry.local, people, who, last, made: Date.now(), worked, facts, did, preview });
+    const pic = app.store.get("pv:" + entry.id, null);
+    if (pic) keepPicture(app.store, id, pic);
+    const door = doorOf(app.store, entry.id);
+    if (door) hangDoor(app.store, id, door);
+    const looks = app.store.get("homeLooks", {}) || {};
+    if (looks[entry.id]) app.store.set("homeLooks", { ...looks, [id]: looks[entry.id] });
     return id;
   } finally {
     from.close();

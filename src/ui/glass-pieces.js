@@ -8,18 +8,31 @@
 // the finger. A piece held is in the hand at once, that one alone (the owner, 31 December: "하나하나 못하는 문제가 있고"; where a
 // set says so: a brush held means something else). While it is there its own place keeps it, faintly: that is where it belongs,
 // and what belongs there (the same day, of an empty dashed box in the bar at the foot: "거기에 뭐 넣는것인지 뭐하는것인지"); the
-// spot it will stand at shows under it, and a glass it comes near opens a place for it. Let go, it is done.
-// The tab tapped or held: every piece comes loose (they part a little and sway, as
-// icons do when a phone's home screen is being arranged), a finger simply draws one off, and a glass standing by itself has
-// 돌리기 (a quarter clockwise, the icons stay upright) and 제자리로 (back in one press) at its end. 다 됐어요, or a tap anywhere
-// else, and they are tools again. Out of arranging only the tab listens (and a piece held), so drawing never moves a piece.
+// spot it will stand at shows under it. Let go, it is done.
+// A line is a place (the owner, 1 January, of the thin lines between the brush rail's parts, which went as soon as they were
+// loose: "원래 있는데 저거 없어지거든. 저거를 저기 사이에도 있게하고 즉 저기에도 넣을 수 있다로… 넣으려고 하면 저기에 또 빛나고"): while
+// something is in the hand every place it could go into is a line, in front of each piece and after the last, and the one it
+// would go into now is lit, longer than the glass is wide, so that neither the finger nor the piece hides it.
+// The tab tapped or held: every piece comes loose (they sway, as icons do when a phone's home screen is being arranged), a
+// finger simply draws one off, and a glass standing by itself has 돌리기 (a quarter clockwise, the icons stay upright) and
+// 제자리로 (back in one press) at its end. The room's title says so meanwhile (ui/room-plate.js): ‹ there, or a tap anywhere
+// else, and they are tools again; all is kept as it is put. Out of arranging only the tab listens (and a piece held), so
+// drawing never moves a piece.
 
-import { h, icon, setChildren, closeOnOutside } from "./dom.js";
+import { h, icon, setChildren, swallowPress } from "./dom.js";
+import { plateIn } from "./room-plate.js";
 import { wholeLayout, putPiece, putStack, turnStack, sendHome, clearSpot, turnThere, oneOf, bunchOf } from "../core/pieces.js";
 
 const HOLD_MS = 450;
 const MOVE_PX = 8;
-const SNAP_PX = 30;
+/** What is in the hand goes into a glass this near its side, or its end. */
+const SIDE_PX = 28;
+const END_PX = 38;
+/** The place it would go into now is left for another only when that one is this much nearer. */
+const STICK_PX = 9;
+/** The lit line reaches this far out of the glass on both sides; what stands beside it makes this much room. */
+const REACH_PX = 15;
+const PART_PX = 5;
 /** How far from the screen's edge a glass keeps. */
 export const EDGE = 8;
 /** Let go this near the side of the screen, a glass that stands up goes right to it. */
@@ -43,6 +56,12 @@ function faint(el) {
   c.setAttribute("aria-hidden", "true");
   c.classList.add("hollow");
   return c;
+}
+
+/** A line across a glass, at { x, y, w, h } (one of the two is 0: how long it is, and how thick is the look's). */
+function setLine(el, { x, y, w, h: tall }) {
+  el.classList.toggle("up", !w);
+  Object.assign(el.style, { translate: `${x.toFixed(1)}px ${y.toFixed(1)}px`, [w ? "width" : "height"]: (w || tall).toFixed(1) + "px", [w ? "height" : "width"]: "" });
 }
 
 /** A glass that has just grown or shrunk goes there as one drop, from its old size. */
@@ -86,8 +105,8 @@ export function glassTab() {
  * band(): { top, foot } it keeps between. clear(): rects it keeps off.
  * stands: true when a glass stands up at the sides and lies down elsewhere by itself.
  * holds: true when a piece held is taken too, not only its tab. carrying(on): something is in the hand, or no longer.
- * redraw(): builds the tools again. words: the line while arranging. acts(names, done): what else can be done with a glass that holds
- * those pieces, as { act, sign, text, run } (done() ends the arranging). barTop(height): where that line stands (px from the top). arranged(on): the pieces are loose, or tools again. fit(): a place has
+ * redraw(): builds the tools again. acts(names, done): what else can be done with a glass that holds those pieces, as
+ * { act, sign, text, run } (done() ends the arranging). arranged(on): the pieces are loose, or tools again. fit(): a place has
  * opened or closed in a home.
  */
 export class GlassPieces {
@@ -95,7 +114,7 @@ export class GlassPieces {
     this.kit = kit;
     this.floats = [];
     this.arranging = false;
-    this.bar = null;
+    this.sign = null; // the room's title, saying that the tools are being moved
     this.stopOutside = null;
     this.layout = null;
     this.bunches = {}; // pieces made of single things: { name: { el, each } }
@@ -105,6 +124,8 @@ export class GlassPieces {
     this.about = null; // while loose, the pieces one is working on: what can be done stands at their glass only
     this.flowing = false; // the arrangement has just changed by hand: the homes run to their new width
     this.wired = [];
+    // (No home with an edge of its own to light: the order in it is by hand, and what is taken from it leaves its place open.)
+    this.byHand = !kit.homes.some((home) => home.side);
     for (const home of kit.homes) this.wire(home.el);
     this.onResize = () => this.stand();
     addEventListener("resize", this.onResize);
@@ -131,6 +152,7 @@ export class GlassPieces {
     const { parts, hidden } = this.spread(given, away);
     const n = kit.homes.length;
     const were = kit.homes.map((home) => home.glass || home.el).map((el) => [el, [el.offsetWidth, el.offsetHeight]]);
+    const stood = this.flowing ? this.where() : null;
     kit.homes.forEach((home, i) => {
       home.el.dataset.stack = String(i);
       home.build(this.layout.stacks[i], parts, hidden);
@@ -158,9 +180,29 @@ export class GlassPieces {
     this.mark();
     this.stand();
     kit.placed?.(this.layout);
+    if (stood) this.glide(stood);
     this.land();
     if (this.flowing) for (const [el, was] of were) flow(el, was);
     this.flowing = false;
+  }
+
+  /** Where the middle of each piece in a glass is now, by its name. */
+  where() {
+    const at = new Map();
+    for (const el of this.glasses()) for (const p of el.querySelectorAll(".ink-piece[data-piece]:not([hidden])")) at.set(p.dataset.piece, middle(p.getBoundingClientRect()));
+    return at;
+  }
+
+  /** The others make way: each glides from where it stood to where it stands (what was in the hand lands by itself). */
+  glide(stood) {
+    if (calm()) return;
+    for (const [name, now] of this.where()) {
+      const was = stood.get(name);
+      if (!was || this.landing?.each.has(name)) continue;
+      const [dx, dy] = [was.x - now.x, was.y - now.y];
+      if (Math.hypot(dx, dy) < 2) continue;
+      this.thing(name)?.animate?.([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: 260, easing: FLOW });
+    }
   }
 
   /** The bunches' things: those standing by themselves become pieces of their own, the rest stay in the bunch. */
@@ -194,8 +236,14 @@ export class GlassPieces {
       if (list.length) el.append(h("div", { class: "piece-acts", role: "group" }, ...list.map(({ act, sign, text }) =>
         h("button", { class: "piece-act", type: "button", data: { act } }, icon(sign), h("span", { text })))));
     }
-    if (this.bar) this.bar.querySelector("#ink-arrange-reset").hidden = !this.floats.length;
+    this.sign?.changed(this.changed());
     this.lean();
+  }
+
+  /** Something is not where it usually is: another glass, or another order. */
+  changed() {
+    const rank = (p) => this.kit.set.pieces.indexOf(p);
+    return this.floats.length > 0 || this.layout.stacks.some((s) => s.pieces.some((p, i) => i > 0 && !bunchOf(p) && rank(p) < rank(s.pieces[i - 1])));
   }
 
   /** The pieces seen in a glass now. */
@@ -213,17 +261,18 @@ export class GlassPieces {
     return [...own, !single && { act: "turn", sign: "turn", text: "돌리기", run: () => this.turn(el) }, { act: "home", sign: "home", text: "제자리로", run: () => this.goHome(el) }].filter(Boolean);
   }
 
-  /** They stand under their glass, or over it where the screen ends, and never past its sides. */
+  /** They stand under their glass, or over it, or (it is as tall as there is room) at its foot beside it: never on the room's bars, nor past the sides. */
   lean() {
     if (!this.arranging) return;
-    const { foot } = this.kit.band();
+    const { top, foot } = this.kit.band();
     for (const el of this.glasses()) {
       const acts = el.querySelector(":scope > .piece-acts");
       if (!acts) continue;
       const r = el.getBoundingClientRect();
-      const lying = [90, 270].includes(Number(el.dataset.turn));
-      acts.dataset.over = String(r.bottom + acts.offsetHeight + 10 > (lying ? foot : innerHeight - 6));
-      const left = Math.max(EDGE, Math.min(innerWidth - EDGE - acts.offsetWidth, (r.left + r.right - acts.offsetWidth) / 2));
+      const [w, tall] = [acts.offsetWidth, acts.offsetHeight + 8];
+      const at = r.bottom + tall <= foot ? "under" : r.top - tall >= top ? "over" : "beside";
+      acts.dataset.at = at;
+      const left = at !== "beside" ? Math.max(EDGE, Math.min(innerWidth - EDGE - w, (r.left + r.right - w) / 2)) : r.right + w + 8 + EDGE <= innerWidth ? r.right + 8 : r.left - w - 8;
       acts.style.left = Math.round(left - r.left) + "px";
     }
   }
@@ -285,15 +334,32 @@ export class GlassPieces {
       const to = middle(el.getBoundingClientRect());
       const [dx, dy] = [(whole ? from.x : at.x) - to.x, (whole ? from.y : at.y) - to.y];
       if (Math.hypot(dx, dy) < 3) continue;
+      if (!whole && from.look) {
+        // (A stack cuts off what is outside it: what was in the hand goes there over everything, and is it when it is in.)
+        const look = from.look;
+        from.look = null;
+        document.body.append(look);
+        const end = middle(look.getBoundingClientRect());
+        look.animate([{ translate: "0 0", scale: 1.05, opacity: 1 }, { opacity: 1, offset: 0.7 }, { translate: `${to.x - end.x - (at.x - from.x)}px ${to.y - end.y - (at.y - from.y)}px`, scale: 0.94, opacity: 0 }], { duration: 230, easing: FLOW, fill: "forwards" }).finished.finally(() => look.remove());
+        el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }], { duration: 230 });
+        continue;
+      }
       el.animate([{ translate: `${dx}px ${dy}px`, scale: 1.04 }, { translate: "0 0", scale: 1 }], { duration: 320, easing: "cubic-bezier(0.22, 1.2, 0.36, 1)" });
     }
   }
 
-  /** Where a carried glass and each thing in it are now, for land(). */
+  /** Where a carried glass and each thing in it are now, and what it looks like, for land(). */
   from(ghost) {
     const each = new Map();
     for (const p of ghost.querySelectorAll(".ink-piece:not([hidden])")) if (p.dataset.piece) each.set(p.dataset.piece, middle(p.getBoundingClientRect()));
-    return { ...middle(ghost.getBoundingClientRect()), each };
+    const r = ghost.getBoundingClientRect();
+    const look = calm() ? null : faint(ghost);
+    if (look) {
+      look.className = ghost.className + " landing";
+      Object.assign(look.style, { left: ghost.offsetLeft + "px", top: ghost.offsetTop + "px" });
+      for (const x of look.querySelectorAll(":scope > :is(.ink-tab, .piece-acts)")) x.remove();
+    }
+    return { ...middle(r), each, look };
   }
 
   // ---- the pieces come loose ----
@@ -306,19 +372,21 @@ export class GlassPieces {
     this.stopOutside?.();
     this.stopOutside = null;
     if (on) {
-      this.bar = h("div", { class: "ink-arrange", id: "ink-arrange", role: "toolbar", "aria-label": "조각 옮기기" },
-        h("span", { class: "ink-arrange-text", text: this.kit.words || "끌어서 옮겨요" }),
-        h("span", { class: "ink-arrange-buttons" },
-          h("button", { class: "chip", type: "button", id: "ink-arrange-reset", text: "처음대로", onclick: () => this.reset() }),
-          h("button", { class: "chip primary", type: "button", id: "ink-arrange-done", text: "다 됐어요", onclick: () => this.arrange(false) })));
-      document.body.append(this.bar);
-      const under = this.kit.barTop?.(this.bar.offsetHeight);
-      if (under) this.bar.style.top = under + "px";
-      const inside = (t) => !!t?.closest?.(".ink-arrange, .ink-ghost") || this.glasses().some((g) => g.contains(t));
-      setTimeout(() => { if (this.arranging) this.stopOutside = closeOnOutside(inside, () => this.arrange(false), this.bar); }, 0);
+      // The title of the room says so, in its own glass; ‹ there leaves the arranging and not the room (the owner, 1 January:
+      // "제목 저거 칸에 딱 맞게 변경되게", "나가는 버튼 원래 있던거 그거 있게해주고… 누르면 방이나가지는게 아니라. 그 편집창이 나가지는거로").
+      const plate = plateIn(this.kit.host());
+      this.sign = plate?.arranging({ reset: () => this.reset(), done: () => this.arrange(false) }) || null;
+      // A press anywhere else, the bar at the foot too (its tools have stepped back), only ends it.
+      const down = (e) => {
+        if ((e.pointerType === "touch" && !e.isPrimary) || e.target.closest?.(".ink-ghost") || this.sign?.el.contains(e.target) || this.glasses().some((g) => g.contains(e.target))) return;
+        swallowPress(e);
+        this.arrange(false);
+      };
+      addEventListener("pointerdown", down, true);
+      this.stopOutside = () => removeEventListener("pointerdown", down, true);
     } else {
-      this.bar?.remove();
-      this.bar = null;
+      this.sign?.close();
+      this.sign = null;
     }
     this.mark();
     this.kit.arranged?.(on);
@@ -507,11 +575,19 @@ export class GlassPieces {
     kit.carrying?.(true);
     const glasses = this.glasses().map((el, i) => kit.homes[i]?.glass || el);
     const were = glasses.map((el) => [el.offsetWidth, el.offsetHeight]);
-    this.open(drag, null);
+    if (!this.byHand) this.open(drag, null);
     kit.fit?.();
     this.stand();
-    // (Where each glass is, asked once: a place opening in one must not move what the finger aims at.)
+    // (Where each glass is and each place in it, asked once: nothing the finger aims at moves while it is in the hand.)
     drag.rects = glasses.map((el) => el.getBoundingClientRect());
+    drag.slots = this.slots(drag);
+    drag.light = h("i", { class: "piece-light" });
+    drag.lines = h("div", { class: "piece-lines", "aria-hidden": "true" }, drag.slots.filter((s) => s.line).map((s) => {
+      const line = h("i", { class: "piece-line" });
+      setLine(line, s.line);
+      return line;
+    }), drag.light);
+    document.body.append(drag.lines);
     drag.room = { keep: [...kit.clear(), ...this.floats.filter((el) => el !== drag.ghost && !el.hidden && !el.classList.contains("empty")).map((el) => el.getBoundingClientRect())], band: kit.band() };
     drag.spot = h("div", { class: "piece-spot", hidden: true, "aria-hidden": "true" });
     document.body.append(drag.spot);
@@ -542,6 +618,8 @@ export class GlassPieces {
     const things = kind === "piece" ? [this.thing(g.piece)].filter(Boolean) : here;
     if (!things.length) return null;
     const r = around(things.map((t) => t.getBoundingClientRect()));
+    // (Its place among the others stays open, itself faint in it, so nothing beside it moves.)
+    const left = this.byHand ? things.map((t) => { const f = faint(t); t.before(f); return f; }) : [];
     const ghost = this.kit.makeGlass();
     ghost.classList.add("ink-ghost", "lifted");
     ghost.setAttribute("aria-hidden", "true");
@@ -553,7 +631,7 @@ export class GlassPieces {
     });
     ghost.append(body);
     document.body.append(ghost);
-    const drag = this.held({ kind, index, piece: g.piece, names: kind === "piece" ? [g.piece] : here.map((p) => p.dataset.piece), ghost, own: true, target: null, hollows: [] }, r, ev);
+    const drag = this.held({ kind, index, piece: g.piece, names: kind === "piece" ? [g.piece] : here.map((p) => p.dataset.piece), ghost, own: true, target: null, hollows: left }, r, ev);
     if (!calm()) ghost.animate?.([{ scale: 0.94 }, { scale: 1.05 }], { duration: 200, easing: "cubic-bezier(0.22, 1.2, 0.36, 1)" });
     return drag;
   }
@@ -603,6 +681,71 @@ export class GlassPieces {
     }
   }
 
+  /**
+   * The places what is in the hand could go into: in each glass whose order is by hand, in front of each piece and after the last.
+   * { i, before (the piece it would stand in front of, null: last), at (along the glass), line ({ x, y, w, h }: across it), sides (what
+   * stands before and after it) }, or { i, own, from, to } the place it was taken from. A home left empty is one line where it lies.
+   */
+  slots(drag) {
+    const out = [];
+    this.glasses().forEach((el, i) => {
+      if (el === drag.ghost || this.kit.homes[i]?.side) return;
+      const g = el.getBoundingClientRect();
+      if (!g.width) {
+        const at = this.kit.homes[i]?.empty?.();
+        if (at) out.push({ i, before: null, line: at, box: { left: at.x - 5, right: at.x + 5, top: at.y, bottom: at.y + at.h }, sides: [] });
+        return;
+      }
+      const turn = Number(el.dataset.turn) || 0;
+      const lying = turn === 90 || turn === 270;
+      const [lo, hi] = lying ? ["left", "right"] : ["top", "bottom"];
+      const stack = el.querySelector(":scope > .ink-stack").getBoundingClientRect();
+      const things = [...el.querySelectorAll(":scope > .ink-stack > :is(.ink-piece:not([hidden]), .hollow)")]
+        .map((x) => ({ x, name: x.dataset.piece || null, r: x.getBoundingClientRect() })).sort((a, b) => a.r[lo] - b.r[lo]);
+      if (!things.length) return;
+      // (Turned these ways the first of them stands last on the screen.)
+      const back = turn === 90 || turn === 180;
+      const line = (v) => (lying ? { x: v, y: g.top - REACH_PX, w: 0, h: g.height + REACH_PX * 2 } : { x: g.left - REACH_PX, y: v, w: g.width + REACH_PX * 2, h: 0 });
+      const clip = (v) => Math.max(stack[lo], Math.min(stack[hi], v));
+      for (let k = 0; k <= things.length; k++) {
+        const [a, b] = [things[k - 1], things[k]];
+        if (b && !b.name) out.push({ i, own: true, from: b.r[lo], to: b.r[hi], box: g, lying });
+        // (Beside its own place is its own place.)
+        if ((a && !a.name) || (b && !b.name)) continue;
+        const v = !a ? g[lo] - 3 : !b ? g[hi] + 3 : clip((a.r[hi] + b.r[lo]) / 2);
+        out.push({ i, before: (back ? a : b)?.name || null, at: v, line: line(v), box: g, lying, sides: a && b ? [things.slice(0, k).map((t) => t.x), things.slice(k).map((t) => t.x)] : [] });
+      }
+    });
+    return out;
+  }
+
+  /** The light runs to the place it would go into now, and what stands on both sides of that makes a little room. */
+  light(drag, slot) {
+    for (const el of drag.parted || []) el.style.translate = "";
+    drag.parted = [];
+    for (const f of drag.hollows) f.classList.toggle("lit", !!slot?.own);
+    const { light } = drag;
+    const on = !!slot?.line;
+    if (on) {
+      // (Coming on it is there at once; lit already, it runs from the one to the other.)
+      const was = light.classList.contains("on");
+      if (!was) light.style.transition = "none";
+      setLine(light, slot.line);
+      if (!was) {
+        void light.offsetWidth;
+        light.style.transition = "";
+      }
+      slot.sides.forEach((els, k) => {
+        const d = (k ? 1 : -1) * PART_PX;
+        for (const el of els) {
+          el.style.translate = slot.lying ? `${d}px 0` : `0 ${d}px`;
+          drag.parted.push(el);
+        }
+      });
+    }
+    light.classList.toggle("on", on);
+  }
+
   /** Where in it the finger holds a lifted glass: kept as it turns, so it never slips out from under the finger. */
   held(drag, r, ev) {
     const w = drag.ghost.offsetWidth;
@@ -640,17 +783,16 @@ export class GlassPieces {
     const t = this.near(drag, left + drag.w / 2, top + drag.h / 2, ev);
     const was = drag.target;
     drag.target = t;
-    if (t?.i !== was?.i || t?.end !== was?.end) {
-      // Another glass, or none: the places open there.
-      const glasses = this.glasses().filter((el) => el !== drag.ghost).map((el) => [el, [el.offsetWidth, el.offsetHeight]]);
-      this.open(drag, t);
+    if (t?.i !== was?.i || t?.end !== was?.end || t?.slot !== was?.slot) {
+      // Another place, or none.
+      if (!this.byHand && (t?.side || was?.side)) this.open(drag, t?.side ? t : null);
       this.unlight();
-      if (t) {
+      if (t?.side) {
         t.glass.classList.add("snap");
         t.glass.dataset.snap = t.side;
-        buzz(5);
       }
-      for (const [el, size] of glasses) if (this.floats.includes(el)) flow(el, size);
+      this.light(drag, t?.slot);
+      if (t) buzz(5);
     }
     // Let go here it stays under the finger; where it will stand is shown only if that is somewhere else (at the side it is
     // near, off a tool it lies on).
@@ -673,32 +815,39 @@ export class GlassPieces {
     return { x, y: at.top / innerHeight, ...(this.kit.stands ? { turn } : {}) };
   }
 
-  /** The glass a carried one would join there, and at which end: { i, end, glass, side }. */
+  /**
+   * Where it would go, let go now: { i, side, end, glass } a home that lights as a whole, or { i, slot } a place in a glass. What is
+   * aimed with is between the finger and the middle of what it carries (a long piece is held at one end of it).
+   */
   near(drag, cx, cy, ev) {
     const { kit } = this;
-    const all = this.glasses();
-    for (let i = 0; i < all.length; i++) {
-      const el = all[i];
-      if (el === drag.ghost || (drag.kind === "stack" && i === drag.index)) continue;
+    for (let i = 0; i < kit.homes.length; i++) {
       const home = kit.homes[i];
-      const glass = home?.glass || el;
       const b = drag.rects[i];
-      if (!b.width) continue;
-      // (A home is joined by the finger itself coming to it: its glass is wide, and the way past it is not into it. What belongs
-      // there need only come near.)
-      const [px, py] = home?.side ? [ev.clientX, ev.clientY] : [cx, cy];
+      if (!home.side || !b.width || (drag.kind === "stack" && i === drag.index)) continue;
+      // (Joined by the finger itself coming to it: its glass is wide, and the way past it is not into it. What belongs there need
+      // only come near.)
       const own = drag.names.some((p) => kit.set.homeOf(bunchOf(p) || p) === kit.set.homes[i]);
-      const reach = !home?.side ? SNAP_PX : own ? HOME_PX : 10;
-      if (px < b.left - reach || px > b.right + reach || py < b.top - reach || py > b.bottom + reach) continue;
-      if (home?.side) return { i, end: home.end?.(drag) || "end", glass, side: home.side };
-      const turn = Number(el.dataset.turn) || 0;
-      const across = turn === 90 || turn === 270;
-      const nearFirst = across ? cx < (b.left + b.right) / 2 : cy < (b.top + b.bottom) / 2;
-      const side = across ? (nearFirst ? "left" : "right") : nearFirst ? "top" : "bottom";
-      const end = { 0: { top: "start", bottom: "end" }, 180: { top: "end", bottom: "start" }, 90: { right: "start", left: "end" }, 270: { left: "start", right: "end" } }[turn][side];
-      return { i, end, glass, side };
+      const reach = own ? HOME_PX : 10;
+      const [x, y] = [ev.clientX, ev.clientY];
+      if (x < b.left - reach || x > b.right + reach || y < b.top - reach || y > b.bottom + reach) continue;
+      return { i, end: home.end?.(drag) || "end", glass: home.glass || home.el, side: home.side };
     }
-    return null;
+    const [ax, ay] = [(ev.clientX + cx) / 2, (ev.clientY + cy) / 2];
+    let best = null;
+    for (const slot of drag.slots) {
+      const { box, lying } = slot;
+      const [along, across] = lying ? [ax, ay] : [ay, ax];
+      const mid = lying ? (box.top + box.bottom) / 2 : (box.left + box.right) / 2;
+      const half = (lying ? box.bottom - box.top : box.right - box.left) / 2;
+      const [lo, hi] = lying ? [box.left, box.right] : [box.top, box.bottom];
+      if (Math.abs(across - mid) > half + SIDE_PX || along < lo - END_PX || along > hi + END_PX) continue;
+      const away = slot.own ? Math.max(0, slot.from - along, along - slot.to) : slot.at === undefined ? 0 : Math.abs(along - slot.at);
+      // (Between two glasses side by side, the one it is over.)
+      const d = away + Math.max(0, Math.abs(across - mid) - half) - (slot === drag.target?.slot ? STICK_PX : 0);
+      if (!best || d < best.d) best = { d, slot };
+    }
+    return best ? { i: best.slot.i, slot: best.slot } : null;
   }
 
   unlight() {
@@ -709,7 +858,10 @@ export class GlassPieces {
   }
 
   drop(drag) {
-    const to = drag.target ? { stack: drag.target.i, end: drag.target.end } : this.wanted(drag);
+    const { target } = drag;
+    // (Where it was: all is as it was.)
+    if (target?.slot?.own) return void this.back(drag);
+    const to = target?.slot ? { stack: target.i, before: target.slot.before } : target ? { stack: target.i, end: target.end } : this.wanted(drag);
     const layout = drag.kind === "piece" ? putPiece(this.layout, drag.piece, to) : putStack(this.layout, drag.index, to);
     if (this.arranging) this.about = drag.names;
     buzz(6);
@@ -726,7 +878,8 @@ export class GlassPieces {
   letGo(drag) {
     this.landing = this.from(drag.ghost);
     this.unlight();
-    for (const x of [...drag.hollows, drag.spot, ...(drag.sides || [])]) x?.remove();
+    this.light(drag, null);
+    for (const x of [...drag.hollows, drag.lines, drag.spot, ...(drag.sides || [])]) x?.remove();
     if (drag.own) drag.ghost.remove();
     else drag.ghost.classList.remove("lifted");
     this.hand = null;
@@ -741,7 +894,7 @@ export class GlassPieces {
   /** The room is going: the glasses by themselves and the arranging line go too. */
   release() {
     this.stopOutside?.();
-    this.bar?.remove();
+    this.sign?.close();
     if (this.hand) this.letGo(this.hand);
     for (const el of this.floats) el.remove();
     this.floats = [];

@@ -712,9 +712,10 @@ test("arrange: the row and what lies under it in one go, one undo, no line drawn
   const a = song(0), b = song(300), c = song(600), d = song(900);
   const seen = () => [playOrder(board).map((i) => i.id), board.withs().map((w) => [w.a, w.b, w.at])];
   const before = seen();
-  // Unjoined cards that already stand in this order need no lines for one to go under another.
+  // What is laid in the window is joined, whatever order it stood in: the lines are seen on the board (the owner, 1 January: "잇기가 안보이는 버그도
+  // 있다"; they had been left out where the cards already stood in that order).
   const under = commit(arrangeOps(clock, board, { order: [a.id, b.id, c.id], withs: [{ a: a.id, b: d.id, at: 0 }] }, "m1"));
-  assert.equal(board.links().length, 0);
+  assert.deepEqual(board.links().map((l) => [l.a, l.b]), [[a.id, b.id], [b.id, c.id]]);
   assert.deepEqual(seen(), [[a.id, d.id, b.id, c.id], [[a.id, d.id, 0]]]);
   const moved = commit(arrangeOps(clock, board, { order: [c.id, a.id, b.id], withs: [{ a: a.id, b: d.id, at: 0 }] }, "m1"));
   assert.deepEqual(seen(), [[c.id, a.id, d.id, b.id], [[a.id, d.id, 0]]]);
@@ -787,4 +788,28 @@ test("a line of 잇기 to a card that lay under another takes it back into the o
   commit(linkOps(clock, board, b.id, a.id, "m1"));
   assert.equal(board.withs().length, 0);
   assert.deepEqual(playOrder(board).map((i) => i.id), [b.id, a.id]);
+});
+
+// The owner's own board (1 January): five songs in a row without a line, kept in 1 from the window, and nothing was in it.
+test("an order kept in a slot is an order, lines or none: the cards moved about afterwards, it comes back as it was kept; its lines come with it", async () => {
+  const { orderSlotOps } = await import("../src/core/board.js");
+  const { slotOrder } = await joins().then(() => import("../src/core/board.js"));
+  const { board, clock, commit, song } = setup();
+  const a = song(0), b = song(300), c = song(600);
+  const photo = [1, 2].map((k) => commit(addItemOps(clock, board, { kind: "photo", x: 50 * k, y: 400, data: { src: "data:image/png;base64,AAAA", w: 10, h: 10 }, by: "m1" })).id);
+  commit(linkOps(clock, board, photo[0], photo[1], "m1"));
+  const made = commit(orderSlotOps(clock, board, 1, "m1"));
+  const pairs = () => board.links().map((l) => l.a + ">" + l.b).sort();
+  const all = [[a.id, b.id], [b.id, c.id], photo].map((p) => p.join(">")).sort();
+  assert.deepEqual(pairs(), all, "joined on the board as it was kept, and the photos' own line stays");
+  assert.deepEqual(slotOrder(board, 1).map((i) => i.id), [a.id, b.id, c.id]);
+  assert.equal(board.nowSlot(), 1);
+  // One undo takes the lines away; what is kept stays kept.
+  commit({ ops: invertBoardOps(board, clock, made.atoms, "undo") });
+  assert.deepEqual(pairs(), [photo.join(">")]);
+  commit(setItemOps(clock, board, a.id, { x: 5000 }));
+  assert.deepEqual(playOrder(board).map((i) => i.id), [b.id, c.id, a.id]);
+  commit(useSlotOps(clock, board, 1, "m1"));
+  assert.deepEqual(playOrder(board).map((i) => i.id), [a.id, b.id, c.id]);
+  assert.deepEqual(pairs(), all);
 });
