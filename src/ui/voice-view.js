@@ -101,6 +101,12 @@ export function voicesColoured(root) {
 }
 
 
+/** px from a rectangle's upper edge down to its sand, to a tenth (offsetTop is in whole ones: the glass began half a px under its rectangle, and that stood out as a pale line). */
+function wordsOver(el, rect) {
+  if (!el.offsetTop) return 0;
+  const a = rect.getBoundingClientRect();
+  return a.width ? Math.round(((el.getBoundingClientRect().top - a.top) * (rect.offsetWidth / a.width) - rect.clientTop) * 10) / 10 : el.offsetTop;
+}
 /**
  * The glass about a voice: the whole rectangle it lies in, with the words over it, or itself where it lies in none. Its rim is outside and nowhere
  * else, and the loudest never touches it ("테두리가 제일 큰 소리에는 안 닿게", "바깥에 하고"). over: px of that rectangle above the sand, where the words are;
@@ -108,7 +114,7 @@ export function voicesColoured(root) {
  */
 function glassOf(el, tall) {
   const rect = el.closest(".clip, .card, .join-card");
-  const over = rect && el.offsetParent === rect ? el.offsetTop : 0;
+  const over = rect && el.offsetParent === rect ? wordsOver(el, rect) : 0;
   const all = tall + over;
   const wall = wallOf(all);
   const look = getComputedStyle(el);

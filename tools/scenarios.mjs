@@ -17264,9 +17264,11 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   assert.ok(clip.pieces > 0 && clip.laid === clip.pieces && clip.canvases === 0 && clip.pics >= clip.laid, "the song room's: " + JSON.stringify(clip));
   assert.ok(await page.eval(`!!document.querySelector(".clip[data-id] .glass")`), "behind its glass");
   // The owner, 1 January: "여기 노래방에서도 … 초같은거도 넣자"; 2 January: "눈금 같은건 아래로 가게하자" (they had stood on the label's edge for a day).
-  const marked = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, r = (e) => e.getBoundingClientRect(); return { seconds: b.seconds, edge: b.edge, wall: parseFloat(getComputedStyle(v).getPropertyValue("--wall")), left: r(v.lineIn).left - r(v).left, right: r(v).right - r(v.lineIn).right, others: document.querySelectorAll(".voice-ruler").length }; })()`);
+  const marked = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, r = (e) => e.getBoundingClientRect(); return { seconds: b.seconds, edge: b.edge, wall: parseFloat(getComputedStyle(v).getPropertyValue("--wall")), left: r(v.lineIn).left - r(v).left, right: r(v).right - r(v.lineIn).right, others: document.querySelectorAll(".voice-ruler").length, edge0: +(r(v.querySelector(".glass")).top - r(v.closest(".clip, .card")).top).toFixed(2) }; })()`);
   const onClip = await marked(".clip[data-id] .voice");
   assert.ok(onClip.seconds[0] === 1 && onClip.others === 0 && onClip.left < 0.5 && onClip.right < 0.5 && onClip.edge >= onClip.wall, "in a song room a second lies where the line of time has it, and none under its walls: " + JSON.stringify(onClip));
+  // (The glass is as large as its rectangle: half a px less, and a pale line stood over its rim.)
+  assert.ok(Math.abs(onClip.edge0) < 0.15, "its glass begins where the rectangle begins: " + onClip.edge0);
   await click(page, "#back");
   await page.waitFor(`document.querySelector(".pv-clip .pv-sand.laid")`, 8000);
   await createBoard(page, { room: "모래 보드" });
@@ -17278,6 +17280,7 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   assert.ok(card.pieces > 0 && card.laid === card.pieces && card.canvases === 0, "the board's: " + JSON.stringify(card));
   const onCard = await marked(".card.song .voice");
   assert.ok(onCard.seconds[0] === 1 && onCard.others === 0 && Math.abs(onCard.left - onCard.wall) < 0.6 && Math.abs(onCard.right - onCard.wall) < 0.6, "on the board its time runs from wall to wall: " + JSON.stringify(onCard));
+  assert.ok(Math.abs(onCard.edge0) < 0.15, "and its glass where the card begins: " + onCard.edge0);
 });
 
 // "원래대로 그건 있고 변하는거는 뒤에 그런것 들이라고", "그 부분만 좀 찐해지는거지.. 왜냐 다시 모였으니까 딱!!", "다시 했던건 천천히 다시 돌아오고", "안재생할때는 안움직이고".
