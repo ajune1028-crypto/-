@@ -257,11 +257,11 @@ export function boot(root) {
     return knowMe({ store, transport });
   }).catch(() => "unreachable");
   // My place is opened once I am in: somebody at the door has none.
-  const isIn = new Promise((ok) => { app.cameIn = ok; });
-  if (app.inside()) app.cameIn();
+  const isIn = new Promise((ok) => { app.letIn = ok; });
+  if (app.inside()) app.letIn();
   app.known.finally(() => {
     app.comingIn = false;
-    if (app.inside()) app.cameIn();
+    if (app.inside()) app.letIn();
     if (document.getElementById("gate")) render();
   });
   // (Two homes here at once are asked about at home, before the rest is known.)
