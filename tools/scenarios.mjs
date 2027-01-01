@@ -16046,7 +16046,7 @@ scenario("화이트보드 훅 확대: a full board with a 문지르기 and one v
   await page.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   // In parts, the same picture as made at one go.
   const off = await page.eval(`(() => { const l = window.__ink, a = l.kept.canvas, ga = document.createElement("canvas"); ga.width = a.width; ga.height = a.height; ga.getContext("2d").drawImage(a, 0, 0);
-    const one = ga.getContext("2d").getImageData(0, 0, a.width, a.height).data; l.kept = null; l.lines = null; l.urgent = true; l.render(); l.urgent = false;
+    const one = ga.getContext("2d").getImageData(0, 0, a.width, a.height).data; l.kept = null; l.dropMap?.(); l.urgent = true; l.render(); l.urgent = false;
     const b = l.kept.canvas, gb = document.createElement("canvas"); gb.width = b.width; gb.height = b.height; gb.getContext("2d").drawImage(b, 0, 0); const two = gb.getContext("2d").getImageData(0, 0, b.width, b.height).data;
     let n = 0, ink = 0; for (let i = 3; i < one.length; i += 4) { if (one[i] > 8) ink++; if (Math.abs(one[i] - two[i]) > 6) n++; } return { n, ink }; })()`);
   assert.ok(off.ink > 2000 && off.n < off.ink * 0.002, JSON.stringify(off));
@@ -18406,4 +18406,114 @@ scenario("파란 네모는 판의 것: it goes with what it stands round by the 
   assert.equal(await page.eval(`document.querySelector(".size-says").hidden`), true, "and nothing says it is still going on");
   const [x, y] = await boxes();
   assert.ok(Math.abs(x) < 2 && Math.abs(y) < 2, `the frame is where the photo is (${x}, ${y})`);
+});
+
+// The owner, 2 January: "두번 누르면 이딴기능 나오는것 같은대… 두번 연속 누르면 이미지 좀 자르는그런거로 바꾸고", "테두리봤지? 개엉망이야,, 원래대로 해라", "테두리가 짤렸잖아".
+scenario("사진 두 번 톡은 자르기, 테두리는 온전하게: on the whiteboard and on a paper two quick taps on a photo show how much of it is seen, two more put it away; the browser is never given the second of two taps (a button's and the words' stay theirs); the photo's own line is whole at its corners and the frame stands clear of it", async ({ open, out, fixtures }) => {
+  const page = await open({ width: 1000, height: 760, mobile: true, scale: 2, dev: "twice" });
+  await createBoard(page);
+  await page.eval(`(() => { const s = window.__app.session, pic = document.createElement("canvas"); pic.width = 120; pic.height = 90; const g = pic.getContext("2d"); g.fillStyle = "#37c"; g.fillRect(0, 0, 120, 90);
+    s.commit("board", [{ t: "item", id: s.clock.next(), kind: "photo", x: 320, y: 200, w: 240, by: s.memberId, at: Date.now(), data: { src: pic.toDataURL(), w: 120, h: 90 } }]); window.__ends = []; window.addEventListener("touchend", (e) => window.__ends.push(e.defaultPrevented)); return 1; })()`);
+  await page.waitFor(`document.querySelector(".card.photo img")?.complete`, 4000);
+  await pause(250);
+  // The line round it: as round as the picture with the line's own width, so it is seen whole at the corners.
+  const round = () => page.eval(`(() => { const c = document.querySelector(".card.photo"), p = c.querySelector(".card-photo"); const n = (e, k) => parseFloat(getComputedStyle(e)[k]); return [n(c, "borderTopLeftRadius") - n(c, "borderTopWidth"), n(p, "borderTopLeftRadius")]; })()`);
+  const [inner, own] = await round();
+  assert.ok(Math.abs(inner - own) < 0.6, `the line's inside and the picture are as round (${inner}, ${own})`);
+  const mid = async (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const two = async ([x, y]) => { for (let k = 0; k < 2; k++) { await page.touch("start", [[x, y]]); await page.touch("end", []); await pause(60); } };
+  const at = await mid(".card.photo");
+  await page.tap(...at);
+  await page.waitFor(`document.querySelector("#size-frame:not([hidden])")`, 3000);
+  await pause(1100); // (the line has come round it and is still)
+  const gaps = await page.eval(`(() => { const line = document.querySelector("#size-frame .edge-line").getBoundingClientRect(), c = document.querySelector(".card.photo").getBoundingClientRect(); return [c.left - line.left, c.top - line.top, line.right - c.right, line.bottom - c.bottom].map((v) => +v.toFixed(1)); })()`);
+  assert.ok(gaps.every((g) => g > 3 && g < 7) && Math.max(...gaps) - Math.min(...gaps) <= 1.1, "the frame stands clear of the photo, as far on every side: " + gaps);
+  await page.shot(out("photo-rim.png"));
+  await two(at);
+  await page.waitFor(`document.querySelector(".card.photo.cutting")`, 2000);
+  assert.deepEqual(await page.eval(`window.__ends.splice(0).slice(-2)`), [false, true], "the second of two taps is the app's");
+  await pause(450);
+  await two(await mid(".card.photo"));
+  await page.waitFor(`!document.querySelector(".card.photo.cutting")`, 2000);
+  // Two taps with time between them choose it, no more.
+  await page.tap(...at); await pause(520); await page.tap(...at); await pause(200);
+  assert.equal(await page.eval(`!!document.querySelector(".card.photo.cutting")`), false);
+  // Bare board: nothing of the browser's either; a button pressed twice is pressed twice.
+  await page.eval(`window.__ends.splice(0)`);
+  await two([120, 600]);
+  assert.deepEqual(await page.eval(`window.__ends.splice(0)`), [false, true]);
+  await pause(450);
+  await two(await mid("#board-undo"));
+  assert.deepEqual(await page.eval(`window.__ends.splice(0)`), [false, false], "a button's taps are its own");
+  // On a writing room's paper the same.
+  await click(page, "#back");
+  await page.interceptChooser(true);
+  await createRoom(page);
+  await page.waitFor(q("#hand-add"));
+  await click(page, "#hand-add");
+  await page.waitFor(q("#photo"));
+  await click(page, "#photo");
+  await page.setFiles("#photo-file", [fixtures.photo]);
+  await page.waitFor(q(".pic-grip"));
+  await pause(900);
+  await page.eval(`window.__ends.splice(0)`);
+  await two(await mid(".pic-grip"));
+  await page.waitFor(`document.querySelector(".pic-grip.cutting")`, 2000);
+  assert.deepEqual(await page.eval(`window.__ends.splice(0)`), [false, true]);
+  await pause(450);
+  await two(await mid(".pic-grip"));
+  await page.waitFor(`!document.querySelector(".pic-grip.cutting")`, 2000);
+});
+
+// The owner, 2 January: "로딩 개느리고요", "화질이 개똥같았다가, 내가 건드리니까 화질이 좀 돌아왔지… 본질적인 수정을 해". The drawing was one picture of the whole screen, shown only
+// when all of it was finished, and thrown away by the next touch; with one 문지르기 in sight all of it was made again after every push.
+scenario("판의 그림은 지도처럼: each piece is seen as soon as it is made, a push keeps every piece there is and only what comes into sight is made, one begun in the middle of it loses none; 문지르기 is made with its own pieces only; the picture is what it is made of whole", async ({ open, dist }) => {
+  if (dist) return; // (it puts things in with the modules themselves)
+  const page = await open({ width: 384, height: 686, mobile: true, scale: 2.8125, dev: "map" });
+  await createBoard(page, { room: "지도" });
+  await page.eval(`(async () => { const m = await import("/src/core/ink.js"); const s = window.__app.session, d = s.doc("k:board"); let seed = 5; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647); const ops = [];
+    const line = (x, y, n, step, size, brush) => { const pts = []; let [u, v, a] = [x, y, r() * 6]; for (let i = 0; i < n; i++) { a += (r() - 0.5) * 0.7; u += Math.cos(a) * step; v += Math.sin(a) * step; pts.push(Math.round(u * 6.25), Math.round(v * 6.25), 40 + Math.floor(r() * 50)); } ops.push(...m.strokeOps(s.clock, d, { pts, brush, size, color: ["#e0702f", "blue", "#1fae4b"][ops.length % 3], width: 2, by: s.memberId }).ops); };
+    for (let i = 0; i < 90; i++) line(-300 + r() * 1100, -400 + r() * 1400, 40, 8, 3 + r() * 9, ["pen", "pencil", "crayon", "sketch", "marker"][i % 5]);
+    line(150, 320, 14, 8, 30, "smudge"); s.commit("k:board", ops); })()`);
+  const layer = `document.querySelector("#board canvas.ink").inkLayer`;
+  const rest = async () => { await page.waitFor(`${layer}.resting() && ${layer}.face?.sharp`, 30000); await pause(60); };
+  await rest();
+  await page.eval(`(() => { const l = ${layer}; window.__sharp = () => { const sight = l.inSight().map(String); return [sight.filter((p) => l.kept.laid.has(p)).length, sight.length]; };
+    // What is on the screen where a piece lies, against the same lines painted whole.
+    window.__same = (only) => { const c = l.canvas, w = c.width, h = c.height, whole = document.createElement("canvas"); whole.width = w; whole.height = h; const g = whole.getContext("2d", { willReadFrequently: true }); g.setTransform(l.face.t); for (const s of l.ink().strokes()) l.paintOne(g, s); let off = 0, ink = 0;
+      for (const p of only) { const at = l.seen(p); if (!at) continue; const a = c.getContext("2d").getImageData(...at).data, b = g.getImageData(...at).data; for (let i = 3; i < a.length; i += 4) { if (b[i] > 8) ink++; if (Math.abs(a[i] - b[i]) > 24) off++; } } return { off, ink }; }; return 1; })()`);
+  // Made larger: some are sharp while others are still to come, and those are right already.
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+  await page.touch("start", [[152, 343], [232, 343]]);
+  for (let i = 1; i <= 8; i++) { await page.touch("move", [[152 - i * 8, 343], [232 + i * 8, 343]]); await pause(8); }
+  await page.touch("end");
+  await page.waitFor(`(() => { const [n, all] = window.__sharp(); return ${layer}.stands && n >= 2 && n < all; })()`, 20000);
+  const some = await page.eval(`(() => { const l = ${layer}; const laid = l.inSight().filter((p) => l.kept.laid.has(String(p)) && !l.map.rubs.some(([x0, y0, x1, y1]) => p[0] * l.map.side < x1 && (p[0] + 1) * l.map.side > x0 && p[1] * l.map.side < y1 && (p[1] + 1) * l.map.side > y0)); return { n: laid.length, ...window.__same(laid) }; })()`);
+  assert.ok(some.n >= 1 && some.off <= some.ink * 0.004, "what is there is right already: " + JSON.stringify(some));
+  // Pushed in the middle of it: what there was is there still, moved.
+  const before = await page.eval(`window.__sharp()[0]`);
+  await page.touch("start", [[300, 560]]);
+  for (let i = 1; i <= 6; i++) { await page.touch("move", [[300 - i * 7.3, 560 - i * 3.1]]); await pause(8); }
+  await page.touch("end");
+  await page.waitFor(`${layer}.stands`, 8000);
+  const after = await page.eval(`window.__sharp()[0]`);
+  assert.ok(after >= before - 4, `a push loses no piece but those that went out of sight (${before} → ${after})`);
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  await rest();
+  // At rest and pushed: only what comes into sight is made, 문지르기 in sight or not.
+  const made = () => page.eval(`${layer}.piecesMade`);
+  await page.eval(`(() => { const l = ${layer}; l.goAhead = () => {}; const S = l.map.side; for (const [id, { i, j }] of [...l.map.pieces]) if (!l.kept.laid.has(id) && !l.map.rubs.some(([x0, y0, x1, y1]) => i * S < x1 && (i + 1) * S > x0 && j * S < y1 && (j + 1) * S > y0)) l.letPiece(l.map, id); return 1; })()`); // (none made ahead past the edges)
+  const m0 = await made();
+  const sight = new Set(await page.eval(`${layer}.inSight().map(String)`));
+  await page.touch("start", [[300, 500]]);
+  for (let i = 1; i <= 8; i++) { await page.touch("move", [[300 - i * 11.7, 500]]); await pause(8); }
+  await page.touch("end");
+  await page.waitFor(`${layer}.stands && ${layer}.face?.sharp`, 20000);
+  const now = await page.eval(`${layer}.inSight().map(String)`);
+  const fresh = now.filter((p) => !sight.has(p)).length;
+  assert.ok(now.some((p) => sight.has(p)) && (await made()) - m0 <= fresh, `only what came into sight was made: ${(await made()) - m0} of ${now.length} (${fresh} new)`);
+  const all = await page.eval(`window.__same(${layer}.inSight())`);
+  // (문지르기 reads only what is on the picture it is painted on: near the screen's edge the whole picture, ending there, takes a little less along.)
+  assert.ok(all.ink > 4000 && all.off < all.ink * 0.01, "the very picture: " + JSON.stringify(all));
+  await pause(50);
 });

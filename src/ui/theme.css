@@ -1756,16 +1756,16 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .size-side { position: absolute; right: -1.3rem; top: 50%; width: 2.6rem; height: 2.6rem; margin-top: -1.3rem; cursor: ew-resize; }
 .size-frame.low:not(.no-corners) > .size-side { right: -3.1rem; }
 /* (The frame is the line round it: no second one.) */
-.board-content.framed .card.chosen:not(.song) { outline: none; } .board-content.framed .card.photo.chosen:not(.bare) { box-shadow: var(--gloss-edge), 0 6px 18px rgb(30 50 100 / 0.2); }
+.board-content.framed .card.chosen:not(.song) { outline: none; } .board-content.framed .card.photo.chosen:not(.bare) { box-shadow: var(--gloss-edge), 0 6px 18px color-mix(in srgb, var(--c) 18%, transparent); }
 .size-frame.over-page, .over-page + .size-says { position: fixed; z-index: 69; }
 /* 자르기: every side is drawn from as well. */
 .size-bar { position: absolute; display: none; width: 2.4rem; height: 2.4rem; } .size-frame.part > .size-bar { display: block; }
 .size-bar.n, .size-bar.s { left: 1.2rem; right: 1.2rem; width: auto; cursor: ns-resize; } .size-bar.e, .size-bar.w { top: 1.2rem; bottom: 1.2rem; height: auto; cursor: ew-resize; }
 .size-bar.n { top: -1.2rem; } .size-bar.s { bottom: -1.2rem; } .size-bar.e { right: -1.2rem; } .size-bar.w { left: -1.2rem; }
 /* The bead it is turned by hangs on the line, sand of my colour in it: the glass turns with the thing, the sand lies level. */
-.size-turn { position: absolute; left: 50%; top: 100%; display: grid; place-items: center; width: 2.9rem; height: 2.9rem; margin: 0.3rem 0 0 -1.45rem; cursor: grab; }
+.size-turn { position: absolute; left: 50%; top: 100%; display: grid; place-items: center; width: 2.9rem; height: 2.9rem; margin: calc(0.3rem + var(--off, 0px)) 0 0 -1.45rem; cursor: grab; }
 .size-turn::before { content: ""; position: absolute; left: 50%; top: -0.3rem; width: 1.5px; height: 0.95rem; margin-left: -0.75px; background: var(--clear); opacity: 0.8; }
-.size-frame.turn-up > .size-turn { top: auto; bottom: 100%; margin: 0 0 0.3rem -1.45rem; } .size-frame.turn-up > .size-turn::before { top: auto; bottom: -0.3rem; }
+.size-frame.turn-up > .size-turn { top: auto; bottom: 100%; margin: 0 0 calc(0.3rem + var(--off, 0px)) -1.45rem; } .size-frame.turn-up > .size-turn::before { top: auto; bottom: -0.3rem; }
 .size-bead { position: relative; display: block; width: 1.62rem; height: 1.62rem; border-radius: 50%; overflow: hidden; background: color-mix(in srgb, var(--paper) 86%, transparent); box-shadow: 0 0 0 1.5px var(--clear), 0 0 0 2.6px color-mix(in srgb, var(--paper) 80%, transparent), 0 3px 9px rgb(20 40 90 / 0.24); }
 .level-sand { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; rotate: calc(-1 * var(--lean, 0deg)); transition: rotate 0.26s cubic-bezier(0.3, 1.4, 0.5, 1); }
 .size-frame.pulling > .size-turn:not(:active) { opacity: 0; }
@@ -2061,7 +2061,10 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* A picture card. The picture is the card's own size; its frame goes round it, outside (the owner, 11
    December: with the frame inside, putting it on or taking it off made the picture smaller or bigger): one fine line in
    the colour of whoever put it there, right at the picture (it was a white band and a line, two frames). */
-.card.photo { box-sizing: content-box; margin: -1.5px; padding: 0; background: none; }
+/* (Its corners are the picture's with the line's own width round them. They were the plain card's, rounder than the picture's, and the picture lay over the line
+   at every corner: the owner, 2 January, "테두리가 짤렸잖아".) */
+.card.photo { --pic-r: 0.75rem; box-sizing: content-box; margin: -1.5px; padding: 0; border-radius: calc(var(--pic-r) + 1.5px); background: none; }
+.card.photo.bare { border-radius: var(--pic-r); }
 .card-photo { display: block; width: 100%; height: auto; border-radius: 0.75rem; pointer-events: none; -webkit-user-drag: none; }
 /* A photo without its frame: the picture alone on the board, a see-through one showing the board
    through it (the owner: "그대로 그 투명색"). Chosen, a dashed line says so, as for plain words. */

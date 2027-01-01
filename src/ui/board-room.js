@@ -82,6 +82,8 @@ const SLOTS_SHOWN = 5;
 // As in the song room: holding a card this long lifts it (a quicker swipe moves the board).
 const HOLD_MS = 380;
 const SLOP_PX = 6;
+const RIM = 1.5; // px: a photo's own line, round the picture (theme.css .card.photo)
+const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 const LINE_STYLES = { rainbow: "무지개", pastel: "파스텔", mine: "내 색", own: "고른 색" };
 const isHex = (c) => /^#[0-9a-f]{6}$/i.test(c || "");
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -1030,13 +1032,17 @@ export function mountBoardRoom(body, app, session, frame) {
   }
   const cardEl = (id) => content.querySelector(`.card[data-id="${id}"]`);
   /** The box round it all, in board pixels: [x0, y0, x1, y1]. */
-  function boxOfHand(held) {
+  function boxOfHand(held, going = null) {
     let box = null;
     const alone = aloneIn(held);
     for (const c of held.cards) {
       const el = cardEl(c.id);
+      if (!el) continue;
+      // (Where it lies is what the board says, or `going` while it is pulled; only how high words and a recording come out is measured.)
+      const { x, y, w } = going?.[c.id] || c;
+      const [wide, tall] = c.kind === "photo" ? [w * sx, photoTall({ ...c, w })] : [el.offsetWidth, el.offsetHeight];
       // (One by itself is framed upright and the frame turned with it; among others it counts as it lies.)
-      if (el) box = boxAround(box, boxTurned([el.offsetLeft, el.offsetTop, el.offsetLeft + el.offsetWidth, el.offsetTop + el.offsetHeight], alone ? 0 : turnOf(c)));
+      box = boxAround(box, boxTurned([x * sx, y, x * sx + wide, y + tall], alone ? 0 : turnOf(c)));
     }
     const ink = session.doc(INK_DOC);
     for (const id of held.strokes) {
@@ -1066,6 +1072,13 @@ export function mountBoardRoom(body, app, session, frame) {
     placeFrame();
     if (friendFrames.size) standFriends();
   }
+  /** How the frame goes round what is in hand: a song's length across is its time, so by itself it is pulled at its right end only. */
+  const frameOf = (one) => ({
+    corners: one?.kind !== "song", side: !!one && one.kind !== "photo", room: openRoom(),
+    // (A recording's glass has the line on its own wall; anything else, or several, has it a little way off, outside a photo's own line.)
+    round: one?.kind === "song" ? null : one?.kind === "photo" && one.round !== false ? (remPx() * 0.75 + RIM) * plane.painted : 0,
+    rim: one && one.kind !== "photo" ? 0 : RIM * plane.painted,
+  });
   function placeFrame() {
     if (sizer.pulling) return;
     const held = inHand();
@@ -1077,8 +1090,7 @@ export function mountBoardRoom(body, app, session, frame) {
       return void sizer.stand(null);
     }
     const one = aloneIn(held);
-    // A song's length across is its time: by itself it is pulled at its right end only.
-    sizer.stand(plane.onto(box), { corners: one?.kind !== "song", side: !!one && one.kind !== "photo", turn: turnOf(one), turns: mayTurn(held), part: !!cutter, room: openRoom() });
+    sizer.stand(plane.onto(box), { ...frameOf(one), turn: turnOf(one), turns: mayTurn(held), part: !!cutter });
     // Round something else than before, the line comes to it.
     const now = held.cards.map((c) => c.id).join() + "|" + held.strokes.length + "|" + !!cutter;
     if (now !== framed && one?.kind !== "song") sizer.play();
@@ -1230,13 +1242,13 @@ export function mountBoardRoom(body, app, session, frame) {
       drawLines(moving);
       inkSoon();
       // (Taken by two fingers: nothing to hold it by is in the way of them.)
-      const opts = { corners: one?.kind !== "song", side: !!one && one.kind !== "photo", turns: by !== "two" && mayTurn(held), room: openRoom() };
+      const opts = { ...frameOf(one && board.item(one.id)), turns: by !== "two" && mayTurn(held) };
       const grown = pull && (now.k ?? 1) !== 1;
       const tell = (b, turn) => holds?.mine({
         cards: cards.map((c) => [c.id, { ...moving[c.id], fs: grown ? moving[c.id].fs : 0 }]), box: [b[0], b[1], b[2] - b[0], b[3] - b[1]], turn, strokes: strokeIds, pull: strokeIds.size && pull ? inkPull() : null,
       });
       if (one || !pull) {
-        const b = boxOfHand(held);
+        const b = boxOfHand(held, moving);
         const turn = one ? moving[one.id].turn : 0;
         tell(b, turn);
         return void sizer.stand(plane.onto(b), { ...opts, turn });
@@ -2033,6 +2045,16 @@ export function mountBoardRoom(body, app, session, frame) {
   // 스포이트 while the pen is on: two fingers held still pick the colour drawn between them.
   const stopPick = watchPick(surface, () => boardInk);
 
+  /** Whether this tap is the second of two on the same thing (a photo's: 자르기, as in every picture app). */
+  let tap = null;
+  const TWICE_MS = 400;
+  function twice(id, ev) {
+    const was = tap;
+    const again = was?.id === id && ev.timeStamp - was.t < TWICE_MS && Math.hypot(ev.clientX - was.x, ev.clientY - was.y) < 40;
+    tap = again ? null : { id, t: ev.timeStamp, x: ev.clientX, y: ev.clientY };
+    return again;
+  }
+
   function wireCard(el, id) {
     el.addEventListener("pointerdown", (e) => {
       e.stopPropagation();
@@ -2121,7 +2143,7 @@ export function mountBoardRoom(body, app, session, frame) {
           el.style.left = p.x * sx + "px";
           el.style.top = p.y + "px";
           showInLine(inLine);
-          if (selected === id) placeFrameAt(p, el);
+          if (selected === id) placeFrameAt(p);
           holds?.mine({ cards: [[id, { ...p, w: item.w, turn: turnOf(item) }]], box: [p.x, p.y, el.offsetWidth / sx, el.offsetHeight], turn: turnOf(item) });
           drawLines({ [id]: p }); // the order lines follow the card while it moves
         };
@@ -2146,7 +2168,8 @@ export function mountBoardRoom(body, app, session, frame) {
         stop();
         // A swipe over the board is no tap; a card held and let go where it was is chosen.
         if (start.panning) return;
-        if (sliding) return void (start.moved ? sliding.drop() : sliding.cancel());
+        const again = !start.moved && twice(id, ev);
+        if (sliding) return void (start.moved ? sliding.drop() : (sliding.cancel(), again && endCut()));
         // Let go on 비서's icon: it gets a copy, and what was held goes back where it was.
         if (start.moved && giveDrop(root, () => (taken ? copyLasso(loopHolds(bundle.id), { quiet: true }) : item.kind === "song" ? copyCard(id) : copyLasso({ cards: [board.item(id)] }, { quiet: true })))) return void cancel();
         if (taken && start.moved) return void taken.drop();
@@ -2157,6 +2180,12 @@ export function mountBoardRoom(body, app, session, frame) {
         if (start.lifted && !start.moved) {
           selected = id;
           return void draw();
+        }
+        // Two taps on a photo: how much of it is seen (the owner, 2 January: "두번 연속 누르면 이미지 좀 자르는그런거로 바꾸고").
+        if (again && item.kind === "photo" && !linking && !readOnly() && !e.target.closest?.("button, .card-play")) {
+          selected = id;
+          draw();
+          return void startCut(id);
         }
         // The card's ▶: a tap plays just this card, in every mode.
         if (!start.moved && e.target.closest?.(".card-play")) return void playCard(id);
@@ -2201,10 +2230,11 @@ export function mountBoardRoom(body, app, session, frame) {
   }
 
   /** The frame goes with the card a finger takes. */
-  function placeFrameAt(p, el) {
+  function placeFrameAt(p) {
     const item = board.item(selected);
     if (!item || !inHand()) return;
-    sizer.stand(plane.onto([p.x * sx, p.y, p.x * sx + el.offsetWidth, p.y + el.offsetHeight]), { corners: item.kind !== "song", side: item.kind !== "photo", turn: turnOf(item), turns: false });
+    const box = boxOfHand({ cards: [item], strokes: [] }, { [item.id]: { ...p, w: item.w } });
+    if (box) sizer.stand(plane.onto(box), { ...frameOf(item), turn: turnOf(item), turns: false });
   }
 
   /** Numbers the cards a 잇기 line has passed so far (an empty list clears them). */
@@ -2531,7 +2561,7 @@ export function mountBoardRoom(body, app, session, frame) {
       }
       loopDrag = { id: loop.id, dx, dy };
       drawLassos();
-      if (round && !sizer.el.hidden) sizer.stand(plane.onto([round[0] + dx, round[1] + dy, round[2] + dx, round[3] + dy]), { turns: false, room: openRoom() });
+      if (round && !sizer.el.hidden) sizer.stand(plane.onto([round[0] + dx, round[1] + dy, round[2] + dx, round[3] + dy]), { ...frameOf(cards.length === 1 && !held.strokes.length && !held.loop ? board.item(cards[0].id) : null), turns: false });
       drawLines(Object.fromEntries(cards.map((c) => [c.id, { x: c.x + dx, y: c.y + dy }])));
       // The drawings it holds show where they are going.
       boardInk.shift = strokeIds.size ? { ids: strokeIds, dx: dx * INK_UNIT, dy: dy * INK_UNIT } : null;
