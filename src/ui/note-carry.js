@@ -3,6 +3,7 @@
 // Words keep what is hidden in them: photos, recordings, highlighting.
 
 import { openRoom } from "../sync/open-room.js";
+import { filmOf } from "../core/film.js";
 import { openNote } from "../sync/open-note.js";
 import { paperBook } from "./paper-book.js";
 import { liftText, placeTextOps } from "../core/edit.js";
@@ -80,12 +81,12 @@ export async function putNoteInto(app, from, { note = null, room = null }) {
           y += 60 + words.split("\n").length * 30;
         }
         for (const a of p.sheet.attachments().filter((x) => x.kind === "photo" && p.sheet.spanOf(x))) {
-          to.commit("board", addItemOps(to.clock, board, { kind: "photo", x: right, y, data: { src: a.data, w: a.w, h: a.h }, by: me }).ops);
+          to.commit("board", addItemOps(to.clock, board, { kind: "photo", x: right, y, data: { src: a.data, w: a.w, h: a.h, ...filmOf(a) }, by: me }).ops);
           y += 220;
         }
         for (const a of p.ink.pics()) {
           const wide = 240;
-          to.commit("board", addItemOps(to.clock, board, { kind: "photo", x: right, y, data: { src: a.src, w: a.w, h: a.h, ...(a.file ? { file: a.file } : {}) }, by: me }).ops);
+          to.commit("board", addItemOps(to.clock, board, { kind: "photo", x: right, y, data: { src: a.src, w: a.w, h: a.h, ...filmOf(a), ...(a.file ? { file: a.file } : {}) }, by: me }).ops);
           y += Math.round((wide * a.h) / a.w) + 30;
         }
         if (p.sheet.attachments().some((a) => a.kind === "sound" && p.sheet.spanOf(a))) left.push("녹음");

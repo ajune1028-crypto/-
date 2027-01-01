@@ -8,7 +8,7 @@ const u16 = (b, i) => (b[i] << 8) | b[i + 1];
 const name = (b, i) => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
 
 /** The boxes in b[from..to): [{ type, start, head, end }] (head: where its content starts). */
-function boxes(b, from = 0, to = b.length) {
+export function boxes(b, from = 0, to = b.length) {
   const out = [];
   let i = from;
   while (i + 8 <= to) {
@@ -26,7 +26,7 @@ function boxes(b, from = 0, to = b.length) {
   return out;
 }
 
-const child = (b, box, type, skip = 0) => boxes(b, box.head + skip, box.end).find((x) => x.type === type) || null;
+export const child = (b, box, type, skip = 0) => boxes(b, box.head + skip, box.end).find((x) => x.type === type) || null;
 
 /** Whether the bytes look like an ISO media file (mp4, mov, m4a, 3gp). */
 export function isIsoMedia(b) {
@@ -148,7 +148,7 @@ function ascOf(b, esds) {
 }
 
 /** Writes a box: its size, its type, then its parts. */
-function box(type, ...parts) {
+export function box(type, ...parts) {
   const size = 8 + parts.reduce((n, p) => n + p.length, 0);
   const out = new Uint8Array(size);
   const v = new DataView(out.buffer);
@@ -162,7 +162,7 @@ function box(type, ...parts) {
   return out;
 }
 
-function bytes(...words) {
+export function bytes(...words) {
   // [value, width] pairs → big-endian bytes.
   const out = new Uint8Array(words.reduce((n, [, w]) => n + w, 0));
   let at = 0;
@@ -173,19 +173,33 @@ function bytes(...words) {
   return out;
 }
 
-const MATRIX = bytes([0x10000, 4], [0, 4], [0, 4], [0, 4], [0x10000, 4], [0, 4], [0, 4], [0, 4], [0x40000000, 4]);
+export const MATRIX = bytes([0x10000, 4], [0, 4], [0, 4], [0, 4], [0x10000, 4], [0, 4], [0, 4], [0, 4], [0x40000000, 4]);
+
+/** The entry of a track read by soundTrack, as a plain .mp4 writes it. */
+export const soundTrackEntry = (t) => box("mp4a", ...soundEntry(t.channels, t.rate), t.esds);
 
 /** The sound track as a plain .m4a file (null when the file has no AAC sound). */
 export function audioOnlyM4a(b) {
   const t = soundTrack(b);
   if (!t) return null;
-  const entry = box("mp4a", ...soundEntry(t.channels, t.rate), t.esds);
+  const entry = soundTrackEntry(t);
   return layOut({ timescale: t.timescale, duration: t.duration, entry, stts: t.stts, frames: t.samples.map(([from, size]) => b.subarray(from, from + size)) });
 }
 
 /** The fields every sound entry begins with. */
 function soundEntry(channels, rate) {
   return [new Uint8Array(6), bytes([1, 2]), new Uint8Array(8), bytes([channels, 2], [16, 2], [0, 2], [0, 2], [Math.min(65535, rate) * 0x10000, 4])];
+}
+
+/** An AAC track's entry as a plain .mp4 writes it (a .mov keeps its setup deeper in); null when the track is no AAC. */
+export function plainSoundEntry(entry) {
+  const at = boxes(entry)[0];
+  if (at?.type !== "mp4a") return null;
+  const version = u16(entry, at.head + 8);
+  const esds = find(entry, at.head + 28 + (version === 1 ? 16 : version === 2 ? 36 : 0), at.end, "esds");
+  if (!esds) return null;
+  const asc = ascOf(entry, esds);
+  return box("mp4a", ...soundEntry(asc?.channels || u16(entry, at.head + 16) || 2, asc?.rate || u32(entry, at.head + 24) >>> 16 || 48000), entry.slice(esds.start, esds.end));
 }
 
 /**

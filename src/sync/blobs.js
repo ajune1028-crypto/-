@@ -17,6 +17,8 @@ export function newBlobId() {
   return "b" + Array.from(bytes, (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 20);
 }
 
+const weighs = ({ data }) => data.byteLength ?? data.size ?? 0;
+
 /** The promise's answer, or `fallback` once `ms` have passed without one. */
 function within(promise, ms, fallback) {
   return new Promise((resolve) => {
@@ -71,7 +73,9 @@ export class BlobStore {
 
   /** Keeps bytes under an id. Never throws and never waits long: memory always works. */
   async put(id, bytes, type = "application/octet-stream") {
-    const record = { type, data: bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+    // (A film stays a file: a hundred megabytes of it are never read into the memory to be kept.)
+    const whole = bytes instanceof ArrayBuffer || (globalThis.Blob && bytes instanceof Blob);
+    const record = { type, data: whole ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
     this.remember(id, record, false);
     const db = await this.db();
     if (!db) return false;
@@ -161,12 +165,12 @@ export class BlobStore {
   /** What the device keeps leaves the memory again, the one used longest ago first, down to a little of it. */
   letGo() {
     const kept = [...this.memory].filter(([id]) => this.saved.has(id));
-    let bytes = kept.reduce((n, [, record]) => n + record.data.byteLength, 0);
+    let bytes = kept.reduce((n, [, record]) => n + weighs(record), 0);
     for (const [id, record] of kept) {
       if (bytes <= this.most) return;
       this.memory.delete(id);
       this.saved.delete(id);
-      bytes -= record.data.byteLength;
+      bytes -= weighs(record);
     }
   }
 }

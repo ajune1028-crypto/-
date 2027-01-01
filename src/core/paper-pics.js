@@ -6,6 +6,7 @@
 // top of the writing where there is none.
 
 import { validId } from "./crdt.js";
+import { filmOf, filmOk } from "./film.js";
 
 export const MAX_PIC_CHARS = 45000;
 export const PIC_MIN = 300;
@@ -15,16 +16,16 @@ const placeOk = (op) => isInt(op.x, -100000, 100000) && isInt(op.y, -100000, 100
 /** A photo op as it may come from anyone. */
 export function picOk(op) {
   return typeof op.src === "string" && op.src.length <= MAX_PIC_CHARS && /^data:image\/(jpeg|png|webp);base64,/.test(op.src) && isInt(op.w, 1, 20000) && isInt(op.h, 1, 20000) &&
-    (op.file === undefined || (typeof op.file === "string" && /^[\w@-]{1,64}$/.test(op.file))) && typeof op.by === "string" && op.by.length <= 40 && Number.isFinite(op.at) && placeOk(op);
+    (op.file === undefined || (typeof op.file === "string" && /^[\w@-]{1,64}$/.test(op.file))) && filmOk(op) && typeof op.by === "string" && op.by.length <= 40 && Number.isFinite(op.at) && placeOk(op);
 }
 export const picPlaceOk = (op) => validId(op.p) && placeOk(op);
 
 const place = ({ x, y, s, ch }) => ({ x: Math.round(x), y: Math.round(y), s: Math.round(s), ch: ch ?? null });
 
-/** Lays a photo down. file: its full picture in the room's files. */
-export function picOps(clock, ink, { src, w, h, file, by, at = Date.now(), ...where }) {
+/** Lays a photo down. file: its full picture in the room's files; video, dur: it is a film, its first picture is seen. */
+export function picOps(clock, ink, { src, w, h, file, video, dur, by, at = Date.now(), ...where }) {
   clock.atLeast(ink.maxN);
-  const op = { t: "pic", id: clock.next(), src, w, h, ...(file ? { file } : {}), ...place(where), by, at };
+  const op = { t: "pic", id: clock.next(), src, w, h, ...(file ? { file } : {}), ...filmOf({ video, dur }), ...place(where), by, at };
   return { ops: [op], atoms: [{ k: "ink+", s: op.id }], id: op.id };
 }
 

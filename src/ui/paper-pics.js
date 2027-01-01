@@ -11,6 +11,9 @@ import { picOps, movePicOps, dropPicOps, PIC_MIN } from "../core/paper-pics.js";
 import { toBase64 } from "../core/b64.js";
 import { newBlobId } from "../sync/blobs.js";
 import { shareTake, holdFile, takeFile } from "./share-take.js";
+import { filmOf } from "../core/film.js";
+import { filmView } from "./film.js";
+import { sendFilm, filmUrl, filmDoing, onFilms } from "./films.js";
 
 const GAP = 45; // between the words and a photo, in hundredths of a letter's size
 const FIRST = 0.7; // of the paper's width, as it is put down
@@ -20,8 +23,9 @@ const FIRST = 0.7; // of the paper's width, as it is put down
  * this paper, or null when it goes on for ever; nextPaper(): a new paper after this one → its PaperPics; copy(pic).
  */
 export class PaperPics {
-  constructor({ app, session, editor, ink, inkDoc, record, readOnly, room = () => null, nextPaper = null, copy = null }) {
-    Object.assign(this, { app, session, editor, ink, inkDoc, record, readOnly, room, nextPaper, copy });
+  constructor({ app, session, editor, ink, inkDoc, record, readOnly, room = () => null, nextPaper = null, copy = null, wide = null }) {
+    Object.assign(this, { app, session, editor, ink, inkDoc, record, readOnly, room, nextPaper, copy, wide });
+    this.stopFilms = onFilms(app, (key) => { for (const { view } of this.els.values()) if (view?.key === key) view.doing(filmDoing(app, key)); });
     this.under = h("div", { class: "paper-pics", "aria-hidden": "true" });
     this.over = h("div", { class: "pic-grips" });
     editor.layers.prepend(this.under);
@@ -35,6 +39,8 @@ export class PaperPics {
 
   close() {
     document.removeEventListener("pointerdown", this.away, true);
+    this.stopFilms();
+    for (const { view } of this.els.values()) view?.rest();
     for (const url of this.full.values()) if (url !== "reading") URL.revokeObjectURL(url);
     this.under.remove();
     this.over.remove();
@@ -84,7 +90,8 @@ export class PaperPics {
     const now = new Set(pics.map((p) => p.id));
     for (const [id, el] of this.els) {
       if (now.has(id)) continue;
-      el.img.remove();
+      el.view?.rest();
+      el.box.remove();
       el.grip.remove();
       this.els.delete(id);
       if (this.held === id) this.held = null;
@@ -93,9 +100,11 @@ export class PaperPics {
     for (const pic of pics) {
       let el = this.els.get(pic.id);
       if (!el) {
-        el = { img: h("img", { class: "paper-pic", alt: "", draggable: "false" }), grip: this.grip(pic.id) };
+        const img = h("img", { class: pic.video ? "" : "paper-pic", alt: "", draggable: "false" });
+        el = { img, box: img, grip: this.grip(pic.id, pic.video), view: null };
+        if (pic.video) this.film(el, pic);
         this.els.set(pic.id, el);
-        this.under.append(el.img);
+        this.under.append(el.box);
         this.over.append(el.grip);
       }
       const src = this.picture(pic);
@@ -108,8 +117,22 @@ export class PaperPics {
     // The paper is at least as long as what lies on it.
     this.editor.draw.style.minHeight = foot && this.room() === null ? foot + this.lineHigh() * 0.5 + "px" : "";
   }
-  stand({ img, grip }, r) {
-    for (const el of [img, grip]) Object.assign(el.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
+  /** A film on the paper: it is seen under the words as a photo is, and its ▶ and its line lie with what is pressed. */
+  film(el, pic) {
+    el.view = filmView({
+      picture: el.img, over: el.grip, seconds: (pic.dur || 0) / 1000,
+      find: () => filmUrl(this.app, this.session, pic.video),
+      say: (words) => toast(this.app.root, words, 3400),
+    });
+    el.view.key = pic.video;
+    el.view.play.addEventListener("click", (e) => { e.stopPropagation(); el.view.toggle(); });
+    el.view.doing(filmDoing(this.app, pic.video));
+    el.box = el.view.el;
+    el.box.classList.add("paper-pic");
+    sendFilm(this.app, this.session, pic.video);
+  }
+  stand({ box, grip }, r) {
+    for (const el of [box, grip]) Object.assign(el.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
     // (Its tools stay on the paper beside a small photo at its edge.)
     const tools = grip.querySelector(".pic-tools");
     const half = (tools.offsetWidth || 190) / 2;
@@ -208,6 +231,7 @@ export class PaperPics {
     if (this.readOnly()) return void toast(this.app.root, "이 방은 읽기만 할 수 있어요", 2400);
     const { sheet } = this.editor;
     if (sheet.dayLock?.()) return void toast(this.app.root, "잠긴 날에는 놓을 수 없어요", 2400);
+    if (photo.video) photo = { ...photo, full: null };
     const w = photo.full?.w || photo.w || photo.preview.w;
     const tall = photo.full?.h || photo.h || photo.preview.h;
     const u = this.unit();
@@ -234,7 +258,7 @@ export class PaperPics {
       holdFile(file, { data: toBase64(photo.full.bytes), type: photo.full.type });
     }
     const r = { x: (wide - width) / 2, y, w: width, h: (width * tall) / w };
-    const made = picOps(this.session.clock, this.ink(), { src: photo.preview?.data || photo.src, w, h: tall, ...(file ? { file } : {}), x: r.x / u, y: (y - this.base(ch)) / u, s: width / u, ch, by: this.session.memberId });
+    const made = picOps(this.session.clock, this.ink(), { src: photo.preview?.data || photo.src, w, h: tall, ...filmOf(photo), ...(file ? { file } : {}), x: r.x / u, y: (y - this.base(ch)) / u, s: width / u, ch, by: this.session.memberId });
     const atoms = [...this.draws(made), ...this.makeRoom(r)];
     this.record(atoms, false);
     if (file) shareTake(this.app, this.session, file);
@@ -269,14 +293,14 @@ export class PaperPics {
     if (grip) this.stand(this.els.get(id), this.rect(this.ink().pic(id)));
     if (grip) document.activeElement?.closest?.(".sheet") && document.activeElement.blur();
   }
-  grip(id) {
+  grip(id, video = null) {
     const button = (name, label, sign, run) => h("button", { class: "pic-tool", type: "button", data: { pic: name }, onclick: (e) => { e.stopPropagation(); run(); } }, icon(sign), h("span", { text: label }));
-    const el = h("div", { class: "pic-grip", role: "button", tabindex: "0", "aria-label": "사진", data: { id } },
+    const el = h("div", { class: "pic-grip", role: "button", tabindex: "0", "aria-label": video ? "영상" : "사진", data: { id } },
       ["nw", "ne", "sw", "se"].map((c) => h("i", { class: "pic-corner " + c, data: { corner: c } })),
-      h("div", { class: "pic-tools" }, this.copy && button("copy", "복사", "copy", () => this.copy(this.ink().pic(id))), this.copy && button("cut", "잘라내기", "cut", () => { this.copy(this.ink().pic(id)); this.drop(id); toast(this.app.root, "잘라냈어요 · 비서에게도 있어요", 2800); }), button("drop", "지우기", "trash", () => this.drop(id))));
+      h("div", { class: "pic-tools" + (video ? " many" : "") }, video && this.wide && button("wide", "크게", "full", () => { const { view } = this.els.get(id); const at = view.at; view.rest(); this.wide(this.ink().pic(id), at); }), this.copy && button("copy", "복사", "copy", () => this.copy(this.ink().pic(id))), this.copy && button("cut", "잘라내기", "cut", () => { this.copy(this.ink().pic(id)); this.drop(id); toast(this.app.root, "잘라냈어요 · 비서에게도 있어요", 2800); }), button("drop", "지우기", "trash", () => this.drop(id))));
     el.addEventListener("click", (e) => { if (!e.target.closest(".pic-tools")) this.hold(id); });
     el.addEventListener("pointerdown", (e) => {
-      if (this.held !== id || this.drag || e.button > 0 || e.target.closest(".pic-tools")) return;
+      if (this.held !== id || this.drag || e.button > 0 || e.target.closest(".pic-tools, .film-foot .rec-play, .film-line")) return;
       e.preventDefault();
       e.stopPropagation();
       el.setPointerCapture?.(e.pointerId);

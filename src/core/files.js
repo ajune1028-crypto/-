@@ -4,7 +4,8 @@
 // are there, whatever order they came in.
 //
 //   fpart { id, f, i, n, type, data, by }   part i of n of file f (f = part 0's id)
-//   fput { id, name, type, size, by }       the file `name` stands on the files' own road (sync/file-road.js), whole
+//   fput { id, name, type, size, by, shelf? }   the file `name` stands on the files' own road (sync/file-road.js), whole;
+//                                           shelf: on the server's own shelf for large files, under this id (a film)
 //
 // Since 26 December a song or a big picture goes by the road and only its name is here, so a room opens
 // without being handed every song in it. The parts are still read (rooms made before), and small files
@@ -23,7 +24,9 @@ export const FILE_PART_CHARS = 40000;
 export const MAX_FILE_PARTS = 240;
 // A recording put in as a file travels as that same file (its own bytes: every device reads the
 // same sound); a take made in the app, or a file too big or of another kind, as audio/adpcm.
-export const FILE_TYPES = ["image/jpeg", "image/png", "image/webp", "audio/adpcm", "audio/mp4", "audio/mpeg", "audio/aac", "audio/wav"];
+export const FILE_TYPES = ["image/jpeg", "image/png", "image/webp", "audio/adpcm", "audio/mp4", "audio/mpeg", "audio/aac", "audio/wav", "video/mp4", "video/webm"];
+// (It becomes part of an address: nothing but letters.)
+const SHELF = /^[A-Za-z0-9_-]{8,80}$/;
 const MAX_UNKNOWN = 100;
 const BASE64 = /^[A-Za-z0-9+/=]*$/;
 
@@ -72,9 +75,10 @@ export class FileDoc {
     if (!validId(op.id)) return this.setAside(op);
     if (this.seen.has(op.id)) return "dup";
     const ok = typeof op.name === "string" && op.name.length > 0 && op.name.length <= 80 && FILE_TYPES.includes(op.type) &&
-      Number.isInteger(op.size) && op.size > 0 && typeof op.by === "string" && op.by.length <= 40;
+      Number.isInteger(op.size) && op.size > 0 && typeof op.by === "string" && op.by.length <= 40 &&
+      (op.shelf === undefined || (typeof op.shelf === "string" && SHELF.test(op.shelf)));
     if (!ok) return this.setAside(op);
-    if (!this.puts.has(op.name)) this.puts.set(op.name, { type: op.type, size: op.size, by: op.by });
+    if (!this.puts.has(op.name)) this.puts.set(op.name, { type: op.type, size: op.size, by: op.by, ...(op.shelf ? { shelf: op.shelf } : {}) });
     this.seen.add(op.id);
     this.version++;
     this.maxN = Math.max(this.maxN, Number(op.id.slice(0, op.id.indexOf("@"))));
@@ -174,8 +178,8 @@ export function fileOps(clock, { type, data, by, name }) {
 }
 
 /** The op that says a file stands on the road, whole, for this room too. */
-export function putOp(clock, { name, type, size, by }) {
-  return { t: "fput", id: clock.next(), name: String(name).slice(0, 80), type, size, by };
+export function putOp(clock, { name, type, size, by, shelf = null }) {
+  return { t: "fput", id: clock.next(), name: String(name).slice(0, 80), type, size, by, ...(shelf ? { shelf } : {}) };
 }
 
 /** How long a file on its way may go without a new part before it is said to have stopped coming. */

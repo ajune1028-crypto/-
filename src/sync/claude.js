@@ -16,6 +16,7 @@ const MAX_LIVE_BURST = 20;
 const OFFLINE_AFTER_MS = 2500;
 const JOIN_TIMEOUT_MS = 5000;
 const PIECE_TIMEOUT_MS = 45000; // a file's piece is big and a phone's way up is narrow
+const SHELF_TIMEOUT_MS = 6 * 60 * 1000; // twenty megabytes over a slow line
 
 const encoder = new TextEncoder();
 const byteLength = (text) => encoder.encode(text).length;
@@ -61,6 +62,27 @@ function settle(promise, ms) {
   });
 }
 
+/**
+ * The page's own shelf for large files (`assets`: films; one may weigh 20 MiB). The store of the records holds a hundred
+ * megabytes in all, words and recordings of every room with it: a few films would fill it. A film stands on the shelf
+ * under an id and plays from its address as it comes.
+ */
+function shelfOf(assets) {
+  return {
+    most: 20_000_000,
+    put: async (blob) => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return (await bounded(() => assets.upload(blob, { type: blob.type }), SHELF_TIMEOUT_MS)).id;
+        } catch (err) {
+          if (attempt > 0 || !["store_unavailable", "rate_limited"].includes(err?.code)) throw err;
+          await new Promise((go) => setTimeout(go, 1500));
+        }
+      }
+    },
+  };
+}
+
 export class ClaudeTransport {
   /**
    * Null when this view has no store: the caller falls back to another transport.
@@ -79,11 +101,13 @@ export class ClaudeTransport {
     };
     const liveAnswer = use("room");
     const personAnswer = use("user");
+    const shelfAnswer = use("assets");
     const db = await use("db");
     log((db ? "db ok " : "db none ") + took());
     if (!db) return null;
     const transport = new ClaudeTransport(db, null, { coalesceMs, firstSnapshotMs, callTimeoutMs, retryMs, log });
     transport.person = personAnswer;
+    transport.shelfAnswer = shelfAnswer.then((assets) => (assets ? shelfOf(assets) : null));
     liveAnswer.then((live) => {
       log((live ? "live ok " : "live none ") + took());
       transport.setLive(live);
@@ -95,6 +119,7 @@ export class ClaudeTransport {
     this.db = db;
     this.live = live;
     this.person = null; // a promise of the page's `user` answer
+    this.shelfAnswer = Promise.resolve(null); // a promise of the page's shelf for large files, where whoever is here may put some
     this.coalesceMs = coalesceMs;
     this.firstSnapshotMs = firstSnapshotMs;
     this.callTimeoutMs = callTimeoutMs;
@@ -122,6 +147,11 @@ export class ClaudeTransport {
         return snap.exists ? snap.data() : null;
       },
     });
+  }
+
+  /** Where a film on the shelf plays from, for everyone who may open the page. */
+  shelfUrl(id) {
+    return "/_blob/" + id;
   }
 
   setLive(live) {

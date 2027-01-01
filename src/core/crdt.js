@@ -4,6 +4,8 @@
 // result is the same on every device. Order comes from ids only, never from
 // wall-clock time, so a device with a wrong clock cannot scramble the text.
 
+import { filmOf, filmOk } from "./film.js";
+
 export const ROOT = "0";
 
 const ID_RE = /^[1-9]\d{0,14}@[A-Za-z0-9_-]{1,24}$/;
@@ -128,10 +130,10 @@ export class Sheet {
         // words from ch to to; it waits for both letters.
         const by = typeof op.by === "string" && op.by.length <= 40;
         const photo = op.kind === "photo" && typeof op.data === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(op.data) &&
-          op.data.length <= MAX_ATT_CHARS && [op.w, op.h].every((v) => Number.isInteger(v) && v > 0 && v <= 4096);
+          op.data.length <= MAX_ATT_CHARS && [op.w, op.h].every((v) => Number.isInteger(v) && v > 0 && v <= 4096) && filmOk(op);
         const sound = op.kind === "sound" && validId(op.file) && Number.isInteger(op.dur) && op.dur > 0 && op.dur <= MAX_SOUND_MS;
         if (!validId(op.ch) || !validId(op.to) || !by || !(photo || sound)) return this.setAside(op);
-        return this.range(op, this.atts, photo ? { kind: "photo", data: op.data, w: op.w, h: op.h } : { kind: "sound", file: op.file, dur: op.dur });
+        return this.range(op, this.atts, photo ? { kind: "photo", data: op.data, w: op.w, h: op.h, ...filmOf(op) } : { kind: "sound", file: op.file, dur: op.dur });
       }
       case "mark": {
         if (!validId(op.ch) || !validId(op.to) || !MARK_COLORS.includes(op.c) || typeof op.by !== "string" || op.by.length > 40) return this.setAside(op);

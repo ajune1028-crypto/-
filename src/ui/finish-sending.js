@@ -6,6 +6,7 @@
 
 import { openRoom } from "../sync/open-room.js";
 import { shareTake, shareDone, stillToSend } from "./share-take.js";
+import { sendFilm } from "./films.js";
 
 const AGAIN_MS = [15000, 60000, 180000]; // tried again later, less and less often, while something is left
 const ONE_ROOM_MS = 5 * 60 * 1000; // no room is waited for longer than this at a time
@@ -33,7 +34,7 @@ export async function finishSending(app) {
     let session = shown;
     try {
       session ||= await openRoom(app, id);
-      for (const w of stillToSend(app)) if (w.room === id) shareTake(app, session, w.key);
+      for (const w of stillToSend(app)) if (w.room === id) (w.film ? sendFilm : shareTake)(app, session, w.key);
       const end = Date.now() + ONE_ROOM_MS;
       await atMost(shareDone(session), ONE_ROOM_MS);
       while (!shown && session.pending && session.status !== "offline" && Date.now() < end) await rest(60);

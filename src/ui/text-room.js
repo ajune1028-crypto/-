@@ -3,6 +3,10 @@
 import { h, icon, iconButton, setChildren, toast, toggle, openSheet, flashHint, nextFrame, closeOnOutside } from "./dom.js";
 import { roomHand, toolsIn } from "./room-hand.js";
 import { shrinkPhoto, photoFile } from "./photo.js";
+import { isFilm, takeFilm, sendFilm, filmUrl, filmBlob } from "./films.js";
+import { filmWide, filmView } from "./film.js";
+import { keepFile } from "./save-file.js";
+import { filmOf } from "../core/film.js";
 import { watchPickers } from "./picker-watch.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { onThemeChange, reducedMotion, currentTheme } from "./theme.js";
@@ -73,7 +77,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
   const penButton = iconButton("pen", "pen", "그리기", () => setTool(pen.tool ? null : "pen"), "그리기");
   const inkTools = h("div", { class: "ink-tools", id: "ink-tools", hidden: true, role: "toolbar", "aria-label": "그리기 도구" });
   // 사진: choose words, then a photo; it hides in them and they sparkle (2 s hold brings it out).
-  const photoInput = h("input", { type: "file", accept: "image/*", id: "photo-file", class: "vh", tabindex: "-1" });
+  const photoInput = h("input", { type: "file", accept: "image/*,video/*", id: "photo-file", class: "vh", tabindex: "-1" });
   // The words a photo or a recording goes into: the ones chosen, else the word at the caret, else today's last word.
   let chosen = null; // { editor, ch, to }
   /** Whether there are words for it to go into; if not, says so. */
@@ -93,16 +97,28 @@ export function mountTextRoom(body, app, session, frame = {}) {
     const file = photoInput.files?.[0];
     photoInput.value = "";
     if (!file) return;
+    let film = null;
+    if (isFilm(file)) {
+      const slow = setTimeout(() => !session.closed && toast(app.root, "영상을 여는 중이에요", 9000), 700);
+      film = await takeFilm(app, file, { previewChars: photoFor?.hide ? MAX_ATT_CHARS : MAX_PIC_CHARS });
+      clearTimeout(slow);
+      if (session.closed) return;
+      if (film.wrong) return void toast(app.root, film.wrong, 4200);
+      app.root.querySelector(".toast")?.remove();
+      if (!photoFor?.hide) return void layPhoto(film);
+    }
     // No words chosen: it lies on the paper as it is (the owner: "사진은 그냥 거기 사진을 올리는 느낌").
     if (!photoFor?.hide) return void layPhoto(await photoFile(file, { previewChars: MAX_PIC_CHARS }).catch(() => null));
     const target = photoFor.hide;
-    const photo = await shrinkPhoto(file).catch(() => null);
+    const photo = film ? film.preview : await shrinkPhoto(file).catch(() => null);
     if (!photo) return void toast(app.root, "이 사진은 읽을 수 없어요", 3200);
     const changing = touching(target.editor.sheet.attachments(), target).some((a) => a.kind === "photo");
-    const made = attachOps(target.editor.sheet, session.clock, { ch: target.ch, to: target.to, data: photo.data, w: photo.w, h: photo.h, by: session.memberId });
+    const made = attachOps(target.editor.sheet, session.clock, { ch: target.ch, to: target.to, data: photo.data, w: photo.w, h: photo.h, film, by: session.memberId });
     session.commit(target.editor.doc, made.ops);
     record(made.atoms.map((atom) => ({ ...atom, doc: target.editor.doc })), false);
-    toast(app.root, changing ? "사진을 바꿨어요. 앞 사진은 되돌리기로 돌아와요" : "사진을 숨겼어요. 반짝이는 글자를 꾹 누르면 나와요", 3600);
+    if (film) sendFilm(app, session, film.video);
+    const what = film ? "영상을" : "사진을";
+    toast(app.root, changing ? what + " 바꿨어요. 앞의 것은 되돌리기로 돌아와요" : what + " 숨겼어요. 반짝이는 글자를 꾹 누르면 나와요", 3600);
   });
   let photoFor = null; // what the next photo is for: { hide } the words it hides in, or { day, ch }: where it lies
   function layPhoto(photo) {
@@ -139,12 +155,12 @@ export function mountTextRoom(body, app, session, frame = {}) {
     add: {
       items: (tool) => {
         const items = [
-          tool("photo", "photo", "사진", (e) => {
+          tool("photo", "photo", "사진·영상", (e) => {
             if (readOnlyNow()) return void (e.preventDefault(), toast(app.root, "이 방은 읽기만 할 수 있어요", 2400));
             // (Where the caret is now: the phone's own window for photos takes it away.)
             const ed = editors.get(here());
             photoFor = sel ? { hide: { editor: sel.editor, ch: sel.ch, to: sel.to } } : ed && { day: ed.day, ch: ed.pics?.spot() };
-          }, { forFile: "photo-file", label: "종이에 사진 올리기" }),
+          }, { forFile: "photo-file", label: "종이에 사진이나 영상 올리기" }),
           tool("add-sound", "wave", "녹음", () => { if (wordsFor("녹음은")) openSoundSheet(chosen); }, { label: "글자에 녹음 숨기기" }),
           ...(frame.adds?.(tool) || []),
         ];
@@ -439,9 +455,10 @@ export function mountTextRoom(body, app, session, frame = {}) {
         room: () => (book && book.size().h !== null ? book.size().room * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) : null),
         nextPaper: book ? () => { const key = book.put(day); drawBook(); return editors.get(key)?.pics; } : null,
         copy: (pic) => {
-          copyItem(app.store, { kind: "photo", src: pic.src, w: pic.w, h: pic.h, ...(pic.file ? { file: pic.file, room: session.roomId } : {}) }, { room: session.roomId, name: session.room.meta("name") || "" });
+          copyItem(app.store, { kind: "photo", src: pic.src, w: pic.w, h: pic.h, ...filmOf(pic), ...(pic.file ? { file: pic.file, room: session.roomId } : {}) }, { room: session.roomId, name: session.room.meta("name") || "" });
           toast(app.root, "복사했어요. 비서의 바구니에 있어요", 2400);
         },
+        wide: (pic, at) => seeFilm(pic.src, pic, at),
       });
       editor.inkKit = { ink: editor.ink, doc: () => session.doc(inkDoc), clock: session.clock, by: session.memberId, commit: keepInk };
       lasso = lassoActions({ ...editor.inkKit, carry: carryInk });
@@ -1038,15 +1055,27 @@ export function mountTextRoom(body, app, session, frame = {}) {
       if (small.data.length > MAX_PIC_CHARS) small = await shrinkPhoto(await (await fetch(small.data)).blob());
       const on = landing(at)?.ed;
       if (item.file && item.room && item.room !== session.roomId) await app.blobs.get(item.file).catch(() => null);
-      return void on?.pics?.lay({ src: small.data, w: item.w, h: item.h, file: item.file });
+      return void on?.pics?.lay({ src: small.data, w: item.w, h: item.h, file: item.file, ...filmOf(item) });
     }
     let photo = { data: item.src, w: item.w, h: item.h };
     if (photo.data.length > MAX_ATT_CHARS) photo = await shrinkPhoto(await (await fetch(photo.data)).blob());
     const target = placeFor("사진", at);
     if (!target) return;
-    const made = attachOps(target.editor.sheet, session.clock, { ch: target.ch, to: target.to, data: photo.data, w: photo.w, h: photo.h, by: session.memberId });
+    const made = attachOps(target.editor.sheet, session.clock, { ch: target.ch, to: target.to, data: photo.data, w: photo.w, h: photo.h, film: filmOf(item), by: session.memberId });
     session.commit(target.editor.doc, made.ops);
     record(made.atoms.map((atom) => ({ ...atom, doc: target.editor.doc })), false);
+    if (item.video) sendFilm(app, session, item.video);
+  }
+  /** A film over the whole screen, from a paper or out of the words it hides in. */
+  function seeFilm(src, { video, dur, w, h: tall }, at = 0) {
+    filmWide({
+      root: app.root, src, w, h: tall, seconds: (dur || 0) / 1000, at, find: () => filmUrl(app, session, video),
+      save: async () => {
+        const blob = await filmBlob(app, session, video).catch(() => null);
+        if (!blob) return void toast(app.root, "영상이 아직 방에 다 올라오지 않았어요", 3400);
+        keepFile(app, new File([blob], "영상." + (blob.type === "video/webm" ? "webm" : "mp4"), { type: blob.type }), "영상을");
+      },
+    });
   }
   /** A recording: hidden in the word it is let go on, else in its own name written here. */
   async function insertSound(memo, at = null) {
@@ -1276,12 +1305,20 @@ export function mountTextRoom(body, app, session, frame = {}) {
     // 뒤에가 흐려지는데 그거 없애면"): the page stays as it is behind it, no buttons; drawn down (or a tap
     // beside it) it goes back into its word, and it stays in the words to be seen again. 사진 빼기 is in the
     // row under the words when they are chosen.
-    revealBox("photo-reveal", "숨겨 둔 사진", from, [
+    const what = att.video ? "영상" : "사진";
+    const picture = h("img", { class: att.video ? "" : "reveal-img", src: att.data, alt: "숨겨 둔 " + what, width: att.w, height: att.h });
+    // A film comes out playing, as a recording does.
+    const film = att.video && filmView({ picture, seconds: (att.dur || 0) / 1000, find: () => filmUrl(app, session, att.video), say: (words) => toast(app.root, words, 3400) });
+    if (film) film.el.classList.add("reveal-img");
+    revealBox("photo-reveal", "숨겨 둔 " + what, from, [
       h("span", { class: "reveal-burst", "aria-hidden": "true" }),
-      h("img", { class: "reveal-img", src: att.data, alt: "숨겨 둔 사진", width: att.w, height: att.h }),
-      h("p", { class: "reveal-who", text: hiddenBy(att, first, "사진") }),
+      film ? film.el : picture,
+      h("p", { class: "reveal-who", text: hiddenBy(att, first, what) }),
       downHint(),
-    ], () => {}, sparkOf(first.by));
+    ], () => film && film.rest(), sparkOf(first.by));
+    if (!film) return;
+    film.play.addEventListener("click", () => film.toggle());
+    film.toggle();
   }
 
   /**
@@ -1413,7 +1450,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
       const cards = item.kind === "board-items" ? (item.items || []).slice().sort((a, b) => a.dy - b.dy || a.dx - b.dx) : [];
       for (const c of cards) {
         if (c.kind === "note" && (c.data?.text || "").trim()) putWords({ text: c.data.text }, at);
-        else if (c.kind === "photo") await putPhoto({ src: c.data.src, w: c.data.w, h: c.data.h }, at);
+        else if (c.kind === "photo") await putPhoto({ src: c.data.src, w: c.data.w, h: c.data.h, ...filmOf(c.data) }, at);
         else if (c.kind === "song") await insertSound({ ...soundFromCard({ ...c.data, name: c.data.name || "노래" }), from: { room: item.room } }, at);
       }
       // Drawings land on the page in view, held by the 올가미 to be taken where they should go.

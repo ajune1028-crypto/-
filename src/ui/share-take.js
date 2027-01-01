@@ -185,6 +185,12 @@ const waiting = (app) => app.store?.get(WAITING, []) || [];
 /** What this device still has to send: [{ room, key }] (ui/finish-sending.js). */
 export const stillToSend = (app) => waiting(app).filter((w) => w && w.room && w.key);
 
+/** A film still to be sent (ui/films.js sends it): only noted here; its file is on this device already. */
+export function noteFilm(app, room, key) {
+  const list = waiting(app);
+  if (room && !list.some((w) => w.room === room && w.key === key)) app.store?.set(WAITING, [...list, { room, key, film: 1, done: [] }]);
+}
+
 /** Noted, with the file itself where it is not here in another form. The way is not held up by it. */
 function noteWaiting(app, room, key, sound, payload) {
   if (!app.store || !room) return new Set();
@@ -214,7 +220,8 @@ function noteGone(app, key, i) {
   app.store?.set(WAITING, list);
 }
 
-function noteDone(app, room, key) {
+/** It is in the room: nothing is noted of it any more. */
+export function noteDone(app, room, key) {
   const left = waiting(app).filter((w) => !(w.room === room && w.key === key));
   app.store?.set(WAITING, left);
   if (left.some((w) => w.key === key)) return;

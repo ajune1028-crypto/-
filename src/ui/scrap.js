@@ -65,6 +65,8 @@ function boardOf(items, mine) {
 }
 
 const photoEl = (src, wide, high) => h("span", { class: "pc-photo", style: { aspectRatio: String(Math.max(0.72, Math.min(1.8, (wide || 4) / (high || 3)))), backgroundImage: `url("${src}")` } });
+/** A film shows its first picture, and that it is one: ▶ and how long. */
+const seenEl = (p) => { const el = photoEl(p.src, p.w, p.h); if (p.video) el.append(h("span", { class: "pc-film" }, icon("play"), lengthText(p.dur || 0))); return el; };
 const inkEl = (pic) => pic && h("img", { class: "pc-ink", src: pic.img, width: pic.w, height: pic.h, alt: "", draggable: "false" });
 
 /** A recording's rectangle: its shape, its name, how long it is. */
@@ -86,7 +88,7 @@ function bodyOf(app, t) {
   const item = t.item;
   if (t.kind === "sound") return { cls: "pc-sound", body: [recording(app, { name: t.sound.name, peaks: t.sound.peaks, offset: t.sound.offset || 0, ms: t.sound.dur * 1000, tone: t.sound.tone })] };
   if (t.kind === "words") return { cls: "pc-paper", paper: true, body: [h("span", { class: "pc-words", text: String(item.text || "").trim() })] };
-  if (t.kind === "photo") return { cls: "pc-print", paper: true, body: [photoEl(item.src, item.w, item.h)] };
+  if (t.kind === "photo") return { cls: "pc-print", paper: true, body: [seenEl(item)] };
   if (t.kind === "ink") return { cls: "pc-cut", body: [inkEl(cutInk(item.strokes, { rim: true }))] };
   if (t.kind === "clips") {
     const list = item.kind === "song-clip" ? [{ ...item, dx: 0, dy: 0 }] : item.clips || [];
@@ -96,7 +98,7 @@ function bodyOf(app, t) {
   }
   if (t.kind === "cards") {
     const one = (item.items || []).length === 1 && !item.strokes?.length ? item.items[0] : null;
-    if (one?.kind === "photo") return { cls: "pc-print", paper: true, body: [photoEl(one.data.src, one.data.w, one.data.h)] };
+    if (one?.kind === "photo") return { cls: "pc-print", paper: true, body: [seenEl(one.data)] };
     if (one?.kind === "note") return { cls: "pc-paper", paper: true, body: [h("span", { class: "pc-words", text: one.data.text || "" })] };
     if (one?.kind === "song") return { cls: "pc-sound", body: [recording(app, { name: one.data.name, peaks: one.data.peaks, offset: one.data.offset || 0, ms: (one.data.dur || 0) * 1000 || one.data.length || 0, tone: one.tint })] };
     if (!item.items?.length) return { cls: "pc-cut", body: [inkEl(cutInk(item.strokes, { rim: true }))] };

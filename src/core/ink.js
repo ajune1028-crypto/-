@@ -22,6 +22,7 @@
 // photo room and the whiteboard as well.
 
 import { picOk, picPlaceOk } from "./paper-pics.js";
+import { filmOf } from "./film.js";
 import { cmpId, validId } from "./crdt.js";
 import { brushLook, tipOf, withTip } from "./brush.js";
 
@@ -109,7 +110,7 @@ export class InkDoc {
     }
     if (op.t === "pic") {
       if (!picOk(op)) return this.setAside(op);
-      this.picMap.set(op.id, { id: op.id, src: op.src, w: op.w, h: op.h, ...(op.file ? { file: op.file } : {}), x: op.x, y: op.y, s: op.s, ch: op.ch, by: op.by, at: op.at, rm: 0, set: op.id });
+      this.picMap.set(op.id, { id: op.id, src: op.src, w: op.w, h: op.h, ...(op.file ? { file: op.file } : {}), ...filmOf(op), x: op.x, y: op.y, s: op.s, ch: op.ch, by: op.by, at: op.at, rm: 0, set: op.id });
       this.done(op);
       for (const waiting of this.waiting.get(op.id) || []) this.apply(waiting);
       this.waiting.delete(op.id);
