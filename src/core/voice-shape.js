@@ -192,6 +192,13 @@ const stepsOf = (per, sec, font) => STEPS.find(([s]) => s * per >= roomFor(s, se
 /** "4", from a minute on "1:05". */
 export const markText = (sec) => (sec < 60 ? String(Math.round(sec * 10) / 10) : `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`);
 
+/** "3.4초"; from a minute on "1:05". */
+export function lengthText(ms) {
+  const t = Math.max(0, ms);
+  if (t < 60000) return (Math.floor(t / 100 + 0.001) / 10).toFixed(1) + "초";
+  return `${Math.floor(t / 60000)}:${String(Math.floor((t % 60000) / 1000)).padStart(2, "0")}`;
+}
+
 /**
  * How long it is, as it stands at the end of its glass, always: the whole seconds that have gone by (the owner, 2 January: "14.5 초면은 14 초로… 맨 뒤에
  * 그거 있고", "분명 끝엔 마지막 시간 그것도 뜨게하는당 하라고 했잖아").

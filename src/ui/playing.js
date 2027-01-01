@@ -8,6 +8,7 @@
 
 import { h, icon } from "./dom.js";
 import { playTone } from "../core/paint.js";
+import { lengthText } from "../core/voice-shape.js";
 import { voicesColoured } from "./voice-view.js";
 
 // ▶: a recording heard within the first moment is waited for (so its beginning is not lost), but never long:
@@ -15,13 +16,6 @@ import { voicesColoured } from "./voice-view.js";
 export const FIRST_MS = 300;
 export const START_WAIT_MS = 1500;
 export const ALONE_WAIT_MS = 8000;
-
-/** "3.4초"; from a minute on "1:05". */
-export function lengthText(ms) {
-  const t = Math.max(0, ms);
-  if (t < 60000) return (Math.floor(t / 100 + 0.001) / 10).toFixed(1) + "초";
-  return `${Math.floor(t / 60000)}:${String(Math.floor((t % 60000) / 1000)).padStart(2, "0")}`;
-}
 
 /** A recording's colour on its rectangle (--c): the one place where it is given, so all of it is told here. */
 export function wearColor(el, hex, theme) {

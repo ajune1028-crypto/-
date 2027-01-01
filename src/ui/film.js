@@ -3,7 +3,8 @@
 // and a fine line along its foot says how far it is (drawn along with a finger, it goes there). 크게: over the whole screen.
 
 import { h, icon } from "./dom.js";
-import { playButton, lengthLabel, lengthText } from "./playing.js";
+import { playButton, lengthLabel } from "./playing.js";
+import { lengthText } from "../core/voice-shape.js";
 
 const CLEAR_MS = 1600;
 let playing = null; // one thing sounds at a time

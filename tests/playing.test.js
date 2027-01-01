@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lengthText } from "../src/ui/playing.js";
+import { lengthText } from "../src/core/voice-shape.js";
 
 test("a recording's length: seconds with one place while it is short, minutes and seconds from a minute on", () => {
   assert.equal(lengthText(3449), "3.4초");

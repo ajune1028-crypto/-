@@ -10,7 +10,8 @@ import { h, icon } from "./dom.js";
 import { layCards, cardLength, arrangeOps, saveSlotOps, orderSlotOps, useSlotOps, nameSlotOps, emptySlotOps, lineColorOps, slotOrder, slotWiths, slotStands } from "../core/board.js";
 import { fromBase64 } from "../core/b64.js";
 import { memberColor, PALETTE } from "../core/paint.js";
-import { wearColor, lengthText } from "./playing.js";
+import { wearColor } from "./playing.js";
+import { lengthText } from "../core/voice-shape.js";
 import { voiceView } from "./voice-view.js";
 
 const HOLD_MS = 260;
