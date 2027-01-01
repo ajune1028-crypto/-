@@ -1746,6 +1746,8 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .paper.inking > .layers { pointer-events: none; }
 /* 크기 틀 (ui/size-frame.js): round what is in hand, this app's own line, as a room on home is sized by it (ui/tile-edge.js): fuller where it is
    drawn from. What a finger takes hold of is wider than what is seen. */
+/* What lies over the cards of a board in its own thickness, and goes with them (plane.js). */
+.plane-over { position: absolute; left: 0; top: 0; z-index: 2; width: 0; height: 0; transform-origin: 0 0; will-change: transform; pointer-events: none; }
 .size-frame, .size-says { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
 .size-frame[hidden], .size-side[hidden], .size-turn[hidden], .size-says[hidden] { display: none; }
 .size-frame > :not(.tile-edge) { pointer-events: auto; touch-action: none; }

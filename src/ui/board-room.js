@@ -141,7 +141,7 @@ export function mountBoardRoom(body, app, session, frame) {
   // The cards, the lines and the loops are painted on one picture that moves as a whole (ui/plane.js).
   const things = h("div", { class: "board-things" }, loops, lines);
   const content = h("div", { class: "board-content", id: "board-content" });
-  const plane = new Plane(content, things, { rested: () => voicesRescaled(things), moved: voicesMoved });
+  const plane = new Plane(content, things, { rested: () => voicesRescaled(things), moved: voicesMoved, laid: () => layOver() });
   const surface = h("div", { class: "board", id: "board" }, content);
   // A pen or a long press on the board never starts a text selection or the phone's menu
   // (they broke strokes on an iPad); the words being written keep theirs.
@@ -399,8 +399,6 @@ export function mountBoardRoom(body, app, session, frame) {
     content.classList.toggle("far", zoom < 0.5);
     if (menu) placeMenu(false);
     if (writer) placeWriter();
-    placeFrame();
-    if (friendFrames.size) standFriends();
     inkSoon();
   }
 
@@ -577,10 +575,10 @@ export function mountBoardRoom(body, app, session, frame) {
       let el = friendFrames.get(one.key);
       if (!el) {
         friendFrames.set(one.key, (el = friendFrame()));
-        surface.append(el);
+        plane.over.append(el);
       }
       const [x, y, w, tall] = one.box;
-      const s = onScreen([x * sx, y, (x + w) * sx, y + tall]);
+      const s = plane.onto([x * sx, y, (x + w) * sx, y + tall]);
       el.style.setProperty("--c", one.color);
       el.firstChild.textContent = one.name;
       Object.assign(el.style, { transform: `translate(${s.x}px, ${s.y}px)` + (one.turn ? ` rotate(${one.turn}deg)` : ""), width: s.w + "px", height: s.h + "px" });
@@ -1048,15 +1046,26 @@ export function mountBoardRoom(body, app, session, frame) {
     return box;
   }
   // (By two fingers: not where it covers most of what one sees, nor in a board stretched sideways, nor in 자르기. They zoom the board.)
-  const sizer = sizeFrame({ begin: (at) => (cutter ? takeForCut() : takeForSize(at)), straight: () => straighten(), two: () => !cutter && sx === 1 && !coversView() });
-  surface.append(sizer.el);
+  const sizer = sizeFrame({ begin: (at) => { plane.settle(); return cutter ? takeForCut() : takeForSize(at); }, straight: () => straighten(), per: () => plane.per, two: () => !cutter && sx === 1 && !coversView() });
+  plane.over.append(sizer.el);
+  surface.append(plane.over);
   /** What is in hand as one thing that may stand turned: a card by itself (not a recording: its length across is its time). */
   const aloneIn = (held) => (held.cards.length === 1 && !held.strokes.length && !held.loop ? held.cards[0] : null);
   const turnOf = (c) => (c && c.kind !== "song" ? (c.turn || 0) / 10 : 0);
   const mayTurn = (held) => sx === 1 && (held.strokes.length > 0 || held.cards.some((c) => c.kind !== "song"));
   // What friends have in hand, as it goes, and what I have, to them.
   let holds = null;
-  const openRoom = () => { const v = inView(); const r = surface.getBoundingClientRect(); return { left: v.left - r.left, top: v.top - r.top, right: v.right - r.left, bottom: v.bottom - r.top }; };
+  const openRoom = () => {
+    const v = inView();
+    const r = surface.getBoundingClientRect();
+    const [x, y, k] = [r.left + plane.x, r.top + plane.y, plane.per];
+    return { left: (v.left - x) / k, top: (v.top - y) / k, right: (v.right - x) / k, bottom: (v.bottom - y) / k };
+  };
+  /** What lies over the cards, laid for the zoom they are painted at now. */
+  function layOver() {
+    placeFrame();
+    if (friendFrames.size) standFriends();
+  }
   function placeFrame() {
     if (sizer.pulling) return;
     const held = inHand();
@@ -1069,14 +1078,13 @@ export function mountBoardRoom(body, app, session, frame) {
     }
     const one = aloneIn(held);
     // A song's length across is its time: by itself it is pulled at its right end only.
-    sizer.stand(onScreen(box), { corners: one?.kind !== "song", side: !!one && one.kind !== "photo", turn: turnOf(one), turns: mayTurn(held), part: !!cutter, room: openRoom() });
+    sizer.stand(plane.onto(box), { corners: one?.kind !== "song", side: !!one && one.kind !== "photo", turn: turnOf(one), turns: mayTurn(held), part: !!cutter, room: openRoom() });
     // Round something else than before, the line comes to it.
     const now = held.cards.map((c) => c.id).join() + "|" + held.strokes.length + "|" + !!cutter;
     if (now !== framed && one?.kind !== "song") sizer.play();
     framed = now;
   }
   let framed = "";
-  const onScreen = ([x0, y0, x1, y1]) => ({ x: plane.x + x0 * zoom, y: plane.y + y0 * zoom, w: (x1 - x0) * zoom, h: (y1 - y0) * zoom });
 
   /**
    * While a finger draws something at the edge of what one sees, the board comes along under it, so a thing grows or goes
@@ -1121,7 +1129,7 @@ export function mountBoardRoom(body, app, session, frame) {
   // there, so nothing is ever held fast (the owner, 26 December, of a thing that locked as it was made larger: "자유도 있게").
   const NEAR = 4;
   const lineMarks = ["v", "h"].map((way) => h("i", { class: "line-up " + way, hidden: true, "aria-hidden": "true" }));
-  surface.append(...lineMarks);
+  plane.over.append(...lineMarks);
   let wasInLine = "";
   function neighbours(ids) {
     const v = inView();
@@ -1143,8 +1151,8 @@ export function mountBoardRoom(body, app, session, frame) {
     const [v, l] = lineMarks;
     v.hidden = !got?.v;
     l.hidden = !got?.h;
-    if (got?.v) { const s = onScreen([got.v[0], got.v[1], got.v[0], got.v[2]]); Object.assign(v.style, { transform: `translate(${s.x}px, ${s.y - 8}px)`, height: s.h + 16 + "px" }); }
-    if (got?.h) { const s = onScreen([got.h[1], got.h[0], got.h[2], got.h[0]]); Object.assign(l.style, { transform: `translate(${s.x - 8}px, ${s.y}px)`, width: s.w + 16 + "px" }); }
+    if (got?.v) { const s = plane.onto([got.v[0], got.v[1], got.v[0], got.v[2]]); Object.assign(v.style, { transform: `translate(${s.x}px, ${s.y - 8}px)`, height: s.h + 16 + "px" }); }
+    if (got?.h) { const s = plane.onto([got.h[1], got.h[0], got.h[2], got.h[0]]); Object.assign(l.style, { transform: `translate(${s.x - 8}px, ${s.y}px)`, width: s.w + 16 + "px" }); }
   }
 
   /**
@@ -1231,14 +1239,14 @@ export function mountBoardRoom(body, app, session, frame) {
         const b = boxOfHand(held);
         const turn = one ? moving[one.id].turn : 0;
         tell(b, turn);
-        return void sizer.stand(onScreen(b), { ...opts, turn });
+        return void sizer.stand(plane.onto(b), { ...opts, turn });
       }
       // Several: the frame goes as they do.
       const m = pulled(...mid, now);
       const w = ((box[2] - box[0]) * (now.k ?? 1)) / 2;
       const tall = ((box[3] - box[1]) * (now.k ?? 1)) / 2;
       tell([m[0] - w, m[1] - tall, m[0] + w, m[1] + tall], now.r || 0);
-      sizer.stand(onScreen([m[0] - w, m[1] - tall, m[0] + w, m[1] + tall]), { ...opts, turn: now.r || 0 });
+      sizer.stand(plane.onto([m[0] - w, m[1] - tall, m[0] + w, m[1] + tall]), { ...opts, turn: now.r || 0 });
     };
     const rest = () => { edge.stop(); showInLine(null); loopDrag = null; boardInk.shift = null; };
     return {
@@ -1267,7 +1275,7 @@ export function mountBoardRoom(body, app, session, frame) {
         showInLine(got);
       },
       side(px) {
-        now = { side: Math.round(clamp(px / zoom, 60, 20000)) };
+        now = { side: Math.round(clamp(px / plane.painted, 60, 20000)) };
         show();
       },
       /** Turned by so many degrees; → the angle it has now (of several: how far they have turned). */
@@ -1380,7 +1388,7 @@ export function mountBoardRoom(body, app, session, frame) {
       const to = { x: mid[0] + off[0] - w / 2, y: mid[1] + off[1] - tall / 2, w };
       Object.assign(el.style, { left: to.x + "px", top: to.y + "px", width: w + "px" });
       wearCut(el, item, now);
-      sizer.stand(onScreen([to.x, to.y, to.x + w, to.y + tall]), { turn, part: true });
+      sizer.stand(plane.onto([to.x, to.y, to.x + w, to.y + tall]), { turn, part: true });
       holds?.mine({ cards: [[item.id, { ...to, turn, cut: isWhole(now) ? null : now }]], box: [to.x, to.y, w, tall], turn });
       return to;
     };
@@ -2012,7 +2020,7 @@ export function mountBoardRoom(body, app, session, frame) {
   let pan = null;
   const fingers = watchFingers(surface, () => {
     gesture?.();
-    sizer.letGo();
+    sizer.letGo(true);
     letPan();
     boardInk?.cancelTouch();
   });
@@ -2196,7 +2204,7 @@ export function mountBoardRoom(body, app, session, frame) {
   function placeFrameAt(p, el) {
     const item = board.item(selected);
     if (!item || !inHand()) return;
-    sizer.stand(onScreen([p.x * sx, p.y, p.x * sx + el.offsetWidth, p.y + el.offsetHeight]), { corners: item.kind !== "song", side: item.kind !== "photo", turn: turnOf(item), turns: false });
+    sizer.stand(plane.onto([p.x * sx, p.y, p.x * sx + el.offsetWidth, p.y + el.offsetHeight]), { corners: item.kind !== "song", side: item.kind !== "photo", turn: turnOf(item), turns: false });
   }
 
   /** Numbers the cards a 잇기 line has passed so far (an empty list clears them). */
@@ -2314,14 +2322,19 @@ export function mountBoardRoom(body, app, session, frame) {
   }
 
   // 올가미 mode: one finger (or the mouse, or a pen) draws a loop, over the cards and inside the loop
-  // there is too: it only ever draws (the owner, 24 December: "올가미 모드에서는 올가미 친거에서 뭘
-  // 스크롤 하면 이동되는기능은 없애주고 이동 전체 그런거에서"). A tap still chooses a card; a second
-  // finger zooms and draws nothing.
+  // there is too (the owner, 24 December: "올가미 모드에서는 올가미 친거에서 뭘 스크롤 하면 이동되는기능은
+  // 없애주고 이동 전체 그런거에서"). But in the square that stands round what the loop holds it takes that along at
+  // once (2 January: "선택 거기 네모를 스크롤 같은걸 하면 바로 위치 바꿀 수 있게해주고"): the square is what is in
+  // hand, the dashed line what was drawn. A tap still chooses a card; a second finger zooms and draws nothing.
+  /** The loop in hand, when a finger comes down in the square round what it holds. */
+  const squareAt = (x, y) => { const loop = lassoing() && !readOnly() ? theLoop() : null; return loop && sizer.around(x, y, 0) ? loop : null; };
   surface.addEventListener("pointerdown", (e) => {
     if (sizer.el.contains(e.target)) return;
     if (!lassoing() || fingers.pinching || e.button > 0 || e.target.closest(".loop-bar")) return;
     e.stopPropagation();
     if (readOnly()) return;
+    const held = squareAt(e.clientX, e.clientY);
+    if (held) return void takeSquare(e, held);
     const pid = e.pointerId;
     const onCard = e.target.closest(".card")?.dataset.id || null;
     const p = toBoard(e.clientX, e.clientY);
@@ -2436,6 +2449,41 @@ export function mountBoardRoom(body, app, session, frame) {
     surface.addEventListener("contextmenu", rightClick);
   }, true);
 
+  /** What a loop holds goes with the finger in the square round it; a tap there is a tap, as anywhere. */
+  function takeSquare(e, loop) {
+    const onCard = e.target.closest(".card")?.dataset.id || null;
+    let taken = null;
+    surface.setPointerCapture?.(e.pointerId);
+    const mine = (ev) => ev.pointerId === e.pointerId;
+    const move = (ev) => {
+      if (!mine(ev)) return;
+      const [dx, dy] = [ev.clientX - e.clientX, ev.clientY - e.clientY];
+      if (!taken && Math.hypot(dx, dy) <= SLOP_PX) return;
+      taken ||= takeBundle(loop);
+      giveOver(ev.clientX, ev.clientY);
+      taken.move(dx, dy);
+    };
+    const over = () => {
+      for (const [t, fn] of [["pointermove", move], ["pointerup", up], ["pointercancel", cancel]]) surface.removeEventListener(t, fn);
+      if (gesture === cancel) gesture = null;
+    };
+    const up = (ev) => {
+      if (!mine(ev)) return;
+      over();
+      if (!taken) { selected = onCard; return void draw(); }
+      if (giveDrop(root, () => copyLasso(loopHolds(loop.id), { quiet: true }))) return void taken.cancel();
+      taken.drop();
+    };
+    const cancel = (ev) => {
+      if (ev && !mine(ev)) return;
+      over();
+      giveOff();
+      taken?.cancel();
+    };
+    gesture = cancel;
+    for (const [t, fn] of [["pointermove", move], ["pointerup", up], ["pointercancel", cancel]]) surface.addEventListener(t, fn);
+  }
+
   /** A loop just closed is the plain loop again ("원래 하던 대로"); it is the one 노래 works on now. */
   function shine(id) {
     if (!id) return;
@@ -2483,7 +2531,7 @@ export function mountBoardRoom(body, app, session, frame) {
       }
       loopDrag = { id: loop.id, dx, dy };
       drawLassos();
-      if (loop.id === PICKED || lassoing()) sizer.stand(null);
+      if (round && !sizer.el.hidden) sizer.stand(plane.onto([round[0] + dx, round[1] + dy, round[2] + dx, round[3] + dy]), { turns: false, room: openRoom() });
       drawLines(Object.fromEntries(cards.map((c) => [c.id, { x: c.x + dx, y: c.y + dy }])));
       // The drawings it holds show where they are going.
       boardInk.shift = strokeIds.size ? { ids: strokeIds, dx: dx * INK_UNIT, dy: dy * INK_UNIT } : null;
@@ -2612,9 +2660,8 @@ export function mountBoardRoom(body, app, session, frame) {
     const held = inHand();
     const box = held && boxOfHand(held);
     if (!box) return true;
-    const s = onScreen(box);
     const v = inView();
-    return s.w > v.width * 0.92 && s.h > (v.bottom - v.top) * 0.72;
+    return (box[2] - box[0]) * zoom > v.width * 0.92 && (box[3] - box[1]) * zoom > (v.bottom - v.top) * 0.72;
   }
   // Only the fingers that began on the board count (a finger held on the size bar is not one: touchesOn).
   surface.addEventListener("touchstart", (e) => {

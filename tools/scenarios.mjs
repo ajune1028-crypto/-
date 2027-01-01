@@ -13181,7 +13181,7 @@ const roundBoard = (page, [x0, y0, x1, y1], n = 40) => onScreen(page, Array.from
 // "그거 개선좀 해줘 무슨 안보이고. 저거의 본질인 왜생겼는지를 다시 생각해보고 판단은 알아서", "올가미 모드들어가면 아래에
 // 버튼 나오는데.. 근데??", "올가미 모드에서는 올가미 친거에서 뭘 스크롤 하면 이동되는기능은 없애주고 이동 전체 그런거에서
 // 하고 노래나 그런거에서는 하지말고".
-scenario("올가미 다시: only its line lies on the board; what it holds and what can be done with it stand with the mode's tools at a finger's size however far the board, none over another; an empty one says so; in 올가미 a drag inside it draws anew and moves nothing, in 이동 it carries the bundle at once, in 전체 when held (a swipe moves the board), in 노래, 잇기 and 글쓰기 never", async ({ open, out, fixtures }) => {
+scenario("올가미 다시: only its line lies on the board; what it holds and what can be done with it stand with the mode's tools at a finger's size however far the board, none over another; an empty one says so; in 올가미 a drag in the square round what it holds takes it along, one begun outside draws anew, in 이동 it carries the bundle at once, in 전체 when held (a swipe moves the board), in 노래, 잇기 and 글쓰기 never", async ({ open, out, fixtures }) => {
   const page = await open({ width: 384, height: 720, mobile: true, scale: 2 });
   await page.eval(`(() => { const s = window.__app.store; s.set("settings", { ...(s.get("settings", {}) || {}), boardRailAt: "bottom" }); return true; })()`);
   await gatheredBoard(page, fixtures);
@@ -13189,7 +13189,9 @@ scenario("올가미 다시: only its line lies on the board; what it holds and w
   const stand = () => page.eval(`({ cards: ${board}.items().map((i) => [i.x, i.y]), ink: window.__app.session.doc("k:board").strokes().map((s) => s.pts.slice(0, 2)), loop: ${board}.lassos().map((l) => [l.pts[0], l.pts[1]]), id: ${board}.lassos()[0]?.id, view: document.getElementById("board-content").style.transform })`);
   /** Every thing at the foot of the screen that is seen, and whether any two lie over each other. */
   const foot = () => page.eval(`(() => { const seen = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden" && +getComputedStyle(e).opacity > 0.05; const at = (e) => { const r = e.getBoundingClientRect(); return { is: e.id || e.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
-    const things = [...document.querySelectorAll("#board-rail > *, #loop-bar, #board-hint, #board-tools")].filter((e) => !e.hidden && seen(e)).map(at);
+    // (The mode's tools are in the one bar at the foot since 25 December and slide there when they are many: what is slid out of sight is not out of the screen, and what the bar holds does not lie over it.)
+    const row = document.getElementById("board-rail").closest(".hand-mid, .hand-held") || document.body; const rr = row.getBoundingClientRect(); const slid = (e) => row.contains(e) && e !== row && (e.getBoundingClientRect().right > rr.right + 1 || e.getBoundingClientRect().left < rr.left - 1);
+    const things = [...document.querySelectorAll("#board-rail > *, #loop-bar, #board-hint, #board-undo, #board-redo")].filter((e) => !e.hidden && seen(e) && !slid(e)).map(at);
     const over = []; for (let i = 0; i < things.length; i++) for (let j = i + 1; j < things.length; j++) { const a = things[i], b = things[j]; if (Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 1) over.push(a.is + " / " + b.is); }
     return { over, out: things.filter((t) => t.l < 0 || t.r > innerWidth || t.b > innerHeight).map((t) => t.is), small: things.filter((t) => t.h < 36).map((t) => t.is) }; })()`);
   // No loop yet: a word on what to do, over none of the tools.
@@ -13235,10 +13237,26 @@ scenario("올가미 다시: only its line lies on the board; what it holds and w
   await page.waitFor(`document.querySelector(".card.song.playing") && ${q("#lasso-play")}.textContent.includes("멈춤")`, 6000);
   await click(page, "#lasso-play");
   await page.waitFor(`!document.querySelector(".card.song.playing")`);
-  // 올가미: a drag that begins inside draws anew; nothing it holds moves.
+  // 올가미: a drag in the square round what it holds takes it along at once, one step back (the owner, 2 January: "선택 거기 네모를
+  // 스크롤 같은걸 하면 바로 위치 바꿀 수 있게해주고"); one begun outside the square draws anew and moves nothing.
   const before = await stand();
-  const small = await roundBoard(page, [215, 180, 265, 262], 24);
-  await strokeOf(page, small);
+  const sq = await page.eval(`(() => { const r = document.querySelector("#size-frame:not([hidden])").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()`);
+  const from = (await onScreen(page, [[205, 160]]))[0];
+  assert.ok(from[0] > sq[0] && from[0] < sq[2] && from[1] > sq[1] && from[1] < sq[3], "a bare place in the square");
+  await strokeOf(page, Array.from({ length: 7 }, (_, i) => [from[0] + i * 2, from[1] + i * 6]));
+  await page.waitFor(`${board}.items()[0].y !== ${before.cards[0][1]}`);
+  const went = await stand();
+  const far = went.cards[0][1] - before.cards[0][1];
+  assert.ok(far > 15 && went.cards.every((c, i) => Math.abs(c[1] - before.cards[i][1] - far) <= 1) && Math.abs((went.ink[0][1] - before.ink[0][1]) / 6.25 - far) <= 1 && Math.abs(went.loop[0][1] - before.loop[0][1] - far) <= 1, "all by the same: " + JSON.stringify({ before, went }));
+  assert.equal(went.view, before.view, "the board itself stayed");
+  await click(page, "#board-undo");
+  await page.waitFor(`${board}.items()[0].y === ${before.cards[0][1]}`);
+  await pause(120);
+  const [tl, bl] = await onScreen(page, [[200, 180], [212, 266]]);
+  const right = sq[2] + 48; // (begun beside the square, clear of what its corners reach)
+  const small = [[right, tl[1] - 2], [tl[0], tl[1]], [tl[0], bl[1] + 5], [right, bl[1] + 5], [right, tl[1] + 4]];
+  const line = []; for (let i = 1; i < small.length; i++) for (let j = 0; j < 6; j++) line.push(small[i - 1].map((v, k) => v + ((small[i][k] - v) * j) / 6));
+  await strokeOf(page, [...line, small[0]]);
   await page.waitFor(`${board}.lassos().length === 1 && ${board}.lassos()[0].id !== ${JSON.stringify(before.id)}`);
   assert.deepEqual([(await stand()).cards, (await stand()).ink], [before.cards, before.ink], "nothing moved");
   assert.deepEqual(await page.eval(`[...document.querySelectorAll("#loop-kinds button")].map((b) => b.textContent)`), ["전체 2", "글 1", "그림 1"], "only what is in it is offered");
@@ -17674,7 +17692,7 @@ scenario("손에 든 것, 자르기: a photo's sides are drawn in, the rest is k
   assert.ok((await hand.item()).cut);
 });
 
-scenario("손에 든 것, 앞으로 뒤로와 나란히: one lying under another is brought over it; a thing carried near another's side comes into line with it, and passes freely", async ({ open, out }) => {
+scenario("손에 든 것, 앞으로 뒤로와 나란히: one lying under another comes over it when touched, and stays behind where it was sent; a thing carried near another's side comes into line with it, and passes freely", async ({ open, out }) => {
   const [a, hand] = await handBoard(open);
   await a.eval(`(async () => { const s = window.__app.session, { setItemOps } = await import("/src/core/board.js"); s.commit("board", setItemOps(s.clock, s.doc("board"), window.__q, { x: 120, y: 130 }).ops); })()`);
   await pause(200);
@@ -17683,13 +17701,21 @@ scenario("손에 든 것, 앞으로 뒤로와 나란히: one lying under another
   // The one below, by the part of it that shows.
   const [x, y] = await a.eval(`(() => { const c = document.getElementById("board-content").getBoundingClientRect(); return [c.left + 80, c.top + 90]; })()`);
   await a.tap(x, y);
-  await a.waitFor(q("#card-over"));
-  assert.ok(!(await a.eval(`!!document.getElementById("card-under")`)), "only what would change something");
+  // Touched, it comes to the front (the owner, 2 January: "먼저 터치한게 앞으로 가게끔하고"); 뒤로 is what would change something.
+  await a.waitFor(q("#card-under") + ` && !document.getElementById("card-over")`);
+  assert.equal(await over(), "p");
+  await a.shot(out("hand-over.png"));
+  // Sent behind it stays behind, touched or not, until it is brought forward.
+  await click(a, "#card-under");
+  await pause(100);
+  assert.equal(await over(), "q");
+  await a.tap(20, 600); await pause(150);
+  await a.tap(x, y);
+  await a.waitFor(q("#card-over") + ` && !document.getElementById("card-under")`);
+  assert.equal(await over(), "q");
   await click(a, "#card-over");
   await pause(100);
   assert.equal(await over(), "p");
-  await a.waitFor(q("#card-under") + ` && !document.getElementById("card-over")`);
-  await a.shot(out("hand-over.png"));
   await click(a, "#board-undo");
   assert.equal(await over(), "q");
   // In line: carried to within a few px of the note's left side it comes to it; a little farther it does not.
@@ -18324,4 +18350,60 @@ scenario("카드는 저마다 한 겹: what covers a recording covers all of it,
   await page.tap(px, py);
   await pause(150);
   assert.equal(await over(".card.song .rec-play"), song, "what was sent behind stays behind");
+});
+
+// The owner, 2 January: "옆으로 갔더니.. 한참뒤에야 저거 파란 네모가 따라오네", "화면 돌리다가., 막,, 다른쪽으로 가면 이난리난다".
+scenario("파란 네모는 판의 것: it goes with what it stands round by the same step, pushed and pinched, without being measured anew; a turn whose finger the tablet took away is over and it goes along", async ({ open }) => {
+  const page = await open({ width: 1000, height: 760, mobile: true, scale: 1, dev: "blue" });
+  await createBoard(page);
+  const id = await page.eval(`(async () => { const m = await import("/src/core/board.js"); const s = window.__app.session, d = s.doc("board"), c = s.clock;
+    const pic = document.createElement("canvas"); pic.width = 120; pic.height = 90; const g = pic.getContext("2d"); g.fillStyle = "#37c"; g.fillRect(0, 0, 120, 90);
+    const r = m.addItemOps(c, d, { kind: "photo", x: 320, y: 220, w: 240, data: { src: pic.toDataURL(), w: 120, h: 90 }, by: s.memberId }); s.commit("board", r.ops); return r.id || r.ops[0].id; })()`);
+  await page.waitFor(`document.querySelector(".card.photo img")?.complete`, 4000);
+  await pause(300);
+  const boxes = () => page.eval(`(() => { const [a, b] = [".card.photo", "#size-frame"].map((q) => document.querySelector(q).getBoundingClientRect()); return [a.left + a.width / 2 - b.left - b.width / 2, a.top + a.height / 2 - b.top - b.height / 2, b.width / a.width, b.left].map((v) => +v.toFixed(2)); })()`);
+  const near = async (what) => { const [x, y, k] = await boxes(); assert.ok(Math.abs(x) < 1.6 && Math.abs(y) < 1.6 && Math.abs(k - 1) < 0.06, `${what}: it stands round it (${x}, ${y}, ${k})`); };
+  const mid = async () => page.eval(`(() => { const r = document.querySelector(".card.photo").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.tap(...(await mid()));
+  await page.waitFor(`document.querySelector("#size-frame:not([hidden])")`, 3000);
+  await click(page, "#card-with");
+  await page.waitFor(`document.querySelector("#size-frame:not([hidden])")`, 3000);
+  await near("chosen");
+  const from = (await boxes())[3];
+  await page.eval(`(() => { window.__read = 0; const was = Element.prototype.getBoundingClientRect; const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth"); Object.defineProperty(HTMLElement.prototype, "offsetWidth", { ...d, get() { if (this.classList?.contains("card")) window.__read++; return d.get.call(this); } }); return 1; })()`);
+  await page.touch("start", [[120, 600]]);
+  for (let i = 1; i <= 8; i++) { await page.touch("move", [[120 + i * 20, 600 - i * 9]]); await near("pushed " + i); }
+  const read = await page.eval(`window.__read`);
+  await page.touch("end", []);
+  assert.ok((await boxes())[3] > from + 100, "the board went");
+  assert.ok(read <= 1, `no card is measured at every step while the board is pushed (${read} of 8)`);
+  await page.touch("start", [[150, 640], [260, 700]]);
+  for (let i = 1; i <= 6; i++) { await page.touch("move", [[150 - i * 9, 640 - i * 6], [260 + i * 12, 700 + i * 5]]); await near("pinched " + i); }
+  await page.touch("end", []);
+  await pause(400);
+  await near("at rest");
+  await page.eval(`(() => { const p = document.querySelector(".board-content").plane; document.querySelector(".board").dispatchEvent(new WheelEvent("wheel", { deltaY: 400 * Math.log(p.zoom), clientX: 300, clientY: 300, bubbles: true, cancelable: true })); return p.zoom; })()`);
+  await pause(300);
+  const seen = await mid();
+  await page.eval(`(() => { const el = document.querySelector(".board"); el.dispatchEvent(new WheelEvent("wheel", { deltaY: ${Math.round(seen[0] - 480)}, shiftKey: true, clientX: 300, clientY: 300, bubbles: true, cancelable: true })); return 1; })()`);
+  await pause(300);
+  await near("back");
+  // In the middle of a turn the finger is taken away without a word (the app put away): the next touch pushes the board, and the frame with it.
+  await page.eval(`(() => { const no = (e) => e.stopImmediatePropagation(); for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, no, true); window.__heard = () => { for (const t of ["pointerup", "pointercancel"]) window.removeEventListener(t, no, true); return true; }; return true; })()`);
+  const [bx, by] = await page.eval(`(() => { const r = document.querySelector("#size-frame .size-turn").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  assert.equal(await page.eval(`document.elementFromPoint(${bx}, ${by})?.closest(".size-turn") !== null`), true, `the bead can be taken (${bx}, ${by})`);
+  await page.touch("start", [[bx, by]]);
+  for (let i = 1; i <= 6; i++) await page.touch("move", [[bx - i * 12, by - i * 3]]);
+  const lean = () => page.eval(`window.__app.session.doc("board").item(${JSON.stringify(id)}).turn || 0`);
+  assert.equal(await page.eval(`!document.querySelector(".size-says").hidden`), true, "it is being turned");
+  await page.touch("end", []);
+  await page.eval(`window.__heard()`);
+  await page.touch("start", [[120, 620]]);
+  for (let i = 1; i <= 5; i++) await page.touch("move", [[120 + i * 16, 620 - i * 16]]);
+  await page.touch("end", []);
+  await pause(120);
+  assert.ok((await lean()) !== 0, "as far as it was turned it stays");
+  assert.equal(await page.eval(`document.querySelector(".size-says").hidden`), true, "and nothing says it is still going on");
+  const [x, y] = await boxes();
+  assert.ok(Math.abs(x) < 2 && Math.abs(y) < 2, `the frame is where the photo is (${x}, ${y})`);
 });

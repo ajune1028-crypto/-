@@ -92,7 +92,7 @@ export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per =
 
   el.addEventListener("pointerdown", (e) => {
     const at = e.target.closest?.("[data-at]")?.dataset.at;
-    if (!at || pull || !box || (e.pointerType === "touch" && !e.isPrimary)) return;
+    if (!at || pull || !box || (e.pointerType === "touch" && !e.isPrimary)) return; // (one whose finger has gone is over by now: `press`)
     e.preventDefault();
     e.stopPropagation();
     const held = begin(at);
@@ -147,7 +147,7 @@ export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per =
       says.hidden = true;
       if (pull === mine) pull = null;
     };
-    mine.stop = () => { stop(); held.cancel(); };
+    mine.stop = (keep) => { stop(); if (keep && mine.moved) held.drop(); else held.cancel(); };
     for (const [t, fn] of [["pointermove", move], ["pointerup", end], ["pointercancel", end]]) el.addEventListener(t, fn);
   });
 
@@ -169,8 +169,10 @@ export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per =
   const api = {
     el,
     get pulling() { return !!pull; },
-    /** A second finger, or the thing gone: as it was. */
-    letGo() { pull?.stop(); },
+    /** The finger that pulls it, or null. */
+    get finger() { return pull?.id ?? null; },
+    /** It is let go of from without: a second finger comes down elsewhere (it stays as far as it has come), or the thing is gone. */
+    letGo(keep = false) { pull?.stop(keep); },
     /** Whether a point of the screen lies in the frame (or within `near` px of it), turned as it is. */
     around(x, y, near = 10) {
       if (!box || el.hidden) return false;
@@ -241,6 +243,9 @@ function watchTwo() {
     // (The pen always draws: fingers down beside it are a hand at rest.)
     if (e.pointerType === "pen" || (e.pointerType === "touch" && (e.isPrimary || penDrawing()))) touches.clear();
     if (e.pointerType === "pen" && pair) end(false);
+    // A phone may take a finger away without a word (the app put away in the middle of a turn): a fresh touch tells that it has gone. What it
+    // had done stays. (It held on for good: the frame stood where it was with its angle on it while the board went from under it.)
+    if (e.pointerType !== "touch" || e.isPrimary) for (const f of standing) if (f.finger !== null && f.finger !== e.pointerId) f.letGo(true);
     if (e.pointerType !== "touch" || penDrawing()) return;
     touches.set(e.pointerId, [e.clientX, e.clientY]);
     if (pair) return void end(false); // (a third finger: as it was)
@@ -276,4 +281,5 @@ function watchTwo() {
   window.addEventListener("pointermove", move, true);
   window.addEventListener("pointerup", lift, true);
   window.addEventListener("pointercancel", lift, true);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { if (pair) end(true); touches.clear(); for (const f of standing) f.letGo(true); } });
 }
