@@ -11,7 +11,7 @@
 
 const PENDING = "hamkke-google-going"; // the way out, until the way back
 const ACCOUNT = "account";
-const GOOGLE = { auth: "https://accounts.google.com/o/oauth2/v2/auth", idp: "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp", token: "https://securetoken.googleapis.com/v1/token" };
+const GOOGLE = { auth: "https://accounts.google.com/o/oauth2/v2/auth", idp: "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp", token: "https://securetoken.googleapis.com/v1/token", drive: "https://www.googleapis.com" };
 const LATE_MS = 20 * 60 * 1000;
 const fail = (code, message = code) => Object.assign(new Error(message), { code });
 
@@ -21,7 +21,7 @@ const fail = (code, message = code) => Object.assign(new Error(message), { code 
  */
 export function googleFrom(text) {
   const t = String(text || "").trim();
-  if (/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}$/.test(t)) return { key: "test", client: "test", urls: { auth: t + "/auth", idp: t + "/idp", token: t + "/token" } };
+  if (/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}$/.test(t)) return { key: "test", client: "test", urls: { auth: t + "/auth", idp: t + "/idp", token: t + "/token", drive: t } };
   const m = /^([\w-]{20,60}) ([\w-]+\.apps\.googleusercontent\.com)$/.exec(t);
   return m ? { key: m[1], client: m[2], urls: GOOGLE } : null;
 }
@@ -68,6 +68,8 @@ export function arriving({ storage = null, hash = location.hash, now = Date.now(
   }
   // Not one this page sent off (a made-up link with somebody else's token in it): nothing is done with it.
   if (!going || going.state !== state || now - going.at > LATE_MS) return { back: null, error: "stale" };
+  // Leave for the Drive, not a way in (sync/drive.js reads it).
+  if (going.drive) return { back: going.back, drive: hash, nonce: going.nonce };
   if (q.get("error")) return { back: going.back, error: q.get("error") };
   return { back: going.back, token: q.get("id_token"), nonce: going.nonce };
 }

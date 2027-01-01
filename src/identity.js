@@ -23,6 +23,8 @@ export const DEFAULT_SETTINGS = {
   fillTol: 48,
   // 레퍼런스 (private notes) everywhere; off hides every way to it.
   reference: true,
+  // What goes into my 구글 드라이브 (ui/drive-things.js): "sounds", "notes", "r:<room id>"; nothing until chosen.
+  driveOf: [],
 };
 
 export function openStore(storage, prefix = "") {

@@ -21,6 +21,8 @@ import { settleArrival } from "./sync/arrival.js";
 import { nearUnsent } from "./sync/near.js";
 import { openNote } from "./sync/open-note.js";
 import { noteEntry } from "./notes.js";
+import { Drive, driveAnswer, quietFrame } from "./sync/drive.js";
+import { startDrive } from "./ui/drive-run.js";
 import { startMySounds } from "./ui/my-sounds.js";
 import { sealedTransport } from "./sync/sealed.js";
 import { keyFromText } from "./core/lock.js";
@@ -93,8 +95,11 @@ async function chooseTransport(app, patience, testing, params) {
 
 export function boot(root) {
   // Coming back from Google's own page: the address is put back as it was before anything reads it.
-  const came = arriving();
+  if (quietFrame()) return;
+  let came = arriving();
   if (came) history.replaceState(null, "", came.back || backTo(location));
+  const driveCame = came?.drive !== undefined ? came : null;
+  if (driveCame) came = null;
   const params = new URLSearchParams(location.search);
   const dev = params.get("dev");
   const ns = params.get("ns") || "main";
@@ -166,13 +171,19 @@ export function boot(root) {
   // At an address with accounts one comes in by 구글 계정 (ui/gate.js): known before anything is drawn.
   const google = roomServer(params, !!dev) && accountServer(params, !!dev);
   if (google) app.account = new GoogleAccount(google, store);
+  if (google) app.drive = new Drive(google, store);
+  if (driveCame && app.account?.who) app.arrival = { kind: app.drive.take(driveAnswer(driveCame.drive), driveCame.nonce) ? "drive" : "drive-no" };
+  app.driveNow = app.arrival?.kind === "drive";
   /** In my home: signed in, or come in with its code alone (then what I change there is held, core/held.js). */
   app.byCode = () => !!app.account && !app.account.who && !!store.get("byCode", null);
   app.inside = () => !app.account || !!app.account.who || app.byCode();
   /** Out of it again. What is in my home stays in the account; this device shows the way in. */
   app.logOut = () => {
     if (app.byCode()) leaveSpace(localStorage, base);
-    else app.account.leave();
+    else {
+      app.account.leave();
+      app.drive.set({ token: null, till: 0 });
+    }
     history.replaceState(null, "", backTo(location) + location.search);
     location.reload();
   };
@@ -293,6 +304,7 @@ export function boot(root) {
     held: app.byCode, from: thisDevice().name.slice(2), owner: () => app.account?.who || null });
   // Every take I keep goes to my place too, so it plays again anywhere I have my code (ui/my-sounds.js).
   app.mySounds = startMySounds({ app, me: app.me });
+  if (app.drive) startDrive(app, isIn);
   // A take that cannot outlast this page (no device store, no place): said once, while it can still be saved.
   app.events.on("fleeting", () => toast(app.root, "이 화면은 녹음을 오래 남기지 못해요 · 비서 녹음의 '폰에 저장'으로 남겨 두세요", 6000));
   app.events.on("me-changed", ({ settings }) => {
