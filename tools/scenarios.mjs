@@ -17134,3 +17134,30 @@ scenario("잇기가 보인다: songs nobody joined show the way from each to the
   await page.waitFor(`window.__app.session.doc("board").links().length === 2`, 2000);
   assert.deepEqual(await page.eval(joinRow), ids);
 });
+
+scenario("작은 것들 1월 1일: a note's paper names stay on one line; ＋ 넣기 stands over the song's side panel; a day nothing was written or drawn on is not called a drawing", async ({ open }) => {
+  const note = await open({ width: 360, height: 740, mobile: true, dev: "small-note" });
+  await click(note, "#home-note");
+  await note.waitFor(`document.getElementById("room-settings")`);
+  await click(note, "#room-settings");
+  await note.waitFor(`document.querySelectorAll(".note-form .seg").length === 2`);
+  assert.deepEqual(await note.eval(`[...document.querySelectorAll(".note-form .seg")].flatMap((seg) => { const s = seg.getBoundingClientRect(); return [...seg.querySelectorAll("button")].filter((b) => {
+    const r = document.createRange(); r.selectNodeContents(b); const t = r.getBoundingClientRect(); return t.height > 24 || t.bottom > s.bottom || t.right > s.right; }).map((b) => b.textContent); })`), [], "no name bends or hangs out");
+
+  const song = await open({ width: 1024, height: 768, dev: "small-song" });
+  await createSongRoom(song);
+  await click(song, ".hand-add");
+  await song.waitFor(`document.querySelector(".hand-fan #add-takes")`);
+  await pause(450);
+  assert.equal(await song.eval(`(() => { const r = document.getElementById("add-takes").getBoundingClientRect(); return [0.15, 0.5, 0.85].every((x) => document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2)?.closest("#add-takes")); })()`), true, "all of 내 녹음 can be pressed");
+
+  const text = await open({ width: 390, height: 700, dev: "small-day" });
+  await createRoom(text);
+  const says = () => text.eval(`document.querySelector("#jog-bubble .jog-b-line")?.textContent || ""`);
+  const b = await text.eval(`(() => { const r = document.getElementById("day-jog").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await text.press(b[0], b[1]);
+  for (const dy of [12, 30, 50]) { await text.moveTo(b[0], b[1] - dy); await pause(40); }
+  const said = await says();
+  await text.release(b[0], b[1] - 50);
+  assert.equal(said, "(아직 안 쓴 날)");
+});

@@ -165,7 +165,7 @@ export function dayJog(kit) {
     const text = kit.textOf?.(stop.day) || "";
     const inner = h("div", { class: "jog-b-inner" + (dir > 0 ? " from-below" : dir < 0 ? " from-above" : "") },
       h("p", { class: "jog-b-date" }, h("span", { text: stop.end ? "지금 쓰는 곳" : dayLabel(stop.day, today) }), named && h("span", { class: "jog-b-ago", text: named })),
-      h("p", { class: "jog-b-line", text: stop.end ? `${dayLabel(stop.day, today)} 맨 끝` : firstLine(text, 40) || "(그림만 있는 날)" }));
+      h("p", { class: "jog-b-line", text: stop.end ? `${dayLabel(stop.day, today)} 맨 끝` : firstLine(text, 40) || (kit.drawn?.(stop.day) ? "(그림만 있는 날)" : "(아직 안 쓴 날)") }));
     bubble.replaceChildren(inner);
     bubble.classList.remove("going");
     const r = button.getBoundingClientRect();

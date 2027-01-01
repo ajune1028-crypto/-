@@ -667,7 +667,8 @@ export function splitClipOps(clock, song, clipId, at, by, now = Date.now()) {
   }
   if (cut < MIN_PIECE_MS || clip.length - cut < MIN_PIECE_MS) return null;
   const front = setClipOps(clock, song, clipId, { length: cut });
-  const back = addClipOps(clock, song, { src: clip.src, row: clip.row, start: clip.start + along, offset: clip.offset + cut, length: clip.length - cut, by, at: now });
+  // Cutting is not singing: the far half is still whose it was (and keeps that one's colour).
+  const back = addClipOps(clock, song, { src: clip.src, row: clip.row, start: clip.start + along, offset: clip.offset + cut, length: clip.length - cut, by: clip.by ?? by, at: now });
   // The new clip takes over the old one's muting, locking, colour and speed.
   const keep = {};
   if (clip.muted) keep.muted = true;
@@ -778,7 +779,7 @@ export function combinedSource(song, a, b) {
 /** Finishes a join with the new sound: one clip where the two were. */
 export function joinWithSourceOps(clock, song, a, b, srcOp, by, now = Date.now()) {
   clock.atLeast(song.maxN);
-  const clip = { t: "clip", id: clock.next(), src: srcOp.id, row: a.row, start: a.start, offset: 0, length: b.start + b.length - a.start, by, at: now };
+  const clip = { t: "clip", id: clock.next(), src: srcOp.id, row: a.row, start: a.start, offset: 0, length: b.start + b.length - a.start, by: a.by && a.by === b.by ? a.by : by, at: now };
   const dropA = { t: "crm", id: clock.next(), c: a.id, n: (song.clip(a.id)?.rm ?? 0) + 1 };
   const dropB = { t: "crm", id: clock.next(), c: b.id, n: (song.clip(b.id)?.rm ?? 0) + 1 };
   return { ops: [srcOp, clip, dropA, dropB], atoms: [{ k: "add", clip: clip.id }, { k: "del", clip: a.id }, { k: "del", clip: b.id }], id: clip.id };

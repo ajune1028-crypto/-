@@ -115,6 +115,7 @@
     /* The middle keeps the light-mode colours; on near-black they glow at half strength so text on them reads (4.5:1). */
     --sky: color-mix(in srgb, var(--glass-tint) calc(60% * var(--tint-amount, 1)), #000000);
     --field-strength: 0.45;
+    --float-back: color-mix(in srgb, var(--paper) 84%, transparent);
     --glass-grad: linear-gradient(180deg, color-mix(in srgb, var(--glass-tint) calc(16% * var(--tint-amount, 1)), rgb(255 255 255 / 0.08)) 0%, rgb(255 255 255 / 0.035) 100%);
     --glass-edge: rgb(255 255 255 / 0.13);
     --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.03);
@@ -165,6 +166,7 @@
   /* The middle keeps the light-mode colours; on near-black they glow at half strength so text on them reads (4.5:1). */
   --sky: color-mix(in srgb, var(--glass-tint) calc(60% * var(--tint-amount, 1)), #000000);
   --field-strength: 0.45;
+  --float-back: color-mix(in srgb, var(--paper) 84%, transparent);
   --glass-grad: linear-gradient(180deg, color-mix(in srgb, var(--glass-tint) calc(16% * var(--tint-amount, 1)), rgb(255 255 255 / 0.08)) 0%, rgb(255 255 255 / 0.035) 100%);
   --glass-edge: rgb(255 255 255 / 0.13);
   --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.03);
@@ -2251,6 +2253,8 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* A floating panel (레퍼런스) keeps everything inside its rounded glass: what scrolls is clipped to
    its corners and fades out before its edge, and pulling past the end does not bounce empty space in. */
 .float { overflow: hidden; }
+/* Over a drawing's white paper in the dark, the clear glass let the white through and its light words went with it. */
+html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim"])) .float { background: var(--glass-bg), var(--float-back, transparent); }
 .float-body {
   overscroll-behavior: none;
   padding-bottom: 1.4rem;
@@ -3131,6 +3135,8 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* 옆 패널 on a wide screen lying down (iPad, a computer): the chosen clip's words and actions stand
    at the side of the song room, the timeline keeps the rest of the width; nothing floats over rows. */
 .song-side { display: none; }
+/* What ＋ 넣기 opens stands over the panel beside the song, not under it. */
+.room .toolbar.hand:has(.hand-fan) { z-index: 8; }
 @media (min-width: 1000px) and (min-height: 600px) and (orientation: landscape) {
   .room-body.song-body { --side-w: 15rem; }
   .room-body.song-body .timeline { margin-right: calc(var(--side-w) + 1.1rem); }
@@ -4438,7 +4444,7 @@ html:not(.in-room) #reference:not(.docked) { max-height: min(70vh, 44rem); }
 .book .sheet.coming.ready .paper { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-ink) 62%, transparent), 0 10px 26px rgb(0 0 0 / 0.14); } .book .sheet.lit .paper { animation: page-lit 1.1s var(--ease); }
 @keyframes page-put { from { translate: 0 2.2rem; opacity: 0; } }
 @keyframes page-lit { 0%, 45% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-ink) 70%, transparent), 0 10px 26px rgb(0 0 0 / 0.16); } }
-.note-form .row { align-items: start; } .note-form .btn { justify-self: start; margin-top: 0.4rem; }
+.note-form .row { align-items: start; } .note-form .seg { align-self: stretch; } .note-form .seg button { flex: 1 0 auto; padding: 0 0.3rem; white-space: nowrap; } .note-form .btn { justify-self: start; margin-top: 0.4rem; }
 
 /* A note as a small sheet: its first paper seen small (ui/mini-paper.js). */
 .mini { position: relative; display: block; border-radius: 0.24rem; color: var(--page-ink); background: var(--page-tooth), var(--page); box-shadow: 0 4px 10px rgb(0 0 0 / 0.2), 0 0 0 1px color-mix(in srgb, var(--page-ink) 9%, transparent); }
