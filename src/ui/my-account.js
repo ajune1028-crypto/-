@@ -11,31 +11,18 @@ import { reallyThere } from "../sync/really-there.js";
 import { thingsOf } from "../sync/me-place.js";
 import { refSounds } from "../reference.js";
 import { isExample } from "./my-sounds.js";
+import { driveBlock } from "./drive-run.js";
+import { googleMark, driveMark, deviceMark, insideApp } from "./google-marks.js";
 import { changesSaid } from "../core/held.js";
 
 const LOOK_AGAIN_MS = 10 * 60 * 1000;
 const TRY_AGAIN_MS = 6000;
-
-const svg = (box, inner, cls) => {
-  const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  el.setAttribute("viewBox", box);
-  el.setAttribute("aria-hidden", "true");
-  if (cls) el.setAttribute("class", cls);
-  el.innerHTML = inner;
-  return el;
-};
-// Google's own mark in its own colours, as its sign-in buttons are to carry it.
-const googleMark = () => svg("0 0 48 48", `<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>`, "g-mark");
-const deviceMark = (phone) => svg("0 0 24 24", phone ? '<rect x="7" y="3" width="10" height="18" rx="2.6"/><path d="M11 18h2"/>' : '<rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M2.5 19.5h19"/>', "line-mark");
 
 /** What this is, as one calls it. */
 export function thisDevice(nav = navigator) {
   if (/iPad/.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1)) return { name: "이 아이패드", phone: true };
   return /Android|iPhone|Mobile/.test(nav.userAgent) || matchMedia("(pointer: coarse)").matches ? { name: "이 폰", phone: true } : { name: "이 컴퓨터", phone: false };
 }
-
-/** The browser inside another app (카카오톡, 인스타그램…): Google does not let one sign in there. */
-export const insideApp = (ua = navigator.userAgent) => /KAKAOTALK|Instagram|FBAN|FBAV|Line\/|NAVER\(inapp|; wv\)/i.test(ua);
 
 export function googleButton(app, text) {
   const button = h("button", { class: "google-go", id: "google-go", type: "button", onclick: async () => {
@@ -103,7 +90,8 @@ export function accountBlock(app, { safety, more }) {
   const counts = h("div", { class: "acc-counts" });
   const foot = h("div", { class: "acc-foot" });
   const leaveAsk = h("div", { class: "acc-ask", hidden: true });
-  el.append(head, way, counts, foot, more());
+  const drive = app.drive && app.account.who ? driveBlock(app) : null;
+  el.append(...[head, way, counts, drive?.el, foot, more()].filter(Boolean));
   let said = "";
   const paint = () => {
     const s = safety();
@@ -122,15 +110,18 @@ export function accountBlock(app, { safety, more }) {
       out: [`${device.name}에는 저장됐어요`, "인터넷이 이어지면 구글 계정에도 저절로 저장돼요"],
       lost: ["구글 계정에 다시 들어와 주세요", `그동안 쓴 것은 ${device.name}에 그대로 있어요`],
     }[state];
-    const now = JSON.stringify([state, words, s.rooms, s.sounds, s.notes]);
+    const at = drive?.paint() || null;
+    const now = JSON.stringify([state, words, s.rooms, s.sounds, s.notes, at]);
     if (now === said) return;
     said = now;
     el.dataset.state = state;
+    el.dataset.drive = at || "";
     head.replaceChildren(h("h3", { text: words[0] }), h("p", { text: words[1] }));
     way.replaceChildren(
       h("div", { class: "acc-stop on" }, h("i", null, deviceMark(device.phone)), h("b", { text: device.name })),
       h("span", { class: "acc-road", "aria-hidden": "true" }),
-      h("div", { class: "acc-stop" + (state === "saved" ? " on" : "") }, h("i", null, googleMark()), h("b", { text: "구글 계정" })));
+      h("div", { class: "acc-stop" + (state === "saved" ? " on" : "") }, h("i", null, googleMark()), h("b", { text: "구글 계정" })),
+      ...(at && at !== "off" ? [h("span", { class: "acc-road", "aria-hidden": "true" }), h("div", { class: "acc-stop" + (at === "saved" ? " on" : "") }, h("i", null, driveMark()), h("b", { text: "드라이브" }))] : []));
     counts.replaceChildren(...[["방", s.rooms], ["녹음", s.sounds], ["노트", s.notes]].map(([name, n]) => h("span", null, name, h("b", { text: String(n) }))));
     const out = h("button", { class: "btn quiet", id: "google-leave", type: "button", text: linked ? "로그아웃" : "나가기", onclick: () => leaving(app, s, leaveAsk) });
     foot.replaceChildren(...(linked && !lost
@@ -238,6 +229,7 @@ export function openArrival(app, sheet, { page, onChange = () => {} } = {}) {
     });
   }
   // Linked for the first time, or the same as before: where it is kept, going there before one's eyes.
-  if (arrival.kind === "same") return void sheet("내 것", (panel) => panel.append(page()));
+  if (arrival.kind === "drive-no") return void toast(app.root, "드라이브에 저장하는 것을 켜지 않았어요", 4000);
+  if (arrival.kind === "same" || arrival.kind === "drive") return void sheet("내 것", (panel) => panel.append(page()));
   toast(app.root, "연결됐어요. 인터넷이 이어지면 구글 계정에도 저장돼요", 4500);
 }

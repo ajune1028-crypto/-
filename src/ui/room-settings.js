@@ -9,6 +9,7 @@ import { h, icon, inputRow, mount, openSheet, toast } from "./dom.js";
 import { settingsPages } from "./settings-pages.js";
 import { colorChoice } from "./my-color.js";
 import { faceOf } from "./face.js";
+import { driveRow } from "./drive-run.js";
 import { storyView } from "./room-story.js";
 import { newProfile, profileEditor, profileRow } from "./profile-picker.js";
 import { profileOf } from "../profiles.js";
@@ -276,10 +277,10 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
       asking.dataset.from = "people";
       const toInvite = () => { mountAfterTitle(asking, inviteView(close, { done: false })); go("invite"); };
       mountAfterTitle(people, peopleView(toInvite));
-      main.append(firsts,
+      main.append(...[firsts, driveRow(app, roomId),
         h("div", { class: "section" },
           h("button", { class: "btn quiet", id: "leave", type: "button", text: "방 나가기", onclick: () => { close(); forgetRoom(app.store, roomId); app.go(""); } }),
-          h("p", { class: "help", style: { marginTop: "0.5rem" }, text: "내 목록에서만 빠져요. 방과 글은 그대로 남아요." })));
+          h("p", { class: "help", style: { marginTop: "0.5rem" }, text: "내 목록에서만 빠져요. 방과 글은 그대로 남아요." }))].filter(Boolean));
       const pages = [main, people, asking, page("me", "이 방의 나", ...meIn.view), editing, page("room", isOwner ? "방 이름 · 배경" : "배경", h("div", { class: "form" }, roomName.row, !isOwner && h("p", { class: "help", id: "name-host", text: "방 이름은 방장만 바꿀 수 있어요." })), backgroundSection()),
         own && page("kind", screen().settingsName || "이 방만의 설정", own),
         page("look", "화면", h("p", { class: "help", text: "이 방만이 아니라 앱 전체에 바뀌어요." }), display()),

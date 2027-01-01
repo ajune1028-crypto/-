@@ -23,7 +23,7 @@ import { Emitter } from "./transport.js";
 import { FileRoad } from "./file-road.js";
 
 const ROOM_ID = /^[a-z2-7]{12}$/;
-const DOC_ID = /^[\w:-]{1,40}$/;
+const DOC_ID = /^[\w:@-]{1,40}$/; // (a layer and a frame carry the id of the op that made them: k:L14@cljela)
 // The database's keys take no . $ # [ ] or /.
 const fileKey = (name) => name.replace(/[.$#[\]/%]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
 const randomKey = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");

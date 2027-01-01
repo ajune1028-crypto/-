@@ -17,6 +17,9 @@ export const MAX_LAYERS = 16;
 // 종이: the page under every layer, one for everyone in the room ([key, colour, name]); "clear" is none
 // at all (see-through, shown as a checkerboard and kept so in a saved image).
 export const PAPERS = [["white", "#fffdf8", "흰 종이"], ["cream", "#fbf6e9", "미색"], ["grey", "#e9eaee", "회색"], ["sky", "#e6f0fb", "하늘"], ["pink", "#fbe9ef", "분홍"], ["black", "#17181c", "검정"], ["clear", null, "투명"]];
+/** The page, in stroke units (hundredths of a rem): 22.5 × 30 rem, a phone's width at 1×. */
+export const PAGE_W = 2250;
+export const PAGE_H = 3000;
 const MAX_UNKNOWN = 300;
 // lock: 알파 잠금 (new strokes only over what the layer has); clip: 클리핑 (seen only where the layer below has ink).
 const FIELDS = ["name", "opacity", "visible", "mode", "order", "lock", "clip"];
