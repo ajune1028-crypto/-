@@ -280,3 +280,9 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
+
+## mp4-muxer (MIT: 영상 상자들이 놓이는 차례를 읽고 우리 것으로 새로 씀)
+
+https://github.com/Vanilagy/mp4-muxer — Copyright (c) 2023 Vanilagy, MIT License.
+`src/video/film-file.js`의 쓰는 쪽(ftyp, moov, mdat과 그 안의 상자)이 이 코드의 `box.ts`를 읽고 쓴 것이다. 읽는 쪽과 소리를 옮기는 것은 우리 것.
+

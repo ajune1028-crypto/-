@@ -55,6 +55,7 @@ function sealedRoad(road, roomId, key) {
 export function sealedTransport(transport, roomId, key) {
   const wrapped = Object.create(transport);
   if (transport.files) wrapped.files = sealedRoad(transport.files, roomId, key);
+  wrapped.shelfAnswer = Promise.resolve(null); // (what stands on the shelf is not sealed: a film goes by the road here)
   wrapped.openRoom = async (id) => {
     const channel = await transport.openRoom(id);
     return channel && id === roomId ? sealedChannel(channel, key) : channel;

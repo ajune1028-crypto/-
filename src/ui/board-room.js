@@ -14,6 +14,7 @@
 // a drag inside it moves it with its cards, its chip drags just the loop, ✕ takes it
 // off, and it closes itself the shortest way when the end does not reach the start.
 
+import { keepFile } from "./save-file.js";
 import { h, icon, iconButton, setIcon, setChildren, segmented, runAcross, openSheet, toast, closeOnOutside, flashHint, mount } from "./dom.js";
 import { roomHand, toolsIn } from "./room-hand.js";
 import { boardPieces, slideModes } from "./board-pieces.js";
@@ -28,6 +29,9 @@ import { Originals } from "./originals.js";
 import { SPEEDS } from "./song-room.js";
 import { KEEP_RATE, soundPickers, waysIn, pickerHelp, micRefused } from "./sound-in.js";
 import { photoFile } from "./photo.js";
+import { isFilm, takeFilm, sendFilm, filmUrl, filmBlob, filmDoing, filmWords, onFilms } from "./films.js";
+import { filmView, filmWide, quietFilms } from "./film.js";
+import { filmOf as filmFields } from "../core/film.js";
 import { watchPickers } from "./picker-watch.js";
 import { memberColor, personColor, INK, contrast, PALETTE } from "../core/paint.js";
 import { UndoStack } from "../core/undo.js";
@@ -155,12 +159,13 @@ export function mountBoardRoom(body, app, session, frame) {
   });
   body.append(...pickers);
   // 사진: a picture card, picked by a label as every picker is.
-  const photoInput = h("input", { type: "file", accept: "image/*", id: "board-photo-file", class: "vh", tabindex: "-1" });
+  const photoInput = h("input", { type: "file", accept: "image/*,video/*", id: "board-photo-file", class: "vh", tabindex: "-1" });
   body.append(photoInput);
   photoInput.addEventListener("change", async () => {
     const file = photoInput.files?.[0];
     photoInput.value = "";
     if (!file || readOnly()) return;
+    if (isFilm(file)) return void placeFilm(file);
     // The full picture for the room's files and a small one for the card (see-through stays see-through).
     const photo = await photoFile(file, { previewChars: MAX_PHOTO_CHARS }).catch(() => null);
     if (!alive) return;
@@ -226,7 +231,7 @@ export function mountBoardRoom(body, app, session, frame) {
     add: {
       items: (tool) => [
         tool("add-note", "lines", "글", () => addNote()),
-        tool("add-photo", "photo", "사진", null, { forFile: "board-photo-file" }),
+        tool("add-photo", "photo", "사진·영상", null, { forFile: "board-photo-file" }),
         tool("board-add-sound", "wave", "소리", () => openAddSound()),
         tool("my-songs", "library", "내 노래", () => openSongDrawer()),
         // (Only while something copied waits to be put down.)
@@ -461,6 +466,7 @@ export function mountBoardRoom(body, app, session, frame) {
       }
     }
     for (const el of [...content.querySelectorAll(".card")]) if (!keep.has(el.dataset.id)) el.remove();
+    for (const [id, view] of films) if (!keep.has(id)) { view.rest(); films.delete(id); }
     drawLines();
     drawCursor();
     drawLoopMarks();
@@ -542,7 +548,8 @@ export function mountBoardRoom(body, app, session, frame) {
     if (item.kind === "photo") {
       wantPhoto(item.data.file);
       const full = item.data.file && photoShown.get(item.data.file)?.url;
-      return [h("img", { class: "card-photo", src: full || item.data.src, alt: "사진", draggable: "false", data: { file: item.data.file || "" }, onload: () => drawSoon() })];
+      const picture = () => h("img", { class: "card-photo", src: full || item.data.src, alt: item.data.video ? "영상" : "사진", draggable: "false", data: { file: item.data.file || "" }, onload: () => drawSoon() });
+      return item.data.video ? [filmOf(item, picture).el] : [picture()];
     }
     const d = item.data;
     return [
@@ -1404,7 +1411,7 @@ export function mountBoardRoom(body, app, session, frame) {
       menu.forItem = item.id;
       menu.view = "main";
     }
-    const coming = item.kind === "song" ? originalLine(item) : "";
+    const coming = item.kind === "song" ? originalLine(item) : item.data?.video ? filmWords(app, item.data.video) : "";
     const key = [item.id, item.kind, !!item.muted, playsAlone(item.id), readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, mode === "song", menu.view, songMode(), !!settings().piano, item.data?.notes?.length || 0, item.frame, item.round, coming, currentTheme()].join("|");
     if (menu.dataset.key === key) return;
     menu.dataset.key = key;
@@ -1465,6 +1472,7 @@ export function mountBoardRoom(body, app, session, frame) {
         away(),
       ],
       photo: () => [
+        item.data.video && tool("card-wide", "full", "크게", () => wideFilm(item)),
         can && tool("card-frame", "frame", "테두리", () => set({ frame: !photoFramed(item) }), { pressed: photoFramed(item) }),
         // A frame's colour is all 색 changes: without a frame there is nothing to colour.
         photoFramed(item) && tint(),
@@ -2325,6 +2333,66 @@ export function mountBoardRoom(body, app, session, frame) {
     if (!at.seen) reveal(made.id);
   }
 
+  // ---- films: a photo card with a film in it (ui/film.js, ui/films.js) ----
+
+  const films = new Map(); // card id → its view, the same one however often the card is made again
+  function filmOf(item, picture) {
+    const key = item.data.video;
+    let view = films.get(item.id);
+    if (view?.key === key) return view;
+    view?.rest();
+    view = filmView({
+      picture: picture(), seconds: (item.data.dur || 0) / 1000,
+      find: () => filmUrl(app, session, key),
+      say: (words) => { const el = cardOf(item.id); if (!el || !sayInside(el, words)) toast(root, words, 3400); },
+      began: () => { if (soundNow()) stopPlaying(); },
+    });
+    view.key = key;
+    view.play.addEventListener("click", (e) => { if (e.detail === 0) view.toggle(); });
+    view.doing(filmDoing(app, key));
+    films.set(item.id, view);
+    return view;
+  }
+  const cardOf = (id) => content.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
+  const stopFilms = onFilms(app, (key) => {
+    for (const view of films.values()) if (view.key === key) view.doing(filmDoing(app, key));
+    const held = selected && board.item(selected);
+    const arrival = held?.data?.video === key && root.querySelector("#card-arrival");
+    if (arrival && filmDoing(app, key)) arrival.textContent = filmWords(app, key);
+    else if (held?.data?.video === key) draw();
+  });
+  /** Every film of this board is in the room's files: one put in here, or brought from another room, goes up. */
+  function shareFilms() {
+    for (const item of board.items()) if (item.kind === "photo" && item.data?.video) sendFilm(app, session, item.data.video);
+  }
+  async function placeFilm(file) {
+    // (A large one takes its time to open: said only then.)
+    const slow = setTimeout(() => alive && toast(root, "영상을 여는 중이에요", 9000), 700);
+    const film = await takeFilm(app, file, { previewChars: MAX_PHOTO_CHARS });
+    clearTimeout(slow);
+    if (!alive) return;
+    root.querySelector(".toast")?.remove();
+    if (film.wrong) return void toast(root, film.wrong, 4200);
+    const at = spotFor("photo", film);
+    const made = addItemOps(session.clock, board, { kind: "photo", x: at.x, y: at.y, data: { src: film.preview.data, w: film.w, h: film.h, video: film.video, dur: film.dur }, by: session.memberId });
+    apply(made);
+    sendFilm(app, session, film.video);
+    selected = made.id;
+    draw();
+    if (!at.seen) reveal(made.id);
+  }
+  function wideFilm(item) {
+    const view = films.get(item.id);
+    const at = view?.at || 0;
+    view?.rest();
+    filmWide({ root, src: item.data.src, w: item.data.w, h: item.data.h, seconds: (item.data.dur || 0) / 1000, at, find: () => filmUrl(app, session, item.data.video), save: () => saveFilm(item) });
+  }
+  async function saveFilm(item) {
+    const blob = await filmBlob(app, session, item.data.video).catch(() => null);
+    if (!blob) return void toast(root, "영상이 아직 방에 다 올라오지 않았어요", 3400);
+    keepFile(app, new File([blob], "영상." + (blob.type === "video/webm" ? "webm" : "mp4"), { type: blob.type }), "영상을");
+  }
+
   // A photo card's full picture: this page's own (just put in), this device's, else the room's once
   // all of it has come; until then the card's small picture shows.
   function showPhoto(key, blob) {
@@ -3067,6 +3135,7 @@ export function mountBoardRoom(body, app, session, frame) {
   /** Song cards back to back, from `from` ms on. `solo`: one card by itself; `loop`: what a 올가미 holds. */
   async function playThese(cards, { from = 0, solo: one = null, loop = null, withs = board.withs() } = {}) {
     stopPlaying();
+    quietFilms();
     const mine = ++turn;
     const ctx = await audioContext();
     if (mine !== turn || !alive) return;
@@ -3175,6 +3244,7 @@ export function mountBoardRoom(body, app, session, frame) {
   // device has the original sends it once, so the others hear the voice itself.
   function shareMine() {
     originals.share(board.items().map((item) => (item.kind === "song" ? item.data?.blob : item.kind === "photo" ? item.data?.file : null)));
+    shareFilms();
   }
 
   function stopPlaying() {
@@ -3232,6 +3302,7 @@ export function mountBoardRoom(body, app, session, frame) {
 
   /** ▶ of one card (on it, or in its menu): just that card. Again stops it. */
   async function playCard(id) {
+    if (films.has(id)) return void films.get(id).toggle();
     if (playsAlone(id)) return void stopPlaying();
     const card = board.item(id);
     if (!card || card.kind !== "song") return;
@@ -3392,13 +3463,13 @@ export function mountBoardRoom(body, app, session, frame) {
       } else if (item.kind === "photo") {
         const wide = 200;
         const where = from || spotFor("photo", { w: item.w, h: item.h });
-        pasteGroup([{ kind: "photo", dx: 0, dy: 0, w: wide, data: { src: item.src, w: item.w, h: item.h, ...(item.file ? { file: item.file } : {}), ...(item.alpha ? { alpha: true } : {}) } }], { at: where });
+        pasteGroup([{ kind: "photo", dx: 0, dy: 0, w: wide, data: { src: item.src, w: item.w, h: item.h, ...filmFields(item), ...(item.file ? { file: item.file } : {}), ...(item.alpha ? { alpha: true } : {}) } }], { at: where });
       } else if (item.kind === "text") {
         const where = spot ? { x: Math.round(spot.x - 20), y: Math.round(spot.y - 14) } : spotFor("note");
         apply(addItemOps(session.clock, board, { kind: "note", x: where.x, y: where.y, data: { text: item.text.slice(0, 4000) }, by: session.memberId }));
         // What was hidden in the words stands beside them.
         const photos = (item.atts || []).filter(([, , a]) => a.kind === "photo");
-        photos.forEach(([, , a], i) => pasteGroup([{ kind: "photo", dx: 0, dy: 0, data: { src: a.data, w: a.w, h: a.h } }], { at: { x: where.x + i * 216, y: where.y + 24 + item.text.split("\n").length * 26 } }));
+        photos.forEach(([, , a], i) => pasteGroup([{ kind: "photo", dx: 0, dy: 0, data: { src: a.data, w: a.w, h: a.h, ...filmFields(a) } }], { at: { x: where.x + i * 216, y: where.y + 24 + item.text.split("\n").length * 26 } }));
       }
     },
     undo, stepBack: () => step("undo"),
@@ -3420,6 +3491,8 @@ export function mountBoardRoom(body, app, session, frame) {
       clearTimeout(wakeTimer);
       clearTimeout(findTimer);
       for (const got of photoShown.values()) if (got?.url) URL.revokeObjectURL(got.url);
+      stopFilms();
+      for (const view of films.values()) view.rest();
       insetWatch.disconnect();
       railWatch.disconnect();
       plane.destroy();

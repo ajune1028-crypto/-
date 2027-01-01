@@ -22,6 +22,7 @@
 //   larm  { id, la, n }                         removes counter for a loop
 
 import { cmpId, validId, Clock } from "./crdt.js";
+import { filmOk } from "./film.js";
 import { SongDoc, MAX_ROWS, CLIP_SPEEDS, PEAK_MS, isNoteTuple, packNote, unpackNote, EDGE_SLIVER_MS } from "./song.js";
 import { fromBase64, toBase64 } from "./b64.js";
 import { INK_COLORS } from "./ink.js";
@@ -95,8 +96,11 @@ function validData(kind, d) {
   if (kind === "note") return isText(d.text, 4000);
   if (kind === "photo") {
     // src: the small picture in the card; file: the full picture's key in the room's files; alpha: it has see-through parts.
+    // video, dur: the card holds a film, src its first picture: its key among the files, and how long it is (ms). A version
+    // that knows no films shows the picture.
     return typeof d.src === "string" && d.src.length <= MAX_PHOTO_CHARS && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d.src) &&
-      isInt(d.w, 1, 4096) && isInt(d.h, 1, 4096) && (d.file === undefined || isText(d.file, 80)) && (d.alpha === undefined || typeof d.alpha === "boolean");
+      isInt(d.w, 1, 4096) && isInt(d.h, 1, 4096) && (d.file === undefined || isText(d.file, 80)) && (d.alpha === undefined || typeof d.alpha === "boolean") &&
+      filmOk(d);
   }
   return isInt(d.dur, 1, MAX_MS) && typeof d.peaks === "string" && d.peaks.length <= 40000 &&
     Array.isArray(d.notes) && d.notes.length <= 3000 &&

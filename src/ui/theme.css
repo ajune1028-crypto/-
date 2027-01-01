@@ -2009,7 +2009,48 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card.photo.bare { margin: 0; padding: 0; border-width: 0; background: none; box-shadow: none; }
 .card.photo.bare.chosen { box-shadow: none; outline: 2px dashed color-mix(in srgb, var(--ink) 45%, transparent); outline-offset: 3px; }
 /* Square corners, the frame's and the picture's. */
-.card.photo.square, .card.photo.square .card-photo { border-radius: 0; }
+.card.photo.square, .card.photo.square .card-photo, .card.photo.square .film-box { border-radius: 0; }
+
+/* ---- a film (ui/film.js): its first picture, ▶ and its length in the corner as a recording has them, and while it runs a
+   fine line along its foot. Nothing stands over the middle of it. ---- */
+.film-box { position: relative; display: block; overflow: hidden; border-radius: 0.75rem; }
+.film-seen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+/* (In the middle of its foot: at the corners are the dots that make it larger and smaller.) */
+.film-foot { position: absolute; left: 50%; bottom: 0.45rem; translate: -50% 0; display: flex; align-items: center; gap: 0.35rem; padding: 0.17rem 0.55rem 0.17rem 0.17rem; border-radius: 999px; background: rgb(14 18 28 / 0.46); color: #fff; font-size: 0.68rem; font-weight: 700; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16); transition: opacity 0.35s var(--ease), transform 0.3s var(--ease); }
+.film-foot .rec-play { width: 1.45rem; height: 1.45rem; background: rgb(255 255 255 / 0.92); color: #141a28; box-shadow: none; pointer-events: auto; }
+.film-foot .rec-play svg { width: 0.78rem; height: 0.78rem; }
+.film-foot .rec-len { color: #fff; }
+.film-foot.on { transform: translateY(-0.55rem); }
+.film-foot.clear { opacity: 0; }
+.film-line { position: absolute; left: 0; right: 0; bottom: 0; height: 1.15rem; opacity: 0; transition: opacity 0.3s var(--ease); touch-action: none; }
+.film-line::before, .film-line i { content: ""; position: absolute; left: 0.6rem; right: 0.6rem; bottom: 0.34rem; height: 3px; border-radius: 3px; }
+.film-line::before { background: rgb(255 255 255 / 0.34); box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.14); }
+.film-line i { background: #fff; transform: scaleX(0); transform-origin: 0 50%; }
+.film-line.on { opacity: 1; pointer-events: auto; cursor: pointer; }
+.film-line.light, .film-line.up { opacity: 1; }
+.film-line.light i, .film-line.up i { background: var(--c, #fff); }
+.film-line.up i { animation: film-up 1.5s ease-in-out infinite alternate; }
+@keyframes film-up { from { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .film-line.up i { animation: none; } }
+.film-box.paper-pic { position: absolute; border-radius: 0.5rem; } .film-box.paper-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pic-grip .film-foot { pointer-events: none; z-index: 1; } .pic-grip .film-foot.clear .rec-play, .card .film-foot.clear .rec-play { pointer-events: none; }
+.pic-grip > .pic-corner { z-index: 2; }
+.pc-photo { position: relative; } .pc-film { position: absolute; left: 50%; bottom: 0.4rem; translate: -50% 0; display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgb(14 18 28 / 0.5); color: #fff; font-size: 0.66rem; font-weight: 700; } .pc-film svg { width: 0.62rem; height: 0.62rem; }
+.pic-tools.many .pic-tool { flex-direction: column; gap: 0.1rem; min-width: 3.1rem; padding: 0.3rem 0.35rem; font-size: 0.68rem; }
+.film-box.reveal-img { width: fit-content; } .film-box.reveal-img img { display: block; width: auto; height: auto; max-width: min(86vw, 30rem); max-height: 62vh; }
+.film-wide { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgb(5 7 12 / 0.92); touch-action: none; animation: film-wide 0.22s var(--ease); }
+@keyframes film-wide { from { opacity: 0; } }
+.film-wide .film-box { width: min(100vw, calc((100dvh - 7.5rem) * var(--ratio, 1.78))); aspect-ratio: var(--ratio, 1.78); border-radius: 0.5rem; }
+.film-wide .film-box img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.film-wide .film-foot { bottom: 0.9rem; font-size: 0.85rem; gap: 0.5rem; padding: 0.25rem 0.8rem 0.25rem 0.25rem; }
+.film-wide .film-foot .rec-play { width: 2.3rem; height: 2.3rem; }
+.film-wide .film-foot .rec-play svg { width: 1.15rem; height: 1.15rem; }
+.film-wide .film-foot.on { transform: translateY(-1rem); }
+.film-wide .film-line { height: 2.2rem; }
+.film-wide .film-line::before, .film-wide .film-line i { left: 1rem; right: 1rem; bottom: 0.7rem; height: 4px; }
+.film-tools { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 0.6rem); right: 0.6rem; display: flex; gap: 0.4rem; }
+.film-tools .icon-btn { background: rgb(255 255 255 / 0.12); color: #fff; box-shadow: none; }
+.film-said { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 1.2rem); translate: -50% 0; margin: 0; color: #fff; font-size: 0.85rem; text-align: center; }
 .card { position: absolute; padding: 0.55rem 0.65rem; border: 1.5px solid color-mix(in srgb, var(--c) 55%, transparent); border-radius: 1rem; background: var(--gloss), color-mix(in srgb, var(--c) 12%, var(--paper)); box-shadow: var(--gloss-edge), 0 6px 18px color-mix(in srgb, var(--c) 18%, transparent); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 /* A finger rests on the card itself, never on a part of it: a part made again under a finger would take its
    touch along (a pinch or a drag that began there would stop). Its ▶ stays the same one, and is pressed. */

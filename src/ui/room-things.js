@@ -3,6 +3,7 @@
 // November: "애니메이션이라던지 모든 비서가 가져오고… 텍스트밖에 못 가져오면 말이 안 됨"; 26 December: "이 방을 여기다 옮겨주고").
 
 import { openRoom } from "../sync/open-room.js";
+import { filmOf } from "../core/film.js";
 import { openNote } from "../sync/open-note.js";
 import { paperBook } from "./paper-book.js";
 import { noteEntry } from "../notes.js";
@@ -71,7 +72,7 @@ export async function readRoom(session, kind, room, { papers = null } = {}) {
     for (const i of items) {
       const by = i.by;
       if (i.kind === "note" && (i.text || "").trim()) add({ kind: "text", text: i.text }, i.at || 0, by);
-      else if (i.kind === "photo") add({ kind: "photo", src: i.data.src, w: i.data.w, h: i.data.h, ...(i.data.file ? { file: i.data.file, room } : {}), ...(i.data.alpha ? { alpha: true } : {}) }, i.at || 0, by);
+      else if (i.kind === "photo") add({ kind: "photo", src: i.data.src, w: i.data.w, h: i.data.h, ...filmOf(i.data), ...(i.data.file ? { file: i.data.file, room } : {}), ...(i.data.alpha ? { alpha: true } : {}) }, i.at || 0, by);
       else if (i.kind === "song") add({ kind: "board-items", room, items: [{ kind: "song", dx: 0, dy: 0, data: i.data, ...keepOf(i) }], strokes: [] }, i.at || 0, by, i.data.name);
     }
     add(drawn(ink), Math.max(0, ...ink.strokes().map((s) => s.at || 0)));
@@ -131,9 +132,9 @@ export async function readRoom(session, kind, room, { papers = null } = {}) {
       end();
       for (const a of sheet.attachments()) {
         if (!sheet.spanOf(a)) continue;
-        if (a.kind === "photo") add({ kind: "photo", src: a.data, w: a.w, h: a.h }, a.at || 0, a.by);
+        if (a.kind === "photo") add({ kind: "photo", src: a.data, w: a.w, h: a.h, ...filmOf(a) }, a.at || 0, a.by);
       }
-      const laid = ink.pics().map((p) => [{ kind: "photo", src: p.src, w: p.w, h: p.h, ...(p.file ? { file: p.file, room } : {}) }, p]);
+      const laid = ink.pics().map((p) => [{ kind: "photo", src: p.src, w: p.w, h: p.h, ...filmOf(p), ...(p.file ? { file: p.file, room } : {}) }, p]);
       for (const [item, p] of laid) add(item, p.at || 0, p.by);
       const pic = drawn(ink);
       add(pic, Math.max(0, ...ink.strokes().map((s) => s.at || 0)) || Date.parse(key + "T12:00:00") || 0);

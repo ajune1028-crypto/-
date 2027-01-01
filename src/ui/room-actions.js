@@ -3,6 +3,7 @@
 // song cards, a text room's lines as text, a whiteboard's cards as they are.
 
 import { RoomSession } from "../sync/session.js";
+import { carryFilms } from "./films.js";
 import { openRoom } from "../sync/open-room.js";
 import { newRoomId, newMemberId, joinOps } from "../core/room.js";
 import { colorInRoom } from "./theme.js";
@@ -186,6 +187,7 @@ export async function putIntoBoard(app, entry, boardEntry) {
       // Their sounds and pictures go with them, from that room's files when this device never kept them.
       const keys = cards.map((c) => (c.kind === "song" ? c.data?.blob : c.kind === "photo" ? c.data?.file : null)).filter(Boolean);
       if (keys.length) await sendOriginals(app, to, keys, await from.load("files").catch(() => null));
+      await carryFilms(app, from, to, cards.map((c) => (c.kind === "photo" ? c.data?.video : null)));
       await sent(to);
       return cards.length;
     } finally {

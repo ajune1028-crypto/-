@@ -4,7 +4,7 @@
 //   node tools/e2e.mjs name...    run only scenarios whose name contains a word
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { serve } from "./serve.mjs";
 import { launch } from "./cdp.mjs";
@@ -42,6 +42,12 @@ mkdirSync(dirname(fixtures.doremi), { recursive: true });
     const file = join(root, "out", "fixtures", "doremi.mov");
     const made = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-i", fixtures.doremi, "-f", "lavfi", "-i", "testsrc=size=96x64:rate=10:duration=3", "-c:a", "aac", "-b:a", "96k", "-c:v", "mpeg4", "-shortest", file]);
     fixtures.mov = made.status === 0 ? file : null;
+  }
+  // A film as a phone takes one: H.264 and AAC, pictures that come in another order than they are shown in.
+  for (const [name, size, seconds] of [["film", "640x360", 3], ["film-up", "360x640", 2]]) {
+    const file = join(root, "out", "fixtures", name + ".mp4");
+    const made = existsSync(file) ? { status: 0 } : spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", `testsrc2=s=${size}:r=30:d=${seconds}`, "-stream_loop", "-1", "-i", fixtures.doremi, "-c:v", "libx264", "-preset", "veryfast", "-bf", "2", "-g", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-t", String(seconds), file]);
+    fixtures[name === "film" ? "film" : "filmUp"] = made.status === 0 ? file : null;
   }
   // The same singing recorded far from the phone: 34 dB softer.
   fixtures.quiet = join(root, "out", "fixtures", "doremi-quiet.wav");

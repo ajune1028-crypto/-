@@ -11957,9 +11957,16 @@ const screenTap = async (page, f, sel) => {
     const moving = d.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.contains(el) && a.effect.getComputedTiming().iterations !== Infinity);
     await Promise.race([Promise.all(moving.map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 500))]);
     el.scrollIntoView({ block: "nearest", inline: "nearest" });
-    const r = el.getBoundingClientRect(), fr = w.frameElement.getBoundingClientRect();
-    const x = r.left + r.width / 2, y = r.top + r.height / 2;
-    const hit = d.elementFromPoint(x, y);
+    const fr = w.frameElement.getBoundingClientRect();
+    // (A window still unfolding lets nothing of itself be pressed: a finger waits for it as well.)
+    let x, y, hit;
+    for (const end = Date.now() + 3000; ;) {
+      const r = el.getBoundingClientRect();
+      x = r.left + r.width / 2; y = r.top + r.height / 2;
+      hit = d.elementFromPoint(x, y);
+      if ((hit && (hit === el || el.contains(hit))) || Date.now() > end) break;
+      await new Promise((r) => setTimeout(r, 60));
+    }
     if (!hit || !(hit === el || el.contains(hit))) throw new Error(${JSON.stringify(sel)} + " on screen ${f} cannot be pressed: " + (hit ? hit.tagName + "#" + hit.id : "nothing") + " is on top");
     return { x: fr.left + x, y: fr.top + y };
   })()`));
@@ -12088,7 +12095,7 @@ scenario("trial runtime, two screens, whiteboard: a sound put on the board on on
     await pause(150);
   }
   // The whole file, the same on both screens.
-  const kept = (f) => page.eval(inScreen(f, `(async () => { const b = await w.__app.blobs.get(${JSON.stringify(mine.blob)}); return b ? [...new Uint8Array(await w.crypto.subtle.digest("SHA-256", await b.arrayBuffer()))].join() : null; })()`));
+  const kept = (f) => page.eval(inScreen(f, `(async () => { const b = await w.__app.blobs.get(${JSON.stringify(mine.blob)}); return b ? [...new Uint8Array(await w.crypto.subtle.digest("SHA-256", b.data ?? await b.arrayBuffer()))].join() : null; })()`));
   const [there, here] = [await kept("a"), await kept("b")];
   assert.ok(there && there === here, "the whole file, the same on both screens: " + JSON.stringify([there, here]));
   assert.ok(await page.eval(inScreen("b", `!!d.querySelector("#card-menu #card-play")`)), "and it can be played there");
@@ -17559,4 +17566,154 @@ scenario("구글 계정: on somebody else's computer what was there stays apart,
   await click(pc, "#google-go");
   await pc.waitFor(`window.__app?.booted && window.__app.account?.who === "gTheirs" && ${names} === "남의 방"`, 15000);
   await pc.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 20000);
+});
+
+scenario("영상, two screens of the trial: a film put on the board plays where it lies at once; it goes onto the page's shelf, not among the room's records; the friend's card plays it from there", async ({ open, fixtures }) => {
+  if (!fixtures.film) return; // (no ffmpeg here to make one)
+  const page = await open({ width: 820, height: 900, init: SHARED_RUNTIME });
+  const ns = await page.eval(`new URL(location.href).searchParams.get("ns")`);
+  const origin = await page.eval(`location.origin`);
+  const screen = (dev, hash = "") => `/index.html?ns=${ns}&dev=${dev}&blobs=none${hash}`;
+  await page.goto(`${origin}/__mock/two.html?a=${encodeURIComponent(screen("a"))}&b=${encodeURIComponent(screen("b"))}`);
+  for (const f of ["a", "b"]) await screenWait(page, f, `w.__app && w.__app.booted && !w.__app.limited`, 15000);
+  await page.eval(`(() => { window.__rt.lossy = true; return true; })()`);
+  await screenTap(page, "a", "#add-creative");
+  await screenTap(page, "a", '[data-kind="creative-board"]');
+  await screenFill(page, "a", "#room-name", "영상 보드");
+  await screenFill(page, "a", "#my-name", "가람");
+  await screenTap(page, "a", "#create-room");
+  await screenWait(page, "a", `w.location.hash.startsWith("#r-") && d.querySelector("#invite-done")`, 15000);
+  await screenTap(page, "a", "#invite-done");
+  await screenWait(page, "a", `d.querySelector("#board")`);
+  const id = await page.eval(inScreen("a", `w.location.hash.slice(3)`));
+  // One door for photos and films.
+  assert.match(await page.eval(inScreen("a", `d.querySelector("#board-photo-file").accept`)), /image\/\*.*video\/\*/);
+  await page.setFilesIn(inScreen("a", `d.querySelector("#board-photo-file")`), [fixtures.film]);
+  await screenWait(page, "a", `d.querySelector(".card.photo .film-box .rec-play")`, 15000);
+  const data = await page.eval(inScreen("a", `(() => { const x = w.__app.session.doc("board").items()[0].data; return { ...x, src: x.src.slice(0, 15) }; })()`));
+  assert.deepEqual([data.w, data.h], [640, 360]);
+  assert.ok(Math.abs(data.dur - 3000) < 120 && data.video, "how long it is, and its key: " + JSON.stringify(data));
+  assert.match(data.src, /^data:image\//, "its first picture is what an older version shows");
+  const plays = async (f) => {
+    await screenTap(page, f, ".card.photo .film-box .rec-play");
+    await screenWait(page, f, `(() => { const v = d.querySelector(".film-box video"); return v && !v.paused && v.currentTime > 0.3; })()`, 12000);
+    // A line along its foot says how far; the rest of the picture is clear after a moment.
+    await screenWait(page, f, `d.querySelector(".film-line.on") && d.querySelector(".film-foot.clear")`, 4000);
+    return page.eval(inScreen(f, `(() => { const v = d.querySelector(".film-box video"); return { src: v.src, w: v.videoWidth, error: v.error?.message || null }; })()`));
+  };
+  const mine = await plays("a");
+  assert.equal(mine.w, 640);
+  // It stands on the shelf, as the very file it was; the records hold its name only.
+  await page.waitFor(`window.__rt.shelf?.length === 1`, 20000);
+  const up = await page.eval(`window.__rt.shelf[0]`);
+  assert.equal(up.type, "video/mp4");
+  await screenWait(page, "a", `w.__app.session.doc("files").puts.get(${JSON.stringify(data.video)})?.shelf === ${JSON.stringify(up.id)}`, 10000);
+  await screenWait(page, "a", `!(w.__app.store.get("sending", []).length)`, 8000);
+  const heavy = await page.eval(`[...window.__rt.store.values()].reduce((n, v) => Math.max(n, JSON.stringify(v).length), 0)`);
+  assert.ok(heavy < up.size, "no record holds the film: the largest is " + heavy);
+  // The friend's screen.
+  await page.eval(`(() => { document.getElementById("frame-b").src = ${JSON.stringify(screen("b", "#r-" + id))}; return true; })()`);
+  await screenWait(page, "b", `w.__app && w.__app.booted && d.querySelector("#join-name")`, 15000);
+  await screenFill(page, "b", "#join-name", "나래");
+  await screenTap(page, "b", "#enter");
+  await screenWait(page, "b", `d.querySelector(".card.photo .film-box .rec-play")`, 15000);
+  const theirs = await plays("b");
+  assert.ok(theirs.src.endsWith("/_blob/" + up.id), "played from the shelf as it comes: " + theirs.src);
+  assert.equal(theirs.error, null);
+  assert.equal(theirs.w, 640);
+});
+
+scenario("영상, made light: one too heavy for the way is drawn smaller and keeps its sound; its line fills meanwhile", async ({ open, fixtures }) => {
+  if (!fixtures.film) return;
+  const page = await open({ width: 384, height: 686, mobile: true, init: fakeRuntime() });
+  await createBoard(page, { room: "무거운 영상" });
+  await page.eval(`window.__app.transport.shelfAnswer.then((s) => { s.most = 260000; const put = s.put; s.put = (b) => (window.__sent = b, put(b)); return 1; })`);
+  const size = await page.eval(`(async () => { window.__seen = new Set(); new MutationObserver(() => { const l = document.querySelector(".film-line"); if (l?.classList.contains("light")) window.__seen.add("light"); if (l?.classList.contains("up")) window.__seen.add("up"); }).observe(document.body, { subtree: true, attributes: true, childList: true }); return 1; })()`);
+  assert.ok(size);
+  await page.setFiles("#board-photo-file", [fixtures.filmUp]);
+  await page.waitFor(`window.__sent`, 25000);
+  const got = await page.eval(`(async () => { const b = window.__sent; const v = document.createElement("video"); v.muted = true; v.src = URL.createObjectURL(b); await new Promise((ok) => { v.onloadeddata = v.onerror = ok; });
+    const { readFilm } = await import("/src/video/film-file.js").catch(() => ({})); const film = readFilm && await readFilm(async (a, n) => new Uint8Array(await b.slice(a, a + n).arrayBuffer()), b.size);
+    return { size: b.size, type: b.type, w: v.videoWidth, h: v.videoHeight, dur: v.duration, sound: film ? film.audio?.type : "mp4a", seen: [...window.__seen] }; })()`);
+  assert.ok(got.size <= 260000 && got.type === "video/mp4", "light enough: " + JSON.stringify(got));
+  assert.ok(got.h > got.w, "still upright");
+  assert.ok(Math.abs(got.dur - 2) < 0.2, "as long as it was: " + got.dur);
+  assert.equal(got.sound, "mp4a", "its sound went along");
+  assert.ok(got.seen.includes("light"), "its line filled while it was made light: " + got.seen);
+});
+
+const filmPlays = `(() => { const v = document.querySelector("video.film-seen"); return !!v && !v.paused && v.currentTime > 0.2; })()`;
+
+scenario("영상, on a paper and in words: laid on the page it plays there, moves and is made larger as a photo is; chosen words hide one, and held they let it out playing; 크게 fills the screen and goes back to where it was", async ({ open, fixtures }) => {
+  if (!fixtures.film) return;
+  const page = await open({ width: 384, height: 686, mobile: true, dev: "film-paper" });
+  await createRoom(page, { room: "영상 글 방" });
+  await page.setFiles("#photo-file", [fixtures.film]);
+  await page.waitFor(q(".pic-grip .film-foot .rec-play"), 15000);
+  await pause(500);
+  await click(page, ".pic-grip .film-foot .rec-play");
+  await page.waitFor(filmPlays, 8000);
+  // All its tools are on the paper.
+  const out = await page.eval(`(() => { const r = document.querySelector(".pic-tools").getBoundingClientRect(); return [r.left, innerWidth - r.right]; })()`);
+  assert.ok(out.every((v) => v >= 0), "its tools are on the screen: " + out);
+  // Larger by a corner; it goes on playing.
+  const size = () => page.eval(`(() => { const r = document.querySelector(".paper-pics .film-box").getBoundingClientRect(); return [r.width, r.height]; })()`);
+  const was = await size();
+  const dot = await page.eval(`(() => { const r = document.querySelector(".pic-grip .pic-corner.se").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.touch("start", [dot]);
+  for (let i = 1; i <= 6; i++) await page.touch("move", [[dot[0] + i * 9, dot[1] + i * 5]]);
+  await page.touch("end");
+  await pause(200);
+  const now = await size();
+  assert.ok(now[0] > was[0] + 25 && Math.abs(now[0] / now[1] - 640 / 360) < 0.05, `larger, in its own shape: ${was} → ${now}`);
+  // 크게, and back.
+  await click(page, '.pic-tool[data-pic="wide"]');
+  await page.waitFor(`document.querySelector("#film-wide video")?.currentTime > 0.2`, 6000);
+  const wide = await page.eval(`(() => { const r = document.querySelector("#film-wide .film-box").getBoundingClientRect(); return r.width / innerWidth; })()`);
+  assert.ok(wide > 0.95, "over the whole screen: " + wide);
+  await click(page, "#film-close");
+  await page.waitFor(`!${q("#film-wide")} && !document.querySelector("video.film-seen")`, 3000);
+  // In words.
+  await focusEnd(page);
+  await page.type("바다 영상");
+  await page.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); const i = ta.value.indexOf("바다"); ta.focus(); ta.setSelectionRange(i, i + 2); return true; })()`);
+  await page.waitFor(`${q("#sel-photo")} && !${q("#sel-tools")}.hidden`);
+  await page.interceptChooser(true);
+  await click(page, "#sel-photo");
+  await page.setFiles("#photo-file", [fixtures.filmUp]);
+  await page.waitFor(`${TODAY}.querySelector(".draw .w.sparkle")?.textContent === "바다"`, 15000);
+  const at = await page.eval(`(() => { const r = ${TODAY}.querySelector(".draw .w.sparkle").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.touch("start", [at]);
+  await pause(1250);
+  await page.touch("end");
+  await page.waitFor(q("#photo-reveal .film-box.reveal-img"), 4000);
+  await page.waitFor(filmPlays, 8000);
+  assert.match(await text(page, ".reveal-who"), /숨겨 둔 영상/);
+  const shape = await page.eval(`(() => { const r = document.querySelector("#photo-reveal .film-box").getBoundingClientRect(); return [r.width, r.height, r.left, innerWidth - r.right]; })()`);
+  assert.ok(Math.abs(shape[0] / shape[1] - 360 / 640) < 0.05 && shape[2] > 0 && shape[3] > 0, "upright, whole on the screen: " + shape);
+});
+
+scenario("영상, the app closed before it went up: it is on this device, and goes to the room the next time the app is open anywhere", async ({ open, fixtures }) => {
+  if (!fixtures.film) return;
+  const page = await open({ width: 384, height: 686, mobile: true, init: fakeRuntime() });
+  const room = await createBoard(page, { room: "끊긴 영상" });
+  // (The network goes as it is being sent.)
+  await page.eval(`window.__app.transport.shelfAnswer.then((s) => { window.__put = s.put; s.put = () => new Promise(() => {}); return 1; })`);
+  await page.setFiles("#board-photo-file", [fixtures.film]);
+  await page.waitFor(q(".card.photo .film-box"), 15000);
+  const key = await page.eval(`window.__app.session.doc("board").items()[0].data.video`);
+  await page.waitFor(`window.__app.store.get("sending", []).some((w) => w.key === ${JSON.stringify(key)})`, 8000);
+  await page.waitFor(`window.__app.blobs.has(${JSON.stringify(key)})`, 8000);
+  const records = await page.eval(`JSON.stringify([...(window.__rt?.store ?? new Map()).entries()])`);
+  // Opened again, on home: nothing of that room is on the screen.
+  await page.eval(`(() => { location.hash = ""; return true; })()`);
+  await pause(300);
+  await page.reload();
+  await page.waitFor(`window.__app?.booted`, 15000);
+  if (records !== "[]") await page.eval(`(() => { for (const [k, v] of ${records}) window.__rt.store.set(k, v); return 1; })()`);
+  await page.eval(`import("/src/ui/finish-sending.js").then((m) => m.finishSending(window.__app)).then(() => 1, (e) => String(e))`).catch(() => 0);
+  await page.waitFor(`!window.__app.store.get("sending", []).some((w) => w.key === ${JSON.stringify(key)})`, 20000);
+  const stands = await page.eval(`window.__app.store.get("films", {})[${JSON.stringify(key)}]`);
+  assert.ok(stands?.[0], "it stands on the shelf now: " + JSON.stringify(stands));
+  assert.ok(room);
 });

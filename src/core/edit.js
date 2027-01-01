@@ -1,6 +1,7 @@
 // Turns what the person did in the input box into ops, and back again for undo.
 
 import { ROOT } from "./crdt.js";
+import { filmOf } from "./film.js";
 
 /**
  * One splice that turns `prev` into `next`. `caret` is where the selection
@@ -138,10 +139,10 @@ export function invertOps(sheet, clock, atoms, dir) {
   return ops;
 }
 
-/** Hides a photo in the words from ch to to (char ids); it sparkles there. */
-export function attachOps(sheet, clock, { ch, to, data, w, h, by, at = Date.now() }) {
+/** Hides a photo in the words from ch to to (char ids); it sparkles there. `film`: it is the first picture of one (core/film.js). */
+export function attachOps(sheet, clock, { ch, to, data, w, h, by, film = null, at = Date.now() }) {
   clock.atLeast(sheet.maxN);
-  const op = { t: "att", id: clock.next(), ch, to, kind: "photo", data, w, h, by, at };
+  const op = { t: "att", id: clock.next(), ch, to, kind: "photo", data, w, h, ...filmOf(film), by, at };
   return { ops: [op], atoms: [{ k: "range", t: "att", id: op.id }], id: op.id };
 }
 
@@ -225,7 +226,7 @@ export function moveTextOps(from, to, clock, { ids, after }) {
       out.from.atoms.push({ k: "unrange", t, id: r.id });
       const op = { t, id: clock.next(), ch: moved.get(left[0]), to: moved.get(left[left.length - 1]), by: r.by, at: r.at };
       if (t === "mark") op.c = r.c;
-      else if (r.kind === "photo") Object.assign(op, { kind: "photo", data: r.data, w: r.w, h: r.h });
+      else if (r.kind === "photo") Object.assign(op, { kind: "photo", data: r.data, w: r.w, h: r.h, ...filmOf(r) });
       else Object.assign(op, { kind: "sound", file: r.file, dur: r.dur });
       out.to.ops.push(op);
       out.to.atoms.push({ k: "range", t, id: op.id });
@@ -248,7 +249,7 @@ export function liftText(sheet, ids) {
     return [[place.get(on[0]), place.get(on[on.length - 1]), what(r)]];
   });
   const marks = spans(sheet.marks(), (r) => r.c);
-  const atts = spans(sheet.attachments(), (r) => (r.kind === "photo" ? { kind: "photo", data: r.data, w: r.w, h: r.h } : { kind: "sound", file: r.file, dur: r.dur }));
+  const atts = spans(sheet.attachments(), (r) => (r.kind === "photo" ? { kind: "photo", data: r.data, w: r.w, h: r.h, ...filmOf(r) } : { kind: "sound", file: r.file, dur: r.dur }));
   if (marks.length) item.marks = marks;
   if (atts.length) item.atts = atts;
   return item;
