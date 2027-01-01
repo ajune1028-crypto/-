@@ -1793,7 +1793,9 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .card.photo.cutting { box-shadow: none; border-color: transparent; background: none; } .card.photo.cutting > .pic-box, .card.photo.cutting > .card-photo { border-radius: 0; }
 .card.photo.cutting > :not(.pic-box, .cut-ghost) { visibility: hidden; }
 /* Over and under (앞으로, 뒤로), where it was said. */
-.board-things > .card { z-index: var(--z, auto); } .board-things > :is(.card.lifted, .card.photo.cutting) { z-index: 100000; } .board-things > .card.memo.writing { rotate: 0deg !important; }
+/* (A card is one thing: nothing in it lies over what covers the card. Its ▶ and its name did, on a board where no card had been brought forward:
+   the owner, 2 January, "여기에서 삐져나오잖니".) */
+.board-things > .card { z-index: var(--z, auto); isolation: isolate; } .board-things > :is(.card.lifted, .card.photo.cutting) { z-index: 100000; } .board-things > .card.memo.writing { rotate: 0deg !important; }
 /* 종이에 사진 (ui/paper-pics.js): the picture under the words, what takes hold of it over them. */
 .paper-pics, .pic-grips { position: absolute; inset: 0; pointer-events: none; } .pic-grips { z-index: 3; }
 .paper-pic { position: absolute; display: block; overflow: hidden; border-radius: 0.5rem; } .paper-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }

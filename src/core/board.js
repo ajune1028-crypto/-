@@ -801,7 +801,8 @@ export function stackOps(clock, board, ids, way) {
   const rest = board.items().filter((i) => !mine.has(i.id)).map((i) => i.z || 0);
   const held = board.items().filter((i) => mine.has(i.id)).sort((a, b) => (a.z || 0) - (b.z || 0));
   if (!held.length || !rest.length) return { ops: [], atoms: [] };
-  const edge = way > 0 ? Math.max(...rest) : Math.min(...rest);
+  // (Behind is below 0, where whatever was never said anything of lies: so one sees of a card that it was sent there on purpose, and a touch leaves it there.)
+  const edge = way > 0 ? Math.max(...rest) : Math.min(0, ...rest);
   // (Over the topmost that came later than it, so one step more than it; several keep their order among themselves.)
   const made = held.map((item, i) => [item, way > 0 ? edge + 1 + i : edge - held.length + i]).filter(([item, z]) => (item.z || 0) !== z);
   const out = { ops: [], atoms: [] };

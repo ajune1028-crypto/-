@@ -63,8 +63,6 @@ const ask = (piece) => {
   frame ||= requestAnimationFrame(work);
 };
 
-const again = new Set(); // voices that stay in a rectangle made anew
-let asked = 0;
 const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver((list) => fitAll(list.map((e) => e.target.voice)));
 // (Beyond the edge a little is laid as well, so that it is there when it comes in.)
 const sight = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((list) => {
@@ -89,6 +87,18 @@ export function voicesRescaled(root) {
   fitAll([...here].filter((v) => root.contains(v.el)), true);
 }
 if (typeof document !== "undefined") onThemeChange(() => fitAll([...here], true));
+
+const again = new Set(); // voices that may have another colour by now
+let asked = 0;
+/**
+ * What lies in `root` has been given another colour (playing.js wearColor, the one place where that is done): its glass, its label and its sand wear it
+ * as its ▶ and its words do. (It had been told of it on 1 January where the song room makes a clip's inside again; the board does not do that for a
+ * colour, and there its ▶ changed alone: the owner, 2 January, "색깔이 그때 그때 안바뀌는 문제가 있어… 화이트보드에서".)
+ */
+export function voicesColoured(root) {
+  for (const el of root.querySelectorAll(".voice")) if (el.voice) again.add(el.voice);
+  if (again.size) asked ||= requestAnimationFrame(() => { asked = 0; fitAll([...again], true); again.clear(); });
+}
 
 
 /**
@@ -158,8 +168,9 @@ class Voice {
     const had = this.next || this.box;
     if (had?.key === key) return;
     const geo = { key, cols, fine, high, hex, dark, k, roof: size.roof * k, floor: size.wall * k, bed: size.wall * k + FLOOR, px: w * k, strip: strip * k, bare };
-    // (Another colour is worn at once: nobody's fingers are on it.)
-    if (!had || now || had.hex !== hex || had.dark !== dark) this.begin(geo);
+    // (Another colour is worn at once: the same dunes stand there in it, plain, and the sand comes over them.)
+    const other = !!had && (had.hex !== hex || had.dark !== dark);
+    if (!had || now || other) this.begin(geo, other);
     else this.rest = setTimeout(() => { const s = this.el.isConnected && this.measure(); if (s) this.fit(s, true); }, REST_MS);
   }
 
@@ -176,7 +187,8 @@ class Voice {
     this.inside.style.setProperty("--plain", `url("${sheet.toDataURL()}")`);
   }
 
-  begin(geo) {
+  /** atOnce: nothing of the one that stands there is of use any more. */
+  begin(geo, atOnce = false) {
     this.next?.end();
     const el = h("span", { class: "voice-lay" });
     const px = Math.max(PIECE[0], Math.min(PIECE[1], DOTS / (geo.high * geo.fine * geo.fine)));
@@ -194,8 +206,14 @@ class Voice {
     }
     this.next = box;
     // (The first of all stands plain at once; another only takes the place of the one that stands there when its sand is laid.)
-    if (!this.box) { this.stand(geo); el.classList.add("on"); box.ruler?.classList.add("on"); }
+    if (!this.box || atOnce) { this.stand(geo); el.classList.add("on"); box.ruler?.classList.add("on"); }
     this.inside.append(el);
+    if (this.box && atOnce) {
+      const old = this.box;
+      this.box = box;
+      this.next = null;
+      old.end();
+    }
     for (const p of box.pieces) sight ? sight.observe(p.el) : ask(p);
   }
 
@@ -371,9 +389,6 @@ export function voiceView(bytes, fromMs, toMs, { cls = "", speed = 1, had = null
   const classes = "rec-wave rec-track voice" + (cls ? " " + cls : "");
   if (was && was.bytes === bytes && was.from === fromMs && was.to === toMs && was.speed === speed) {
     had.className = classes;
-    // (Its rectangle may have another colour by now: the owner, 1 January, "색바꾸는데. 이 재생버튼만 색이 바뀌는 문제".)
-    again.add(was);
-    asked ||= requestAnimationFrame(() => { asked = 0; fitAll([...again]); again.clear(); });
     return had;
   }
   const el = h("span", { class: classes, "aria-hidden": "true" }, h("i", { class: "glass" }), h("span", { class: "voice-in" }));

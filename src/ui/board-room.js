@@ -24,7 +24,7 @@ import { Plane } from "./plane.js";
 import { voiceView, voicesRescaled, voicesMoved } from "./voice-view.js";
 import { openNoteEditor } from "./note-editor.js";
 import { timeText, wavePath, arrivalLine, NO_ORIGINAL, PUT_AGAIN, SOON } from "./song-view.js";
-import { sayInside, wearColor, playButton as cardPlay, lengthLabel, sayBeside, showPlaying, showReading, endPlaying, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
+import { sayInside, wearColor, playButton as cardPlay, lengthLabel, sayBeside, showPlaying, showReading, endPlaying, lengthText, onItsTime, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
 import { Originals } from "./originals.js";
 import { SPEEDS } from "./song-room.js";
 import { KEEP_RATE, soundPickers, waysIn, pickerHelp, micRefused } from "./sound-in.js";
@@ -1832,6 +1832,16 @@ export function mountBoardRoom(body, app, session, frame) {
       : coming ? h("span", { id: "card-arrival", text: coming === NO_ORIGINAL && can ? coming + PUT_AGAIN : coming }) : null);
   }
 
+  /**
+   * What is touched comes over what lies on it, as a paper on a table does, for everyone (the owner, 2 January: "먼저 터치한게 앞으로 가게끔하고"). It is no
+   * step of 되돌리기: nobody thinks of it as something they did. What was sent behind (뒤로) stays there until it is brought 앞으로.
+   */
+  function comeForward(id) {
+    const item = board.item(id);
+    if (!item || item.removed || readOnly() || (item.z || 0) < 0 || !liesOn(item).over) return;
+    session.commit("board", stackOps(session.clock, board, [id], 1).ops);
+  }
+
   /** Whether something lies over this card (앞으로 would change it), or under it (뒤로 would). */
   function liesOn(item) {
     const el = cardEl(item.id);
@@ -2135,6 +2145,7 @@ export function mountBoardRoom(body, app, session, frame) {
         taken?.cancel();
         if (picked?.adding && !start.moved) return void toggleCard(id);
         picked = null;
+        if (!linking) comeForward(id);
         if (start.lifted && !start.moved) {
           selected = id;
           return void draw();
@@ -2152,8 +2163,12 @@ export function mountBoardRoom(body, app, session, frame) {
           return void apply(setItemOps(session.clock, board, id, at(ev)));
         }
         if (cutting && item.kind === "song" && !readOnly()) return void cutAt(id, el, ev.clientX);
-        // A song card tapped again: a line where it was tapped says "here" (▶ plays from it, 분할 cuts there).
-        if (item.kind === "song" && selected === id && !e.target.closest?.(".card-play")) return void setCursor(id, el, ev.clientX);
+        // A song card tapped again: a line where it was tapped says "here" (▶ plays from it, 분할 cuts there). One that sounds goes on from
+        // there at the first touch of its sand.
+        if (item.kind === "song" && (selected === id || (heardNow(id) && onItsTime(el, ev.clientY)))) {
+          selected = id;
+          return void setCursor(id, el, ev.clientX);
+        }
         if (item.kind === "note" && !readOnly() && (mode === "write" || (selected === id && mode === "all"))) return void write(id);
         if (cursor && cursor.id !== id) cursor = null;
         selected = id;
@@ -3599,7 +3614,7 @@ export function mountBoardRoom(body, app, session, frame) {
       const again = loop && repeating.has(loop) && board.lassos().some((l) => l.id === loop);
       stopPlaying();
       if (again && alive) playLasso(loop);
-    } });
+    }, onCut: () => stopPlaying() });
     player.setMode(songMode());
     // Without the piano a recording that is not here is not played as piano either (▶ says why).
     player.pianoFallback = !!s.piano;
@@ -3635,7 +3650,7 @@ export function mountBoardRoom(body, app, session, frame) {
   async function preview(p, seconds) {
     const ctx = await audioContext();
     if (!ctx) return;
-    if (!trying) trying = new SongPlayer(ctx, { song: () => new SongDoc(), audioFor: () => null });
+    if (trying?.ctx !== ctx) trying = new SongPlayer(ctx, { song: () => new SongDoc(), audioFor: () => null });
     trying.setTone(settings().pianoTone);
     trying.preview(p, seconds);
   }
@@ -3765,17 +3780,21 @@ export function mountBoardRoom(body, app, session, frame) {
       notes.classList.toggle("ticks", chosen && bare);
       if (chosen && bare) notes.style.setProperty("--sec", (100000 * (item.speed || 1) / Math.max(1, item.data.dur)) + "%");
       let line = notes.querySelector(".card-cursor");
-      if (cursor?.id !== item.id) {
+      if (cursor?.id !== item.id || heardNow(item.id)) { // (sounding, the line that runs is where it is)
         line?.remove();
         continue;
       }
       if (!line) notes.append(line = h("i", { class: "card-cursor", "aria-hidden": "true" }, h("b", { class: "card-cursor-time" })));
       line.style.left = (cursor.ms / item.data.dur) * 100 + "%";
-      line.firstChild.textContent = (Math.floor(cursor.ms / (item.speed || 1) / 100) / 10).toFixed(1) + "초";
+      line.firstChild.textContent = lengthText(cursor.ms / (item.speed || 1));
     }
   }
 
-  /** The position line on a chosen song card: where the finger came down, in the card's own time. */
+  /**
+   * The position line on a chosen song card: where the finger came down, in the card's own time. A recording has one place where one is: while it
+   * sounds it goes on from there, and there is no second line beside the one that runs (the owner, 2 January, of one at 6.5 and one at 140.3
+   * seconds: "재생하고싶은곳에 눌러도 재생이 안돼고… 그러니까 따로따로야").
+   */
   function setCursor(id, el, clientX) {
     const item = board.item(id);
     const area = trackOf(el) || el;
@@ -3783,7 +3802,14 @@ export function mountBoardRoom(body, app, session, frame) {
     if (!item || !r.width) return;
     const ratio = clamp((clientX - r.left) / r.width, 0, 1);
     cursor = { id, ms: Math.round(ratio * item.data.dur) };
+    const span = heardNow(id);
+    if (span) player.seek(span.from + Math.min(cursor.ms / (item.speed || 1), span.to - span.from - 1));
     draw();
+  }
+  /** Where a card stands in what is played, when it is the one that sounds now: { from, to }, or null. */
+  function heardNow(id) {
+    const at = player?.playing && !starting ? player.position : -1;
+    return (at >= 0 && spans.find((x) => x.id === id && at >= x.from && at < x.to)) || null;
   }
 
   /** 분할 at the position line. */

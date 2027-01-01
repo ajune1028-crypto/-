@@ -11,6 +11,7 @@ import { Stretcher } from "./stretch.js";
 const LOOKAHEAD = 0.25; // seconds booked ahead
 const TICK_MS = 40;
 const TAIL_MS = 400; // after the last clip ends, before stopping
+const STILL_MS = 1600; // a clock that has not gone on for so long has lost its sound
 const FADE = 0.006; // a recording's clip comes in over this, and goes out over this after its end
 // A recording at another speed is made as it plays: its first moment at once, then a piece at a time,
 // far enough ahead that a page in the background (whose timers run once a second) never runs dry.
@@ -21,37 +22,86 @@ const CLOSE = 0.35; // when less than this is made, the next piece is not left f
 const JOIN = 0.005; // what two pieces share, one fading into the other
 
 let shared = null;
+/**
+ * The page was away, or the phone took the sound: it may never come back to this one. An app opened from an iPhone's or iPad's home screen does not get
+ * its sound back at all: resume() never answers (WebKit 291892, 281566), or the context says it runs and its clock stands still. Nobody looked whether
+ * the clock went, so ▶ did nothing at times, and then it did again (the owner, 2 January: "되다가 안 돼 지금. 뭐 나갔다 들어왔다던가").
+ */
+let doubt = false;
+const WAKE_MS = 1500; // some app views never answer a wake: no longer than this
+const CLOCK_MS = 240; // a clock that has not gone on after this stands still
+
+function make() {
+  const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (!Ctx) return null;
+  const ctx = new Ctx({ latencyHint: "interactive" });
+  // iOS also stops a context when a call or another app takes the sound ("interrupted").
+  ctx.addEventListener?.("statechange", () => { if (ctx === shared && ctx.state === "interrupted") doubt = true; });
+  return ctx;
+}
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.hidden && shared) doubt = true; });
+
+/** Another one in its place, and the old one let go (only so many may be open). Where none can be made the one there is stays. */
+function anew() {
+  const next = make();
+  if (!next) return;
+  const was = shared;
+  shared = next;
+  doubt = false;
+  was?.close?.()?.catch?.(() => { /* it is shut already */ });
+}
+
+/** Asks a context that sleeps to go on. */
+async function rouse(ctx) {
+  if (ctx.state !== "suspended" && ctx.state !== "interrupted") return;
+  // Some phone app views begin making sound only once a sound has started inside the tap itself
+  // (resume alone is not enough there): a silent sample, started before anything is awaited.
+  try {
+    const blip = ctx.createBufferSource();
+    blip.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    blip.connect(ctx.destination);
+    blip.start(0);
+  } catch {
+    // Nothing to wake with: resume below still tries.
+  }
+  try {
+    await Promise.race([ctx.resume(), new Promise((resolve) => setTimeout(resolve, WAKE_MS))]);
+  } catch {
+    // Some browsers refuse outside a tap; the next tap tries again.
+  }
+}
+
+/** Whether its clock goes. (One timer: what a phone allows a press it still allows when that one ends, but not one begun within another.) */
+function goes(ctx) {
+  if (ctx.state === "closed") return Promise.resolve(false);
+  const from = ctx.currentTime;
+  return new Promise((answer) => {
+    let over = false;
+    const say = (yes) => { over = true; answer(yes); };
+    setTimeout(() => { if (!over) say(ctx.currentTime > from); }, CLOCK_MS);
+    const look = () => { if (over) return; if (ctx.currentTime > from) say(true); else setTimeout(look, 8); };
+    look();
+  });
+}
 
 /**
  * The app's audio context; null where the browser has none. To make sound it
- * must be woken from inside a tap (`wake`). Reading files does not need that,
- * so importing never waits on it. Some app views never answer a wake, so the
- * wait is capped.
+ * must be woken from inside a tap (`wake`): then it is one whose clock goes. Reading files does not need that,
+ * so importing never waits on it.
  */
 export async function audioContext({ wake = true } = {}) {
-  if (!shared) {
-    const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!Ctx) return null;
-    shared = new Ctx({ latencyHint: "interactive" });
-  }
-  if (wake) soundFor(recordingNow ? "recording" : "playing");
-  // iOS also stops a context when a call or another app takes the sound ("interrupted").
-  if (wake && (shared.state === "suspended" || shared.state === "interrupted")) {
-    // Some phone app views begin making sound only once a sound has started inside the tap itself
-    // (resume alone is not enough there): a silent sample, started before anything is awaited.
-    try {
-      const blip = shared.createBufferSource();
-      blip.buffer = shared.createBuffer(1, 1, shared.sampleRate);
-      blip.connect(shared.destination);
-      blip.start(0);
-    } catch {
-      // Nothing to wake with: resume below still tries.
-    }
-    try {
-      await Promise.race([shared.resume(), new Promise((resolve) => setTimeout(resolve, 1500))]);
-    } catch {
-      // Some browsers refuse outside a tap; the next tap tries again.
-    }
+  shared ||= make();
+  if (!shared || !wake) return shared;
+  soundFor(recordingNow ? "recording" : "playing");
+  // (Not while the mic is on: the take runs on this one.)
+  if (recordingNow) return rouse(shared).then(() => shared);
+  if (doubt && isApple()) anew(); // (before anything is awaited: a phone gives sound only to what begins in the press)
+  doubt = false;
+  await rouse(shared);
+  if (!(await goes(shared)) && (shared.state === "running" || isApple())) {
+    anew();
+    await rouse(shared);
+    doubt = !(await goes(shared)); // (then the next press begins with another)
   }
   return shared;
 }
@@ -105,6 +155,7 @@ export function soundFor(kind) {
 /** For tests: use this context instead of making one. */
 export function useAudioContext(ctx) {
   shared = ctx;
+  doubt = false;
 }
 
 /**
@@ -116,11 +167,13 @@ export function useAudioContext(ctx) {
 import { clicksIn } from "../core/beat.js";
 
 export class SongPlayer {
-  constructor(ctx, { song, audioFor, onEnd = () => {} }) {
+  /** onEnd(): the song has come to its end. onCut(): its sound was taken away (a call, another app, the page put away): it has stopped where it was. */
+  constructor(ctx, { song, audioFor, onEnd = () => {}, onCut = onEnd }) {
     this.ctx = ctx;
     this.song = song;
     this.audioFor = audioFor;
     this.onEnd = onEnd;
+    this.onCut = onCut;
     this.voice = new PianoVoice(ctx);
     this.mode = "piano";
     this.tone = "bright";
@@ -244,6 +297,14 @@ export class SongPlayer {
 
   book(first) {
     if (!this.playing) return;
+    // A clock that stands still makes no sound: playing is over, and whoever shows it says so.
+    const now = performance.now();
+    const clock = this.ctx.currentTime;
+    if (first || clock !== this.clock) { this.clock = clock; this.went = now; }
+    else if (now - this.went > STILL_MS) {
+      this.stop();
+      return void this.onCut();
+    }
     const song = this.song();
     const until = this.from + (this.ctx.currentTime - this.startedAt + LOOKAHEAD) * 1000 * this.speed;
     if (until > this.booked) {

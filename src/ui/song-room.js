@@ -97,8 +97,10 @@ export function mountSongRoom(body, app, session, frame) {
     // A tap is a place too (the owner: "15초에 거기 가가지고 그 한번 터치해서… 분할 누르면 거기 딱"):
     // stopped, the playhead comes to where the clip was touched, unless it already stood
     // inside that clip (put there on the time bar first). A tap on the chosen clip aims again.
-    select: (id, ms) => {
+    // The one that sounds goes on from where its sand is touched, as a card on the whiteboard does.
+    select: (id, ms, onSand) => {
       letGroupGo();
+      if (onSand && !rec && goOnFrom(id, ms)) return void select(id);
       if (ms != null && !rec && !player?.playing && (selected === id || !insideClip(id))) seek(ms);
       select(id);
     },
@@ -599,7 +601,8 @@ export function mountSongRoom(body, app, session, frame) {
   }
 
   function makePlayer(ctx) {
-    if (player) return player;
+    if (player?.ctx === ctx) return player;
+    player?.close(); // (of a sound the phone has taken back: audio/engine.js)
     player = new SongPlayer(ctx, { song: () => heard(), audioFor, onEnd: () => { playhead = player.position; stopFrames(); draw(); } });
     player.setMode(songMode());
     player.pianoFallback = !!settings().piano;
@@ -716,6 +719,19 @@ export function mountSongRoom(body, app, session, frame) {
     timeline.showSounding(list, reading);
   }
 
+  /** What sounds goes on from `ms` of the song, touched in this clip. False when it is not this clip that sounds now. */
+  function goOnFrom(id, ms) {
+    const [one, doc, from] = alone?.player.playing ? [alone.player, alone.doc, alone.from] : player?.playing ? [player, heard(), 0] : [];
+    const at = one ? one.position : -1;
+    const clip = one && doc.layout().find((c) => c.id === id && !c.muted && c.start <= at && at < c.start + clipSpan(c));
+    if (!clip) return false;
+    const to = Math.max(clip.start, Math.min(clip.start + clipSpan(clip) - 1, ms - from));
+    if (one === player) seek(to);
+    else one.seek(to);
+    showSounding();
+    return true;
+  }
+
   function seek(ms) {
     playhead = Math.max(0, Math.round(ms));
     if (player?.playing && !rec) player.seek(playhead);
@@ -810,7 +826,7 @@ export function mountSongRoom(body, app, session, frame) {
     const one = new SongPlayer(ctx, { song: () => part, audioFor: (id) => originals.ask(part.source(id)?.blob), onEnd: () => {
       if (group && groupRepeat && alive) return void one.play(0);
       stopAlone();
-    } });
+    }, onCut: () => stopAlone() });
     one.setMode(songMode());
     one.pianoFallback = !!settings().piano;
     one.setTone(settings().pianoTone);

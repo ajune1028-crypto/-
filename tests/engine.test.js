@@ -329,3 +329,82 @@ test("iPhone and iPad: waking the sound says the page plays music, so the silent
     useAudioContext(null);
   }
 });
+
+// The owner, 2 January, of the app opened from an iPad's home screen: "재생도 잘 안 되고… 나갔다 들어왔다던가 아니면 다른 화면을 넘겼다던가 그랬더니",
+// "아까 전까지만 해도 재생 버튼 눌러도 재생이 안 됐는데 갑자기 또 된 거고". WebKit does not give such an app its sound back: resume() never
+// answers (bug 291892), or the context says it runs and its clock stands still.
+const phone = async (run) => {
+  const made = [];
+  class Ctx extends FakeAudioContext {
+    constructor() { super(); this.going = true; this.closed = 0; made.push(this); }
+    get currentTime() { return this.going === undefined ? 0 : this.going ? performance.now() / 1000 : this.stood ?? (this.stood = 1); }
+    set currentTime(v) {}
+    async close() { this.closed++; this.state = "closed"; }
+  }
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  const had = { AudioContext: globalThis.AudioContext, document: globalThis.document };
+  globalThis.AudioContext = Ctx;
+  globalThis.document = page;
+  Object.defineProperty(globalThis.navigator, "userAgent", { value: "iPhone", configurable: true });
+  Object.defineProperty(globalThis.navigator, "audioSession", { value: { type: "auto" }, configurable: true });
+  try {
+    const engine = await import("../src/audio/engine.js?phone=" + Math.random());
+    const away = () => { page.hidden = true; page.dispatchEvent(new Event("visibilitychange")); page.hidden = false; page.dispatchEvent(new Event("visibilitychange")); };
+    await run({ ...engine, made, away });
+  } finally {
+    Object.assign(globalThis, had);
+    delete globalThis.navigator.userAgent;
+    delete globalThis.navigator.audioSession;
+  }
+};
+
+test("come back to on a phone, a press has a new clock at once, inside the press; the old one, which never answers, is let go", () => phone(async ({ audioContext, made, away }) => {
+  const first = await audioContext();
+  assert.equal(made.length, 1);
+  assert.equal(await audioContext(), first, "nobody went away: the same one");
+  away();
+  first.state = "interrupted";
+  first.going = false;
+  first.resume = () => new Promise(() => {});
+  const press = audioContext();
+  assert.equal(made.length, 2, "made before anything is waited for: a phone gives sound only to what began in the press");
+  const t = performance.now();
+  const second = await press;
+  assert.notEqual(second, first);
+  assert.ok(performance.now() - t < 400, "nobody waits for the one that never answers");
+  assert.equal(first.closed, 1, "only so many of them may be open");
+  assert.equal(await audioContext(), second, "and that is the one from now on");
+}));
+
+test("a clock that stands still though its context says it runs is not played on: another is made", () => phone(async ({ audioContext, made }) => {
+  const first = await audioContext();
+  first.going = false;
+  const second = await audioContext();
+  assert.notEqual(second, first);
+  assert.ok(second.currentTime < (await new Promise((r) => setTimeout(r, 30, second))).currentTime, "its clock goes");
+  assert.equal(made.length, 2);
+}));
+
+test("the sound taken away while it plays (a call, another app): the player says so and stops, and never stands on ■ in silence", async () => {
+  const w = world({ audio: true });
+  w.commit(addClipOps(w.clock, w.song, { src: w.src, row: 0, start: 0, length: 1500, by: "m", at: 1 }).ops);
+  let cut = 0;
+  let ended = 0;
+  w.player.onEnd = () => ended++;
+  w.player.onCut = () => cut++;
+  w.player.play(0);
+  w.run(0.5);
+  w.player.book(false);
+  const was = w.player.position;
+  const real = performance.now.bind(performance);
+  try {
+    performance.now = () => real() + 2500; // (its clock has not gone on since)
+    w.player.book(false);
+  } finally {
+    performance.now = real;
+  }
+  assert.equal(w.player.playing, false);
+  assert.equal(cut, 1);
+  assert.equal(ended, 0, "it did not come to its end");
+  assert.ok(Math.abs(w.player.position - was) < 1, "where it was is kept");
+});

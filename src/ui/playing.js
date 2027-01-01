@@ -8,6 +8,7 @@
 
 import { h, icon } from "./dom.js";
 import { playTone } from "../core/paint.js";
+import { voicesColoured } from "./voice-view.js";
 
 // ▶: a recording heard within the first moment is waited for (so its beginning is not lost), but never long:
 // one that comes later is heard from its place on. One rectangle by itself has nothing to go on with meanwhile.
@@ -22,11 +23,12 @@ export function lengthText(ms) {
   return `${Math.floor(t / 60000)}:${String(Math.floor((t % 60000) / 1000)).padStart(2, "0")}`;
 }
 
-/** A recording's colour on its rectangle (--c). */
+/** A recording's colour on its rectangle (--c): the one place where it is given, so all of it is told here. */
 export function wearColor(el, hex, theme) {
   if (el.worn?.hex === hex && el.worn.theme === theme) return;
   el.worn = { hex, theme };
   el.style.setProperty("--c", hex);
+  voicesColoured(el);
   if (el.lit) lightUp(el);
 }
 
@@ -90,6 +92,12 @@ export function showPlaying(el, { at, of, line = true, stop = true }) {
   if (!track) return void mark?.remove();
   if (!mark) (track.lineIn || track).append(mark = h("span", { class: "card-line", "aria-hidden": "true" }));
   mark.style.left = p * 100 + "%";
+}
+
+/** Whether a touch came down where its time runs (its sand), not on its label. */
+export function onItsTime(el, clientY) {
+  const r = el.querySelector(".rec-track")?.getBoundingClientRect();
+  return !!r && clientY >= r.top;
 }
 
 /** Its recording is being read, a moment before it sounds. */

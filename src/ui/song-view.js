@@ -10,7 +10,7 @@
 
 import { h, icon } from "./dom.js";
 import { watchFingers, touchesOn } from "./fingers.js";
-import { wearColor, playButton, lengthLabel, showPlaying, showReading, endPlaying } from "./playing.js";
+import { wearColor, playButton, lengthLabel, showPlaying, showReading, endPlaying, onItsTime } from "./playing.js";
 import { currentTheme } from "./theme.js";
 import { giveOver, giveDrop, giveOff } from "./give.js";
 import { solfege } from "../audio/notes.js";
@@ -795,7 +795,7 @@ export class Timeline {
         this.el.scrollTop = keep.top;
         this.el.scrollLeft = keep.left;
       } else if (!d.panning && d.play) this.on.play?.(id);
-      else if (!d.panning) this.on.select(id, this.msAt(e.clientX));
+      else if (!d.panning) this.on.select(id, this.msAt(e.clientX), onItsTime(el, e.clientY));
       if (this.model) this.render(this.model);
     };
     el.addEventListener("pointerup", (e) => end(e, false));
