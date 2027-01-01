@@ -11,7 +11,7 @@
 // owner asked for; what is not goes back before anything is uploaded.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,9 +84,9 @@ async function main() {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
 
-  /** The world, made by the earlier version: both read the very same storage. */
+  /** The world, made by the earlier version (by this one where that is from before there was one): both read the very same storage. */
   async function world() {
-    const page = await browser.page(at(0, "index.html?ns=look&dev=a"), VIEWS.light);
+    const page = await browser.page(at(existsSync(join(was, "tools/look-world.js")) ? 0 : 1, "index.html?ns=look&dev=a"), VIEWS.light);
     await booted(page);
     const made = await page.eval(`import("/tools/look-world.js").then((m) => m.makeWorld(window.__app))`);
     for (const id of Object.values(made)) {

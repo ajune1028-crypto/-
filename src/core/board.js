@@ -910,8 +910,8 @@ export function splitCardOps(clock, board, itemId, at, by) {
   // long, at any speed (the owner: "빠르기를 설정하는데… 왜 크기까지 바뀌는지").
   const sp = item.speed || 1;
   const wide = (d) => songWidth(d.dur);
-  const left = { t: "item", id: clock.next(), kind: "song", x: item.x, y: item.y, data: leftData, by, at: Date.now() };
-  const right = { t: "item", id: clock.next(), kind: "song", x: item.x + wide(leftData) + 24, y: item.y, data: rightData, by, at: Date.now() };
+  const left = { t: "item", id: clock.next(), kind: "song", x: item.x, y: item.y, data: leftData, by: item.by ?? by, at: Date.now() };
+  const right = { t: "item", id: clock.next(), kind: "song", x: item.x + wide(leftData) + 24, y: item.y, data: rightData, by: item.by ?? by, at: Date.now() };
   const ops = [gone, left, right];
   const keep = {};
   if (sp !== 1) keep.speed = sp;

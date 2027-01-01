@@ -125,6 +125,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
     app, body, list, session,
     today: () => today,
     textOf: (day) => session.sheet(day).text(),
+    drawn: (day) => session.doc("k:" + day).strokes().length > 0,
     colorOf: (by) => { const m = session.room.member(by); const theme = currentTheme(); return m ? personColor(m, theme) : INK[theme]; },
     editorOf: (day) => editors.get(day),
     reveal: (day) => revealDay(day),

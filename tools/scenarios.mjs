@@ -5808,6 +5808,39 @@ scenario("노래 잇기 순서 칸: kept in 1 one stands in 1 and what is change
   assert.ok(clips[1][0] > clips[0][0] && clips[2][0] === clips[0][0] && clips[2][1] > clips[0][1], JSON.stringify(clips));
 });
 
+scenario("노래 잇기, 노래 방에서 바로: a clip sent to a whiteboard, one tap goes on into the window with it standing last in the row", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 800 });
+  const ids = await threeSongs(page, fixtures);
+  const board = await page.eval(`window.__app.session.roomId`);
+  await click(page, "#back");
+  await createSongRoom(page, { room: "흥얼 방" });
+  await importSound(page, fixtures.doremi);
+  await choose(page, ".clip[data-id]");
+  await click(page, "#clip-send");
+  await page.waitFor(q(`#send-boards [data-room="${board}"]`));
+  await click(page, `#send-boards [data-room="${board}"]`);
+  await page.waitFor(`document.querySelector(".toast.with-act")?.textContent.includes("보냈어요")`, 8000);
+  assert.equal(await text(page, ".toast-act"), "노래 잇기 열기");
+  await pause(400);
+  await page.shot(out("join-from-song-room.png"));
+  const notice = await page.eval(`(() => { const t = document.querySelector(".toast").getBoundingClientRect(); const b = document.querySelector(".toast-act").getBoundingClientRect(); const i = document.querySelector("#clip-info")?.getBoundingClientRect(); return { left: t.left, right: t.right, b: b.right, bottom: t.bottom, info: i?.top ?? null, w: innerWidth }; })()`);
+  assert.ok(notice.left >= 0 && notice.right <= notice.w && notice.b <= notice.right, "the notice and its button stand whole on the screen: " + JSON.stringify(notice));
+  assert.ok(notice.info == null || notice.bottom <= notice.info + 1, "and not over the clip's own line: " + JSON.stringify(notice));
+  await click(page, ".toast-act");
+  await page.waitFor(`!!document.querySelector("#join-window") && ${joinRow}.length === 4`, 8000);
+  const row = await page.eval(joinRow);
+  assert.deepEqual(row.slice(0, 3), ids, "what stood there keeps its order");
+  await pause(500);
+  await page.shot(out("join-from-song-room-2.png"));
+  // Shut, and the room opened again another way, it does not come by itself.
+  await click(page, "#join-close");
+  await click(page, "#back");
+  await page.waitFor(q("#home"));
+  await page.eval(`(() => { window.__app.go("r-${board}"); return true; })()`);
+  await page.waitFor(q(".card.song"), 8000);
+  await pause(500);
+  assert.equal(await page.eval(`!!document.querySelector("#join-window")`), false);
+});
 scenario("노래 잇기, 넓은 화면·어둡게: the window is the right half, and the board's lines beside it follow what is moved; two fingers bring it nearer", async ({ open, fixtures, out }) => {
   const page = await open({ width: 1100, height: 760 });
   const ids = await threeSongs(page, fixtures);
@@ -16779,7 +16812,7 @@ scenario("붓 창 어둡게 (그림 방): the samples are seen on dark glass tho
 scenario("날짜 한가운데: on every card the day is the very middle of its line, 2026 tiny at the left end and the weekday at the right; narrow, the ends stand over it; a room of today keeps its day in the middle too", async ({ open, out }) => {
   const page = await open({ width: 384, height: 844, mobile: true });
   const setup = (over = "") => `s.set("settings", { ...(s.get("settings", {}) || {}), ${over} }); s.set("rooms", rooms.map((r, i) => ({ ...r, worked: i === 0 ? now - 3600000 : 1766900000000 - i * 86400000 * 3, preview: i === 4 ? undefined : r.preview, ${WORDS_SEEN.replace(/^/, "")} })));`;
-  const off = () => page.eval(`[...document.querySelectorAll(".page-head.ends")].filter((x) => x.offsetParent).map((x) => { const r = x.getBoundingClientRect(), b = x.querySelector(".room-when b").getBoundingClientRect(), i = [...x.querySelectorAll(".room-when i")].map((e) => { const q = document.createRange(); q.selectNodeContents(e); return e.getBoundingClientRect(); }); return { d: Math.round(Math.abs(r.left + r.width / 2 - b.left - b.width / 2) * 10) / 10, inside: b.left >= r.left - 0.5 && b.right <= r.right + 0.5, over: i.some((q) => q.width && q.right > b.left + 1 && q.left < b.right - 1 && q.bottom > b.top + 2 && q.top < b.bottom - 2), t: x.innerText.replace(/\\s+/g, " ") }; })`);
+  const off = () => page.eval(`[...document.querySelectorAll(".page-head.ends")].filter((x) => x.offsetParent).map((x) => { const r = x.getBoundingClientRect(), b = x.querySelector(".room-when b").getBoundingClientRect(), i = [...x.querySelectorAll(".room-when i")].map((e) => { const q = document.createRange(); q.selectNodeContents(e); return e.textContent.trim() ? q.getBoundingClientRect() : e.getBoundingClientRect(); }); return { cut: i.some((q) => q.width && (q.right > r.right + 0.6 || q.left < r.left - 0.6)), d: Math.round(Math.abs(r.left + r.width / 2 - b.left - b.width / 2) * 10) / 10, inside: b.left >= r.left - 0.5 && b.right <= r.right + 0.5, over: i.some((q) => q.width && q.right > b.left + 1 && q.left < b.right - 1 && q.bottom > b.top + 2 && q.top < b.bottom - 2), t: x.innerText.replace(/\\s+/g, " ") }; })`);
   await homeWith(page, 5, { setup: setup() });
   await pause(400);
   const cards = await off();
@@ -16790,6 +16823,12 @@ scenario("날짜 한가운데: on every card the day is the very middle of its l
   const tiles = await off();
   assert.ok(tiles.length >= 3 && tiles.every((c) => c.d < 1 && c.inside && !c.over), JSON.stringify(tiles));
   await page.shot(out("day-2.png"));
+  // A narrow card of a room of today (nothing at the left, 저녁 at the right): the end is whole, not cut by the page's edge.
+  await homeWith(page, 5, { board: true, setup: `${setup('roomView: "board"').replace("now - 3600000", "new Date().setHours(0, 0, 1, 0)")} s.set("homeBoard", { ["home0zzzzzzz"]: [0, 0, 1, 2], ["home1zzzzzzz"]: [1, 0, 1, 2], ["home2zzzzzzz"]: [0, 2, 2, 2], ["home3zzzzzzz"]: [0, 4, 2, 2], ["home4zzzzzzz"]: [0, 6, 4, 1] });` });
+  await pause(400);
+  const narrow = await off();
+  await page.shot(out("day-3.png"));
+  assert.ok(narrow.length >= 3 && [...cards, ...tiles, ...narrow].every((c) => !c.cut && c.d < 1), JSON.stringify(narrow));
 });
 
 // The owner, 25 December: "이 방에 많이 들어왔을 때는 어떻게 되는지… 어떤 사람은 스크롤하고 어떤 사람은 스와이프하고 어떤 사람은 이 녹음 직사각형을
@@ -17142,4 +17181,31 @@ scenario("축소해도 그린 것이 비지 않는다: a full board made wide th
   assert.ok(frames.length >= 4 && frames.slice(2).every((f) => inks(f).green < 0.002), "what was erased is in none of them: " + after);
   assert.ok(inks(frames[frames.length - 1]).orange > 0.0002, "the line drawn far out is there once it is wide: " + after);
   await page.shot(out("wide-after-erasing.png"));
+});
+
+scenario("작은 것들 1월 1일: a note's paper names stay on one line; ＋ 넣기 stands over the song's side panel; a day nothing was written or drawn on is not called a drawing", async ({ open }) => {
+  const note = await open({ width: 360, height: 740, mobile: true, dev: "small-note" });
+  await click(note, "#home-note");
+  await note.waitFor(`document.getElementById("room-settings")`);
+  await click(note, "#room-settings");
+  await note.waitFor(`document.querySelectorAll(".note-form .seg").length === 2`);
+  assert.deepEqual(await note.eval(`[...document.querySelectorAll(".note-form .seg")].flatMap((seg) => { const s = seg.getBoundingClientRect(); return [...seg.querySelectorAll("button")].filter((b) => {
+    const r = document.createRange(); r.selectNodeContents(b); const t = r.getBoundingClientRect(); return t.height > 24 || t.bottom > s.bottom || t.right > s.right; }).map((b) => b.textContent); })`), [], "no name bends or hangs out");
+
+  const song = await open({ width: 1024, height: 768, dev: "small-song" });
+  await createSongRoom(song);
+  await click(song, ".hand-add");
+  await song.waitFor(`document.querySelector(".hand-fan #add-takes")`);
+  await pause(450);
+  assert.equal(await song.eval(`(() => { const r = document.getElementById("add-takes").getBoundingClientRect(); return [0.15, 0.5, 0.85].every((x) => document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2)?.closest("#add-takes")); })()`), true, "all of 내 녹음 can be pressed");
+
+  const text = await open({ width: 390, height: 700, dev: "small-day" });
+  await createRoom(text);
+  const says = () => text.eval(`document.querySelector("#jog-bubble .jog-b-line")?.textContent || ""`);
+  const b = await text.eval(`(() => { const r = document.getElementById("day-jog").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await text.press(b[0], b[1]);
+  for (const dy of [12, 30, 50]) { await text.moveTo(b[0], b[1] - dy); await pause(40); }
+  const said = await says();
+  await text.release(b[0], b[1] - 50);
+  assert.equal(said, "(아직 안 쓴 날)");
 });

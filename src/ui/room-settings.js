@@ -236,7 +236,7 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
         const bg = room.meta("bg");
         mount(firsts,
           link("people", `사람 ${all}명`, now > 1 ? `지금 ${now}명이 같이 있어요 · 방명록 · 초대` : "다녀간 사람 · 부른 친구 · 초대", { id: "set-people" },
-            [mine(), ...room.others(mine().id)].slice(0, 4).map((m) => faceOf(m))),
+            [mine(), ...room.others(mine().id)].slice(0, 3).map((m) => faceOf(m))),
           link("me", mine().name, "프로필 바꾸기 · 이 방에서만 이름과 색 · 식별 코드", { id: "my-face" }, faceOf(mine(), "", { letters: 2 })),
           link("room", room.meta("name") || "방", isOwner ? "방 이름 · 배경" : "배경", { id: "set-look" }, h("span", { class: "sign-bg", data: bg?.p ? { bg: String(bg.p) } : {} }, icon(bg ? "photo" : "house"))),
           own && link("kind", screen().settingsName || "이 방만의 설정", screen().settingsHint || "", { id: "set-kind" }, icon(screen().settingsIcon || "sliders")),

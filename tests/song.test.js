@@ -180,6 +180,15 @@ test("ops that make no sense are set aside, not applied", () => {
   assert.equal(song.unknown.length, bad.length);
 });
 
+test("a friend's recording cut by me stays the friend's, both halves", () => {
+  const { song, clock, commit, src } = setup();
+  const add = addClipOps(clock, song, { src, row: 0, start: 0, length: 1600, by: "friend", at: 1 });
+  commit(add.ops);
+  const made = splitClipOps(clock, song, add.id, 800, "me");
+  commit(made.ops);
+  assert.deepEqual([song.clip(add.id).by, song.clip(made.id).by], ["friend", "friend"]);
+});
+
 test("undo and redo of add, move, split and delete", () => {
   const { song, clock, commit, src } = setup();
   const add = addClipOps(clock, song, { src, row: 0, start: 0, length: 1600, by: "m1", at: 1 });
