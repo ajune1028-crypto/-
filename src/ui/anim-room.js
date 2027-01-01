@@ -147,7 +147,7 @@ export function mountAnimRoom(body, app, session, frame) {
   const toolbar = h("div", { class: "anim-tools", id: "anim-tools" }, h("div", { class: "hand-steps" }, undoButton, redoButton), playButton);
   // The frames and what plays them are one thing at the room's foot, as Procreate's Animation Assist and Dreams keep the
   // timeline as one band under the canvas. The rail keeps between the bars, never over it.
-  const dock = h("div", { class: "anim-dock", id: "anim-dock" }, strip, toolbar);
+  const dock = h("div", { class: "anim-dock", id: "anim-dock", data: { foot: "" } }, strip, toolbar);
   body.after(inkTools, dock);
   const offBand = keepRailBetween(inkTools);
 

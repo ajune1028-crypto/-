@@ -350,7 +350,7 @@ export class Timeline {
     const key = [clip.offset, clip.length, clip.speed || 1, model.mode, model.showWave, this.pps, this.rowScale, hasAudio, clip.muted, clip.locked, clip.chords !== false, model.color(clip), named?.title, named?.kind, notes.length, notes.map((n) => n.t + ":" + n.d + ":" + n.p + (n.h ? "h" : "")).join(",")].join("|");
     if (entry.key === key) return void this.tellWhere(el, clip, coming, up);
     entry.key = key;
-    el.replaceChildren(...this.clipInside(clip, source, model, hasAudio, notes, el));
+    el.replaceChildren(...this.clipInside(clip, source, model, notes, el));
     this.tellWhere(el, clip, coming, up);
     this.tell(clip.id);
     el.classList.toggle("no-notes", bare);
@@ -403,7 +403,7 @@ export class Timeline {
       rems >= 4.4 && lengthLabel(span));
   }
 
-  clipInside(clip, source, model, hasAudio, notes, el = null) {
+  clipInside(clip, source, model, notes, el = null) {
     if (!source) return [];
     const parts = [this.clipHead(clip, model.name ? model.name(clip) : null, el)];
     const piano = model.mode !== "original";
@@ -412,8 +412,8 @@ export class Timeline {
     // (With the piano on, a recording without notes sounds as recorded: it is drawn so too.)
     const bare = piano && !notes.some((n) => n.t < hi && n.t + n.d > lo && !(n.h && clip.chords === false));
     if (!piano || bare || model.showWave) {
-      // Without its original here the shape is still drawn, lighter (what is said beside it tells why).
-      parts.push(voiceView(peaksOf(source), lo, hi, { cls: "wave" + (piano && !bare ? " faint" : "") + ((!piano || bare) && !hasAudio ? " away" : ""), speed: clip.speed || 1, had: el?.querySelector(".rec-wave"), timeline: true }));
+      // (Without its original here its sand is as whole as any: what was sung is the same, and a paler one only asked what it meant. ▶ says why it is silent.)
+      parts.push(voiceView(peaksOf(source), lo, hi, { cls: "wave" + (piano && !bare ? " faint" : ""), speed: clip.speed || 1, had: el?.querySelector(".rec-wave"), timeline: true }));
     }
     if (piano && !bare) {
       const win = pitchWindow(notes);

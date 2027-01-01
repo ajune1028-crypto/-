@@ -155,7 +155,7 @@ export function mountBoardRoom(body, app, session, frame) {
   const status = h("p", { class: "board-status", id: "board-status", role: "status", hidden: true });
   // 올가미: what it holds, in one line at the foot of the board (its tools stand with the mode's).
   const loopBar = h("div", { class: "loop-bar", id: "loop-bar", role: "group", "aria-label": "올가미에 담긴 것", hidden: true });
-  body.append(surface, rail, hint, loopBar, status);
+  body.append(surface, rail, status);
 
   const { inputs: pickers, stop: stopPickers } = soundPickers("board", {
     onFile: (file) => { closeExtra?.(); importFile(file); },
@@ -245,6 +245,7 @@ export function mountBoardRoom(body, app, session, frame) {
   });
   const toolbar = hand.el;
   body.after(toolbar);
+  hand.over.prepend(loopBar, hint);
   pieces = boardPieces({
     store: app.store, room: () => body.closest(".room"), top: frame.top, hand,
     redraw: () => placePieces(), moved: () => measureInsets(), setUp: () => openBarSettings(),
@@ -463,7 +464,6 @@ export function mountBoardRoom(body, app, session, frame) {
         nameNotes(el, item);
         // What changes while its recording goes up or comes is told in place, never by making the inside again.
         sayBeside(el.querySelector(".card-head"), settings().piano && !item.data.notes.length ? findingWords(finder.state(item.data.blob)) : "");
-        el.querySelector(".card-wave-box")?.classList.toggle("away", originals.missing(item.data.blob));
       }
     }
     for (const el of [...content.querySelectorAll(".card")]) if (!keep.has(el.dataset.id)) el.remove();
@@ -856,7 +856,6 @@ export function mountBoardRoom(body, app, session, frame) {
   function drawLoopBar() {
     const loop = lassoing() && !drawingLoop ? theLoop() : null;
     loopBar.hidden = !loop;
-    body.classList.toggle("gathered", lassoing() && !!theLoop());
     if (!loop) return;
     const many = Object.fromEntries(["song", "note", "draw"].map((k) => { const held = loopHolds(loop.id, k); return [k, held.cards.length + held.strokes.length]; }));
     const kinds = Object.keys(many).filter((k) => many[k]);

@@ -40,14 +40,17 @@ export function toolsIn(parent, all = "") {
  * steps: the back and forward buttons; tools: the room's own; tail: what stays at the very end (the keyboard's 내리기);
  * add: { id, items(tool) } makes ＋ 넣기, whose fan holds what items gives (tool as toolsIn's), or { id, onclick } for a
  * ＋ that opens the room's own window.
- * Returns { el, mid, hold(row, say), held(), say(text), closeFan(), close() }.
+ * Returns { el, mid, over, hold(row, say), held(), say(text), closeFan(), close() }; what a room has to say over the bar goes into `over`.
  */
 export function roomHand({ id = null, cls = "", steps = [], tools = [], tail = [], add = null }) {
   const mid = h("div", { class: "hand-mid" }, ...tools);
   const plus = add && h("button", { class: "hand-add", id: add.id || "hand-add", type: "button", "aria-label": "넣기", onclick: () => press() },
     icon("plus"), h("span", { class: "hand-add-name", text: "넣기" }));
   const line = h("p", { class: "hand-say", role: "status", hidden: true });
-  const el = h("div", { class: "toolbar hand" + (cls ? " " + cls : ""), id }, h("div", { class: "hand-steps" }, ...steps), h("span", { class: "hand-line", "aria-hidden": "true" }), mid, plus, ...tail, line);
+  // All that stands over the bar stands in one column, each over the other: nothing in it can lie on anything else, whatever comes or goes. (A notice
+  // stands over all of it: ui/dom.js toast.)
+  const over = h("div", { class: "hand-over" }, line);
+  const el = h("div", { class: "toolbar hand" + (cls ? " " + cls : ""), id, data: { foot: "" } }, h("div", { class: "hand-steps" }, ...steps), h("span", { class: "hand-line", "aria-hidden": "true" }), mid, plus, ...tail, over);
   let fan = null;
   let row = null;
 
@@ -98,7 +101,8 @@ export function roomHand({ id = null, cls = "", steps = [], tools = [], tail = [
     // What is chosen closes it (a file's own chooser opens from the label's click, which goes on first). Heard on the way down:
     // a tool keeps its click to itself (toolsIn), and a fan left open took the next press for its own.
     fan.addEventListener("click", (e) => { if (e.target.closest?.(".hand-tool")) setTimeout(closeFan, 0); }, true);
-    el.append(fan);
+    over.append(fan);
+    el.classList.add("fanned");
     // (What can be put in: the line goes to each, up from the button.)
     const b = plus.getBoundingClientRect();
     callLines(items, { from: { x: b.left + b.width / 2, y: b.top }, wait: 90, step: 45, pull: 4 });
@@ -118,6 +122,7 @@ export function roomHand({ id = null, cls = "", steps = [], tools = [], tail = [
     plus.removeAttribute("aria-expanded");
     plus.querySelector(".hand-add-name").textContent = "넣기";
     fan.remove();
+    el.classList.remove("fanned");
     fan = null;
   }
 
@@ -134,7 +139,7 @@ export function roomHand({ id = null, cls = "", steps = [], tools = [], tail = [
       el.classList.toggle("holding", !!row);
       if (row) {
         row.classList.add("hand-held");
-        line.before(row);
+        over.before(row);
         if (!followed.has(row)) {
           followed.add(row);
           follow(row);
@@ -171,7 +176,7 @@ export function roomHand({ id = null, cls = "", steps = [], tools = [], tail = [
   }
 
   return {
-    el, mid, plus, say, hold, fit, closeFan, held: () => row,
+    el, mid, plus, over, say, hold, fit, closeFan, held: () => row,
     close() {
       closeFan();
       watch.disconnect();

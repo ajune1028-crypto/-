@@ -13067,7 +13067,8 @@ scenario("화이트보드, 원본이 없는 노래들: a board with songs whose 
   const songs = await watch(move);
   await page.shot(out("board-lost-songs-wide.png"));
   console.log("  an empty board:", JSON.stringify(empty), "five songs without originals:", JSON.stringify(songs));
-  assert.ok(await page.eval(`document.querySelectorAll(".card-wave-box.away").length`) === 5, "their waveforms are there, lighter");
+  // (The owner, 2 January, of one drawn paler for want of its original: "이렇게 색깔다르고 한건 뭐,, 원본이 방에 없어서야? … 뭔지도 모르겠고".)
+  assert.ok(await page.eval(`(() => { const all = [...document.querySelectorAll(".card.song .voice-in")]; return all.length === 5 && all.every((v) => +getComputedStyle(v).opacity === 1); })()`), "their sand is there, as whole as any other's");
   // (Time held up past two frames' worth, all together: an old board lost seconds here.)
   assert.ok(songs.half <= Math.max(34, empty.half * 2), "every other frame comes in time: " + JSON.stringify([empty, songs]));
   assert.ok(songs.over < empty.over + 700, "and nothing holds the hand up: " + JSON.stringify([empty, songs]));
@@ -18547,4 +18548,62 @@ scenario("녹음의 시간은 벽에서 벽까지: on the board a press just ins
   // The line that runs lies in the same place as its sand, whatever it is asked to show.
   const ran = await page.eval(`(async () => { const { showPlaying, endPlaying, timeAt } = await import("/src/ui/playing.js"); const c = document.querySelector(".card.song"), v = c.querySelector(".voice"), i = v.lineIn.getBoundingClientRect(); const out = []; for (const p of [0, 0.25, 1]) { showPlaying(c, { at: p * 7300, of: 7300 }); const l = c.querySelector(".card-line").getBoundingClientRect(); const mid = l.left + l.width / 2; out.push([mid - (i.left + p * i.width), timeAt(c, mid) - p]); } endPlaying(c); return out; })()`).catch(() => null);
   if (ran) for (const [off, time] of ran) assert.ok(Math.abs(off) < 1.5 && Math.abs(time) < 0.006, "the running line: " + JSON.stringify(ran));
+});
+
+// The owner, 2 January (a photo of "1개를 지웠어요" lying over 올가미's line): "막 뭐 지우거나 등등 하면,, 막,, 크기등등 막,, 유아이들이 곂치는ㄷ,ㅇ 문제가 많이 발생하고". A notice used
+// to count only bars wider than a third of the screen and was put down once: over anything narrower, and over what came after it, it lay.
+scenario("발치에서는 아무것도 겹치지 않는다: a notice, 올가미's line, the hint, the line about what is chosen and ＋'s fan stand one over another at the foot of a room, on a phone and on a tablet, also what comes or goes while the notice stands; and every word of the bar can be read", async ({ open, fixtures }) => {
+  for (const [w, height, textScale] of [[1366, 1024, 0.9], [384, 686, 1.15]]) {
+    const page = await open({ width: w, height, mobile: true, scale: 1, dev: "foot" + w });
+    await page.eval(`(() => { const s = window.__app.store; s.set("settings", { ...(s.get("settings", {}) || {}), textScale: ${textScale} }); location.reload(); return 1; })()`);
+    await pause(500);
+    await gatheredBoard(page, fixtures);
+    const over = () => page.eval(`(() => { const seen = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden" && +getComputedStyle(e).opacity > 0.02;
+      const things = [...document.querySelectorAll(".toolbar.hand, .hand-say, .hand-fan, .loop-bar, .board-hint, .toast, .board-status, .clip-menu")].filter((e) => !e.closest("[hidden]") && seen(e)).map((e) => [e.id || e.className, e.getBoundingClientRect()]);
+      const o = []; things.forEach(([a, p], i) => things.slice(i + 1).forEach(([b, q]) => { if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) o.push(a + " / " + b); }));
+      for (const [a, p] of things) if (p.left < 0 || p.right > innerWidth + 0.5 || p.top < 0 || p.bottom > innerHeight + 0.5) o.push(a + " out of the screen");
+      return o; })()`);
+    const clear = async (when) => { await pause(350); assert.deepEqual(await over(), [], `${w} wide, ${when}`); };
+    const notice = () => page.eval(`!!document.querySelector(".toast")`);
+    await click(page, "#mode-lasso");
+    await clear("the mode's hint");
+    await strokeOf(page, await roundBoard(page, [40, 90, 270, 330]));
+    await page.waitFor(`!${q("#loop-bar")}.hidden && !!${q("#lasso-play")}`);
+    await clear("what the loop holds");
+    // Every word in the bar stands out from it (듣기 was white on white).
+    const faint = await page.eval(`(async () => { const { contrast } = await import("/src/core/paint.js").catch(() => ({})); if (!contrast) return []; const hex = (c) => "#" + c.match(/[\\d.]+/g).slice(0, 3).map((n) => Math.round(+n).toString(16).padStart(2, "0")).join(""); const paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim();
+      return [...document.querySelectorAll(".toolbar.hand .rail-cap, .toolbar.hand .hand-name")].filter((e) => e.getClientRects().length).map((e) => [e.textContent, getComputedStyle(e).color]).filter(([, c]) => contrast(hex(c), paper.startsWith("#") ? paper : "#ffffff") < 3).map(([t, c]) => t + " " + c); })()`);
+    assert.deepEqual(faint, [], "none in the colour of the glass itself");
+    await click(page, "#board-delete");
+    await page.waitFor(`${q("#loop-bar")}.textContent.includes("비어 있어요")`);
+    assert.ok(await notice(), "it says what was taken away");
+    await clear("taken away: the notice and the line that says it is empty");
+    // What comes while it stands: another loop round nothing is let go, the mode changes, ＋ opens.
+    await click(page, "#mode-all");
+    await clear("another mode, the notice still there");
+    await click(page, ".hand-add");
+    await page.waitFor(q("#hand-fan"));
+    await clear("＋'s fan");
+    await click(page, ".hand-add");
+    await click(page, "#back");
+    // A song room: what is chosen has its line over the bar, and what is done with it its notice over that.
+    await createSongRoom(page, { room: "발치 노래" });
+    await importSound(page, fixtures.doremi);
+    await page.waitFor(`document.querySelectorAll(".clip[data-id] .voice-lay.on i.laid").length > 0`, 10000);
+    await choose(page, ".clip[data-id]");
+    await clear("a clip chosen");
+    await click(page, "#clip-copy");
+    assert.ok(await notice(), "a notice of the copy");
+    await clear("copied, still chosen");
+    await click(page, "#back");
+    // A room for words: who wrote what is chosen, and the notice.
+    await createRoom(page, { name: "가람", room: "발치 글" });
+    await focusEnd(page);
+    await page.type("바다 보러 가자");
+    await page.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); ta.focus(); ta.setSelectionRange(0, 2); return true; })()`);
+    await page.waitFor(`!!${q("#sel-tools")} && !${q("#sel-tools")}.hidden`);
+    await clear("words chosen");
+    const copy = await page.eval(`!!${q("#sel-copy")}`);
+    if (copy) { await click(page, "#sel-copy"); await clear("words copied"); }
+  }
 });

@@ -688,10 +688,7 @@ export function toast(root, text, ms = 2600, action = null, about = null) {
   const stay = action ? Math.max(ms, 6000) : ms;
   toastTimer = setTimeout(() => el.remove(), stay);
   if (toastPlace?.(root, el, stay, about)) return;
-  // Above the bars and tool rows lying along the bottom, never over them (the owner, 12 December: a notice
-  // came up over the whiteboard's tools, "아래에 … 나오는데 개 드러워").
-  const lift = clearOfBottom(root);
-  if (lift > 0) el.style.bottom = `${Math.ceil(lift) + 10}px`;
+  standOverFoot(root, el);
 }
 
 /** A screen with a place of its own for notices (home: its top, ui/sky.js) puts them there: place(root, el, ms, about) → done. */
@@ -700,17 +697,30 @@ export function placeToasts(place) {
   toastPlace = place;
 }
 
-/** How far up from the room's bottom the bars and tool rows along it reach (0 when there are none). */
-function clearOfBottom(root) {
-  const area = root.getBoundingClientRect();
-  if (area.height < 40) return 0;
-  let top = area.bottom;
-  for (const bar of root.querySelectorAll(".toolbar, .board-rail, .board-modes, .board-hint, .loop-bar, .sel-tools, .anim-dock, .song-tools, .ink-tools-row, .menu-info")) {
-    if (bar.hidden || bar.closest("[hidden]")) continue;
-    const r = bar.getBoundingClientRect();
-    // Only what lies along the lower part and is wide: a column of tools down a side is not in its way.
-    if (r.width < area.width * 0.3 || r.height < 8 || r.top < area.top + area.height * 0.5 || r.top >= area.bottom) continue;
-    top = Math.min(top, r.top);
-  }
-  return area.bottom - top;
+/**
+ * A notice stands over what is at the foot, never on it (the owner, 12 December: one came up over the whiteboard's tools, "개 드러워"; 2 January: one
+ * lay on 올가미's line, which was narrower than a guess at what is in the way allowed for). A bar at the foot says so itself (data-foot), and what
+ * stands over it is in its one column (.hand-over, room-hand.js); tools one has put at the foot oneself count as well. Whatever of that comes, goes or
+ * grows while the notice stands moves it along.
+ */
+const FEET = "[data-foot], .hand-over, .board-glass, .ink-piece";
+let standing = null; // what watches the foot for the notice that stands
+function standOverFoot(root, el) {
+  const place = () => {
+    const area = root.getBoundingClientRect(), mine = el.getBoundingClientRect();
+    if (area.height < 40) return;
+    let top = area.bottom;
+    for (const foot of root.querySelectorAll(FEET)) {
+      const r = foot.getBoundingClientRect();
+      // (Not what stands beside it, nor a column of tools down a side: in its way is only what lies under it at the foot.)
+      if (r.height < 8 || r.right <= mine.left || r.left >= mine.right || r.top < area.top + area.height * 0.5 || r.top >= area.bottom) continue;
+      top = Math.min(top, r.top);
+    }
+    el.style.bottom = top < area.bottom ? `${Math.ceil(area.bottom - top) + 10}px` : "";
+  };
+  place();
+  standing?.disconnect();
+  const watch = new ResizeObserver(() => (el.isConnected ? place() : watch.disconnect()));
+  for (const foot of root.querySelectorAll("[data-foot], .hand-over")) watch.observe(foot);
+  standing = watch;
 }
