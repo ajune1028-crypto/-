@@ -10,8 +10,10 @@
 
 import { myCodeOf, markMyCodeShown, adoptMyCode } from "../identity.js";
 import { validCode, normalizeCode } from "../core/me.js";
+import { livedIn } from "./me-place.js";
 
 const KNOWN = "meKnown";
+const same = (a, b) => normalizeCode(a) === normalizeCode(b);
 const some = (v) => (Array.isArray(v) ? v.length > 0 : typeof v === "string" ? v.trim() !== "" : !!v);
 
 /** Something of mine is here: a room, a house, a note, a face, a recording of my own. */
@@ -36,7 +38,9 @@ export async function knowMe({ store, transport, now = Date.now() }) {
   const known = store.get(KNOWN, null);
   if (known && known.who !== who) return "other";
   try {
-    const there = await transport.myKey(who).read();
+    let there = await transport.myKey(who).read();
+    // (It was noted empty when it was begun, and may have been lived in since.)
+    if (there && !there.used && validCode(there.code) && !same(there.code, myCodeOf(store).code)) there = { ...there, used: await livedIn(transport, there.code) };
     const mine = myCodeOf(store).code;
     const used = homeUsed(store);
     const agreed = (code) => store.set(KNOWN, { who, code });
@@ -46,7 +50,6 @@ export async function knowMe({ store, transport, now = Date.now() }) {
       return "same";
     };
     if (!there || !validCode(there.code)) return await keep();
-    const same = (a, b) => normalizeCode(a) === normalizeCode(b);
     if (same(there.code, mine)) {
       if (used && !there.used) return await keep();
       agreed(mine);

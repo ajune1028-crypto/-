@@ -8,6 +8,7 @@
 // on this device and 설정 says so.
 
 import { placeOf, sealFor, openFor, mergeBundles, itemsNow, ledgerOf, viewOf, inOrder } from "../core/me.js";
+import { heldId, judged, onlyOpened } from "../core/held.js";
 import { myCodeOf } from "../identity.js";
 
 const DOC = "bundles";
@@ -120,10 +121,70 @@ export function putOn(store, view, { keep = false } = {}) {
 }
 
 /**
- * Keeps this device and the code's place together while the app runs. `events` hears "me-changed"
- * ({ settings }) whenever the universe changed something here. Returns { status(), restart(), stop() }.
+ * What lies in a place: { lying: [{ dev, bundle, own }] what counts, waiting: [{ id, dev, at, items, drop, from }] held and not
+ * judged yet, refused: [the same] }. `open(op)` opens one seal.
  */
-export function startMyPlace({ store, ready, events, isLimited = () => false, pollMs = 2500 }) {
+export async function whatLies(ops, open) {
+  // "b": all a device had, as earlier versions wrote it at every change (its newest counts). "c": what changed. "h": what was
+  // changed with the code alone, and "j" what the one with the account said of it (core/held.js).
+  const newest = new Map();
+  const some = { c: [], h: [], j: [] };
+  for (const op of ops) {
+    if (!op || typeof op.dev !== "string" || typeof op.sealed !== "string") continue;
+    if (Object.hasOwn(some, op.t)) some[op.t].push(op);
+    if (op.t !== "b") continue;
+    const was = newest.get(op.dev);
+    if (!was || op.at > was.at || (op.at === was.at && op.sealed > was.sealed)) newest.set(op.dev, op);
+  }
+  const opened = (list) => Promise.all(list.map(async (op) => ({ op, dev: op.dev, at: op.at, bundle: await open(op) })));
+  const lying = (await opened([...newest.values(), ...some.c])).filter((x) => x.bundle);
+  const said = judged(await opened(some.j));
+  const out = { lying, waiting: [], refused: [] };
+  for (const x of await opened(some.h)) {
+    if (!x.bundle) continue;
+    const id = heldId(x.op);
+    const one = { id, dev: x.dev, at: x.at, items: x.bundle.items || [], drop: x.bundle.drop || null, from: x.bundle.from || "" };
+    if (said.get(id) === true) lying.push(x);
+    else (said.has(id) ? out.refused : out.waiting).push(one);
+  }
+  return out;
+}
+
+/** The accounts this home is kept under ("o"), by what lies in its place. */
+export async function ownersOf(ops, open) {
+  const said = await Promise.all(ops.filter((op) => op?.t === "o" && typeof op.sealed === "string").map(open));
+  return [...new Set(said.map((x) => x?.who).filter(Boolean))];
+}
+/** Something lies in the home behind a code, whatever was noted of it when it was begun. */
+export async function livedIn(transport, code) {
+  const channel = await transport.openRoom(await placeOf(code));
+  if (!channel) return false;
+  try {
+    if ((await channel.load("sounds")).some((op) => op?.t === "sc")) return true;
+    const { lying } = await whatLies(await channel.load(DOC), (op) => openFor(code, op.sealed));
+    return mergeBundles(lying.map((x) => x.bundle)).items.some((it) => !it.gone && /^(room|house|prof|note|star):/.test(it.key));
+  } finally {
+    channel.close();
+  }
+}
+/** True when the home behind a code is another account's than `who`. */
+export async function anothers(transport, code, who) {
+  const channel = await transport.openRoom(await placeOf(code));
+  if (!channel) return false;
+  try {
+    const owners = await ownersOf(await channel.load(DOC), (op) => openFor(code, op.sealed));
+    return owners.length > 0 && !owners.includes(who);
+  } finally {
+    channel.close();
+  }
+}
+
+/**
+ * Keeps this device and the code's place together while the app runs. `events` hears "me-changed"
+ * ({ settings }) whenever the universe changed something here. `held()`: this screen came in with the code alone, and what
+ * it changes waits for the one with the account (`from`: what it is, told along). `owner()`: the account it is signed in with; it is written down whose home this is. Returns { status(), restart(), stop() }.
+ */
+export function startMyPlace({ store, ready, events, isLimited = () => false, pollMs = 2500, held = () => false, from = "", owner = () => null }) {
   let run = 0;
   let state = { kind: "starting", at: 0 };
   let channel = null;
@@ -131,7 +192,10 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
   let poll = null;
   let soon = null;
   let busy = null;
+  let again = null;
+  const saidHere = []; // what I said of held changes on this screen: it counts here before the server tells it back
   let lastThings = "";
+  let waiting = []; // what was changed with the code alone, not judged yet
   const opened = new Map(); // a piece as it lies there → what it holds: opened once
 
   const say = (kind) => {
@@ -177,27 +241,19 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
 
   async function sync(code) {
     if (!channel) return;
-    if (busy) return busy.then(() => later(50));
+    // (Asked while one is under way: once more after it, and who asked hears when that is done.)
+    if (busy) return (again ||= busy.then(() => { again = null; return sync(code); }));
     const mine = run;
     busy = (async () => {
       say("syncing");
-      const ops = (await channel.load(DOC)).filter((op) => op && typeof op.dev === "string" && typeof op.sealed === "string");
-      // "b": all a device had, as earlier versions wrote it at every change (its newest counts). "c": what changed.
-      const newest = new Map();
-      const pieces = [];
-      for (const op of ops) {
-        if (op.t === "c") pieces.push(op);
-        if (op.t !== "b") continue;
-        const was = newest.get(op.dev);
-        if (!was || op.at > was.at || (op.at === was.at && op.sealed > was.sealed)) newest.set(op.dev, op);
-      }
+      const ops = [...await channel.load(DOC), ...saidHere];
       const me = deviceOf(store);
       const open = async (op) => {
         if (!opened.has(op.sealed)) opened.set(op.sealed, await openFor(code, op.sealed));
         return opened.get(op.sealed);
       };
-      const lying = await Promise.all([...newest.values(), ...pieces].map(async (op) => ({ dev: op.dev, bundle: await open(op) })));
-      const theirs = lying.filter((x) => x.dev !== me && x.bundle).map((x) => x.bundle);
+      const { lying, waiting: wait, refused } = await whatLies(ops, open);
+      const theirs = lying.filter((x) => x.dev !== me).map((x) => x.bundle);
       if (mine !== run) return;
       let ledger = store.get("meLedger", null);
       const changed = new Set();
@@ -214,20 +270,44 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
         ledger = ledgerOf(there.items);
       }
       const now = itemsNow(thingsOf(store), ledger, Date.now(), knows);
-      const all = mergeBundles([...theirs, { items: now.items }]);
+      // What this screen had changed with the code alone, and was told no: it goes back to what lies there.
+      const done = new Set(store.get("meRefused", []));
+      const back = refused.filter((x) => x.dev === me && !done.has(x.id));
+      const undone = new Map(back.flatMap((x) => x.items).map((it) => [it.key, it.at]));
+      const stay = now.items.filter((it) => undone.get(it.key) !== it.at);
+      const all = mergeBundles([...(back.length ? lying.map((x) => x.bundle) : theirs), { items: stay }]);
+      if (back.length) {
+        const there = new Set(all.items.map((it) => it.key));
+        const raw = { ...(store.get("settings", {}) || {}) };
+        for (const key of undone.keys()) if (key.startsWith("set:") && !there.has(key)) { delete raw[key.slice(4)]; changed.add(key.slice(4)); }
+        store.set("settings", raw);
+        store.set("meRefused", [...done, ...back.map((x) => x.id)].slice(-400));
+        const drops = back.flatMap((x) => Object.keys(x.drop || {}));
+        if (drops.length) events?.emit("me-undrop", drops);
+      }
       for (const k of putOn(store, viewOf(all.items))) changed.add(k);
       const settled = itemsNow(thingsOf(store), ledgerOf(all.items), Date.now(), knows);
       store.set("meLedger", settled.ledger);
       lastThings = JSON.stringify([...thingsOf(store)]);
       // What lies there already, mine too, is not written again.
-      const lies = new Map(mergeBundles(lying.map((x) => x.bundle).filter(Boolean)).items.map((it) => [it.key, inOrder(it)]));
+      const own = wait.filter((x) => x.dev === me).map((x) => ({ items: x.items }));
+      const counts = new Map(mergeBundles(lying.map((x) => x.bundle)).items.map((it) => [it.key, it]));
+      const lies = new Map(mergeBundles([{ items: [...counts.values()] }, ...own]).items.map((it) => [it.key, inOrder(it)]));
       const fresh = settled.items.filter((it) => lies.get(it.key) !== inOrder(it));
       const at = Date.now();
-      for (const items of piecesOf(fresh)) {
-        const sealed = await sealFor(code, { items });
-        await channel.append(DOC, [{ t: "c", dev: me, at, sealed }]);
-        opened.set(sealed, { items });
-      }
+      const write = async (t, bundle) => {
+        const sealed = await sealFor(code, bundle);
+        await channel.append(DOC, [{ t, dev: me, at, sealed }]);
+        opened.set(sealed, bundle);
+      };
+      const asks = held() ? fresh.filter((it) => !onlyOpened(it, counts.get(it.key))) : [];
+      for (const items of piecesOf(fresh.filter((it) => !asks.includes(it)))) await write("c", { items });
+      for (const items of piecesOf(asks)) await write("h", { items, from });
+      const who = owner();
+      if (who && !(await ownersOf(ops, open)).includes(who)) await write("o", { who });
+      const was = waiting.length;
+      waiting = held() ? [] : wait;
+      if (waiting.length || was) events?.emit("me-waiting", waiting);
       if (store.get("mePushed", null) !== null) store.set("mePushed", null); // (an earlier version's second copy of it all)
       say("ok");
       if (changed.size || seen() !== before) events?.emit("me-changed", { settings: [...changed] });
@@ -261,6 +341,28 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
     channel: () => channel,
     restart: () => begin(),
     syncNow: () => sync(myCodeOf(store).code),
+    /** What somebody changed with my code alone, not judged yet (core/held.js); always none on a screen that came in so. */
+    waiting: () => waiting,
+    /** Mine to say: all of it is kept, or none of it. */
+    async judge(yes) {
+      const ids = waiting.map((x) => x.id);
+      const drops = new Map([...waiting].sort((a, b) => a.at - b.at).flatMap((x) => Object.entries(x.drop || {})));
+      if (!ids.length || !channel) return;
+      const code = myCodeOf(store).code;
+      const op = { t: "j", dev: deviceOf(store), at: Date.now(), sealed: await sealFor(code, yes ? { ok: ids } : { no: ids }) };
+      await channel.append(DOC, [op]);
+      saidHere.push(op);
+      const gone = [...drops].filter(([, v]) => v).map(([k]) => k);
+      if (yes && gone.length) events?.emit("me-drop", gone);
+      await sync(code);
+    },
+    /** True while what is changed here waits to be judged. */
+    held,
+    /** A take taken out of 비서 (or put back) here: held like the rest. */
+    async hold(drop) {
+      if (!channel) throw new Error("no place");
+      await channel.append(DOC, [{ t: "h", dev: deviceOf(store), at: Date.now(), sealed: await sealFor(myCodeOf(store).code, { items: [], drop, from }) }]);
+    },
     stop: () => {
       run++;
       stopChannel();

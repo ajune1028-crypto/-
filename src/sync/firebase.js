@@ -242,18 +242,25 @@ class FirebaseChannel {
       const res = await this.t.fetchFn(this.t.url(`rooms/${this.room}`), { headers: { Accept: "text/event-stream" }, signal: ctrl.signal });
       if (!res.ok || !res.body) throw fail(res.status === 401 || res.status === 403 ? "permission" : "http-" + res.status, "the stream was refused");
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-      let buffer = "";
+      // A room comes whole in one event, of many megabytes when it is full of things: what has come is looked through once.
+      let held = [];
+      let tail = "";
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
         hush();
-        buffer = (buffer + value).replace(/\r\n/g, "\n");
-        let cut;
-        while ((cut = buffer.indexOf("\n\n")) >= 0) {
-          const block = buffer.slice(0, cut);
-          buffer = buffer.slice(cut + 2);
-          this.event(block);
+        this.heardAt = Date.now();
+        const fresh = (tail + value).replace(/\r\n/g, "\n");
+        const blocks = fresh.split("\n\n");
+        for (let i = 0; i < blocks.length - 1; i++) {
+          held.push(blocks[i]);
+          this.event(held.join(""));
+          held = [];
         }
+        // (The last of it may be half of a line's end.)
+        const rest = blocks.at(-1);
+        tail = /[\r\n]*$/.exec(rest.slice(-4))[0];
+        held.push(tail ? rest.slice(0, -tail.length) : rest);
       }
       throw fail("network", "the stream ended");
     } catch (err) {
@@ -354,10 +361,19 @@ class FirebaseChannel {
 
   async whenFirst() {
     if (this.hadFirst) return;
+    // (A large room on a narrow line takes its time: it is given up only when nothing of it comes.)
     let timer;
+    const asked = Date.now();
     await Promise.race([
       this.first,
-      new Promise((_, reject) => (timer = setTimeout(() => reject(fail("timeout", "the room did not arrive in " + this.t.callTimeoutMs + " ms")), this.t.callTimeoutMs))),
+      new Promise((_, reject) => {
+        const look = () => {
+          const left = Math.max(asked, this.heardAt || 0) + this.t.callTimeoutMs - Date.now();
+          if (left > 0) timer = setTimeout(look, left);
+          else reject(fail("timeout", "nothing of the room came for " + this.t.callTimeoutMs + " ms"));
+        };
+        look();
+      }),
     ]).finally(() => clearTimeout(timer));
   }
 

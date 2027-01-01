@@ -5,7 +5,7 @@
 import { placeOf, openFor, mergeBundles, viewOf, inOrder } from "../core/me.js";
 import { myCodeOf } from "../identity.js";
 import { normalizeCode } from "../core/me.js";
-import { thingsOf, putOn } from "./me-place.js";
+import { thingsOf, putOn, whatLies } from "./me-place.js";
 import { MySounds } from "../core/my-sounds.js";
 import { openStore } from "../identity.js";
 
@@ -54,13 +54,7 @@ export async function reallyThere({ store, transport, sounds = [] }) {
       channel.close();
     }
   }
-  const newest = new Map();
-  const pieces = [];
-  for (const op of ops) {
-    if (op?.t === "c") pieces.push(op);
-    else if (op?.t === "b" && !(newest.get(op.dev)?.at > op.at)) newest.set(op.dev, op);
-  }
-  const bundles = (await Promise.all([...newest.values(), ...pieces].map((op) => openFor(code, op.sealed)))).filter(Boolean);
+  const bundles = (await whatLies(ops, (op) => openFor(code, op.sealed))).lying.map((x) => x.bundle);
   // Put on an empty device, it has to be the same home.
   const fresh = emptyStore();
   putOn(fresh, viewOf(mergeBundles(bundles).items), { keep: true });

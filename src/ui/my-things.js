@@ -29,7 +29,7 @@ export function mySafety(app) {
 /** The same in words: { state, count }. */
 export function safetyWords(s) {
   return {
-    state: s.linked && s.kind === "all" ? "구글 계정에 저장됨" : s.unlinked && s.kind === "all" ? "구글 계정 연결하기" : { all: "모두 저장됨", going: "저장하는 중", device: "이 기기에만 있어요", looking: "확인하는 중" }[s.kind],
+    state: s.linked && s.kind === "all" ? "구글 계정에 저장됨" : s.unlinked ? "고유 코드로 들어와 있음" : { all: "모두 저장됨", going: "저장하는 중", device: "이 기기에만 있어요", looking: "확인하는 중" }[s.kind],
     count: [s.rooms && `방 ${s.rooms}`, s.sounds && `녹음 ${s.sounds}`, s.notes && `노트 ${s.notes}`].filter(Boolean).join(" · "),
   };
 }
