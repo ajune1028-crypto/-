@@ -16,7 +16,7 @@ import { releasePieces } from "./ink-pieces.js";
 import { InkLayer, penFrom, drawInkTools, paintStroke, pixelAt, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, paintLayers, watchPick } from "./ink.js";
 import { copyItem } from "../clipboard.js";
 import { LiveInk } from "./live-ink.js";
-import { addLayerOps, setLayerOps, removeLayerOps, moveLayerOps, invertDrawOps, inkDocOf, BLEND_MODES, MAX_LAYERS, PAPERS, paperOps } from "../core/draw.js";
+import { PAGE_W, PAGE_H, addLayerOps, setLayerOps, removeLayerOps, moveLayerOps, invertDrawOps, inkDocOf, BLEND_MODES, MAX_LAYERS, PAPERS, paperOps } from "../core/draw.js";
 import { strokeOps, eraseOps, invertInkOps, brushOf, widthOf, opacityOf, moveStrokesOps, mergeStrokesOps } from "../core/ink.js";
 import { UndoStack } from "../core/undo.js";
 import { getSettings, setSetting, roomEntry } from "../identity.js";
@@ -24,9 +24,6 @@ import { buzz } from "./chime.js";
 import { plateChip } from "./room-plate.js";
 import { roomHand } from "./room-hand.js";
 
-/** The page, in stroke units (hundredths of a rem): 22.5 × 30 rem, a phone's width at 1×. */
-export const PAGE_W = 2250;
-export const PAGE_H = 3000;
 const BLEND_NAMES = { "source-over": "보통", multiply: "곱하기", screen: "스크린", overlay: "오버레이", darken: "어둡게", lighten: "밝게", "color-dodge": "닷지", "color-burn": "번", "hard-light": "하드 라이트", "soft-light": "소프트 라이트", difference: "차이", exclusion: "제외", hue: "색조", saturation: "채도", color: "색", luminosity: "광도" };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** A paper's colour (null for 투명). */

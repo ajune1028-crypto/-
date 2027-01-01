@@ -1,5 +1,7 @@
-// 구글 드라이브에도 (the owner, 1 January: "구글드라이브에도 연동하면 거기에 되기도하고"; "그 내용을 이따가 드라이브에 또 저장"). 2 January: "원하는 방마다… 구글드라이브에 저장… 구글드라이브를 다른에이아이가 보고
-// 막 그럴 수 있으니까"). The rooms one chose go into 작은 우주 in their own Drive, a folder each, as files anybody (and any AI) can open. The account stays the home; this is one more place it lies.
+// 구글 드라이브에도 (the owner, 1 January: "구글드라이브에도 연동하면 거기에 되기도하고"; "그 내용을 이따가 드라이브에 또 저장";
+// 2 January: "원하는 방마다… 구글드라이브에 저장… 구글드라이브를 다른에이아이가 보고
+// 막 그럴 수 있으니까"). The rooms one chose go into 작은 우주 in their own Drive, a folder each, as files
+// anybody (and any AI) can open. The account stays the home; this is one more place it lies.
 //
 // Asked for by itself, after one is in: only `drive.file`, which shows this app the files it made and no others. A page
 // without a server of its own gets that leave for an hour at a time. It is renewed without a word where the browser lets
@@ -171,7 +173,7 @@ export class Drive {
 
   /**
    * Brings what is new into Drive, then looks whether all of it is there. things: [{ key, at, name, folder: { key, name }, files: async () =>
-   * [{ key, name, type, data (text or bytes) }] }]; one whose `at` is what it was the last time is not opened again.
+   * [{ key, name, type, data (text or bytes; null: not to be had now) }] }]; one whose `at` is what it was the last time is not opened again.
    * onStep(done, all). Resolves with { sent, missing: [names] }.
    */
   async save(things, onStep = () => {}) {
@@ -198,6 +200,10 @@ export class Drive {
         continue;
       }
       const parent = await this.folder(there, thing.folder, root);
+      // (Something in it that is nowhere to be had now: the rest goes, and it is named as missing.)
+      const lacks = files.filter((f) => !f.data);
+      missing.push(...lacks.map((f) => f.name));
+      files = files.filter((f) => f.data);
       for (const f of files) {
         const bytes = typeof f.data === "string" ? new TextEncoder().encode(f.data) : new Uint8Array(f.data);
         const mark = await sha(bytes);
@@ -207,7 +213,7 @@ export class Drive {
         await this.put({ ...f, bytes, mark, id: old?.id, parent });
         sent++;
       }
-      seen[thing.key] = { at: thing.at, keys: files.map((f) => f.key) };
+      if (!lacks.length) seen[thing.key] = { at: thing.at, keys: files.map((f) => f.key) };
     }
     onStep(things.length, things.length);
     // Asked for again, as a stranger would: there, and as long as it was sent.

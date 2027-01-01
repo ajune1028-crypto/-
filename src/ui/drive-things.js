@@ -5,14 +5,14 @@
 import { takeBytes, isExample } from "./my-sounds.js";
 import { takeFile } from "./share-take.js";
 import { paintLayers, fixedInk } from "./ink.js";
-import { PAGE_W, PAGE_H } from "./draw-room.js";
 import { refSounds } from "../reference.js";
 import { getSettings, setSetting } from "../identity.js";
 import { openRoom } from "../sync/open-room.js";
 import { openNote } from "../sync/open-note.js";
 import { decodeAdpcm } from "../audio/adpcm.js";
 import { encodeWav } from "../audio/wav.js";
-import { inkDocOf, PAPERS } from "../core/draw.js";
+import { fromBase64 } from "../core/b64.js";
+import { inkDocOf, PAPERS, PAGE_W, PAGE_H } from "../core/draw.js";
 import { frameDocOf } from "../core/anim.js";
 import { inkBox } from "../core/preview.js";
 
@@ -78,12 +78,12 @@ async function recording(app, files, key) {
   const got = await takeFile(app, files, key);
   if (!got) return null;
   if (got.type !== "audio/adpcm") return { type: got.type, data: got.bytes };
-  const { samples, rate } = decodeAdpcm(got.bytes);
-  return { type: "audio/wav", data: encodeWav(samples, rate) };
+  return asWav(got.bytes);
 }
+const asWav = (small) => { const { samples, rate } = decodeAdpcm(small); return { type: "audio/wav", data: encodeWav(samples, rate) }; };
 
-/** Everything in one open room or note. Nothing of it that cannot be had now is passed over in silence: it throws. */
-async function filesOf(app, session, id, kind) {
+/** Everything in one open room or note. What cannot be had now stands among them without its bytes, to be told. */
+async function filesOf(app, session, id, kind, title) {
   await session.refreshDocs();
   const out = [];
   const used = new Set();
@@ -96,19 +96,34 @@ async function filesOf(app, session, id, kind) {
     out.push({ key: `${id}:${key}`.slice(0, 110), name: called, type: got.type, data: got.data });
   };
   const words = [];
-  const need = (got, what) => { if (!got) throw new Error("not here now: " + what); return got; };
+  const lacking = (what) => out.push({ name: `${title}의 ${what}`, data: null });
+
+  /** A photo as large as the room has it, and the film it is the first picture of. */
+  const photo = async (id, on, { src, file, video }) => {
+    const files = await session.load("files");
+    const whole = file ? await takeFile(app, files, file) : null;
+    const p = whole ? { type: whole.type, data: whole.bytes } : dataOf(src);
+    if (!video) return p && put("p" + id, `${on}사진.${ext(p.type, "jpg")}`, p);
+    const film = await takeFile(app, files, video);
+    if (film) put("v" + id, `${on}영상.${ext(film.type, "mp4")}`, { type: film.type, data: film.bytes });
+    else lacking("영상");
+  };
 
   for (const day of session.days()) {
     const sheet = await session.load("s:" + day);
     const text = sheet.text().trim();
     if (text) words.push((isDay(day) ? day + "\n" : "") + text);
     const on = isDay(day) ? day + " " : "";
-    for (const a of sheet.attachments().filter((x) => x.kind === "photo")) {
-      const p = dataOf(a.data);
-      if (p) put("p" + a.id, `${on}사진.${ext(p.type, "jpg")}`, p);
+    for (const a of sheet.attachments()) {
+      if (a.kind === "photo") await photo(a.id, on, { src: a.data, video: a.video });
+      if (a.kind !== "sound") continue;
+      const got = (await session.load("files")).file(a.file);
+      if (!got) lacking("글 속 녹음");
+      else put("a" + a.id, `${on}글 속 녹음.wav`, asWav(fromBase64(got.data)));
     }
-    const ink = (await session.load("k:" + day)).strokes();
-    if (ink.length) put("k" + day, `${on}그림.png`, await cutOut(ink));
+    const paper = await session.load("k:" + day);
+    for (const p of paper.pics()) await photo(p.id, on, p);
+    if (paper.strokes().length) put("k" + day, `${on}그림.png`, await cutOut(paper.strokes()));
   }
   if (kind === "creative-draw") {
     const doc = await session.load("draw");
@@ -121,23 +136,16 @@ async function filesOf(app, session, id, kind) {
     const under = { strokes: (await session.load(frameDocOf("bg"))).strokes() };
     for (const [i, f] of doc.frames().entries()) {
       const strokes = (await session.load(frameDocOf(f.id))).strokes();
-      if (strokes.length || under.strokes.length) put("f" + f.id, `장 ${String(i + 1).padStart(2, "0")}.png`, await picture([under, { strokes }], { w: PAGE_W, high: PAGE_H, px: 720, paper: paperOf(doc.paper?.()) }));
+      if (strokes.length || under.strokes.length) put("f" + f.id, `장 ${String(i + 1).padStart(2, "0")}.png`, await picture([under, { strokes }], { w: PAGE_W, high: PAGE_H, px: 720, paper: paperOf(doc.settings().paper) }));
     }
   }
   const sounds = [];
   if (kind === "creative-board") {
     for (const item of (await session.load("board")).items()) {
-      if (item.kind === "note" && item.data.text.trim()) words.push(item.data.text.trim());
+      if (item.kind === "note" && item.text?.trim()) words.push(item.text.trim());
       if (item.kind === "song" && item.data.blob) sounds.push({ blob: item.data.blob, name: item.data.name });
       if (item.kind !== "photo") continue;
-      const files = await session.load("files");
-      const whole = item.data.file ? await takeFile(app, files, item.data.file) : null;
-      const p = whole ? { type: whole.type, data: whole.bytes } : dataOf(item.data.src);
-      if (p) put("p" + item.id, `사진.${ext(p.type, "jpg")}`, p);
-      if (item.data.video) {
-        const film = need(await takeFile(app, files, item.data.video), "영상");
-        put("v" + item.id, `영상.${ext(film.type, "mp4")}`, { type: film.type, data: film.bytes });
-      }
+      await photo(item.id, "", item.data);
     }
     const ink = (await session.load("k:board")).strokes();
     if (ink.length) put("kboard", "그림.png", await cutOut(ink));
@@ -148,9 +156,12 @@ async function filesOf(app, session, id, kind) {
     for (const s of [...src].map((x) => song.source(x)).filter((x) => x?.blob)) sounds.push({ blob: s.blob, name: s.name });
   }
   for (const s of sounds.filter((x, i) => sounds.findIndex((y) => y.blob === x.blob) === i)) {
-    const got = need(await recording(app, await session.load("files"), s.blob), s.name);
-    put("s" + s.blob, `${fileName(s.name, "녹음")}.${ext(got.type, "wav")}`, got);
+    const got = await recording(app, await session.load("files"), s.blob);
+    if (!got) lacking(`녹음 '${s.name || "이름 없음"}'`);
+    else put("s" + s.blob, `${fileName(s.name, "녹음")}.${ext(got.type, "wav")}`, got);
   }
+  // (Written here and not gone yet: what the room has is not all of it.)
+  if ((app.store.get("outbox:" + id, []) || []).length) lacking("방금 쓴 것");
   if (words.length) out.unshift({ key: id + ":words", name: "글.txt", type: "text/plain", data: words.join("\n\n") + "\n" });
   return out;
 }
@@ -159,6 +170,7 @@ async function filesOf(app, session, id, kind) {
 export function driveThings(app) {
   const on = chosen(app.store);
   const things = [];
+  const hour = Math.floor(Date.now() / 3600000); // (a friend writes in it too, while I am elsewhere)
   if (on.has("sounds")) {
     const folder = { key: "sounds", name: "내 녹음" };
     const mine = refSounds(app.store).filter((x) => x.blob && !isExample(x));
@@ -171,10 +183,10 @@ export function driveThings(app) {
     }
   }
   for (const r of (app.store.get("rooms", []) || []).filter((x) => x?.id && !x.local && !x.key && on.has("r:" + x.id))) {
-    things.push({ key: "room:" + r.id, at: [r.at, r.worked || 0, r.name].join("|"), name: r.name || "방", folder: { key: r.id, name: fileName(r.name, "방") }, files: async () => {
+    things.push({ key: "room:" + r.id, at: [r.at, r.worked || 0, r.name, hour].join("|"), name: r.name || "방", folder: { key: r.id, name: fileName(r.name, "방") }, files: async () => {
       const session = await openRoom(app, r.id);
       try {
-        return await filesOf(app, session, r.id, r.kind);
+        return await filesOf(app, session, r.id, r.kind, r.name || "방");
       } finally {
         session.close();
       }
@@ -187,7 +199,7 @@ export function driveThings(app) {
         const { session } = await openNote(app, n);
         try {
           // (They lie side by side in one folder, so each carries the note's name.)
-          return (await filesOf(app, session, n.id, "note")).map((f) => ({ ...f, name: f.name === "글.txt" ? name + ".txt" : `${name} ${f.name}` }));
+          return (await filesOf(app, session, n.id, "note", name)).map((f) => ({ ...f, name: f.name === "글.txt" ? name + ".txt" : `${name} ${f.name}` }));
         } finally {
           session.close();
         }

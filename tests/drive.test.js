@@ -67,6 +67,15 @@ test("a room called something else: its folder is too, and no second one is made
   assert.deepEqual([...google.drive.values()].filter((f) => !f.bytes).map((f) => f.name), [ROOT, "새 이름"]);
 });
 
+test("one sound that is nowhere to be had: the rest of the room goes, and that one is named", async (t) => {
+  const { google, drive, allow } = await world(t);
+  await allow();
+  const room = { ...thing("a", "하나"), files: async () => [{ key: "a", name: "글.txt", type: "text/plain", data: "하나" }, { name: "우리 방의 녹음 '흥얼'", data: null }] };
+  assert.deepEqual(await drive.save([room]), { sent: 1, missing: ["우리 방의 녹음 '흥얼'"] });
+  assert.deepEqual(inDrive(google), [["글.txt", "하나"]]);
+  assert.equal(drive.kept.savedAt, undefined);
+});
+
 test("another device of mine puts nothing in twice; what I deleted here stays there; what was thrown away there comes back", async (t) => {
   const { google, drive, allow } = await world(t);
   await allow();

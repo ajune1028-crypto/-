@@ -94,8 +94,8 @@ async function chooseTransport(app, patience, testing, params) {
 }
 
 export function boot(root) {
-  // Coming back from Google's own page: the address is put back as it was before anything reads it.
   if (quietFrame()) return;
+  // Coming back from Google's own page: the address is put back as it was before anything reads it.
   let came = arriving();
   if (came) history.replaceState(null, "", came.back || backTo(location));
   const driveCame = came?.drive !== undefined ? came : null;
@@ -321,7 +321,7 @@ export function boot(root) {
   saveUnfinished(app);
 
   // What was put into a room and had not all gone when the app was closed goes on, wherever the app opens (ui/finish-sending.js).
-  app.ready.then(() => keepSending(app)).catch((err) => console.warn(err));
+  app.ready.then(() => { app.sendOn = keepSending(app); }).catch((err) => console.warn(err));
 
   // A note written where its place could not be reached goes there now (sync/near.js).
   app.ready.then(async () => {
@@ -335,6 +335,8 @@ export function boot(root) {
 
   let leave = null;
   function render() {
+    // (The last stroke before leaving a room goes now, not when the app is next looked at.)
+    if (leave) setTimeout(() => app.sendOn?.(), 600);
     leave?.();
     const to = readRoomRoute(route);
     const note = /^n-([a-z0-9]{12})$/.exec(route);

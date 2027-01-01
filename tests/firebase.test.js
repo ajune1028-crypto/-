@@ -1,4 +1,6 @@
 import test from "node:test";
+import { inkDocOf } from "../src/core/draw.js";
+import { frameDocOf } from "../src/core/anim.js";
 import assert from "node:assert/strict";
 import { startFakeFirebase } from "./mocks/fake-firebase.mjs";
 import { FirebaseTransport, serverFrom } from "../src/sync/firebase.js";
@@ -76,6 +78,18 @@ test("ops stored on one device reach the other at once and load later exactly as
   const late = await transport().openRoom(ROOM);
   assert.deepEqual(await late.load("board"), ops);
   assert.deepEqual(await late.load("s:2026-11-15"), [{ t: "ins", id: "3@a" }]);
+});
+
+test("every kind of document the rooms make is taken: a drawing's layers and an animation's frames too, whose names carry an op's id", async (t) => {
+  const { transport } = await setup(t);
+  const a = transport();
+  await a.createRoom({ id: ROOM, kind: "creative-draw", name: "그림" });
+  const ca = await a.openRoom(ROOM);
+  for (const doc of [inkDocOf("14@cljela"), frameDocOf("2@abcdef"), "s:2027-01-02", "k:board"]) {
+    await ca.append(doc, [{ t: "stroke", id: "1@abcdef" }]);
+    assert.equal((await (await transport().openRoom(ROOM)).load(doc)).length, 1, doc);
+  }
+  await assert.rejects(ca.append("a/b", []), /document id/);
 });
 
 test("each screen sees who else is here; one that closes leaves; one that goes silent is dropped", async (t) => {

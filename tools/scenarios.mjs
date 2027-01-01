@@ -18120,6 +18120,147 @@ scenario("구글 없이, by a room's code alone: it opens that room, and when th
   await friend.waitFor(`window.__app.store.get("rooms", []).map((r) => r.name).sort().join() === "같이 쓰는 방,친구 집"`, 12000);
 });
 
+// 2 January, the owner: "원하는 방마다., 이건 구글드라이브에 저장 막 그런거 했으면 좋겠다.. 막,, 구글드라이브를 다른에이아이가 보고 막 그럴 수 있으니까".
+scenario("구글 드라이브에도: nothing goes before it is turned on and a room is chosen; the chosen rooms' words, photo, drawing and recording lie under 작은 우주 in a folder of the room's name, no other room's; turned on from a room's settings; renewed by a press where the browser is quiet; the trial has none of it", async ({ open, out, fixtures }) => {
+  const g = fixtures.google;
+  g.drive.clear();
+  g.noQuiet(false);
+  g.setPerson("gDrive1");
+  const a = await open({ dev: "d1", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) });
+  await signIn(a);
+  await shutSheets(a);
+  const home = async () => { await a.eval(`location.hash = ""`); await a.waitFor(q("#home-settings")); await pause(300); };
+  await createRoom(a, { room: "바다 일기", name: "가람" });
+  await focusEnd(a);
+  await a.type("우리 바다 갔던 날");
+  await a.waitFor(`${TODAY}.querySelectorAll(".draw .w").length >= 4`);
+  await a.eval(`(() => { const ta = ${TODAY}.querySelector("textarea"); const i = ta.value.indexOf("바다"); ta.focus(); ta.setSelectionRange(i, i + 2); return true; })()`);
+  await a.interceptChooser(true);
+  await click(a, "#sel-photo");
+  await a.setFiles("#photo-file", [fixtures.photo]);
+  await a.waitFor(`${TODAY}.querySelector(".draw .w.sparkle")`, 8000);
+  await a.waitFor(`!window.__app.session.pending`);
+  await home();
+  await createRoom(a, { room: "비밀 이야기", name: "가람" });
+  await focusEnd(a);
+  await a.type("아무에게도");
+  await a.waitFor(`!window.__app.session.pending`);
+  await home();
+  await createSongRoom(a, { room: "우리 노래" });
+  await importSound(a, fixtures.doremi);
+  await a.waitFor(`!window.__app.session.pending`);
+  await home();
+  await click(a, "#add-creative");
+  await click(a, '[data-kind="creative-draw"]');
+  await fill(a, "#room-name", "그림: 첫 장");
+  await fill(a, "#my-name", "가람");
+  await click(a, "#create-room");
+  await a.waitFor(q("#invite-done"));
+  await click(a, "#invite-done");
+  await a.waitFor(`window.__app.session.doc("draw").layers().length === 1`);
+  await a.eval(`(async () => { const s = window.__app.session, { strokeOps } = await import("/src/core/ink.js"); const key = "k:L" + s.doc("draw").layers()[0].id; const d = await s.load(key);
+    s.commit(key, strokeOps(s.clock, d, { pts: [300, 400, 50, 1200, 1500, 50, 2000, 600, 50], color: "#e8590c", width: 2, by: s.memberId }).ops); return 1; })()`);
+
+  // From this room's own settings: off to Google, and back in the very room.
+  await click(a, "#room-settings");
+  await a.waitFor(q("#room-drive"));
+  await pause(400);
+  await a.eval(`document.getElementById("room-drive").scrollIntoView({ block: "center" })`);
+  await a.shot(out("drive-room.png"));
+  assert.equal(g.drive.size, 0, "nothing before one says so");
+  await click(a, `label[for="room-drive"]`);
+  await a.waitFor(`/이제 이 방을 구글 드라이브에도/.test(document.querySelector(".toast")?.textContent || "")`, 12000);
+  assert.ok(await a.eval(`location.hash.startsWith("#r-")`), "back in the room");
+  const tree = () => { const all = [...g.drive.values()], ids = new Map(g.drive); return all.filter((f) => f.bytes).map((f) => { const way = [f.name]; for (let p = ids.get(f.parents?.[0]); p; p = ids.get(p.parents?.[0])) way.unshift(p.name); return way.join("/"); }).sort(); };
+  const until = async (ok, what) => { for (let i = 0; i < 100 && !ok(); i++) await pause(150); assert.ok(ok(), what + ": " + tree().join(" | ")); };
+  await until(() => tree().length === 1, "the drawing went");
+  assert.deepEqual(tree(), ["작은 우주/그림 첫 장/그림.png"]);
+  const png = [...g.drive.values()].find((f) => f.bytes).bytes;
+  assert.equal(png.subarray(1, 4).toString(), "PNG");
+  assert.ok(png.length > 5000, "something is drawn in it: " + png.length);
+  await home();
+  await shutSheets(a);
+
+  // In 내 것: what goes in, by touching it.
+  await mineOpen(a);
+  await a.waitFor(`document.querySelector(".acc-drive-now b")?.textContent === "드라이브에 저장됐어요"`, 15000);
+  await click(a, "#drive-fold");
+  await a.waitFor(`document.querySelectorAll("[data-pick]").length === 6`);
+  const pick = async (name) => { const key = await a.eval(`[...document.querySelectorAll("[data-pick]")].find((b) => b.textContent === ${JSON.stringify(name)}).dataset.pick`); await a.eval(`document.querySelector('[data-pick="${key}"]').scrollIntoView({ block: "center" })`); await click(a, `[data-pick="${key}"]`); };
+  await pick("바다 일기");
+  await pick("우리 노래");
+  await until(() => tree().length >= 4, "the rooms touched went");
+  await a.waitFor(`document.querySelector(".acc-drive-now b")?.textContent === "드라이브에 저장됐어요"`, 15000);
+  const there = tree();
+  assert.ok(there.includes("작은 우주/바다 일기/글.txt"), there.join(" | "));
+  assert.ok(there.some((f) => /^작은 우주\/바다 일기\/\d{4}-\d\d-\d\d 사진\.(jpg|png|webp)$/.test(f)), there.join(" | "));
+  assert.ok(there.some((f) => /^작은 우주\/우리 노래\/.*\.(wav|m4a|mp3)$/.test(f)), there.join(" | "));
+  assert.match([...g.drive.values()].find((f) => f.name === "글.txt").bytes.toString("utf8"), /우리 바다 갔던 날/);
+  assert.ok(!there.join().includes("비밀 이야기"), "the room not chosen is not there");
+  await pause(300);
+  await a.eval(`document.querySelector(".acc-drive").scrollIntoView({ block: "center" })`);
+  await a.shot(out("drive-mine.png"));
+  await a.eval(`document.documentElement.dataset.theme = "dark"`);
+  await pause(300);
+  await a.shot(out("drive-mine-dark.png"));
+
+  // A browser where Google says nothing by itself, the hour over: it says so, one press renews it, what is new goes.
+  g.noQuiet(true);
+  await a.eval(`(() => { const d = window.__app.drive; d.set({ till: 0 }); return d.run(true).then(() => 1); })()`);
+  await a.waitFor(`document.querySelector("#drive-go")?.textContent === "저장"`);
+  await click(a, "#drive-go");
+  await backHome(a);
+  await a.waitFor(`document.querySelector(".acc-drive-now b")?.textContent === "드라이브에 저장됐어요"`, 20000);
+  assert.deepEqual(tree(), there, "nothing twice");
+
+  const trial = await open({ dev: "d2", width: 390, height: 844, mobile: true });
+  assert.equal(await trial.eval(`!!window.__app.drive`), false);
+});
+
+// 2 January, the owner: "우선 우리에게 중요한건 신뢰성이니까,, 그걸하면 뭔가가 되고 막 그대로있다". (A drawing's layers and an animation's frames
+// were turned away by the line to the server, and waited on the one device that drew them.)
+scenario("그대로 있다: what is drawn in 그림 방, 애니메이션 방 and 화이트보드 is there, the same, on another device of the account; what had waited on a device goes by itself when the app opens", async ({ open, out, fixtures }) => {
+  fixtures.google.setPerson("gStay1");
+  const a = await open({ dev: "s1", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) });
+  await signIn(a);
+  await shutSheets(a);
+  const made = [];
+  for (const [kind, name] of [["creative-draw", "그림"], ["creative-anim", "애니"], ["creative-board", "보드"]]) {
+    await click(a, "#add-creative");
+    await click(a, `[data-kind="${kind}"]`);
+    await fill(a, "#room-name", name);
+    await fill(a, "#my-name", "가람");
+    await click(a, "#create-room");
+    await a.waitFor(q("#invite-done"));
+    await click(a, "#invite-done");
+    const ready = { "creative-draw": `window.__app.session.doc("draw").layers().length`, "creative-anim": `window.__app.session.doc("anim").frames().length`, "creative-board": `1` }[kind];
+    await a.waitFor(ready);
+    made.push(await a.eval(`(async () => { const s = window.__app.session, { strokeOps } = await import("/src/core/ink.js");
+      const key = { "creative-draw": () => "k:L" + s.doc("draw").layers()[0].id, "creative-anim": () => "k:F" + s.doc("anim").frames()[0].id, "creative-board": () => "k:board" }["${kind}"]();
+      const d = await s.load(key); s.commit(key, strokeOps(s.clock, d, { pts: [300, 400, 50, 1200, 1500, 50, 2000, 600, 50], color: "#e8590c", width: 2, by: s.memberId }).ops); return [s.roomId, key, JSON.stringify(d.strokes())]; })()`));
+    // (Left at once: no time is given it here.)
+    await a.eval(`location.hash = ""`);
+    await a.waitFor(q("#home-settings"));
+  }
+  await a.waitFor(`${JSON.stringify(made.map((m) => m[0]))}.every((id) => !window.__app.store.get("outbox:" + id, []).length)`, 20000);
+  // Drawn while nothing could be sent, the app shut: it goes when the app is next opened, the room itself never looked into.
+  await a.eval(`(async () => { const { strokeOps } = await import("/src/core/ink.js"), { Clock } = await import("/src/core/crdt.js"); const [id, key, had] = ${JSON.stringify(made[0])};
+    const one = JSON.parse(had)[0]; window.__app.store.set("outbox:" + id, [{ doc: key, ops: [{ t: "stroke", id: "9000@waited", pts: [500, 500, 50, 900, 900, 50, 1500, 700, 50], c: "#e8590c", w: 2, by: one.by, at: one.at }] }]); location.reload(); return 1; })()`).catch(() => {});
+  await pause(500);
+  await backHome(a);
+  await a.waitFor(`!window.__app.store.get("outbox:${made[0][0]}", []).length`, 20000);
+
+  const b = await open({ dev: "s2", width: 1180, height: 820, query: withGoogle(fixtures) });
+  await signIn(b);
+  await b.waitFor(`${q("#arrive-go")} && !document.getElementById("arrive-go").disabled`, 10000);
+  await click(b, "#arrive-go");
+  for (const [i, [id, key, strokes]] of made.entries()) {
+    const got = await b.eval(`(async () => { const { openRoom } = await import("/src/sync/open-room.js"); const s = await openRoom(window.__app, "${id}"); try { return JSON.stringify((await s.load("${key}")).strokes()); } finally { s.close(); } })()`);
+    assert.deepEqual(JSON.parse(got).slice(0, 1), JSON.parse(strokes), key);
+    assert.equal(JSON.parse(got).length, i === 0 ? 2 : 1, key);
+  }
+});
+
 // (No part of the source asked for by name: so it runs on the bundled page too, as it is put up.)
 scenario("손에 든 것, 묶음본에서: a photo put in is turned, drawn in at a side and made larger by two fingers; each is one step back", async ({ open, fixtures }) => {
   const a = await open({ width: 390, height: 800, mobile: true });
