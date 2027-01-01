@@ -353,6 +353,7 @@ export class Timeline {
     this.tellWhere(el, clip, coming, up);
     this.tell(clip.id);
     el.classList.toggle("no-notes", bare);
+    el.classList.toggle("unglazed", !el.querySelector(".voice:not(.faint)"));
   }
 
   /**
@@ -411,7 +412,7 @@ export class Timeline {
     const bare = piano && !notes.some((n) => n.t < hi && n.t + n.d > lo && !(n.h && clip.chords === false));
     if (!piano || bare || model.showWave) {
       // Without its original here the shape is still drawn, lighter (what is said beside it tells why).
-      parts.push(voiceView(peaksOf(source), lo, hi, { cls: "wave" + (piano && !bare ? " faint" : "") + ((!piano || bare) && !hasAudio ? " away" : ""), speed: clip.speed || 1, told: true, had: el?.querySelector(".rec-wave") }), h("i", { class: "glass" }));
+      parts.push(voiceView(peaksOf(source), lo, hi, { cls: "wave" + (piano && !bare ? " faint" : "") + ((!piano || bare) && !hasAudio ? " away" : ""), speed: clip.speed || 1, told: true, had: el?.querySelector(".rec-wave") }));
     }
     if (piano && !bare) {
       const win = pitchWindow(notes);
@@ -472,7 +473,7 @@ export class Timeline {
       el.dataset.peaks = String(n);
       el.querySelector(".notes")?.remove();
       let voice = el.querySelector(".voice");
-      if (!voice) el.append(voice = voiceGrowing("wave"), h("i", { class: "glass" }));
+      if (!voice) el.append(voice = voiceGrowing("wave"));
       voice.grow(rec.peaks, this.pps);
       return;
     }

@@ -78,3 +78,17 @@ test("the glass is marked off in seconds: as few as tell it, never one on anothe
   assert.deepEqual(secondsOn(15.6, 84, true), [5, 10]);
   assert.deepEqual(secondsOn(4.6, 30, true), [], "where a number has no room there is none");
 });
+
+// The owner, 1 January: "뭐가 제일 높은건지 모르겠어서". Smoothed alone, the second loudest of a song (83 % of the loudest) stood at 92 % of it.
+test("the loudest moment stands highest, and what is less loud lower by as much, as round as the hills are", () => {
+  const bytes = new Uint8Array(200).fill(30);
+  for (const [at, loud] of [[30, 200], [70, 166], [71, 160], [110, 120], [150, 166]]) for (let d = -1; d <= 1; d++) bytes[at + d] = Math.max(bytes[at + d], loud - Math.abs(d) * 20);
+  const H = duneOf(bytes, 0, 8000, 1200, { h: 62, fine: 3 });
+  const top = (peak) => Math.max(...H.slice((peak - 4) * 6, (peak + 5) * 6));
+  assert.ok(top(30) > 0.98, "the loudest fills its glass: " + top(30));
+  for (const [peak, loud] of [[70, 166], [110, 120], [150, 166]]) assert.ok(Math.abs(top(peak) - (loud / 200) ** 1.25) < 0.05, `${loud} of 200 stands at ${top(peak)}`);
+  // Where several peaks are one column (far off) nothing is moved aside.
+  const far = duneOf(bytes, 0, 8000, 100, { h: 22, fine: 1 });
+  assert.equal(far.length, 100);
+  assert.ok(Math.abs(far.indexOf(Math.max(...far)) - 15) <= 1);
+});

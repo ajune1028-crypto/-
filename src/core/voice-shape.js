@@ -16,6 +16,11 @@ const FAR = 11;
 /** The paler dune behind stands this many px further along, and never lower than this. */
 const BESIDE = 6;
 const BEHIND = 0.1;
+/** What is scattered lies lower than it was heaped up, and wider. */
+const LOWER = 0.8;
+
+/** Over 1: the loudest stands out from what is nearly as loud. */
+const STEEP = 1.25;
 
 /** What home keeps of a recording (core/preview.js waveDigits), as peaks again: one for every 40 ms. */
 export const fromDigits = (digits) => Uint8Array.from(String(digits), (c) => Math.round((Number(c) / 9) * 255));
@@ -37,13 +42,61 @@ function soften(v, r) {
   return from;
 }
 
-/** How loud it is at columns a..z, each `step` peaks wide, the first of all at peak `first`; `r` columns smoothed over. (Beyond its ends it goes on as it ends.) */
-function loudAt(bytes, first, step, a, z, r) {
+/** Columns beyond its own a voice smoothed over `k` is made of; whole: with its hills as high as they are. */
+const aboutOf = (k, whole) => (whole ? 3 * k + FADES * k + 2 * k + 2 : 3 * k);
+/** How many times what it is smoothed over a hill reaches to either side. */
+const FADES = 8;
+
+/**
+ * The same hills, as round, each as high as its loudest moment is and each dip as low as its quietest: between one and the next it is drawn out to those.
+ * soft: what `raw` is smoothed over `k`, its first column 3k further along than that of raw.
+ */
+function drawnOut(raw, soft, k) {
+  const n = soft.length;
+  const ends = []; // where it turns: [column, by how much it is to be higher there]
+  let way = 0;
+  let flat = 0;
+  for (let i = 1; i < n; i++) {
+    const d = soft[i] - soft[i - 1];
+    const now = d > 1e-3 ? 1 : d < -1e-3 ? -1 : 0;
+    if (!now) continue;
+    if (way && now !== way) ends.push([(flat + i - 1) >> 1, way]);
+    way = now;
+    flat = i;
+  }
+  for (const [e, end] of ends.entries()) {
+    const [at, sign] = end;
+    let most = soft[at];
+    for (let i = Math.max(ends[e - 1]?.[0] ?? 0, at - 2 * k); i <= Math.min(ends[e + 1]?.[0] ?? n - 1, at + 2 * k); i++) if (sign * raw[i + 3 * k] > sign * most) most = raw[i + 3 * k];
+    end[1] = most - soft[at];
+  }
+  const out = Float32Array.from(soft);
+  const far = FADES * k;
+  const near = (d) => { const t = Math.max(0, Math.min(1, (far - d) / (far * 0.4))); return t * t * (3 - 2 * t); };
+  for (let i = 0, e = 0; i < n; i++) {
+    while (e < ends.length && ends[e][0] <= i) e++;
+    const [l, r] = [ends[e - 1], ends[e]];
+    const [from, to] = [Math.max(l ? l[0] : 0, i - far), Math.min(r ? r[0] : n - 1, i + far)];
+    const whole = soft[to] - soft[from];
+    const s = Math.abs(whole) < 1e-3 ? 0.5 : Math.max(0, Math.min(1, (soft[i] - soft[from]) / whole));
+    out[i] += (l ? l[1] * (1 - s) * near(i - l[0]) : 0) + (r ? r[1] * s * near(r[0] - i) : 0);
+  }
+  return out;
+}
+
+/**
+ * How loud it is at columns a..z, each `step` peaks wide, the first of all at peak `first`; `r` columns smoothed over. (Beyond its ends it goes on as it
+ * ends.) Smoothed alone, its loudest moments sink and its rests fill up, and one cannot see any more which is the highest (the owner, 1 January: "뭐가 제일
+ * 높은건지 모르겠어서"; measured: the second loudest of a song, 83 % of the loudest, stood at 92 %). So (whole) its hills are
+ * as round as that and yet as high as they were (drawnOut).
+ */
+function loudAt(bytes, first, step, a, z, r, whole = true) {
   const k = Math.round(r);
-  const raw = new Float32Array(z - a + 6 * k);
+  const about = aboutOf(k, whole);
+  const raw = new Float32Array(z - a + 2 * about);
   const at = (i) => bytes[Math.max(0, Math.min(bytes.length - 1, i))];
   for (let j = 0; j < raw.length; j++) {
-    const u = first + (a - 3 * k + j + 0.5) * step - 0.5;
+    const u = first + (a - about + j + 0.5) * step - 0.5;
     if (step <= 1) {
       const i = Math.floor(u);
       raw[j] = at(i) + (at(i + 1) - at(i)) * (u - i);
@@ -56,7 +109,11 @@ function loudAt(bytes, first, step, a, z, r) {
     for (let i = Math.round(u - step / 2); i <= Math.round(u + step / 2); i++) { const v = at(i); most = Math.max(most, v); sum += v; n++; }
     raw[j] = most * 0.6 + (sum / n) * 0.4;
   }
-  return k ? soften(raw, k) : raw;
+  if (!k) return raw.subarray(about, about + z - a);
+  const soft = soften(raw, k);
+  if (!whole) return soft;
+  const more = about - 3 * k;
+  return drawnOut(raw, soft, k).subarray(more, more + z - a);
 }
 
 const tops = new WeakMap();
@@ -81,18 +138,18 @@ export function voiceTop(bytes, step, round = NEAR) {
  * How high a voice stands (0..1) at columns a..z of the `w` its part fromMs..toMs is drawn across. fine: columns to a px of the page; round: px it is
  * smoothed over; top: what fills its glass, where that is known otherwise (a take still being sung).
  */
-export function voiceHeights(bytes, fromMs, toMs, w, { fine = 1, round = NEAR, a = 0, z = Math.ceil(w), top = 0 } = {}) {
+export function voiceHeights(bytes, fromMs, toMs, w, { fine = 1, round = NEAR, a = 0, z = Math.ceil(w), top = 0, whole = true } = {}) {
   const long = (toMs - fromMs) / MS;
   if (!bytes.length || !(long > 0) || !(z > a)) return new Float32Array(Math.max(0, z - a));
   const step = long / w;
-  const out = loudAt(bytes, fromMs / MS, step, a, z, round * fine);
-  const full = top || voiceTop(bytes, step * fine, round);
-  for (let i = 0; i < out.length; i++) out[i] = Math.max(0, Math.min(1, out[i] / full)) ** 0.85;
+  const out = loudAt(bytes, fromMs / MS, step, a, z, round * fine, whole);
+  const full = top || voiceTop(bytes, step * fine, whole ? round : NEAR);
+  for (let i = 0; i < out.length; i++) out[i] = Math.max(0, Math.min(1, out[i] / full)) ** STEEP;
   return out;
 }
 
 /** Columns a dune is made of beyond its own (its smoothing): as far back a voice still growing changes what stands there. */
-export const reachOf = (h, fine) => { const k = Math.max(0.5, Math.min(4, h / TALL)); return 3 * Math.round(FAR * k * fine) + Math.round(BESIDE * k * fine) + 2; };
+export const reachOf = (h, fine) => { const k = Math.max(0.5, Math.min(4, h / TALL)); return Math.max(aboutOf(Math.round(FAR * k * fine)) + Math.round(BESIDE * k * fine), aboutOf(Math.round(NEAR * k * fine), true)) + 2; };
 const ease = (t) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
 
 /** The dune of a voice, h px tall: the one before, or (far) the paler one behind it. The rest as in voiceHeights. */
@@ -100,10 +157,22 @@ export function duneOf(bytes, fromMs, toMs, w, { h = TALL, fine = 1, far = false
   const k = Math.max(0.5, Math.min(4, h / TALL));
   if (!far) return voiceHeights(bytes, fromMs, toMs, w, { fine, round: NEAR * k, a, z, top });
   const aside = Math.round(BESIDE * k * fine);
-  const out = voiceHeights(bytes, fromMs, toMs, w, { fine, round: FAR * k, a: a - aside, z: z - aside, top });
+  const out = voiceHeights(bytes, fromMs, toMs, w, { fine, round: FAR * k, a: a - aside, z: z - aside, top, whole: false });
   // (It would fill every shorter rest: where the voice rests it lies down too.)
   const own = voiceHeights(bytes, fromMs, toMs, w, { fine, round: NEAR * 1.6 * k, a, z, top });
-  for (let i = 0; i < out.length; i++) out[i] = Math.min(1, BEHIND + 0.95 * out[i]) * (0.3 + 0.7 * ease(own[i] / 0.45));
+  for (let i = 0; i < out.length; i++) out[i] = (BEHIND + LOWER * out[i]) * (0.3 + 0.7 * ease(own[i] / 0.3));
+  return out;
+}
+
+/**
+ * How closely its sand lies packed at each of those columns (0..1): where much of it is heaped up it lies closer, and so deeper in colour on paper and
+ * brighter after dark. That is how one sees at a glance which heap is the highest (the owner, 1 January: "최소한으로 막 어디가 가장 높은건지"). Softer than
+ * the heaps themselves: a depth of colour, no stripe.
+ */
+export function packedAt(bytes, fromMs, toMs, w, { h = TALL, fine = 1, a = 0, z = Math.ceil(w), top = 0 } = {}) {
+  const k = Math.max(0.5, Math.min(4, h / TALL));
+  const out = voiceHeights(bytes, fromMs, toMs, w, { fine, round: NEAR * 2 * k, a, z, top, whole: false });
+  for (let i = 0; i < out.length; i++) out[i] = ease((out[i] - 0.36) / 0.5);
   return out;
 }
 
@@ -129,7 +198,7 @@ export function secondsOn(sec, px, small = false) {
   const [step] = stepsOf(per, small);
   const out = [];
   // (At its very end there is no room for what it says.)
-  for (let k = 1; (sec - k * step) * per >= 9; k++) out.push(k * step);
+  for (let k = 1; (sec - k * step) * per >= (k * step >= 60 ? 13 : k * step >= 10 ? 9 : 7); k++) out.push(k * step);
   return out;
 }
 

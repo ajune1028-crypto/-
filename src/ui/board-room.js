@@ -20,7 +20,7 @@ import { boardPieces, slideModes } from "./board-pieces.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { Plane } from "./plane.js";
-import { voiceView, voicesRescaled } from "./voice-view.js";
+import { voiceView, voicesRescaled, voicesMoved } from "./voice-view.js";
 import { openNoteEditor } from "./note-editor.js";
 import { timeText, wavePath, arrivalLine, NO_ORIGINAL, PUT_AGAIN, SOON } from "./song-view.js";
 import { sayInside, wearColor, playButton as cardPlay, lengthLabel, sayBeside, showPlaying, showReading, endPlaying, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
@@ -135,7 +135,7 @@ export function mountBoardRoom(body, app, session, frame) {
   // The cards, the lines and the loops are painted on one picture that moves as a whole (ui/plane.js).
   const things = h("div", { class: "board-things" }, loops, lines);
   const content = h("div", { class: "board-content", id: "board-content" });
-  const plane = new Plane(content, things, () => voicesRescaled(things));
+  const plane = new Plane(content, things, { rested: () => voicesRescaled(things), moved: voicesMoved });
   const surface = h("div", { class: "board", id: "board" }, content);
   // A pen or a long press on the board never starts a text selection or the phone's menu
   // (they broke strokes on an iPad); the words being written keep theirs.
@@ -451,6 +451,7 @@ export function mountBoardRoom(body, app, session, frame) {
         el.dataset.key = key;
         el.shownData = item.data;
         el.replaceChildren(...cardInside(item, placeOf(item.id), el));
+        el.classList.toggle("unglazed", item.kind === "song" && !el.querySelector(".voice:not(.faint)"));
       }
       if (item.kind === "song") {
         nameNotes(el, item);
@@ -561,7 +562,7 @@ export function mountBoardRoom(body, app, session, frame) {
       ...(() => {
         const mode = songMode();
         // (A recording without notes sounds as recorded in 피아노 too: it is drawn so.)
-        if (mode === "original" || !d.notes.length) return [waveBox(d, item.speed || 1, el), h("i", { class: "glass" })];
+        if (mode === "original" || !d.notes.length) return [waveBox(d, item.speed || 1, el)];
         return [mode === "both" && waveOf(d, true), noteBars(d, "card-notes", item.chords !== false)].filter(Boolean);
       })(),
     ];

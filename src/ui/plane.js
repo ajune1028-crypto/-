@@ -18,8 +18,9 @@ const REST_MS = 160;
 const FAR = 2;
 
 export class Plane {
-  constructor(shell, things, rested = null) {
+  constructor(shell, things, { rested = null, moved = null } = {}) {
     this.rested = rested; // the board stands still at another zoom than before
+    this.moved = moved; // it is being moved
     this.shell = shell;
     this.things = things;
     this.sheet = h("div", { class: "plane-sheet" }, things);
@@ -41,6 +42,7 @@ export class Plane {
     this.y = Math.round(y * dots) / dots;
     this.shell.style.transform = `translate(${this.x}px, ${this.y}px) scale(${zoom})`;
     this.zoom = zoom;
+    this.moved?.();
     clearTimeout(this.timer);
     const by = zoom / this.painted;
     if (Math.abs(by - 1) < 1e-4 && Math.abs(zoom / this.stood - 1) < 1e-4) return;

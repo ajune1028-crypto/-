@@ -16,6 +16,7 @@ import { currentTheme, onThemeChange } from "./theme.js";
 export const FLAT = { willReadFrequently: true };
 const TILE = 128; // px of the tile of grains, both ways (a power of two)
 const STEPS = 48; // from the crest down to the foot
+const PACKS = STEPS * 0.5;
 const SIDES = 24; // from its beginning to its end
 const LOW = 0.95; // of the glass's height: where the thinnest sand lies
 const TOP = 0.86; // how far up from there the loudest goes
@@ -113,6 +114,22 @@ function coloursOf(hex, dark, far = false) {
   }));
 }
 
+const airs = new Map();
+/**
+ * The same colours for what the sand lies in, [r, g, b] at its beginning and at its end: air, the clear colour its glass and the light in it take; foot, the
+ * deepest of the sand; name, for its label: the very colour that person chose, clear. (Mixed of the singer's own colour, which is made to be read as words, glass and air were grey beside the sand: the owner, 1
+ * January: "이런 칙칙한 색깔은 좀 이상해보여서".)
+ */
+export function airOf(hex, dark) {
+  const key = hex + (dark ? 1 : 0);
+  if (!airs.has(key)) {
+    const [A, B] = coloursOf(hex, dark);
+    const { h, gold, full } = paintOf(hex, dark);
+    airs.set(key, { air: [A[dark ? 7 : 6], B[dark ? 7 : 6]], foot: [A[8], B[8]], name: oklchToHex(dark ? 0.68 : gold ? 0.83 : 0.72, gold ? full * 0.86 : hexToOklch(hex).c, h) });
+  }
+  return airs.get(key);
+}
+
 const tints = new Map();
 /** A singer's colours as sand, packed: by how far along it is, how deep it lies, and how light the grain is. */
 function coloursAt(hex, dark, behind) {
@@ -178,28 +195,31 @@ function bedOf(hex, dark, h, fine, behind) {
 
 /**
  * One dune of sand, dot by dot: a stretch of a whole that is `whole` columns long, from its column `a` on. high: how high it stands at each column of the
- * stretch (0..1); behind: it is the paler one at the back. h: how tall the glass is on the page (px); bed: px of sand there are everywhere (what its
+ * stretch (0..1); packed: how closely its sand lies there (0..1); behind: it is the paler one at the back. h: how tall the glass is on the page (px); bed: px of sand there are everywhere (what its
  * marks are seen on); fine: dots to a px of the page; hex: whose colour. { dots, W, H, tops: the row its surface is in, at each column }
  */
-export function duneDots(high, { behind = false, a = 0, whole = high.length, h, bed = 0, hex, dark = false, fine = 2, seed = 7 }, into = null) {
+export function duneDots(high, { packed = null, behind = false, a = 0, whole = high.length, h, bed = 0, roof = 0, hex, dark = false, fine = 2, seed = 7 }, into = null) {
   const W = Math.max(1, high.length);
   const H = Math.max(1, Math.round(h * fine));
   const px = into || new Uint32Array(W * H);
   const { colour, bare, with: full, alone, part, dust, rim, rough, tile, big } = bedOf(hex, dark, h, fine, behind);
   const reach = dust.length;
-  const [low, rise] = standing(h, bed, H);
+  const [low, rise] = standing(h, bed, H, roof);
   const tops = new Float32Array(W); // where its surface is
   const deeps = new Float32Array(W); // steps of its colours to a dot
   const sides = new Int32Array(W); // where its colours begin, by how far along it is
+  const packs = new Int32Array(W); // steps closer together it lies: the higher it is heaped up
   const ways = new Int32Array(W); // where each column begins on the tile of grains
   const ox = (seed >>> (behind ? 7 : 3)) & 255;
   const oy = (seed >>> (behind ? 2 : 11)) & 255;
   const MASK = TILE * TILE - 1;
+  const loose = 4 * fine;
   let first = H;
   for (let x = 0; x < W; x++) {
     const s = low - rise * high[x];
     tops[x] = s;
     deeps[x] = STEPS / Math.max(5 * fine, H - s);
+    packs[x] = packed ? PACKS * packed[x] : 0;
     sides[x] = Math.min(SIDES - 1, Math.floor(((a + x) / whole) * SIDES)) * (STEPS + 1);
     // (Every next tile along it begins elsewhere, so nothing is seen to come again.)
     const at = a + x + ox;
@@ -219,7 +239,11 @@ export function duneDots(high, { behind = false, a = 0, whole = high.length, h, 
       }
       let k = (-over * deeps[x]) | 0;
       if (k > STEPS) k = STEPS;
-      px[line + x] = (g & 255) < part[k] ? colour[(sides[x] + k) * 16 + ((g >> 8) & 15)] | (full[k * 8 + ((g >> 12) & 7)] << 24) : colour[(sides[x] + k) * 16 + 7] | (bare[k] << 24);
+      // (A little under its crest already: that is as loose as ever.)
+      let d = k + Math.min(packs[x], (-over * packs[x]) / loose) | 0;
+      if (d > STEPS) d = STEPS;
+      if (!dark) k = Math.max(k, d);
+      px[line + x] = (g & 255) < part[d] ? colour[(sides[x] + k) * 16 + ((g >> 8) & 15)] | (full[d * 8 + ((g >> 12) & 7)] << 24) : colour[(sides[x] + k) * 16 + 7] | (bare[d] << 24);
     }
   }
   // Coarser ones about the crest, a little over it and a little into it.
@@ -286,18 +310,18 @@ export function drawSand(canvas, { near, far, round = 0, ...at }) {
   return canvas;
 }
 
-/** Where the thinnest sand of a canvas H dots high lies, and how far up from there the loudest goes (dots). */
-export function standing(h, bed, H) {
+/** Where the thinnest sand of a canvas H dots high lies, and how far up from there the loudest goes (dots). Over that are `roof` px of air at the least. */
+export function standing(h, bed, H, roof = 0) {
   const low = Math.min(H * LOW, H - (bed * H) / h);
-  return [low, Math.max(0, low - H * (LOW - TOP))];
+  return [low, Math.max(0, low - Math.max(H * (LOW - TOP), (roof * H) / h))];
 }
 
 /** The same dunes without their grains, at once: what stands there until the sand is laid. */
-export function drawPlain(canvas, { near, far, h, bed = 0, hex, dark = false, fine = 1 }) {
+export function drawPlain(canvas, { near, far, h, bed = 0, roof = 0, hex, dark = false, fine = 1 }) {
   const W = (canvas.width = Math.max(1, near.length));
   const H = (canvas.height = Math.max(1, Math.round(h * fine)));
   const pen = canvas.getContext("2d", FLAT);
-  const [low, rise] = standing(h, bed, H);
+  const [low, rise] = standing(h, bed, H, roof);
   for (const [behind, high] of [[true, far], [false, near]]) {
     const { colour, base, share, grain } = bedOf(hex, dark, h, fine, behind);
     const fill = pen.createLinearGradient(0, low - rise * 0.8, 0, H);
@@ -317,55 +341,38 @@ export function drawPlain(canvas, { near, far, h, bed = 0, hex, dark = false, fi
   return canvas;
 }
 
-/** How tall its sand must stand (px of the screen) for the glass to wear the numbers of its seconds, and their lines (the owner: "특정 작아지면. 이제.. 초만"). */
+/** How tall its sand must stand (px of the screen) for the glass to wear the numbers of its seconds, and the dots between them (the owner: "특정 작아지면. 이제.. 초만"). */
 const NUMBERED = 17;
-const LINED = 30;
-export const isSmall = (h) => h < LINED;
-/** How far up the line of a second goes, of the height of the sand's glass. */
-const RISE = 0.42;
-/** px of sand there are everywhere for its marks to be seen on (light ones, on light glass), by how tall it stands. */
-export const bedFor = (h) => (h >= LINED ? 7.5 * larger(h) : h >= NUMBERED ? 5 : 0);
+const DOTTED = 30;
+export const isSmall = (h) => h < DOTTED;
+/**
+ * px of sand there are where nothing is heard: a dusting on the floor. (There was a bed of it as high as its marks, for those to be seen on; but sand is
+ * loudness, from the floor up: the owner, 1 January: "설마 마침표 있고 그런곳은 크기를 나타내는거 아니야??")
+ */
+export const FLOOR = 1.5;
 /** Tall glass is the same picture, a little larger. */
 const larger = (h) => Math.max(1, Math.min(1.7, h / 44));
 
 /**
  * The seconds on the glass (the owner, 1 January: "진짜 안에 유리병에 담긴… 그 눈금 같은 하얀… 진짜 그런 시계 등등"): little white dots along its floor, and
- * for each second its number and a line that comes up only a little and swells into a soft light there ("조금만 갔다가 그라데이션이 위쪽으로 볼긋하게 좀
- * 있고"; higher it stood in the voice's way). In a small glass its numbers only ("특정 작아지면. 이제.. 초만"). seconds, dots: core/voice-shape.js secondsOn,
- * dotsOn; x(at): where a second is, in dots of the canvas; h: how tall its sand stands on the screen (px); fine: dots to one of those px; wall: how thick
- * the glass is there.
+ * where a second is, its number, as on a clock ("저거 큰 약간의 선을 걍.. 숫자로 대체할게"; before, a line stood there and its number beside it). In a small
+ * glass its numbers only ("특정 작아지면. 이제.. 초만"). seconds, dots: core/voice-shape.js secondsOn, dotsOn; x(at): where a second is, in dots of the
+ * canvas; h: how tall its sand stands on the screen (px); fine: dots to one of those px; wall: how thick the glass is there. How far a number reaches
+ * to either side of its second.
  */
 export function drawMarks(pen, { seconds, dots = [], x, H, h, fine: dpx, wall = 2, hex, dark, say = markText }) {
-  if (h < NUMBERED) return;
+  if (h < NUMBERED) return 0;
   const { h: hue, grey, gold, full } = paintOf(hex, dark);
-  const small = h < LINED;
+  const small = h < DOTTED;
   const foot = H - (wall + 0.6) * dpx;
   const fine = dpx * larger(h);
   const end = pen.canvas.width;
   pen.save();
   pen.textBaseline = "alphabetic";
-  pen.textAlign = small ? "center" : "left";
+  pen.textAlign = "center";
   pen.font = `800 ${((small ? 6.9 : 8.5) * fine).toFixed(1)}px Pretendard, system-ui, sans-serif`;
-  const shown = seconds.map((s) => ({ mid: x(s), said: say(s) })).filter(({ mid }) => mid > -40 * fine && mid < end + 8 * fine);
-  for (const one of shown) { one.from = small ? one.mid : one.mid + 2.6 * fine; one.to = one.from + pen.measureText(one.said).width; }
-  if (!small) {
-    // A light that swells up round the line: a low dome of it, strongest at its foot.
-    const up = H * RISE;
-    const glow = pen.createRadialGradient(0, 0, 0, 0, 0, 1);
-    for (const [at, share] of [[0, 1], [0.35, 0.62], [0.7, 0.2], [1, 0]]) glow.addColorStop(at, `rgb(255 255 255 / ${((dark ? 0.3 : 0.6) * share).toFixed(3)})`);
-    const line = pen.createLinearGradient(0, foot, 0, foot - up);
-    for (const [at, share] of [[0, 1], [0.34, 0.9], [0.7, 0.34], [1, 0]]) line.addColorStop(at, `rgb(255 255 255 / ${((dark ? 0.86 : 0.96) * share).toFixed(3)})`);
-    for (const { mid } of shown) {
-      pen.save();
-      pen.translate(mid, foot);
-      pen.scale(4.2 * fine, up);
-      pen.fillStyle = glow;
-      pen.fillRect(-1, -1, 2, 1);
-      pen.restore();
-      pen.fillStyle = line;
-      pen.fillRect(Math.round(mid - dpx * 0.5), foot - up, Math.max(1, Math.round(dpx)), up);
-    }
-  }
+  const shown = seconds.map((s) => ({ mid: x(s), said: say(s) })).filter(({ mid }) => mid > -40 * fine && mid < end + 40 * fine);
+  for (const one of shown) one.half = pen.measureText(one.said).width / 2;
   // (A breath of the sand's own deep colour about them: on its palest places they are seen as well.)
   pen.shadowColor = oklchToHex(dark ? 0.3 : 0.5, full * (grey ? 1 : 0.8), gold ? amber(hue, 1.2) : hue) + (dark ? "99" : "a6");
   pen.shadowBlur = 1.6 * fine;
@@ -373,7 +380,7 @@ export function drawMarks(pen, { seconds, dots = [], x, H, h, fine: dpx, wall = 
     for (const [at, half] of dots) {
       const mid = x(at);
       // (None where a number stands.)
-      if (mid < -4 * fine || mid > end + 4 * fine || shown.some((w) => mid > w.from - 2.4 * fine && mid < w.to + 1.8 * fine)) continue;
+      if (mid < -4 * fine || mid > end + 4 * fine || shown.some((w) => Math.abs(mid - w.mid) < w.half + 2 * fine)) continue;
       const tall = (half ? 3.4 : 2.3) * fine;
       pen.fillStyle = `rgb(255 255 255 / ${half ? 0.86 : 0.7})`;
       pen.beginPath();
@@ -381,27 +388,26 @@ export function drawMarks(pen, { seconds, dots = [], x, H, h, fine: dpx, wall = 
       pen.fill();
     }
   }
-  pen.fillStyle = `rgb(255 255 255 / ${small ? 0.92 : 0.97})`;
-  for (const { from, said } of shown) pen.fillText(said, from, foot - 0.3 * fine);
+  pen.fillStyle = `rgb(255 255 255 / ${small ? 0.92 : 0.98})`;
+  for (const { mid, said } of shown) pen.fillText(said, mid, foot - 0.3 * fine);
   pen.restore();
-  return Math.max(0, ...shown.map((w) => w.to - w.mid)); // (how far a number reaches past its second)
+  return Math.max(0, ...shown.map((w) => w.half));
 }
 
 const stamps = new Map();
-/** One mark by itself as dots, drawn once for each look: the second `said` with its line, or (said "") a dot, tall or not. */
+/** One mark by itself as dots, drawn once for each look: the number `said`, or (said "") a dot, tall or not. */
 function stampOf(said, half, { H, h, fine, wall, hex, dark }) {
   const key = [said, half ? 1 : 0, H, Math.round(h * 2), fine, wall.toFixed(1), hex, dark ? 1 : 0].join(" ");
   const had = stamps.get(key);
   if (had) return had;
-  const room = Math.ceil(7 * fine * larger(h));
   const canvas = document.createElement("canvas");
-  canvas.width = room * 2 + Math.ceil(said.length * 7 * fine * larger(h));
+  canvas.width = 2 * Math.ceil((6 + said.length * 3.5) * fine * larger(h));
   canvas.height = H;
   const pen = canvas.getContext("2d", FLAT);
-  const mid = isSmall(h) ? Math.round(canvas.width / 2) : room;
-  const to = drawMarks(pen, { seconds: said ? [0] : [], dots: said ? [] : [[0, half]], x: () => mid, H, h, fine, wall, hex, dark, say: () => said });
-  const top = Math.max(0, Math.floor(H * (1 - RISE) - 8 * fine));
-  const made = { W: canvas.width, H: H - top, top, mid, to, dots: new Uint32Array(pen.getImageData(0, top, canvas.width, H - top).data.buffer) };
+  const mid = canvas.width / 2;
+  const reach = drawMarks(pen, { seconds: said ? [0] : [], dots: said ? [] : [[0, half]], x: () => mid, H, h, fine, wall, hex, dark, say: () => said });
+  const top = Math.max(0, Math.floor(H - 16 * fine * larger(h)));
+  const made = { W: canvas.width, H: H - top, top, mid, reach, dots: new Uint32Array(pen.getImageData(0, top, canvas.width, H - top).data.buffer) };
   if (stamps.size > 400) stamps.clear();
   stamps.set(key, made);
   return made;
@@ -418,10 +424,10 @@ export function markDots({ dots, W, H }, { seconds, dots: between = [], x, ...lo
   };
   const far = 60 * look.fine;
   const shown = seconds.map((s) => [x(s), markText(s)]).filter(([mid]) => mid > -far && mid < W + far).map(([mid, said]) => [mid, stampOf(said, false, at)]);
-  const wide = 2.4 * look.fine * larger(look.h);
+  const wide = 2 * look.fine * larger(look.h);
   for (const [s, half] of between) {
     const mid = x(s);
-    if (mid < -far / 6 || mid > W + far / 6 || shown.some(([m, w]) => mid > m - wide && mid < m + w.to + wide)) continue;
+    if (mid < -far / 6 || mid > W + far / 6 || shown.some(([m, w]) => Math.abs(mid - m) < w.reach + wide)) continue;
     put(stampOf("", half, at), mid);
   }
   for (const [mid, s] of shown) put(s, mid);
@@ -467,7 +473,7 @@ function sandOf({ digits, sec, w, h, lead, ...job }) {
   };
   let seed = 7;
   for (const c of digits) seed = (seed * 31 + c.charCodeAt(0)) | 0;
-  return { ...job, h, seed, bed: sec ? bedFor(h) : 0, near: dune(false), far: dune(true) };
+  return { ...job, h, seed, bed: FLOOR, near: dune(false), far: dune(true) };
 }
 function picture(key, job) {
   let c = kept.get(key);

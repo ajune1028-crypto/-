@@ -4,7 +4,8 @@
 //     seen ("원래대로 그건 있고 변하는거는 뒤에 그런것 들이라고");
 //   - the paler dune behind is what time has scattered of it: a desert ("우리가 그렇게 저장했는데. 좀 뒤에 흩뿌려져서.. 사막같이 된거지");
 //   - heard again, it comes out as it was: to where one is, the scattered sand comes together again, into the very shape that was recorded there; and as it
-//     is together again that part is deeper ("그 부분만 좀 찐해지는거지.. 왜냐 다시 모였으니까 딱!! 그 재생되는 곳은 이제 그거인거지"). Then it is
+//     is together again that part is a little deeper ("그 부분만 좀 찐해지는거지.. 왜냐 다시 모였으니까 딱!!", "모일때 조금만 그 부분만 조금 강조"): what
+//     lies together behind is seen between the grains in front, and nothing is ever laid over those. Then it is
 //     scattered again and lies down as the desert it was ("그 녹음된 크기 그게 다시 되고 다시 흩뿌려지는"), slowly and not all at once, or it would be a
 //     mess ("천천히 다시 돌아오고", "시간차가 좀 있고").
 //
@@ -34,22 +35,19 @@ const smooth = (t) => t * t * (3 - 2 * t);
 export class Desert {
   constructor(inside) {
     this.canvas = h("canvas", { class: "voice-desert" });
-    this.film = h("canvas", { class: "voice-film" }); // how deep that part is, over the sand in front as well: every grain of it is seen through it
     inside.insertBefore(this.canvas, inside.firstChild);
-    inside.append(this.film);
     this.on = 0; // how far it is awake
     this.at = 0;
   }
 
   end() {
     this.canvas.remove();
-    this.film.remove();
   }
 
   /**
    * parts: the dune behind in pieces, from the left, { from: its first column, dots, W, H, tops: its surface's row at each column, own: how many rows high
    * what was sung stands there }; cols: columns of the whole; fine: columns to a px; from..to: those one sees; line: the column where one is; pace: px it
-   * goes in a second; plays; deep: [r, g, b], the colour of sand packed
+   * goes in a second; plays; deep: [r, g, b] at its beginning and at its end, the colour of sand packed
    * together; close: how close it lies then (0..1). Whether there is anything left to see of it once nothing plays.
    */
   draw({ parts, cols, fine, from, to, line, pace, plays, deep, close }) {
@@ -77,8 +75,7 @@ export class Desert {
     const far = ASIDE[1] * fine;
     const first = wakes ? Math.floor(line - (STAYS + LATER + FALLS + SLOWER) * quick) : cols;
     const last = wakes ? Math.ceil(line + COMES * quick + far) : cols;
-    const [DR, DG, DB] = deep;
-    const packed = ((DB | 0) << 16) | ((DG | 0) << 8) | (DR | 0);
+    const deepAt = (col) => deep[0].map((v, i) => v + (deep[1][i] - v) * Math.max(0, Math.min(1, col / cols)));
     const clock = now / 1000;
     // The piece a column is in.
     let of = parts[0];
@@ -100,11 +97,14 @@ export class Desert {
         const high = part.own[col - part.from];
         const strong = 255 * close * together((line - col) / quick) * on;
         if (strong < 2) continue;
+        const [R, G, B] = deepAt(col);
+        const packed = ((B | 0) << 16) | ((G | 0) << 8) | (R | 0);
         for (let up = Math.min(H - 1, Math.floor(high)); up >= 0; up--) px[(H - 1 - up) * W + col - from] = ((strong * Math.min(1, (high - up + 0.5) / (8 * fine))) << 24) | packed;
       }
       const stop = Math.min(part.W, last - part.from);
       for (let cx = Math.max(0, first - part.from); cx < stop; cx++) {
         const col = part.from + cx;
+        const [DR, DG, DB] = deepAt(col);
         const lies = Math.max(1, H - part.tops[cx]); // rows of desert here
         for (let y = Math.max(0, Math.floor(part.tops[cx] - 6 * fine)); y < H; y++) {
           const c = part.dots[y * part.W + cx];
@@ -157,39 +157,7 @@ export class Desert {
       }
     }
     this.pen.putImageData(this.pic, 0, 0);
-    this.deepen({ parts, fine, from, to, line, quick, packed, close, H });
     return plays || on > 0.02;
-  }
-
-  /** The same part deeper over the sand in front: a breath of its own colour, a dot to a px, no higher than it was sung. */
-  deepen({ parts, fine, from, to, line, quick, packed, close, H }) {
-    const { film } = this;
-    const W = Math.max(1, Math.round((to - from) / fine));
-    const tall = Math.max(1, Math.round(H / fine));
-    if (film.width !== W || film.height !== tall || !this.thin) {
-      film.width = W;
-      film.height = tall;
-      this.brush = film.getContext("2d", FLAT);
-      this.thin = this.brush.createImageData(W, tall);
-    }
-    const px = new Uint32Array(this.thin.data.buffer);
-    px.fill(0);
-    film.style.left = this.canvas.style.left;
-    film.style.width = this.canvas.style.width;
-    for (let x = 0; x < W; x++) {
-      const col = from + (x + 0.5) * fine;
-      const strong = 255 * close * 0.72 * together((line - col) / quick) * this.on;
-      if (strong < 2) continue;
-      const part = parts.find((p) => col >= p.from && col < p.from + p.W);
-      if (!part) continue;
-      const high = part.own[Math.min(part.W - 1, Math.floor(col - part.from))] / fine;
-      for (let up = Math.min(tall - 1, Math.floor(high + 2)); up >= 0; up--) {
-        // (Softly at its crest; at its foot it is deep already, and its seconds are to be read.)
-        const a = strong * Math.min(1, (high + 2.5 - up) / 9) * (0.3 + 0.7 * Math.min(1, up / (tall * 0.34))) * (0.82 + 0.18 * chance[(Math.imul(Math.round(col), 29) + up * 61) & MASK]);
-        px[(tall - 1 - up) * W + x] = (a << 24) | packed;
-      }
-    }
-    this.brush.putImageData(this.thin, 0, 0);
   }
 }
 /** How far that part is together again, by the seconds since the line was there (before it: less than nothing). */

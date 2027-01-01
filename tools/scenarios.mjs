@@ -5184,7 +5184,7 @@ scenario("레퍼런스 녹음: a file and an in-app take are kept on this device
   await page.setFiles("#ref-file", [fixtures.doremi]);
   await page.waitFor(`document.querySelectorAll(".ref-sound").length === 2`, 20000);
   assert.equal(await text(page, ".ref-sound .pick-name"), "doremi.wav");
-  assert.ok(await page.eval(`!!document.querySelector(".ref-sound .pick-wave path")?.getAttribute("d")`), "shown by its own shape, as in the rooms");
+  await page.waitFor(`document.querySelector(".ref-sound .pick-wave .voice-lay")`, 4000); // shown by its own shape, as in the rooms
   // Recorded in the app (the test browser has a microphone).
   await click(page, "#ref-record");
   await page.waitFor(q("#ref-stop"));
@@ -5230,7 +5230,7 @@ scenario("home 녹음: the button opens the kept recordings with an example take
   await click(page, "#home-record");
   await page.waitFor(`document.getElementById("reference") && !document.getElementById("ref-sounds-part").hidden`);
   await page.waitFor(`[...document.querySelectorAll(".ref-sound .pick-name")].some((n) => n.textContent.startsWith("예시 녹음"))`, 20000);
-  assert.ok(await page.eval(`!!document.querySelector(".ref-sound .pick-wave path")?.getAttribute("d")`), "the example shows its own shape");
+  await page.waitFor(`document.querySelector(".ref-sound .pick-wave .voice-lay")`, 4000); // the example shows its own shape
   await page.front();
   await page.shot(out("home-record.png"));
   const id = await page.eval(`document.querySelector(".ref-sound").dataset.id`);
@@ -12634,7 +12634,7 @@ scenario("원본이 따라온다: a clip brought from another room by 내 노래
 // The owner, 12 December: "녹음할때 색깔이 굳이 빨강이 되는거 촌스러우니까", "약간 내색인데, 그 녹음 재생될때, 약간
 // 차이를 줘도", "원본 뭐시기 됬을때, 어디 재생되는지 바도 안뜨고": recording and playing are in my colour (no
 // red), and a line runs across the waveform while a card plays.
-scenario("녹음·재생은 내 색: the take being recorded and the record button are in my colour, never red; a playing card glows in my colour and a line runs across its waveform", async ({ open, out, fixtures }) => {
+scenario("녹음·재생은 내 색: the take being recorded and the record button are in my colour, never red; a playing card has its ■ in my colour and a line runs across its waveform, and nothing shines about it", async ({ open, out, fixtures }) => {
   const page = await open({ width: 820, height: 1180 });
   await createSongRoom(page, { room: "흥얼 방" });
   const red = (c) => /229,\s*72,\s*77|#e5484d/i.test(c);
@@ -12649,7 +12649,8 @@ scenario("녹음·재생은 내 색: the take being recorded and the record butt
   assert.ok(rec.wave && rec.notes === 0, "the take grows as its waveform: " + JSON.stringify(rec));
   const mine = await page.eval(`getComputedStyle(document.querySelector(".clip[data-id]")).getPropertyValue("--c").trim()`);
   assert.ok(mine && !red(mine), "my clip's colour: " + mine);
-  // On a board, ▶ on the card: it glows (no red) and a line crosses the waveform.
+  // On a board, ▶ on the card: a line crosses the waveform (no red), and the card itself is as it was (the owner, 1 January: "저렇게 테두리 빛나고 그런건 좀 우선
+  // 지금은 다운시키자").
   await click(page, "#back");
   await createBoard(page, { room: "노래 보드" });
   await click(page, "#mode-song");
@@ -12666,7 +12667,9 @@ scenario("녹음·재생은 내 색: the take being recorded and the record butt
   const look = await page.eval(`(() => { const c = document.querySelector(".card.song.playing"); return { ring: getComputedStyle(c).boxShadow, play: getComputedStyle(c.querySelector(".card-play")).backgroundColor, line: getComputedStyle(c.querySelector(".card-line")).backgroundColor }; })()`);
   await page.shot(out("play-my-colour.png"));
   assert.ok(later > first, `the line moves along the waveform: ${first} → ${later}`);
-  assert.ok(!red(look.ring) && !red(look.play) && !red(look.line), "no red while playing: " + JSON.stringify(look));
+  assert.ok(!red(look.play) && !red(look.line), "no red while playing: " + JSON.stringify(look));
+  const still = await page.eval(`(() => { const c = document.querySelector(".card.song.playing"); c.classList.remove("playing"); const s = getComputedStyle(c).boxShadow; c.classList.add("playing"); return s; })()`);
+  assert.equal(look.ring, still, "nothing shines about it");
 });
 
 // The owner, 12 December: "사진 터치하고 뭐 다른 거 터치하는데, 그 바로 다른 거 터치가 안 되고 한 번 더 터치해야
@@ -12794,7 +12797,7 @@ const insideLook = (page, sel) => page.eval(`(() => {
   const within = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 4 && r.bottom <= box.bottom + 4; };
   const play = el.querySelector(".rec-play"), len = el.querySelector(".rec-len"), line = el.querySelector(".card-line");
   return { playing: el.classList.contains("playing"), button: play?.dataset.icon || null, buttonIn: within(play), time: len?.textContent || null, timeIn: within(len),
-    line: line ? parseFloat(line.style.left) : null, lineIn: within(line), heard: (() => { const f = el.querySelector(".voice-film"); if (!f?.width) return 0; const d = f.getContext("2d").getImageData(0, 0, f.width, f.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++; return n; })() };
+    line: line ? parseFloat(line.style.left) : null, lineIn: within(line), heard: (() => { const f = el.querySelector(".voice-desert"); if (!f?.width) return 0; const d = f.getContext("2d").getImageData(0, 0, f.width, f.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++; return n; })() };
 })()`);
 
 scenario("녹음 직사각형, 노래 방: ▶ inside a clip plays just it, and what plays shows inside it - ■, the time gone by, the sand of where one is together and deeper, a line running; ■ puts it all back", async ({ open, out, fixtures }) => {
@@ -12823,11 +12826,13 @@ scenario("녹음 직사각형, 노래 방: ▶ inside a clip plays just it, and 
   assert.equal(await page.eval(`parseFloat(document.querySelector(".playline").style.left)`), head, "the song's own line stays where it was");
   await click(page, clip + " .rec-play");
   await page.waitFor(`!${q(clip + ".playing")}`, 2000);
+  await page.waitFor(`!${q(clip + " .voice-desert")}`, 4000); // (the sand behind lies down slowly)
   assert.deepEqual(atRest(await insideLook(page, clip)), atRest(rest), "back as it was");
   // Left to its end it stops by itself, the same.
   await click(page, clip + " .rec-play");
   await page.waitFor(q(clip + ".playing"), 2000);
   await page.waitFor(`!${q(clip + ".playing")}`, 8000);
+  await page.waitFor(`!${q(clip + " .voice-desert")}`, 4000);
   assert.deepEqual(atRest(await insideLook(page, clip)), atRest(rest), "back as it was at its end");
 });
 
@@ -12933,6 +12938,7 @@ scenario("녹음 직사각형, 화이트보드: what plays shows inside the card
   assert.equal(await page.eval(`document.getElementById("board-play").dataset.icon`), "play", "전체 재생 does not play");
   await click(page, ".card.song .rec-play");
   await page.waitFor(`!${q(".card.playing")}`, 2000);
+  await page.waitFor(`!${q(".card.song .voice-desert")}`, 4000); // (the sand behind lies down slowly)
   assert.deepEqual(await insideLook(page, ".card.song"), rest, "back as it was");
   // Cut in the middle: both halves sound, each its own part of the same recording.
   // (The card just put here is the chosen one: a tap on it stands its line where the finger was.)
@@ -17250,19 +17256,30 @@ scenario("녹음의 모래, 들을 때: what was sung never changes, only the de
   await pause(400);
   await page.eval(`document.querySelector(".clip[data-id] .rec-play").click(), true`);
   await page.waitFor(q(".clip[data-id].playing .voice-desert"), 6000);
-  // The sand in front, dot by dot, and where the deep part is.
+  // The sand in front, dot by dot; what lies over what; and how much sand there is behind, at every px along it.
   const look = () => page.eval(`(() => { const el = document.querySelector(".clip[data-id]"); const near = el.querySelector(".voice-lay i canvas"); const d = near.getContext("2d").getImageData(0, 0, near.width, near.height).data; let sum = 0; for (let i = 0; i < d.length; i++) sum = (Math.imul(sum, 31) + d[i]) | 0;
-    const f = el.querySelector(".voice-film"); const p = f.getContext("2d").getImageData(0, 0, f.width, f.height).data; const r = f.getBoundingClientRect(); const line = el.querySelector(".card-line").getBoundingClientRect().left; const deep = (x) => { const c = Math.round((x - r.left) * f.width / r.width); let m = 0; if (c < 0 || c >= f.width) return 0; for (let y = 0; y < f.height; y++) m = Math.max(m, p[(y * f.width + c) * 4 + 3]); return m; };
-    return { sum, style: near.getAttribute("style") || "", opacity: getComputedStyle(near).opacity, line, now: Math.max(...[-6, -3, 0, 3].map((v) => deep(line + v))), ahead: deep(line + 90), before: deep(line - 90) }; })()`);
-  await pause(500);
+    const f = el.querySelector(".voice-desert"); const p = f.getContext("2d").getImageData(0, 0, f.width, f.height).data; const r = f.getBoundingClientRect(); const behind = {};
+    for (let x = Math.ceil(r.left); x < r.right - 1; x++) { const c = Math.floor((x - r.left) * f.width / r.width); let m = 0; for (let y = 0; y < f.height; y++) m += p[(y * f.width + c) * 4 + 3]; behind[x] = m / f.height; }
+    return { sum, style: near.getAttribute("style") || "", opacity: getComputedStyle(near).opacity, line: el.querySelector(".card-line")?.getBoundingClientRect().left, behind, glass: el.querySelector(".glass").style.borderImage.length, shadow: getComputedStyle(el).boxShadow,
+      order: [...el.querySelector(".voice-in").children].map((e) => e.className.split(" ")[0]) }; })()`);
+  const about = (at, x) => [-4, -2, 0, 2, 4].reduce((a, d) => a + (at.behind[Math.round(x + d)] || 0), 0) / 5;
+  const first = await look();
+  await pause(350);
   const one = await look();
-  await pause(1300);
+  await pause(500);
   const two = await look();
-  assert.ok(two.line > one.line + 20, `the line goes on: ${one.line} → ${two.line}`);
+  await pause(700);
+  const three = await look();
+  assert.ok(two.line > one.line + 12, `the line goes on: ${one.line} → ${two.line}`);
   assert.equal(two.sum, one.sum, "what was sung is as it was, dot for dot");
-  assert.ok(!one.style && !two.style && two.opacity === "1", "nothing is laid on it or taken from it: " + JSON.stringify([one.style, two.opacity]));
-  assert.ok(two.now > 40 && two.ahead === 0, "deep where one is, nothing yet where one is not: " + JSON.stringify(two));
-  assert.ok(two.before > 0 && two.before < two.now, "what was just heard grows pale slowly: " + JSON.stringify(two));
+  assert.ok(!one.style && !two.style && two.opacity === "1", "nothing is taken from it: " + JSON.stringify([one.style, two.opacity]));
+  assert.deepEqual(two.order.filter((n) => n !== "card-line" && n !== "voice-marks"), ["voice-desert", "voice-lay"], "and nothing lies over it but the line where one is: what changes is behind");
+  const quiet = await page.eval(`(() => { const e = document.querySelector(".clip[data-id]"); e.classList.remove("playing"); const s = getComputedStyle(e).boxShadow; e.classList.add("playing"); return s; })()`);
+  assert.ok(two.glass > 100 && two.shadow === quiet, "its glass is as it was, and nothing shines about it");
+  const [lay, now, after, later] = [first, one, two, three].map((at) => about(at, one.line - 3));
+  assert.ok(now > lay * 1.15 + 2, `where one is the sand behind is together again: ${lay} → ${now}`);
+  assert.ok(Math.max(now, after) > later && after > lay, `then it goes back, and not at once: ${now} → ${after} → ${later}, where it lay at ${lay}`);
+  assert.ok(Math.abs(about(two, two.line + 110) - about(first, two.line + 110)) < 1 || two.line + 110 > 380, "nothing yet where one is not");
   await page.eval(`document.querySelector(".clip[data-id] .rec-play").click(), true`);
   await page.waitFor(`!document.querySelector(".clip[data-id] canvas")`, 4000);
   const rest = await sandOn(page, ".clip[data-id]");
@@ -17271,7 +17288,8 @@ scenario("녹음의 모래, 들을 때: what was sung never changes, only the de
 });
 
 // "막 축소해서 보면.. 로딩이 안되어있는게 너무 많아보야서 원인과 최고의 번질적인 코드로 수정해"
-scenario("녹음의 모래, 보드를 줄이고 늘려도: at every moment of a pinch each part one sees has its sand, or the same dunes plain; never nothing", async ({ open }) => {
+scenario("녹음의 모래, 보드를 줄이고 늘려도: at every moment of a pinch each part one sees has its sand, or the same dunes plain; never nothing", async ({ open, dist }) => {
+  if (dist) return; // (it puts its cards on the board by the sources themselves)
   const page = await open({ width: 390, height: 844, mobile: true });
   await createBoard(page, { room: "모래 줄이기" });
   await page.eval(`(async () => { const m = await import("/src/core/board.js"); const s = window.__app.session, d = s.doc("board"), c = s.clock;

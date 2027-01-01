@@ -88,7 +88,7 @@ export function showPlaying(el, { at, of, line = true, stop = true }) {
   const track = line ? el.querySelector(".rec-track") : null;
   let mark = el.querySelector(".card-line");
   if (!track) return void mark?.remove();
-  if (!mark) track.append(mark = h("span", { class: "card-line", "aria-hidden": "true" }));
+  if (!mark) (track.lineIn || track).append(mark = h("span", { class: "card-line", "aria-hidden": "true" }));
   mark.style.left = p * 100 + "%";
 }
 
