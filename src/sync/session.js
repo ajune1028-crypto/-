@@ -74,11 +74,12 @@ const open = new Set();
 let tags = 0;
 
 export class RoomSession extends Emitter {
-  constructor({ transport, roomId, store, clock = new Clock(newReplicaId()), retry = [1000, 2000, 5000, 10000], types = DOC_TYPES, workTimes = [WORK_FIRST_MS, WORK_EVERY_MS] }) {
+  constructor({ transport, roomId, store, clock = new Clock(newReplicaId()), retry = [1000, 2000, 5000, 10000], types = DOC_TYPES, workTimes = [WORK_FIRST_MS, WORK_EVERY_MS], quiet = false }) {
     super();
     this.transport = transport;
     this.workTimes = workTimes;
     this.roomId = roomId;
+    this.quiet = quiet; // only looked into: nobody there sees me come
     this.store = store;
     this.clock = clock;
     this.retry = retry;
@@ -137,7 +138,7 @@ export class RoomSession extends Emitter {
   }
 
   async open() {
-    this.channel = await this.transport.openRoom(this.roomId);
+    this.channel = await this.transport.openRoom(this.roomId, { quiet: this.quiet });
     if (!this.channel) return "missing";
     this.offs = [
       this.channel.subscribe((doc, ops) => this.receive(doc, ops)),

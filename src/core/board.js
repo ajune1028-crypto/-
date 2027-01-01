@@ -107,7 +107,7 @@ function validData(kind, d) {
     // src: the small picture in the card; file: the full picture's key in the room's files; alpha: it has see-through parts.
     // video, dur: the card holds a film, src its first picture: its key among the files, and how long it is (ms). A version
     // that knows no films shows the picture.
-    return typeof d.src === "string" && d.src.length <= MAX_PHOTO_CHARS && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d.src) &&
+    return typeof d.src === "string" && d.src.length <= MAX_PHOTO_CHARS && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(d.src) &&
       isInt(d.w, 1, 4096) && isInt(d.h, 1, 4096) && (d.file === undefined || isText(d.file, 80)) && (d.alpha === undefined || typeof d.alpha === "boolean") &&
       filmOk(d);
   }

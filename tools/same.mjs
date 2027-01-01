@@ -13,7 +13,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch } from "./cdp.mjs";
 import { serve } from "./serve.mjs";
@@ -70,7 +70,7 @@ async function main() {
   const args = process.argv.slice(2);
   const take = (name, fallback) => { const i = args.indexOf(name); return i < 0 ? fallback : args.splice(i, 2)[1]; };
   const views = take("--views", "light,dark").split(",");
-  const out = join(root, take("--out", "out/same"));
+  const out = resolve(root, take("--out", "out/same")); // (a path from the root of the disk stays one)
   const commit = args.shift();
   if (!commit) throw new Error("which version was before? node tools/same.mjs <commit>");
   const stops = TOUR.filter(([name]) => !args.length || args.some((w) => name.includes(w)));

@@ -10,6 +10,8 @@ import { paintLayers, fixedInk } from "./ink.js";
 import { inkBox, boxMap, filmPlan, nearBoard, NEAR_GRID } from "../core/preview.js";
 import { BOARD_INK_UNIT } from "../core/ink.js";
 import { WHOLE } from "../core/hold.js";
+import { PAPERS, inkDocOf } from "../core/draw.js";
+import { frameDocOf } from "../core/anim.js";
 
 const W = 480; // one picture, 5 : 3 like home's 100 × 60 map (sharp on a page as wide as a phone's half)
 const H = 288;
@@ -165,6 +167,29 @@ export function filmPicture(frames, fps, layersOf, paper) {
 }
 
 /**
+ * 그림 방 and 애니메이션 방 as home's picture, out of an open room: its layers on its paper; its frames over the background, to play in turn.
+ * undefined: not read yet; null: nothing drawn.
+ */
+export function roomPicture(session, kind) {
+  const paperOf = (key) => (PAPERS.find(([k]) => k === key) || PAPERS[0])[1] || null;
+  const lines = (doc) => session.doc(doc).strokes();
+  if (kind === "creative-draw") {
+    if (!session.isLoaded("draw")) return undefined;
+    const doc = session.doc("draw");
+    const layers = doc.layers();
+    if (layers.some((l) => !session.isLoaded(inkDocOf(l.id)))) return undefined;
+    return drawingPicture(layers.map((l) => ({ ...l, strokes: lines(inkDocOf(l.id)) })), paperOf(doc.paper()));
+  }
+  if (!session.isLoaded("anim")) return undefined;
+  const anim = session.doc("anim");
+  const frames = anim.frames();
+  if ([frameDocOf("bg"), ...frames.map((f) => frameDocOf(f.id))].some((d) => !session.isLoaded(d))) return undefined;
+  const bg = lines(frameDocOf("bg"));
+  const { fps, paper } = anim.settings();
+  return filmPicture(frames, fps, (id) => [{ strokes: bg }, { strokes: lines(frameDocOf(id)) }], paperOf(paper));
+}
+
+/**
  * What is drawn on a whiteboard, as the picture under home's map of its cards (`map` from
  * boardPreview: [x0, y0, scale, ox, oy], board px into the map). Painted as drawn, black as black;
  * home turns it for 어둡게 as the board turns its ink. `near`: where a small page looks at it.
@@ -211,17 +236,19 @@ export async function findNear(store, roomId, preview) {
 
 /** A board's photos small, from the pictures standing on it, [picture, the part of it that is seen (core/hold.js)] (null where one has not come yet: home draws a plain card). */
 export function smallPhotos(imgs) {
-  return imgs.slice(0, MAX_PHOTOS).map(([img, cut]) => {
-    if (!img?.complete || !img.naturalWidth) return null;
-    const [l, t, r, b] = (cut || WHOLE).map((v, i) => (v / 1000) * (i % 2 ? img.naturalHeight : img.naturalWidth));
-    const k = Math.min(1, photoSide(imgs.length) / Math.max(r - l, b - t));
-    const c = canvasOf(Math.max(1, Math.round((r - l) * k)), Math.max(1, Math.round((b - t) * k)));
-    const g = c.getContext("2d");
-    if (!g) return null;
-    g.imageSmoothingQuality = "high";
-    g.drawImage(img, l, t, r - l, b - t, 0, 0, c.width, c.height);
-    return encode(c);
-  });
+  return imgs.slice(0, MAX_PHOTOS).map(([img, cut]) => smallPart(img, cut, photoSide(imgs.length))?.img || null);
+}
+/** The part of a picture that is seen, at most `side` px long: { img, w, h }, or null. */
+export function smallPart(img, cut, side) {
+  if (!img?.complete || !img.naturalWidth) return null;
+  const [l, t, r, b] = (cut || WHOLE).map((v, i) => (v / 1000) * (i % 2 ? img.naturalHeight : img.naturalWidth));
+  const k = Math.min(1, side / Math.max(r - l, b - t));
+  const c = canvasOf(Math.max(1, Math.round((r - l) * k)), Math.max(1, Math.round((b - t) * k)));
+  const g = c.getContext("2d");
+  if (!g) return null;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(img, l, t, r - l, b - t, 0, 0, c.width, c.height);
+  return { img: encode(c), w: c.width, h: c.height };
 }
 
 /** Where the board's drawing lies, in board px ([x0, y0, x1, y1]), or null. */

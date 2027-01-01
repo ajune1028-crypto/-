@@ -19,8 +19,9 @@ import { asTheyLie } from "../core/board.js";
 import { writingFacts, songFacts, boardFacts, drawFacts, animFacts } from "../core/room-facts.js";
 import { lastThing } from "../core/room-last.js";
 import { soundTitle } from "./names.js";
-import { inkDocOf, PAPERS } from "../core/draw.js";
-import { drawingPicture, filmPicture, boardInkPicture, boardInkBox, smallPhotos, keepPicture, pictureOf } from "./preview-pic.js";
+import { inkDocOf } from "../core/draw.js";
+import { roomPicture, boardInkPicture, boardInkBox, smallPhotos, keepPicture, pictureOf } from "./preview-pic.js";
+import { madeOf } from "./made-keep.js";
 import { frameDocOf } from "../core/anim.js";
 import { RoomSession } from "../sync/session.js";
 import { getSettings, setSetting, rememberRoom, roomEntry } from "../identity.js";
@@ -206,6 +207,8 @@ export function showRoom(app, roomId, invite = null) {
       } catch (err) {
         console.warn(err);
       }
+      // And each thing made in it, for 비서's days.
+      madeOf(app).keep(session).catch((err) => console.warn(err));
     };
     const hidden = () => { if (document.visibilityState === "hidden") keepPreview(); };
     document.addEventListener("visibilitychange", hidden);
@@ -548,23 +551,7 @@ export function showRoom(app, roomId, invite = null) {
    */
   function pictureNow(preview) {
     const kind = session.room.meta("kind") || "daily-text";
-    const paperOf = (key) => (PAPERS.find(([k]) => k === key) || PAPERS[0])[1] || null;
-    if (kind === "creative-draw") {
-      if (!session.isLoaded("draw")) return undefined;
-      const doc = session.doc("draw");
-      const layers = doc.layers();
-      if (layers.some((l) => !session.isLoaded(inkDocOf(l.id)))) return undefined;
-      return drawingPicture(layers.map((l) => ({ ...l, strokes: session.doc(inkDocOf(l.id)).strokes() })), paperOf(doc.paper()));
-    }
-    if (kind === "creative-anim") {
-      if (!session.isLoaded("anim")) return undefined;
-      const anim = session.doc("anim");
-      const frames = anim.frames();
-      if ([frameDocOf("bg"), ...frames.map((f) => frameDocOf(f.id))].some((d) => !session.isLoaded(d))) return undefined;
-      const bg = session.doc(frameDocOf("bg")).strokes();
-      const { fps, paper } = anim.settings();
-      return filmPicture(frames, fps, (id) => [{ strokes: bg }, { strokes: session.doc(frameDocOf(id)).strokes() }], paperOf(paper));
-    }
+    if (kind === "creative-draw" || kind === "creative-anim") return roomPicture(session, kind);
     if (kind === "creative-board") {
       if (preview === undefined || !session.isLoaded("k:board")) return undefined;
       // Its photos small, as they stand on the board now (in the order home's map has them).

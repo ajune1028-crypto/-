@@ -18,7 +18,7 @@ const placeOk = (op) => isInt(op.x, -100000, 100000) && isInt(op.y, -100000, 100
 
 /** A photo op as it may come from anyone. */
 export function picOk(op) {
-  return typeof op.src === "string" && op.src.length <= MAX_PIC_CHARS && /^data:image\/(jpeg|png|webp);base64,/.test(op.src) && isInt(op.w, 1, 20000) && isInt(op.h, 1, 20000) &&
+  return typeof op.src === "string" && op.src.length <= MAX_PIC_CHARS && /^data:image\/(jpeg|png|webp|gif);base64,/.test(op.src) && isInt(op.w, 1, 20000) && isInt(op.h, 1, 20000) &&
     (op.file === undefined || (typeof op.file === "string" && /^[\w@-]{1,64}$/.test(op.file))) && filmOk(op) && typeof op.by === "string" && op.by.length <= 40 && Number.isFinite(op.at) && placeOk(op);
 }
 export const picPlaceOk = (op) => validId(op.p) && placeOk(op);
