@@ -85,6 +85,10 @@ test("a card on the board is turned, cut and brought over or under; taken back i
   assert.deepEqual(order(), [a, b]);
   put(stackOps(clock, board, [b], -1));
   assert.deepEqual(order(), [b, a]);
+  // Something put down after one was brought to the front lies over that too.
+  put(stackOps(clock, board, [a], 1));
+  const c = put(addItemOps(clock, board, { kind: "photo", x: 10, y: 0, data: { src, w: 400, h: 200 }, by: "m1" })).id;
+  assert.equal(order().at(-1), c);
   // Nothing foreign gets in.
   assert.notEqual(board.apply({ t: "iset", id: clock.next(), i: a, f: { turn: 9999 } }), "applied");
   assert.notEqual(board.apply({ t: "iset", id: clock.next(), i: a, f: { cut: [900, 0, 100, 1000] } }), "applied");

@@ -16,7 +16,7 @@ import { roomWindow, fitPages } from "./room-window.js";
 import { cutInk, pictureOf, doorOf } from "./preview-pic.js";
 import { myOwnColor, currentTheme } from "./theme.js";
 import { textPreview, waveDigits, boardPreview } from "../core/preview.js";
-import { BoardDoc, addItemOps } from "../core/board.js";
+import { BoardDoc, addItemOps, setItemOps, keptFields } from "../core/board.js";
 import { photoRise, partIn } from "../core/hold.js";
 import { Clock } from "../core/crdt.js";
 import { lookOf } from "../core/home-look.js";
@@ -61,7 +61,13 @@ function songOf(clips, mine) {
 function boardOf(items, mine) {
   const board = new BoardDoc();
   const clock = new Clock("pv");
-  for (const it of items.slice(0, 32)) for (const op of addItemOps(clock, board, { kind: it.kind, x: Math.round(it.dx || 0), y: Math.round(it.dy || 0), data: it.data, by: "me" }).ops) board.apply(op);
+  for (const it of items.slice(0, 32)) {
+    const made = addItemOps(clock, board, { kind: it.kind, x: Math.round(it.dx || 0), y: Math.round(it.dy || 0), data: it.data, by: "me" });
+    for (const op of made.ops) board.apply(op);
+    // As large as they were, turned and cut as they were.
+    const keep = keptFields(it.kind, it, it.data);
+    if (Object.keys(keep).length) for (const op of setItemOps(clock, board, made.id, keep).ops) board.apply(op);
+  }
   return boardPreview(board, null, { toneOf: () => mine });
 }
 

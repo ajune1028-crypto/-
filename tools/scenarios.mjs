@@ -18000,3 +18000,33 @@ scenario("구글 계정: on somebody else's computer what was there stays apart,
   await pc.waitFor(`window.__app?.booted && window.__app.account?.who === "gTheirs" && ${names} === "남의 방"`, 15000);
   await pc.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 20000);
 });
+
+// (No part of the source asked for by name: so it runs on the bundled page too, as it is put up.)
+scenario("손에 든 것, 묶음본에서: a photo put in is turned, drawn in at a side and made larger by two fingers; each is one step back", async ({ open, fixtures }) => {
+  const a = await open({ width: 390, height: 800, mobile: true });
+  await a.interceptChooser(true);
+  await createBoard(a);
+  await a.setFiles("#board-photo-file", [fixtures.photo]);
+  await a.waitFor(`document.querySelector(".card.photo")`, 15000);
+  await pause(600);
+  const item = () => a.eval(`(() => { const i = window.__app.session.doc("board").items()[0]; return [i.w, i.turn || 0, i.cut || null]; })()`);
+  const at = (sel) => a.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  if (await a.eval(`document.getElementById("size-frame").hidden`)) await a.tap(...(await at(".card.photo")));
+  await a.waitFor(`!document.getElementById("size-frame").hidden`);
+  const was = await item();
+  const mid = await at(".card.photo");
+  const bead = await at('#size-frame [data-at="turn"]');
+  await a.touch("start", [bead]); for (let i = 1; i <= 8; i++) { await a.touch("move", [swung(mid, bead, i * 3)]); await pause(16); } await a.touch("end"); await pause(150);
+  assert.ok(Math.abs((await item())[1] - 240) <= 12, JSON.stringify(await item()));
+  await a.touch("start", [[mid[0] - 35, mid[1]], [mid[0] + 35, mid[1]]]); for (let i = 1; i <= 8; i++) { await a.touch("move", [[mid[0] - 35 - i * 3, mid[1]], [mid[0] + 35 + i * 3, mid[1]]]); await pause(16); } await a.touch("end"); await pause(150);
+  assert.ok((await item())[0] > was[0] * 1.5, JSON.stringify(await item()));
+  await click(a, "#card-crop");
+  const s = await at('#size-frame [data-at="bar-s"]');
+  const t = ((await item())[1] / 10) * (Math.PI / 180);
+  await a.touch("start", [s]); for (let i = 1; i <= 8; i++) { await a.touch("move", [[s[0] + 8 * i * Math.sin(t), s[1] - 8 * i * Math.cos(t)]]); await pause(16); } await a.touch("end"); await pause(150);
+  const cut = (await item())[2];
+  assert.ok(cut && cut[3] < 900 && cut[0] === 0 && cut[1] === 0 && cut[2] === 1000, JSON.stringify(cut));
+  await click(a, "#card-cut-done");
+  for (let i = 0; i < 3; i++) { await click(a, "#board-undo"); await pause(60); }
+  assert.deepEqual(await item(), was, "three steps back");
+});

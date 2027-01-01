@@ -1,0 +1,8 @@
+없어짐 div.card.photo>img.card-photo
+    보드 전체·wide, 보드 이동·wide, 보드 글쓰기·wide, 보드 잇기·wide 등 10곳
+새로 생김 span.pic-box>img.card-photo
+    보드 전체·wide, 보드 이동·wide, 보드 글쓰기·wide, 보드 잇기·wide 등 10곳
+새로 생김 #size-frame>svg.tile-edge
+    보드 카드·wide
+모서리 10.8px → 0px | #size-frame
+    보드 카드·wide

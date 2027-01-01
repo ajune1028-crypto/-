@@ -748,7 +748,9 @@ export function cardsSong(cards, withs = []) {
 export function addItemOps(clock, board, { kind, x, y, data, by, at = Date.now() }) {
   clock.atLeast(board.maxN);
   const op = { t: "item", id: clock.next(), kind, x: Math.round(x), y: Math.round(y), data, by, at };
-  return { ops: [op], atoms: [{ k: "add", item: op.id }], id: op.id };
+  // What is put down now lies over all that is there, over what was brought to the front too.
+  const over = board.items().reduce((top, i) => Math.max(top, i.z || 0), 0);
+  return { ops: over > 0 ? [op, { t: "iset", id: clock.next(), i: op.id, f: { z: over } }] : [op], atoms: [{ k: "add", item: op.id }], id: op.id };
 }
 
 /** What a copy of a card keeps besides its data: its ink colour and size (words), own colour, speed and mute. */
