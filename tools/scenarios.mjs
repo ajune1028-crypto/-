@@ -17005,3 +17005,93 @@ scenario("집에 넣었어요, on the line: the house itself stands on the line 
     }
   }
 });
+
+// The owner (1 January, a photo of a whiteboard: 노래 chosen and taken off by itself, the light it had stood on left in the line beside 잇기):
+// "이렇게 큰모드를 뺐을때.. 다른곳으로 저렇게 이상한 문제점 발견된다. 저게 원래됐던 대로 애니메이션이 나오는 건지 모르겠구만. 잘 해결해봐. 분석하고."
+scenario("화이트보드 모드의 밝은 칸: the light under the chosen mode goes wherever that mode goes: taken off it leaves no light in the line, put back it is under it, with another taken out it moves along with its own; choosing a mode that stands by itself the light runs there as it runs along the line, and back", async ({ open, out }) => {
+  const a = await open({ width: 384, height: 686, mobile: true });
+  await createBoard(a);
+  await pause(300);
+  const mid = (sel) => a.eval(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const carry = async (sel, to) => {
+    const from = await mid(sel);
+    await a.touch("start", [from]); await pause(560);
+    for (let i = 1; i <= 10; i++) { await a.touch("move", [[from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10]]); await pause(16); }
+    await pause(60);
+    await a.touch("end"); await pause(480);
+  };
+  // Where the light in the line is, if it is seen, and the mode it is under.
+  const light = () => a.eval(`(() => { const p = document.querySelector(".room-top .board-modes > .seg-pill"); const on = [...document.querySelectorAll(".mode-btn")].find((b) => b.getAttribute("aria-pressed") === "true"); if (!p || !p.getClientRects().length || getComputedStyle(p).visibility === "hidden") return { seen: false, on: on.id };
+    const r = p.getBoundingClientRect(), under = [...document.querySelectorAll(".room-top .mode-btn")].map((b) => [b.id, Math.abs(b.getBoundingClientRect().left - r.left) + Math.abs(b.getBoundingClientRect().width - r.width)]).sort((m, n) => m[1] - n[1])[0]; return { seen: true, on: on.id, under: under[0], off: Math.round(under[1]) }; })()`);
+  await a.tap(...(await mid("#mode-song")));
+  await pause(620);
+  const at = await light();
+  assert.ok(at.seen && at.under === "mode-song" && at.off < 3, JSON.stringify(at));
+  // 노래, chosen, taken off by itself: it is lit there, and no light is left in the line.
+  await carry("#mode-song", [350, 300]);
+  await a.waitFor(`document.querySelector(".board-glass.floating #mode-song")`);
+  assert.deepEqual(await light(), { seen: false, on: "mode-song" });
+  await a.shot(out("mode-light-off.png"));
+  // Another mode: its light comes from where the last one was, over the board, and is under it then.
+  await a.tap(...(await mid("#mode-move")));
+  await a.waitFor(`document.querySelector(".pill-across")`, 600);
+  await pause(640);
+  assert.equal(await a.eval(`!!document.querySelector(".pill-across")`), false);
+  const back = await light();
+  assert.ok(back.seen && back.under === "mode-move" && back.off < 3, JSON.stringify(back));
+  // And to the one by itself.
+  await a.tap(...(await mid("#mode-song")));
+  await a.waitFor(`document.querySelector(".pill-across")`, 600);
+  await pause(640);
+  assert.deepEqual(await light(), { seen: false, on: "mode-song" });
+  // A mode in the line, and another before it taken out: the light goes along with its own.
+  await a.tap(...(await mid("#mode-link")));
+  await pause(640);
+  await carry("#mode-move", [350, 420]);
+  await a.waitFor(`document.querySelectorAll(".room-top .mode-btn").length === 4`);
+  const along = await light();
+  assert.ok(along.seen && along.on === "mode-link" && along.under === "mode-link" && along.off < 3, JSON.stringify(along));
+  await a.shot(out("mode-light-along.png"));
+});
+
+// The owner (1 January): "그리고 잇기가 안보이는 버그도 있다. 화이트보드방에서 잇기 그거가. 그냥". On their own board: five songs that wore 1 to 5 with nothing
+// between them, a slot that had been said to hold their order and was empty, and two lines gone at one press of 줄 지우기 that said nothing.
+scenario("잇기가 보인다: songs nobody joined show the way from each to the next in 잇기 and 노래, dotted; an order kept from 잇기 창 is joined on the board and comes back after the cards were moved about; 줄 지우기 says what it took and gives it back", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 800 });
+  const ids = await threeSongs(page, fixtures);
+  const ways = () => page.eval(`({ next: document.querySelectorAll(".board-lines path.next").length, joined: document.querySelectorAll(".board-lines .badge").length, n: [...document.querySelectorAll(".card.song .card-n, .card.song .order-n")].map((e) => e.textContent).join("") })`);
+  await click(page, "#mode-all");
+  assert.equal((await ways()).next, 0, "전체 is not about the order");
+  await click(page, "#mode-song");
+  await page.waitFor(`document.querySelectorAll(".board-lines path.next").length === 2`);
+  // They are there to be seen: on the board, between the cards, in the picture that holds them.
+  const seen = await page.eval(`(() => { const box = document.querySelector(".board-lines").getBoundingClientRect(); return [...document.querySelectorAll(".board-lines path.next")].every((p) => { const r = p.getBoundingClientRect(); return Math.max(r.width, r.height) > 4 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && getComputedStyle(p).stroke !== "none"; }); })()`);
+  assert.ok(seen, "the dotted ways");
+  await page.shot(out("ways-dotted.png"));
+  await click(page, "#mode-link");
+  assert.equal((await ways()).next, 2);
+  // Kept in 1 from the window: joined now.
+  await joinOpen(page);
+  await click(page, "#join-slot");
+  await click(page, "#join-go-1");
+  await page.waitFor(`window.__app.session.doc("board").links().length === 2`, 2000);
+  assert.equal(await page.eval(`window.__app.session.doc("board").slots()[0].pairs.length`), 2, "the slot holds an order");
+  await click(page, "#join-close");
+  await page.waitFor(`!${q("#join-window")}`);
+  assert.deepEqual(await page.eval(`[document.querySelectorAll(".board-lines path.next").length, document.querySelectorAll(".board-lines .badge").length]`), [0, 2]);
+  // One press takes all its lines, says so, and one press gives them back.
+  await click(page, "#unlink-all");
+  await page.waitFor(`/이은 줄 2개를 지웠어요/.test(document.querySelector(".toast")?.textContent || "") && !window.__app.session.doc("board").links().length`);
+  await click(page, ".toast .toast-act");
+  await page.waitFor(`window.__app.session.doc("board").links().length === 2`);
+  await click(page, "#unlink-all");
+  await page.waitFor(`!window.__app.session.doc("board").links().length`);
+  // The first one moved to the far right plays last; 1 brings the order back.
+  await page.eval(`(() => { const s = window.__app.session, c = s.clock; s.commit("board", [{ t: "iset", id: c.next(), i: ${JSON.stringify(ids[0])}, f: { x: 4000 } }]); return 1; })()`);
+  await joinOpen(page);
+  assert.deepEqual(await page.eval(joinRow), [ids[1], ids[2], ids[0]]);
+  await click(page, "#join-slot");
+  await click(page, "#join-go-1");
+  await page.waitFor(`window.__app.session.doc("board").links().length === 2`, 2000);
+  assert.deepEqual(await page.eval(joinRow), ids);
+});

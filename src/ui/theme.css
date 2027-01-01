@@ -862,6 +862,9 @@ h1, h2, p { margin: 0; }
 .seg button { position: relative; z-index: 1; }
 .seg-pill { position: absolute; z-index: 0; border-radius: 999px; background: var(--glass-bg); box-shadow: var(--glass-shine), 0 1px 3px rgb(20 40 90 / 0.16); pointer-events: none; will-change: transform; }
 .seg:not(.has-pill) > .seg-pill { display: none; }
+/* On its way from one glass to another (ui/dom.js runAcross): what it runs to takes its light as it comes. */
+.seg-pill.pill-across { position: fixed; z-index: 30; border-radius: 1rem; background: color-mix(in srgb, var(--accent-ink) 16%, color-mix(in srgb, var(--paper) 52%, transparent)); }
+.mode-btn { transition: background-color 0.16s linear; } .board-glass .ink-piece > .mode-btn.awaits[aria-pressed="true"] { background: none; } .seg:has(> .awaits) > .seg-pill { opacity: 0; }
 .seg.has-pill > button[aria-pressed="true"] { background: none; box-shadow: none; }
 
 .switch { position: relative; width: 2.9rem; height: 1.7rem; flex: none; }
@@ -1936,6 +1939,8 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .plane-sheet { will-change: transform; }
 .board-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .board-lines path { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+/* Not joined, and yet the next to play: a dotted way. */
+.board-lines path.next { stroke-width: 4; stroke-dasharray: 0 11; opacity: 0.72; }
 .board-lines .badge { pointer-events: auto; cursor: pointer; }
 .board-lines .badge text { fill: #fff; font: 800 13px var(--font); }
 /* 올가미: a soft dotted line under the cards, in my colour as light (the loop's own, once chosen). Bright in its
