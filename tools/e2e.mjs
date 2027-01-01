@@ -10,6 +10,7 @@ import { serve } from "./serve.mjs";
 import { launch } from "./cdp.mjs";
 import { scenarios } from "./scenarios.mjs";
 import { startFakeFirebase } from "../tests/mocks/fake-firebase.mjs";
+import { startFakeGoogle } from "../tests/mocks/fake-google.mjs";
 import { sing } from "../tests/fixtures/voice.js";
 import { encodeWav } from "../src/audio/wav.js";
 import { renderPianoNote } from "../src/audio/piano.js";
@@ -128,6 +129,7 @@ const server = await serve(dist ? join(root, "dist") : root, PORT);
 const firebase = await startFakeFirebase();
 fixtures.server = firebase.url;
 fixtures.firebase = firebase;
+fixtures.google = await startFakeGoogle(); // and for Google's sign-in page
 
 // (E2E_PHONE=1: drawn as a phone draws, see launch.)
 const browser = await launch({ phone: !!process.env.E2E_PHONE, port: Number(process.env.E2E_CDP_PORT) || 9333, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=" + fixtures.mic, "--autoplay-policy=no-user-gesture-required"] });

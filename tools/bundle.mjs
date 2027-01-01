@@ -1,6 +1,7 @@
 // Writes dist/index.html: one self-contained file for the trial page.
 // Modules are wrapped in dependency order inside one script; the stylesheet is inlined.
 import { serverFrom } from "../src/sync/firebase.js";
+import { googleFrom } from "../src/sync/google.js";
 import { appIcon, manifest } from "./icons.mjs";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -60,6 +61,10 @@ if (shareBase) {
 const serverArg = process.argv.slice(2).find((a) => a.startsWith("--server="))?.slice(9) ?? process.env.HAMKKE_SERVER ?? "";
 const server = serverArg.trim() ? serverFrom(serverArg) : null;
 if (serverArg.trim() && (!server || !server.startsWith("https://"))) throw new Error("--server must be the https address of a Firebase Realtime Database, got: " + serverArg);
+// --google="API_KEY CLIENT_ID" (or HAMKKE_GOOGLE): signing in with a 구글 계정 (src/sync/google.js). Neither is a secret.
+const googleArg = (process.argv.slice(2).find((a) => a.startsWith("--google="))?.slice(9) ?? process.env.HAMKKE_GOOGLE ?? "").trim();
+if (googleArg && (!server || !googleFrom(googleArg) || googleArg.startsWith("http"))) throw new Error("--google needs --server and \"API_KEY CLIENT_ID\", got: " + googleArg);
+if (googleArg) swap("<title>", `<meta name="hamkke-google" content="${googleArg}">\n<title>`);
 if (server) swap("<title>", `<meta name="hamkke-server" content="${server}">\n<title>`);
 swap('<script type="module" src="./src/main.js"></script>', `<script>\n${script}\n</script>`);
 // --out=PATH: write somewhere else than dist/index.html (the unit tests build into a file of their own).

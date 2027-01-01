@@ -17,7 +17,7 @@ const HOPELESS = new Set(["invalid_argument", "quota_exceeded", "revoked", "not_
 const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class FileRoad {
-  /** driver: write(name, i, body) and read(name, i) → body or null; i is null for the head. */
+  /** driver: write(name, i, body) and read(name, i) → body or null; i is null for the head. pieces(name) → how many lie there, where it can be asked. */
   constructor(driver, { atOnce = 4, tries = 6, waitMs = 500 } = {}) {
     this.driver = driver;
     this.atOnce = atOnce;
@@ -48,6 +48,15 @@ export class FileRoad {
     if (!head || !Number.isInteger(head.n) || head.n < 1 || typeof head.type !== "string") return null;
     this.heads.set(name, head);
     return head;
+  }
+
+  /** Asked anew, not remembered: its head is there, and every piece of it. */
+  async whole(name) {
+    if (!NAME.test(name)) return false;
+    const head = await this.again(() => this.driver.read(name, null));
+    if (!Number.isInteger(head?.n) || head.n < 1) return false;
+    if (!this.driver.pieces) return true;
+    return (await this.again(() => this.driver.pieces(name))) >= head.n;
   }
 
   async has(name) {

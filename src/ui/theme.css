@@ -1449,6 +1449,10 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .dfc.later { opacity: 0.32; }
 .dfc.today .dfc-n { box-shadow: 0 0 0 1.5px var(--accent); }
 .dfc.picked .dfc-n { color: var(--on-accent, #fff); background: var(--accent); box-shadow: none; }
+/* A day gone by with nothing on it: a small soft ✕, as a stitch. One with only a drawing: a small stroke. */
+.dfc-none, .dfc-ink { position: absolute; bottom: 0.1rem; width: 0.5rem; height: 0.5rem; }
+.dfc-none { color: color-mix(in srgb, var(--accent) 42%, transparent); }
+.dfc-ink { width: 0.8rem; color: var(--accent); }
 .dfc .df-dots { position: absolute; bottom: 0.16rem; gap: 0.12rem; }
 .dfc .df-dots i { width: 0.27rem; height: 0.27rem; }
 .df-preview { display: grid; gap: 0.35rem; margin: 0.45rem 0.15rem 0.1rem; padding: 0.65rem 0.75rem; border-radius: 1rem; background: color-mix(in srgb, var(--paper) 72%, transparent); box-shadow: inset 0 0 0 1px var(--line); animation: pop-in 0.2s var(--ease); }
@@ -4059,6 +4063,8 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .ink-tools.pieced.empty { display: none; }
 /* A piece put somewhere stays there (placed by its left and top): the whiteboard's rules that move its
    rail to the right when the modes stand at the left are the dock's only. */
+/* A window lies where this tool stands: it waits out of sight, in its place. */
+.ink-tools.under { opacity: 0 !important; pointer-events: none; }
 .ink-tools.floating { top: 0; left: 0; right: auto !important; bottom: auto !important; transform: none; max-height: none; }
 /* The tab sticking out of a stack's end: held, the pieces come loose; while they are, a tap turns a float. */
 .ink-tab { position: absolute; left: 50%; top: 100%; z-index: 1; display: grid; place-items: center; width: 2.4rem; height: 1.05rem; margin: -0.15rem 0 0 -1.2rem; padding: 0; border: 0; background: none; touch-action: none; cursor: grab; -webkit-touch-callout: none; user-select: none; }
@@ -4412,6 +4418,22 @@ button.set-tile { cursor: pointer; } button.set-tile:active { scale: 0.98; }
    next colour and takes that colour there (ui/look-parts.js holder). */
 .worn { position: absolute; z-index: 0; width: 1.94rem; height: 1.94rem; border-radius: 50%; translate: -50% -50%; pointer-events: none; } .worn[hidden] { display: none; }
 .worn > * { position: absolute; inset: 0; border-radius: 50%; } .worn > i { --c: #b4bdcc; background: color-mix(in srgb, var(--c) 24%, transparent); } .worn > b { opacity: 0; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+/* 구글 계정 (ui/my-account.js): the way my things go, this device → the account; a road drawn whole only when all of it is there. */
+.my-account { display: grid; gap: 1rem; }
+.acc-head { min-height: 3.6rem; } .my-account h3 { margin: 0; font-size: 1.3rem; font-weight: 740; letter-spacing: -0.02em; word-break: keep-all; } .acc-head p, .arrival p { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.84rem; line-height: 1.45; word-break: keep-all; }
+.acc-way { display: grid; grid-template-columns: auto 1fr auto; align-items: start; padding: 0.2rem 1.6rem 0; }
+.acc-stop { display: grid; justify-items: center; gap: 0.45rem; } .acc-stop b { font-size: 0.8rem; font-weight: 660; }
+.acc-stop i { display: grid; place-items: center; width: 3.3rem; height: 3.3rem; border-radius: 50%; border: 2px dashed color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--paper) 55%, transparent); transition: border-color 0.4s; }
+.acc-stop.on i { border-style: solid; border-color: var(--accent); } .acc-stop svg { width: 1.45rem; height: 1.45rem; }
+.line-mark { fill: none; stroke: var(--accent-ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.acc-road { height: 2px; margin: 1.6rem 0.3rem 0; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, transparent) 0 4px, transparent 4px 9px) 0 0 / 9px 100%; }
+.my-account[data-state="saved"] .acc-road { background: var(--accent); } .my-account[data-state="going"] .acc-road { animation: acc-go 0.7s linear infinite; } @keyframes acc-go { to { background-position: 9px 0; } }
+@media (prefers-reduced-motion: reduce) { .my-account[data-state="going"] .acc-road { animation: none; } }
+.acc-counts { display: flex; justify-content: space-around; padding-top: 0.8rem; border-top: 1px solid color-mix(in srgb, var(--accent) 18%, transparent); font-size: 0.9rem; font-weight: 620; } .acc-counts b { margin-left: 0.3rem; color: var(--accent-ink); }
+.acc-foot { display: grid; justify-items: center; gap: 0.55rem; } .acc-small { margin: 0; color: var(--muted); font-size: 0.78rem; text-align: center; word-break: keep-all; }
+.google-go { display: flex; align-items: center; justify-content: center; gap: 0.7rem; width: 100%; min-height: 3.2rem; border: 1px solid #747775; border-radius: 999px; background: #fff; color: #1f1f1f; font-weight: 680; font-size: 1rem; } .google-go:disabled { opacity: 0.6; } .g-mark { width: 1.3rem; height: 1.3rem; }
+.my-code-google { margin-top: 0.7rem; }
+.my-account.arrival { justify-items: center; text-align: center; gap: 0.7rem; padding: 0.6rem 0 0.4rem; } .arrival .house-shape { width: 6.4rem; height: 6.4rem; } .arrival .btn { width: 100%; }
 /* The house turns to its new look from where that was pressed (ui/spread.js). */
 .turns, .turns *, .turns::before, .turns::after, .turns *::before, .turns *::after { transition: none !important; }
 .light-run { position: fixed; z-index: 999; pointer-events: none; transform-origin: center; will-change: transform, opacity; }

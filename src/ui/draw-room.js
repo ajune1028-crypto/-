@@ -227,14 +227,41 @@ export function mountDrawRoom(body, app, session, frame) {
   let stopOutside = null;
   function showPanel(on) {
     panel.hidden = !on;
+    standPanel();
     layersButton.setAttribute("aria-pressed", String(on));
     stopOutside?.();
     stopOutside = null;
     if (!on) return;
     opened = null; // it opens small, every time
     drawPanel();
+    standPanel();
     stopOutside = closeOnOutside((t) => panel.contains(t), () => { stopOutside = null; showPanel(false); }, panel);
   }
+  /**
+   * Opening it moves no tool (the owner, 26 December: "원래는 저렇게 안 있던 것들이 저쪽으로 가는 그런 게 나와. 레이어를
+   * 하면은. 그리고 레이어를 누르면 다른 것들은 가려줘야 되는데"). It opens beside what stands at that edge; where there is
+   * no room beside it, it lies over it, and what is under it steps out of sight until the window is put away.
+   */
+  function standPanel() {
+    const tools = [...(body.parentElement?.querySelectorAll(":scope > .ink-tools") || [])];
+    for (const t of tools) t.classList.remove("under");
+    panel.style.right = "";
+    if (panel.hidden) return;
+    const gap = 8;
+    const edge = body.getBoundingClientRect();
+    const own = panel.getBoundingClientRect();
+    const stand = tools.filter((t) => t.getClientRects().length).map((el) => ({ el, r: el.getBoundingClientRect() }));
+    const over = (left) => stand.filter(({ r }) => r.left < left + own.width && r.right > left && r.top < own.bottom && r.bottom > own.top);
+    let left = own.left;
+    for (let hit = over(left); hit.length; hit = over(left)) {
+      left = Math.min(...hit.map(({ r }) => r.left)) - gap - own.width;
+      if (left < edge.left + gap) { left = own.left; break; }
+    }
+    if (left !== own.left) panel.style.right = edge.right - left - own.width + "px";
+    for (const { el } of over(left)) el.classList.add("under");
+  }
+  const onTurn = () => { if (!panel.hidden) requestAnimationFrame(standPanel); };
+  window.addEventListener("resize", onTurn);
 
   const thumbs = new Map(); // layer id → canvas
   const thumbWaiting = new Set();
@@ -546,6 +573,7 @@ export function mountDrawRoom(body, app, session, frame) {
       for (const { ink } of hosts.values()) ink.destroy();
       liveInk.close();
       offBand();
+      window.removeEventListener("resize", onTurn);
       releasePieces(inkTools);
       inkTools.remove();
       hand.close();

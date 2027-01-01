@@ -72,11 +72,12 @@ export function placePieces(panel, parts, { store, kind, hidden = new Set(), red
 }
 
 // A room's own tools that the floating pieces keep clear of (the owner, 4 December: the pieces
-// "세부 기능들이랑 겹치거나… 불편한게 있었어"): the whiteboard's own glasses, the 그림 방's layers. Each piece stands at
+// "세부 기능들이랑 겹치거나… 불편한게 있었어"): the whiteboard's own glasses. (Not the 그림 방's layers: a window opened for a moment moves no tool, 26 December
+// "원래는 저렇게 안 있던 것들이 저쪽으로 가는"; it opens beside them, draw-room.js standPanel.) Each piece stands at
 // the spot nearest to where it was put that covers none of them (core/pieces.js clearSpot); the spot it was put
 // at is kept, so it goes back there when they move away. (Menus need nothing: while the pen is on, the
 // whiteboard's cards and the page's words take no touch, so no menu opens under a piece.)
-export const RAIL_CLEAR = ".board-glass, .layers-panel";
+export const RAIL_CLEAR = ".board-glass";
 
 function rectsOf(room, sel) {
   const out = [];
@@ -100,7 +101,7 @@ function watchRoom(st, panel) {
   };
   // Only what lies around the room's content: its bars and tools (cards, words and lines being drawn
   // change all the time and never move a piece).
-  const around = (t) => t === room || t.parentElement === room || !!t.closest?.(".room-body > .layers-panel, .room > :is(.plate, .board-glass)") || t.matches?.(".room-body");
+  const around = (t) => t === room || t.parentElement === room || !!t.closest?.(".room > :is(.plate, .board-glass)") || t.matches?.(".room-body");
   st.watch = new MutationObserver((list) => {
     for (const m of list) if (m.target.nodeType === 1 && !m.target.classList.contains("ink-tools") && around(m.target)) return void soon();
   });

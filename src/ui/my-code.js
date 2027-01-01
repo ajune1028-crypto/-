@@ -8,6 +8,7 @@ import { h, toast, formBox } from "./dom.js";
 import { drawCheck } from "./motion.js";
 import { normalizeCode, validCode, formatCode, CODE_LENGTH } from "../core/me.js";
 import { myCodeOf, markMyCodeShown, adoptMyCode } from "../identity.js";
+import { googleButton } from "./my-account.js";
 
 export const myCode = myCodeOf;
 const markShown = markMyCodeShown;
@@ -43,6 +44,8 @@ export function openMyCodeIntro(app, root, sheet, { onChange } = {}) {
       h("div", { class: "my-code-actions" },
         h("button", { class: "btn quiet", id: "my-code-copy", type: "button", text: "복사", onclick: (e) => copyCode(root, me.code, e.currentTarget) }),
         h("button", { class: "btn", id: "my-code-ok", type: "button", text: "알겠어요", onclick: () => close() })),
+      // Somebody who linked their 구글 계정 before gets their home back with it: no code to type.
+      app.account && !app.account.who && h("div", { class: "my-code-google" }, googleButton(app, "쓰던 구글 계정으로 들어가기")),
       h("button", {
         class: "link-btn my-code-have", id: "my-code-have", type: "button", text: "다른 기기에서 쓰던 코드가 있어요",
         onclick: () => { markShown(app.store); openEnterCode(app, root, sheet, { onChange }); },
@@ -58,7 +61,7 @@ export function openEnterCode(app, root, sheet, { onChange } = {}) {
       class: "input my-code-input", id: "my-code-field", type: "text", autocomplete: "off", autocapitalize: "characters",
       spellcheck: "false", inputmode: "text", placeholder: "XXXX-XXXX-XXXX-XXXX", "aria-label": "나의 고유 코드",
     });
-    const plain = "다른 기기의 설정 맨 위에 있는 코드를 그대로 쳐요. 대문자·소문자, 빈칸은 상관없어요.";
+    const plain = "다른 폰이나 컴퓨터에서 쓰던 내 방들을 여기서도 보려면 넣어요. 그 기기의 설정 맨 위에 있는 내 코드를 그대로 쳐 주세요.";
     const note = h("p", { class: "help", id: "my-code-note", text: plain });
     const go = h("button", { class: "btn", id: "my-code-use", type: "button", text: "이 코드로", disabled: true, onclick: () => use() });
     input.addEventListener("input", () => {
@@ -68,7 +71,7 @@ export function openEnterCode(app, root, sheet, { onChange } = {}) {
       const full = norm.length === CODE_LENGTH;
       const ok = full && validCode(norm);
       go.disabled = !ok;
-      note.textContent = !full ? plain : ok ? "맞는 코드예요." : "한 글자가 다른 것 같아요. 다시 봐 주세요.";
+      note.textContent = !full ? plain : ok ? "맞는 코드예요." : "이런 코드는 없어요. 그 기기의 설정에서 내 코드를 다시 보고 쳐 주세요.";
       note.classList.toggle("warn", full && !ok);
     });
     function use() {

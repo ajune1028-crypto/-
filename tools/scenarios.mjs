@@ -9509,7 +9509,7 @@ scenario("나의 고유 코드: a code from another device typed with one letter
   assert.ok(!validMyCode(wrong));
   await click(page, "#my-code-field");
   await page.type(wrong.toLowerCase());
-  await page.waitFor(`/한 글자가 다른/.test(document.getElementById("my-code-note").textContent)`, 3000);
+  await page.waitFor(`/이런 코드는 없어요/.test(document.getElementById("my-code-note").textContent)`, 3000);
   assert.equal(await page.eval(`document.getElementById("my-code-use").disabled`), true, "the wrong code cannot be used");
   assert.match(await page.eval(`document.getElementById("my-code-field").value`), /^[2-9A-HJKMNP-Z]{4}(-[2-9A-HJKMNP-Z]{4}){3}$/, "typed in lower case, it reads in four groups of capitals");
   await page.shot(out("my-code-wrong.png"));
@@ -11577,11 +11577,15 @@ scenario("rail pieces never cover a room's own tools: let go over the whiteboard
   await click(page, "#draw-layers");
   await page.waitFor(`!${q("#layers-panel")}.hidden`);
   await pause(300);
-  assert.deepEqual(await covered("#layers-panel"), [], "the layers window is not covered");
+  // (26 December: opening 레이어 moves no tool. Where the window must lie over one, that one waits out of sight.)
+  assert.deepEqual(await floatAt(), put, "the piece stays where it was put");
+  const coveredNow = await covered("#layers-panel");
+  assert.equal(coveredNow.length === 0 || await page.eval(`getComputedStyle(document.querySelector(".ink-tools.floating:not([hidden])")).opacity === "0"`), true, "nothing lies over the window");
   await page.shot(out("pieces-beside-layers.png"));
   await click(page, "#draw-layers");
   await page.waitFor(`${q("#layers-panel")}.hidden`);
   await pause(300);
+  assert.equal(await page.eval(`getComputedStyle(document.querySelector(".ink-tools.floating:not([hidden])")).opacity`), "1");
   assert.deepEqual(await floatAt(), put, "back where it was put");
 });
 
@@ -17809,4 +17813,190 @@ scenario("손에 든 것, 올가미로 든 그림: turned by the bead and by two
   assert.ok(Math.abs((await a.eval(`window.__ink().host.getBoundingClientRect().width`)) - wide) < 2);
   await a.touch("start", [[r[0] - 60, r[1] + 190], [r[0] + 60, r[1] + 190]]); for (let i = 1; i <= 6; i++) { await a.touch("move", [[r[0] - 60 - i * 6, r[1] + 190], [r[0] + 60 + i * 6, r[1] + 190]]); await pause(16); } await a.touch("end"); await pause(250);
   assert.ok((await a.eval(`window.__ink().host.getBoundingClientRect().width`)) > wide * 1.2, "off it, the page");
+});
+
+// 11 December: "내가 어떻게 아래로 내리던..그걸 유지하면.. 그게 좀 천천히 그리고 정확히 뭘 잘할 수 있는 속도로. 내려가게끔해주고";
+// 5 December: "최근 말들 나오게 하지말고… 그날짜의 칸이 먼저나오고 그아래에.. 그날짜때 적은거… 그날에 한게 없다면… X짜도";
+// 26 December: "원래는 저렇게 안 있던 것들이 저쪽으로 가는 그런 게 나와. 레이어를 하면은".
+scenario("글 방 날짜 버튼 1월 1일: swiped a little or a day and kept there the page goes slowly on, and stays where it is let go; held, the calendar comes first at the day in view with that day's writing under it, and a day with nothing has a small ✕; 레이어 on a lying phone moves no tool", async ({ open }) => {
+  const page = await open({ dev: "jog", width: 390, height: 844, mobile: true });
+  await createRoom(page, { room: "일기", name: "가람" });
+  const spot = () => page.eval(`(() => { const r = document.getElementById("day-jog").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const day = (n) => page.eval(`(() => { const d = new Date(); d.setDate(d.getDate() - ${n}); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); })()`);
+  const write = (d, text) => page.eval(`(() => { const s = window.__app.session, ops = []; let after = "0"; for (const v of ${JSON.stringify(text)}) { const id = s.clock.next(); ops.push({ t: "ins", id, after, v, by: s.me.id, at: Date.now() }); after = id; } s.commit("s:${d}", ops); return true; })()`);
+  for (const [n, text] of [[3, "사흘 전에 쓴 글\n"], [1, "어제 쓴 글\n"], [0, "오늘 쓴 글\n"]]) await write(await day(n), text.repeat(40));
+  await pause(500);
+  await page.eval(`(() => { const b = document.querySelector(".room-body"); b.scrollTop = b.scrollHeight; return 1; })()`);
+  await pause(200);
+  const top = () => page.eval(`document.querySelector(".room-body").scrollTop`);
+  const [x, y] = await spot();
+  // A little, and kept.
+  const t0 = await top();
+  await page.touch("start", [[x, y]]);
+  await page.touch("move", [[x, y + 12]]);
+  await page.touch("move", [[x, y + 24]]);
+  await pause(700);
+  const t1 = await top();
+  await pause(600);
+  const t2 = await top();
+  assert.ok(t2 < t1 - 12 && t2 > t1 - 110, `slowly on: ${t0} ${t1} ${t2}`);
+  await page.touch("end", []);
+  await pause(300);
+  const t3 = await top();
+  await pause(300);
+  assert.ok(Math.abs(await top() - t3) < 1 && Math.abs(t3 - t2) < 40, "stays where it is let go");
+  // A day, and kept: the day first, then slowly on from it.
+  await page.touch("start", [[x, y]]);
+  for (const d of [15, 30, 45]) await page.touch("move", [[x, y + d]]);
+  await pause(1300);
+  const u1 = await top();
+  await pause(600);
+  const u2 = await top();
+  assert.ok(u2 < u1 - 12 || u1 === 0, `on from the day: ${u1} ${u2}`);
+  await page.touch("end", []);
+  await pause(300);
+  // Held: the calendar, the day in view, its writing under it.
+  await page.touch("start", [[x, y]]);
+  await pause(560);
+  await page.touch("end", []);
+  await page.waitFor(q("#day-find-month"));
+  assert.match(await page.eval(`document.querySelector("#day-find-preview .df-p-text").textContent`), /쓴 글/);
+  assert.equal(await page.eval(`document.querySelectorAll("#day-find-month .dfc-none").length <= 1`), true, "only the day with nothing between");
+  await page.shot("out/day-held.png");
+
+  const draw = await open({ dev: "jog-draw", width: 740, height: 360, mobile: true });
+  await click(draw, "#add-creative");
+  await click(draw, '[data-kind="creative-draw"]');
+  await fill(draw, "#room-name", "그림");
+  await fill(draw, "#my-name", "가람");
+  await click(draw, "#create-room");
+  await draw.waitFor(q("#invite-done"));
+  await click(draw, "#invite-done");
+  await draw.waitFor(q("#draw-page"));
+  await pause(400);
+  const tools = () => draw.eval(`[...document.querySelectorAll(".ink-tools:not([hidden])")].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })`);
+  const before = await tools();
+  await click(draw, "#draw-layers");
+  await draw.waitFor(`!document.getElementById("layers-panel").hidden`);
+  await pause(300);
+  assert.deepEqual(await tools(), before);
+  assert.deepEqual(await draw.eval(`(() => { const p = document.getElementById("layers-panel").getBoundingClientRect(); return [...document.querySelectorAll(".ink-tools:not([hidden]):not(.under)")].filter((e) => { const r = e.getBoundingClientRect(); return r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top; }).length; })()`), 0);
+  await draw.shot("out/layers-lying.png");
+});
+
+// 구글 계정 (10 December: "구글 계정을 연동시키면 지웠다가 깔았을 때 그 계정으로 다시 로그인하면 그 기록이 남게"; 1 January: "우선 로컬로 되다가… 그계정에
+// 저장이되는식으로… 어디서든 그걸로 들어오고"; "진짜로 그 구글계정에 저장이되고 나가서도 떡같고 그런지도 정확하게 봐야하고").
+const withGoogle = (fixtures) => "server=" + encodeURIComponent(fixtures.server) + "&google=" + encodeURIComponent(fixtures.google.url);
+const mineOpen = async (page) => {
+  if (!(await page.eval(`!!document.getElementById("my-things")`))) await click(page, "#home-settings");
+  await page.waitFor(q("#my-things"));
+  await click(page, "#my-things");
+  await page.waitFor(`!document.querySelector('[data-settings-page="diag"]').hidden`);
+};
+const accSays = `(document.querySelector(".my-account h3")?.textContent || "")`;
+const backHome = (page) => page.waitFor(`window.__app && window.__app.booted && !location.hash.includes("state=") && window.__app.account?.who`, 10000);
+
+scenario("구글 계정: linked on a phone, all of it is read back before it says saved; the app deleted and put in again, the same account brings the same rooms, words, recording and note; nothing of the person is asked for", async ({ open, out, fixtures }) => {
+  fixtures.google.setPerson("gOwner1");
+  const phone = await open({ dev: "g1", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) });
+  const id = await createRoom(phone, { room: "일기", name: "가람" });
+  await focusEnd(phone);
+  await phone.type("오늘의 기록");
+  await phone.waitFor(`!window.__app.session.pending`);
+  await phone.eval(`location.hash = ""`);
+  await phone.waitFor(q("#home-settings"));
+  // A recording of mine in 비서, its sound kept on this phone.
+  const took = await phone.eval(`(async () => { const app = window.__app; const n = 16000 * 3, pcm = new DataView(new ArrayBuffer(44 + n * 2)); const w = (o, s) => [...s].forEach((c, i) => pcm.setUint8(o + i, c.charCodeAt(0)));
+    w(0, "RIFF"); pcm.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); pcm.setUint32(16, 16, true); pcm.setUint16(20, 1, true); pcm.setUint16(22, 1, true); pcm.setUint32(24, 16000, true); pcm.setUint32(28, 32000, true); pcm.setUint16(32, 2, true); pcm.setUint16(34, 16, true); w(36, "data"); pcm.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) pcm.setInt16(44 + i * 2, Math.sin(i / 9) * 9000, true);
+    await app.blobs.put("takegoogle1", pcm.buffer, "audio/wav");
+    app.store.set("reference-sounds", [{ id: "s1", name: "흥얼거린 것", blob: "takegoogle1", dur: 3, notes: [], peaks: "", at: Date.now() }]); app.mySounds.keep("takegoogle1"); return true; })()`);
+  assert.ok(took);
+  await mineOpen(phone);
+  assert.match(await phone.eval(accSays), /^이 (폰|컴퓨터)에 있어요$/);
+  await phone.shot(out("google-alone.png"));
+  await click(phone, "#google-go");
+  await backHome(phone);
+  await phone.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 20000);
+  await pause(400);
+  await phone.shot(out("google-saved.png"));
+  const asked = fixtures.google.asked.at(-1);
+  assert.equal(asked.scope, "openid");
+  assert.ok(!(await phone.eval("location.href")).includes("id_token"), "nothing of the sign-in stays in the address");
+  const code = await phone.eval(`window.__app.store.get("me").code`);
+
+  // Put in again on an empty phone.
+  const again = await open({ dev: "g2", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) + "&welcome=1" });
+  await again.waitFor(q(".my-code-google #google-go"), 5000);
+  await pause(300);
+  await again.shot(out("google-first-open.png"));
+  await click(again, "#google-go");
+  await backHome(again);
+  await again.waitFor(`${q("#arrive-go")} && !document.getElementById("arrive-go").disabled`, 10000);
+  await again.waitFor(`/방 1 · 녹음 1/.test(document.getElementById("arrive-count").textContent)`, 8000);
+  await again.shot(out("google-found.png"));
+  assert.equal(await again.eval(`window.__app.store.get("me").code`), code);
+  await click(again, "#arrive-go");
+  await again.waitFor(`document.querySelectorAll(".scrim:not(.closing)").length === 0`);
+  const sound = await again.eval(`window.__app.mySounds.sound("takegoogle1").then((s) => s && [s.rate, s.samples.length, Math.max(...s.samples.slice(0, 2000)).toFixed(2)])`);
+  assert.ok(sound && Math.abs(sound[1] / sound[0] - 3) < 0.05 && Number(sound[2]) > 0.2, "the recording sounds there: " + sound);
+  await again.eval(`window.__app.go("r-${id}")`);
+  await again.waitFor(TODAY);
+  await sameOnAll([again], "오늘의 기록");
+  assert.equal(await again.eval(`window.__app.session.me.name`), "가람", "the same person in it, nothing asked");
+});
+
+scenario("구글 계정: on somebody else's computer what was there stays apart, each account finds its own again; the line cut or Google refused, nothing is lost and it never says saved", async ({ open, out, fixtures }) => {
+  // My home, on my phone.
+  fixtures.google.setPerson("gMine");
+  const phone = await open({ dev: "h1", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) });
+  await createRoom(phone, { room: "내 일기", name: "가람" });
+  await phone.eval(`location.hash = ""`);
+  await phone.waitFor(q("#home-settings"));
+  // Refused at Google's page first.
+  fixtures.google.setPerson(null);
+  await mineOpen(phone);
+  await click(phone, "#google-go");
+  await phone.waitFor(`/연결하지 않았어요/.test(document.querySelector(".toast")?.textContent || "")`, 10000);
+  fixtures.google.setPerson("gMine");
+  await mineOpen(phone);
+  await click(phone, "#google-go");
+  await backHome(phone);
+  await phone.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 20000);
+  // The server goes away, something is made: it is not said to be saved.
+  fixtures.firebase.setDown(true);
+  await phone.eval(`(() => { const s = window.__app.store; s.set("homeStars", [s.get("rooms")[0].id]); return 1; })()`);
+  await phone.waitFor(`${accSays} !== "구글 계정에 저장됐어요"`, 20000);
+  await phone.shot(out("google-cut.png"));
+  fixtures.firebase.setDown(false);
+  await phone.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 40000);
+
+  // A computer with somebody's things on it.
+  const pc = await open({ dev: "h2", width: 1280, height: 800, query: withGoogle(fixtures) });
+  await createRoom(pc, { room: "남의 방", name: "나래" });
+  await pc.eval(`location.hash = ""`);
+  await pc.waitFor(q("#home-settings"));
+  const names = `window.__app.store.get("rooms", []).map((r) => r.name).join()`;
+  await mineOpen(pc);
+  await click(pc, "#google-go");
+  await pc.waitFor(q("#arrive-apart"), 10000);
+  await pause(300);
+  await pc.shot(out("google-ask.png"));
+  await click(pc, "#arrive-apart");
+  await pc.waitFor(`window.__app?.booted && window.__app.account?.who && ${names} === "내 일기"`, 15000);
+  assert.equal(await phone.eval(names), "내 일기", "nothing of theirs came into mine");
+  // The one whose computer it is links their own: their room is there again, and mine is not among it.
+  fixtures.google.setPerson("gTheirs");
+  await pc.waitFor(q("#home-settings"));
+  await pc.waitFor(q("#arrive-go"), 8000);
+  await pc.waitFor(`!document.getElementById("arrive-go").disabled`, 10000);
+  await click(pc, "#arrive-go");
+  await pc.waitFor(`document.querySelectorAll(".scrim:not(.closing)").length === 0`);
+  await mineOpen(pc);
+  await click(pc, "#google-leave");
+  await pc.waitFor(`window.__app?.booted && !window.__app.account?.who && ${names} === "남의 방"`, 10000);
+  await mineOpen(pc);
+  await click(pc, "#google-go");
+  await pc.waitFor(`window.__app?.booted && window.__app.account?.who === "gTheirs" && ${names} === "남의 방"`, 15000);
+  await pc.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 20000);
 });

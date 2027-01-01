@@ -39,6 +39,7 @@ jobs:
         # variable HAMKKE_SERVER; without it rooms stay on each device.
         env:
           HAMKKE_SERVER: ${{ vars.HAMKKE_SERVER }}
+          HAMKKE_GOOGLE: ${{ vars.HAMKKE_GOOGLE }}
         run: node tools/bundle.mjs
       - name: Browser scenarios on the build
         run: node tools/e2e.mjs --dist
