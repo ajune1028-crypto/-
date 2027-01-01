@@ -1,0 +1,48 @@
+# Puts the app up at https://bang-a8ca4.web.app (the owner's own Firebase, chosen on 2 January 2027).
+# It runs only when deploy/version.txt changes, so an ordinary push never changes what people see.
+# No key is stored anywhere: GitHub proves which repository this is and Google lends a token for a few minutes
+# (docs/public-address.md, 5). The values below are public ones (docs/public-address.md, 4).
+
+name: home
+
+on:
+  push:
+    paths: [deploy/version.txt]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: home
+  cancel-in-progress: false
+
+jobs:
+  home:
+    runs-on: ubuntu-latest
+    env:
+      HAMKKE_SERVER: https://bang-a8ca4-default-rtdb.asia-southeast1.firebasedatabase.app
+      HAMKKE_GOOGLE: AIzaSyBw9qmtn2O1Nsz7Duk_jB73rcqsnYeMQuo 988077055093-6emjvkh993nma6crearkhcpvf5utu2fp.apps.googleusercontent.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - run: node tools/bundle.mjs --share-base=https://bang-a8ca4.web.app/
+      - id: google
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/988077055093/locations/global/workloadIdentityPools/github/providers/repo
+          service_account: put-up@bang-a8ca4.iam.gserviceaccount.com
+          token_format: access_token
+      - run: node tools/host.mjs bang-a8ca4
+        env:
+          HOST_TOKEN: ${{ steps.google.outputs.access_token }}
+      - name: What is there is what was built
+        run: |
+          for i in 1 2 3 4 5 6; do
+            curl -sS --compressed https://bang-a8ca4.web.app/ -o /tmp/there.html && cmp dist/index.html /tmp/there.html && exit 0
+            sleep 10
+          done
+          exit 1

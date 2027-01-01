@@ -38,6 +38,14 @@
    직접 넣기: 저장소 변수 `HAMKKE_GOOGLE` = `apiKey 클라이언트ID` (가운데 한 칸).
 3. 앱이 열릴 주소가 정해지면 Google Cloud 콘솔 → **API 및 서비스 → 사용자 인증 정보 → Web client (auto created by Google Service) → 승인된 리디렉션 URI**에 그 주소를 끝의 `/`까지 똑같이 더한다.
 
+## 5. 구글 쪽 주소로 올리기 (1월 2일, 주인이 고름)
+
+앱은 `https://bang-a8ca4.web.app/` 에 올린다(Firebase Hosting, 무료). 저장소가 비공개가 되어도 계속 열린다.
+
+- 한 번만: 주인이 Cloud Shell에서 GitHub의 이 저장소에만 '앱 올리기'를 허락한다(열쇠 파일 없음, Workload Identity Federation; 서비스 계정 `put-up`, 역할은 `roles/firebasehosting.admin` 하나). 거두려면 Cloud 콘솔 → IAM → 서비스 계정에서 `put-up`을 지운다.
+- 올릴 때: `deploy/version.txt`를 바꿔 푸시하면 `.github/workflows/home.yml`이 시험하고 올린 뒤, 올라간 것이 만든 것과 같은지 대조한다. 그냥 푸시로는 아무것도 바뀌지 않는다.
+- 구글 로그인의 승인된 리디렉션 URI: `https://bang-a8ca4.web.app/`
+
 ## 이렇게 되면
 
 - 방을 만들고 초대 링크를 보내면, 받은 사람은 어떤 브라우저에서든 그 링크로 같은 방에 들어온다. Claude 계정은 필요 없다.
