@@ -1,6 +1,6 @@
 // 나의 고유 코드's place: where my rooms, houses, stars and settings meet from every device that has
 // the code (the owner, 21 November: "이걸 안다면 당신의 모든 것들을 어디에서나"). The place is a room
-// whose id is a hash of the code (placeOf), and all it holds is one sealed bundle per device
+// whose id is a hash of the code (placeOf), and all it holds is sealed pieces
 // (sealFor), so only the code finds it or reads it. Each device writes its registers (core/me.js);
 // opening the place puts the newest of everything on this device.
 //
@@ -11,6 +11,23 @@ import { placeOf, sealFor, openFor, mergeBundles, itemsNow, ledgerOf, viewOf, in
 import { myCodeOf } from "../identity.js";
 
 const DOC = "bundles";
+// What was changed is written, not all of it again, in pieces the store takes (256 KiB a document there, sealed and as
+// text a third longer): each piece stands by itself, so one that did not arrive leaves the others whole.
+const PIECE_CHARS = 90000;
+/** Registers in groups no longer than a piece (one longer than that goes alone). */
+export function piecesOf(items, most = PIECE_CHARS) {
+  const out = [];
+  let size = 0;
+  for (const it of items) {
+    const cost = JSON.stringify(it).length;
+    // (한글 is three bytes a letter once sealed.)
+    const bytes = new TextEncoder().encode(JSON.stringify(it)).length;
+    if (!out.length || size + Math.max(cost, bytes) > most) { out.push([]); size = 0; }
+    out[out.length - 1].push(it);
+    size += Math.max(cost, bytes);
+  }
+  return out;
+}
 /** Settings that are mine wherever I am. Where a bar or panel stands, and a device's own delay fix, stay on the device. */
 export const SHARED_SETTINGS = ["theme", "accent", "textScale", "tintAmount", "colors", "mixing", "piano", "songMode", "pianoTone", "showWave", "songSpeed",
   "metronome", "snap", "grid", "countIn", "inkBrush", "inkKeep", "inkEraser", "inkSteady", "inkShapes", "reference", "panelCycle", "games", "recentSearchMax",
@@ -115,6 +132,7 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
   let soon = null;
   let busy = null;
   let lastThings = "";
+  const opened = new Map(); // a piece as it lies there → what it holds: opened once
 
   const say = (kind) => {
     state = { kind, at: Date.now() };
@@ -163,15 +181,23 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
     const mine = run;
     busy = (async () => {
       say("syncing");
-      const ops = await channel.load(DOC);
+      const ops = (await channel.load(DOC)).filter((op) => op && typeof op.dev === "string" && typeof op.sealed === "string");
+      // "b": all a device had, as earlier versions wrote it at every change (its newest counts). "c": what changed.
       const newest = new Map();
+      const pieces = [];
       for (const op of ops) {
-        if (!op || op.t !== "b" || typeof op.dev !== "string") continue;
+        if (op.t === "c") pieces.push(op);
+        if (op.t !== "b") continue;
         const was = newest.get(op.dev);
         if (!was || op.at > was.at || (op.at === was.at && op.sealed > was.sealed)) newest.set(op.dev, op);
       }
       const me = deviceOf(store);
-      const theirs = (await Promise.all([...newest.values()].filter((op) => op.dev !== me).map((op) => openFor(code, op.sealed)))).filter(Boolean);
+      const open = async (op) => {
+        if (!opened.has(op.sealed)) opened.set(op.sealed, await openFor(code, op.sealed));
+        return opened.get(op.sealed);
+      };
+      const lying = await Promise.all([...newest.values(), ...pieces].map(async (op) => ({ dev: op.dev, bundle: await open(op) })));
+      const theirs = lying.filter((x) => x.dev !== me && x.bundle).map((x) => x.bundle);
       if (mine !== run) return;
       let ledger = store.get("meLedger", null);
       const changed = new Set();
@@ -193,12 +219,16 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
       const settled = itemsNow(thingsOf(store), ledgerOf(all.items), Date.now(), knows);
       store.set("meLedger", settled.ledger);
       lastThings = JSON.stringify([...thingsOf(store)]);
-      const bundle = { items: settled.items };
-      const said = JSON.stringify(bundle);
-      if (store.get("mePushed", null) !== said) {
-        await channel.append(DOC, [{ t: "b", dev: me, at: Date.now(), sealed: await sealFor(code, bundle) }]);
-        store.set("mePushed", said);
+      // What lies there already, mine too, is not written again.
+      const lies = new Map(mergeBundles(lying.map((x) => x.bundle).filter(Boolean)).items.map((it) => [it.key, inOrder(it)]));
+      const fresh = settled.items.filter((it) => lies.get(it.key) !== inOrder(it));
+      const at = Date.now();
+      for (const items of piecesOf(fresh)) {
+        const sealed = await sealFor(code, { items });
+        await channel.append(DOC, [{ t: "c", dev: me, at, sealed }]);
+        opened.set(sealed, { items });
       }
+      if (store.get("mePushed", null) !== null) store.set("mePushed", null); // (an earlier version's second copy of it all)
       say("ok");
       if (changed.size || seen() !== before) events?.emit("me-changed", { settings: [...changed] });
     })().catch((err) => {

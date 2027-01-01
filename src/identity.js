@@ -207,6 +207,6 @@ export function adoptMyCode(store, code) {
   store.set("me", { code: formatCode(norm), at: Date.now(), shown: true, was: [...(me.was || []), me.code].slice(-3) });
   // A new universe: this device meets it as for the first time.
   store.set("meLedger", null);
-  store.set("mePushed", null);
+  store.set("mePushed", null); // (an earlier version kept what it had written here)
   return true;
 }

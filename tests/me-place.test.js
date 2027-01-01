@@ -98,3 +98,86 @@ test("how much of a room shows on home is mine wherever I am", () => {
   here.set("settings", { homePreview: "some" });
   assert.equal(thingsOf(here).get("set:homePreview"), "some");
 });
+
+// The owner, 1 January: "방대하면 없어지거나..막..그런가능성과 진짜 잘 되었고 적용이 되었는지도". The whole list of what is mine used to go to
+// my place as one sealed piece at every change; past the store's limit of one document it was refused, for good, and
+// whatever came after was on this device only.
+const LIMIT = 256 * 1024;
+/** A store that refuses an op longer than it takes, as the real one does, and counts what was written. */
+function narrow(storage, ns) {
+  const transport = new LocalTransport({ ns, storage });
+  const wrote = { chars: 0, refused: 0 };
+  const open = transport.openRoom.bind(transport);
+  transport.openRoom = async (id) => {
+    const channel = await open(id);
+    if (!channel) return channel;
+    const append = channel.append.bind(channel);
+    channel.append = async (doc, ops) => {
+      const size = JSON.stringify(ops).length;
+      if (ops.some((op) => JSON.stringify(op).length > LIMIT - 2000)) { wrote.refused++; throw new Error("too large"); }
+      wrote.chars += size;
+      return append(doc, ops);
+    };
+    return channel;
+  };
+  return { transport, wrote };
+}
+const silent = { emit() {} };
+async function until(fn) { for (let i = 0; i < 2000 && !fn(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(fn(), "in time"); }
+
+test("a very large home is all in my place, and a new device gets every bit of it", async () => {
+  const storage = memoryStorage();
+  const here = openStore(memoryStorage());
+  const big = {
+    rooms: Array.from({ length: 1500 }, (_, i) => ({ id: "room" + i + "abcdefgh", kind: "daily-text", name: "우리 방 " + i, memberId: "m" + i, at: i + 1 })),
+    notes: Array.from({ length: 800 }, (_, i) => ({ id: "note" + i, key: "k".repeat(32), title: "적은 것 " + i, at: i + 1 })),
+    profiles: Array.from({ length: 12 }, (_, i) => ({ id: "p" + i, name: "나" + i, face: "data:image/jpeg;base64," + "A".repeat(15000), at: i + 1 })),
+  };
+  for (const [k, v] of Object.entries(big)) here.set(k, v);
+  const one = narrow(storage, "big-home");
+  const mine = startMyPlace({ store: here, ready: Promise.resolve(one.transport), events: silent, pollMs: 1e6 });
+  try {
+    await until(() => mine.status().kind === "ok" || one.wrote.refused);
+    assert.equal(one.wrote.refused, 0, "nothing was refused");
+    const first = one.wrote.chars;
+    // One more room: only that is written, not the whole home again.
+    here.set("rooms", [...here.get("rooms", []), { id: "theNewest", kind: "creative-song", name: "새 노래", memberId: "m", at: 9999 }]);
+    await mine.syncNow();
+    assert.ok(one.wrote.chars - first < 4000, "wrote " + (one.wrote.chars - first));
+    // And when nothing changed, nothing is written.
+    const still = one.wrote.chars;
+    await mine.syncNow();
+    assert.equal(one.wrote.chars, still);
+  } finally { mine.stop(); one.transport.close(); }
+
+  const there = openStore(memoryStorage());
+  there.set("me", here.get("me", null));
+  const two = narrow(storage, "big-home");
+  const other = startMyPlace({ store: there, ready: Promise.resolve(two.transport), events: silent, pollMs: 1e6 });
+  try {
+    await until(() => other.status().kind === "ok");
+    const sorted = (s) => JSON.stringify([...thingsOf(s)].filter(([k]) => !k.startsWith("set:")).sort(([a], [b]) => (a < b ? -1 : 1)));
+    assert.equal(there.get("rooms", []).length, 1501);
+    assert.ok(sorted(there) === sorted(here), "the same home, thing for thing");
+  } finally { other.stop(); two.transport.close(); }
+});
+
+test("a place written by an earlier version of the app (one piece per device) is read as before", async () => {
+  const { sealFor, placeOf } = await import("../src/core/me.js");
+  const { myCodeOf } = await import("../src/identity.js");
+  const storage = memoryStorage();
+  const store = openStore(memoryStorage());
+  const code = myCodeOf(store).code;
+  const transport = new LocalTransport({ ns: "old-place", storage });
+  const place = await placeOf(code);
+  await transport.createRoom({ id: place, kind: "me", name: "" });
+  const channel = await transport.openRoom(place);
+  const piece = (at, name) => sealFor(code, { items: [{ key: "room:r1", at, v: { kind: "daily-text", name, memberId: "m1", at } }] });
+  await channel.append("bundles", [{ t: "b", dev: "dOld", at: 1, sealed: await piece(1, "일기") }, { t: "b", dev: "dOld", at: 2, sealed: await piece(2, "새 일기") }]);
+  channel.close();
+  const mine = startMyPlace({ store, ready: Promise.resolve(transport), events: silent, pollMs: 1e6 });
+  try {
+    await until(() => mine.status().kind === "ok");
+    assert.deepEqual(store.get("rooms", []).map((r) => r.name), ["새 일기"]);
+  } finally { mine.stop(); transport.close(); }
+});
