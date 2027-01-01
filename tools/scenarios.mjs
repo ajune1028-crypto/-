@@ -17095,3 +17095,51 @@ scenario("잇기가 보인다: songs nobody joined show the way from each to the
   await page.waitFor(`window.__app.session.doc("board").links().length === 2`, 2000);
   assert.deepEqual(await page.eval(joinRow), ids);
 });
+
+// The owner, 1 January: "로딩이 지금 원활하지가 않아서.. 막 축소해서 보면.. 로딩이 안되어있는게 너무 많아보야서 원인과 최고의 번질적인
+// 코드로 수정해". The small picture of the whole board was made last of all and only while the board rested, so whoever
+// made it wide before that saw the cards alone on an empty board, for seconds on a phone; and once many lines had gone,
+// or one had come far out, the one there was showed what was no longer so.
+scenario("축소해도 그린 것이 비지 않는다: a full board made wide the moment it opens shows its drawing in every frame; a line just drawn far out is there, and lines just erased are not", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, scale: 3 });
+  await createBoard(page, { room: "꽉 찬 판" });
+  // (Ops written by hand: the bundle has no modules to ask.)
+  await page.eval(`(() => { let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    window.__line = (x, y, n, color, style, z) => { const s = window.__app.session, c = s.clock, a = r() * 6, q = 2 + r() * 5, pts = []; for (let i = 0; i < n; i++) pts.push(Math.round((x + Math.cos(a + i / 9) * i * q) * 6.25), Math.round((y + Math.sin(a + i / 7) * i * q) * 6.25), 40 + Math.floor(r() * 50));
+      const op = { t: "stroke", id: c.next(), pts, c: color, w: 3, z, by: s.memberId, at: Date.now() }; if (style) Object.assign(op, { s: style, b: style === "crayon" ? "pencil" : "pen" }); s.commit("k:board", [op]); return op.id; };
+    for (let k = 0; k < 240; k++) window.__line((r() - 0.5) * 2600, (r() - 0.5) * 3600, 30 + Math.floor(r() * 50), k % 4 === 3 ? "#1fae4b" : "#e0702f", k % 3 ? "crayon" : null, 60 + Math.floor(r() * 240)); return 1; })()`);
+  await pause(300);
+  // How much of a frame is in a line's colour (orange; green).
+  const inks = (f) => { let orange = 0, green = 0; for (let i = 0; i < f.data.length; i += 4) { const [r, g, b] = [f.data[i], f.data[i + 1], f.data[i + 2]]; if (r > 200 && b < r - 70 && g < r - 30 && g > b) orange++; else if (g > 120 && r < g - 50 && b < g - 40) green++; } return { orange: orange / (f.data.length / 4), green: green / (f.data.length / 4) }; };
+  const wide = async () => {
+    await page.touch("start", [[62, 380], [322, 380]]);
+    for (let i = 1; i <= 12; i++) { await page.touch("move", [[62 + i * 9, 380], [322 - i * 9, 380]]); await pause(14); }
+    await page.touch("end");
+  };
+  await click(page, "#back");
+  await page.waitFor(`document.querySelector(".room-cell")`);
+  await pause(300);
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 5 });
+  await click(page, ".room-cell .room-card, .room-cell");
+  await page.waitFor(`document.querySelector("#board-body .board-content, .board-content") && window.__app.session?.doc("k:board")?.strokes().length === 240`, 20000);
+  let frames = await page.film(async () => { await wide(); await pause(150); });
+  const seen = frames.map((f) => `${f.at}:${(inks(f).orange * 100).toFixed(1)}`).join(" ");
+  console.log("  orange in each frame (ms:%) " + seen);
+  assert.ok(frames.length >= 4, "filmed: " + frames.length);
+  assert.ok(frames.slice(1).every((f) => inks(f).orange > 0.01), "the drawing is in every frame (ms:% of the screen): " + seen);
+  // Every green line erased, and one orange line drawn farther out than any: wide at once.
+  const ready = `(() => { const l = [...document.querySelectorAll("canvas")].map((c) => c.inkLayer).find(Boolean); return !!l && l.resting(); })()`;
+  await page.waitFor(ready, 40000);
+  await page.touch("start", [[150, 380], [234, 380]]);
+  for (let i = 1; i <= 8; i++) { await page.touch("move", [[150 - i * 14, 380], [234 + i * 14, 380]]); await pause(14); }
+  await page.touch("end");
+  await page.waitFor(ready, 40000);
+  await page.eval(`(() => { const s = window.__app.session, d = s.doc("k:board"); s.commit("k:board", d.strokes().map((x) => ({ t: "srm", id: s.clock.next(), s: x.id, n: 1 }))); for (let k = 0; k < 6; k++) window.__line(3300 + k * 60, -200 + k * 80, 70, "#e0702f", null, 900); return 1; })()`);
+  frames = await page.film(async () => { await wide(); await wide(); await pause(60); });
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  const after = frames.map((f) => `${f.at}:${(inks(f).green * 100).toFixed(1)}/${(inks(f).orange * 100).toFixed(2)}`).join(" ");
+  console.log("  green/orange in each frame (ms:%) " + after);
+  assert.ok(frames.length >= 4 && frames.slice(2).every((f) => inks(f).green < 0.002), "what was erased is in none of them: " + after);
+  assert.ok(inks(frames[frames.length - 1]).orange > 0.0002, "the line drawn far out is there once it is wide: " + after);
+  await page.shot(out("wide-after-erasing.png"));
+});

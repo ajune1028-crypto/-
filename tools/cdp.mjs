@@ -246,6 +246,25 @@ export async function launch({ port = 9333, args = [], phone = false } = {}) {
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, Buffer.from(data, "base64"));
       },
+      /** What the screen shows while `during` goes on, every frame as it was shown: [{ at (ms since it began), width, height, data }]. */
+      film: async (during) => {
+        const got = [];
+        const on = (msg) => {
+          if (msg.sessionId !== sessionId || msg.method !== "Page.screencastFrame") return;
+          got.push({ t: msg.params.metadata.timestamp, png: msg.params.data });
+          s("Page.screencastFrameAck", { sessionId: msg.params.sessionId }).catch(() => {});
+        };
+        listeners.add(on);
+        await s("Page.startScreencast", { format: "png", everyNthFrame: 1 });
+        const t0 = Date.now() / 1000;
+        try {
+          await during();
+        } finally {
+          await s("Page.stopScreencast");
+          listeners.delete(on);
+        }
+        return got.map(({ t, png }) => ({ at: Math.round((t - t0) * 1000), ...decodePng(Buffer.from(png, "base64")) }));
+      },
       /** The screen as it is drawn, as RGBA pixels in CSS pixels' grid times the device scale. */
       pixels: async () => {
         const { data } = await s("Page.captureScreenshot", { format: "png" });
