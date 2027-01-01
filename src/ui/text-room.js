@@ -675,7 +675,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
 
   // ---- chosen words: 표시, 사진, 녹음, 잠금 ------------------------------------------------
 
-  const isOwner = () => session.room.meta("createdBy") === session.memberId;
+  const isOwner = () => session.room.host() === session.memberId;
   /** The ranges (marks, locks) that share letters with the chosen words. */
   function touching(list, target) {
     if (!list.length) return [];

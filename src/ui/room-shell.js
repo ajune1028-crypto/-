@@ -310,7 +310,7 @@ export function showRoom(app, roomId, invite = null) {
     const plate = roomPlate({
       app, session, memberId, games, kind,
       calls: {
-        rename: session.room.meta("createdBy") === memberId ? (name) => session.commit("room", [{ t: "meta", id: session.clock.next(), k: "name", v: name }]) : null,
+        rename: (name) => session.commit("room", [{ t: "meta", id: session.clock.next(), k: "name", v: name }]),
         home: () => app.go(""), invite: settings.invite, people: () => settings.open("people"), me: () => settings.open("me"), settings: () => settings.open(),
         reference,
       },

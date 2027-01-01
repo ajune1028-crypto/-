@@ -12,14 +12,14 @@ import { faceOf } from "./face.js";
 import { storyView } from "./room-story.js";
 import { newProfile, profileEditor, profileRow } from "./profile-picker.js";
 import { profileOf } from "../profiles.js";
-import { particle } from "../core/josa.js";
+import { josa, particle } from "../core/josa.js";
 import { watchPickers } from "./picker-watch.js";
 import { shrinkPhoto, typeOfData } from "./photo.js";
 import { myOwnColor } from "./theme.js";
 import { getSettings, forgetRoom, roomEntry } from "../identity.js";
 import { alikeColors, beginColor } from "../core/paint.js";
 import { fileOps } from "../core/files.js";
-import { inviteOps, inviteDoneOps, makeVerifier, memberOps, validPin } from "../core/room.js";
+import { hostOps, inviteOps, inviteDoneOps, makeVerifier, memberOps, validPin } from "../core/room.js";
 import { sayWhen } from "../core/time.js";
 
 /** 배경: grainy gradients a room can take (or a photo of its own). */
@@ -86,14 +86,41 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
   const invite = () => openSheet(root, "친구 부르기", (panel, close) => { panel.append(inviteView(close)); });
 
   // ---- 사람 ----
-  const person = (m, said, cls = "") => h("li", { class: "room-person" + (cls ? " " + cls : ""), data: { member: m.id } }, faceOf(m),
-    h("span", { class: "person-name" }, h("b", { text: m.name }), m.id === mine()?.id && h("i", { text: "나" })), h("span", { class: "person-said", text: said }));
+  const person = (m, said, cls = "") => h("li", { class: "room-person" + (cls ? " " + cls : ""), data: { member: m.id } }, faceOf(m, "", { host: m.id === session().room.host() }),
+    h("span", { class: "person-name" }, h("b", { text: m.name }), m.id === mine()?.id && h("i", { text: "나" }), m.id === session().room.host() && h("i", { class: "is-host", text: "방장" })), h("span", { class: "person-said", text: said }));
   function peopleView(toInvite) {
     const now = h("ul", { class: "room-persons", id: "people-now" });
     const asked = h("div", { class: "section", id: "people-asked" });
+    const host = h("div", { class: "section host", id: "people-host" });
+    // 방장: who it is, what only they do, and (theirs alone) handing it on, asked about first.
+    let giving = null; // null, "who", or the member it would go to
+    const paintHost = () => {
+      const { room } = session();
+      const id = room.host();
+      const ours = id === mine()?.id;
+      const others = room.others(mine()?.id);
+      if (!ours || (giving && giving !== "who" && !room.member(giving.id))) giving = null;
+      const step = (to) => { giving = to; paintHost(); };
+      mount(host, h("p", { class: "section-title", text: "방장" }),
+        h("p", { class: "help", text: `${ours ? "내가" : josa(room.member(id)?.name || "방을 만든 사람", "이", "가")} 방장이에요. 방장은 방 이름을 바꾸고, 다른 사람이 잠근 것도 풀 수 있어요.` }),
+        ours && others.length > 0 && !giving && h("button", { class: "btn quiet", id: "host-give", type: "button", text: "방장 넘기기", onclick: () => step("who") }),
+        giving === "who" && [h("p", { class: "help", text: "누구에게 넘길까요?" }),
+          h("div", { class: "host-who" }, others.map((m) => h("button", { class: "chip", type: "button", data: { give: m.id }, onclick: () => step(m) }, faceOf(m), h("span", { text: m.name })))),
+          h("button", { class: "btn quiet", id: "host-cancel", type: "button", text: "그만두기", onclick: () => step(null) })],
+        giving && giving !== "who" && [h("p", { class: "help", id: "host-ask", text: `${giving.name} 님에게 방장을 넘길까요? 넘기면 내가 다시 가져올 수 없어요.` }),
+          h("div", { class: "host-sure" }, h("button", { class: "btn quiet", id: "host-no", type: "button", text: "아니요", onclick: () => step(null) }),
+            h("button", { class: "btn", id: "host-yes", type: "button", text: "네, 넘기기", onclick: () => {
+              const to = giving;
+              giving = null;
+              session().commit("room", hostOps(session().clock, session().room, mine().id, to.id));
+              paint();
+              toast(root, `이제 ${josa(to.name, "이", "가")} 방장이에요`, 2600);
+            } }))]);
+    };
     const story = h("div", {});
     const paint = () => {
       const { room } = session();
+      paintHost();
       mount(now, here().map(({ member, doing }) => person(member, member.id === mine()?.id ? "" : doing || "같이 있어요")));
       const waiting = room.invites().filter((i) => !i.came);
       mount(asked, waiting.length > 0 && [h("p", { class: "section-title", text: "부른 친구" }),
@@ -111,7 +138,7 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
     return [
       h("div", { class: "section people-first" }, h("p", { class: "section-title", text: "지금 여기" }), now,
         h("button", { class: "btn", id: "people-invite", type: "button", onclick: toInvite }, icon("invite"), "친구 부르기")),
-      asked, story];
+      host, asked, story];
   }
 
   // ---- 방: its name and its background ----
@@ -208,7 +235,7 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
     openSheet(root, "방 설정", (panel, close) => {
       const { room } = session();
       const { main, go, page, link } = settingsPages(panel, "방 설정", { inHead: true });
-      const isOwner = room.meta("createdBy") === mine().id;
+      const isOwner = room.host() === mine().id;
       const roomName = inputRow("set-room", "방 이름", { maxLength: 30, value: room.meta("name") || "", disabled: !isOwner,
         onchange: () => { const v = roomName.input.value.trim(); if (v) { session().commit("room", [{ t: "meta", id: session().clock.next(), k: "name", v }]); paintFirst(); } } });
       const own = screen().settings?.(close);
@@ -253,7 +280,7 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
         h("div", { class: "section" },
           h("button", { class: "btn quiet", id: "leave", type: "button", text: "방 나가기", onclick: () => { close(); forgetRoom(app.store, roomId); app.go(""); } }),
           h("p", { class: "help", style: { marginTop: "0.5rem" }, text: "내 목록에서만 빠져요. 방과 글은 그대로 남아요." })));
-      const pages = [main, people, asking, page("me", "이 방의 나", ...meIn.view), editing, page("room", isOwner ? "방 이름 · 배경" : "배경", h("div", { class: "form" }, roomName.row), backgroundSection()),
+      const pages = [main, people, asking, page("me", "이 방의 나", ...meIn.view), editing, page("room", isOwner ? "방 이름 · 배경" : "배경", h("div", { class: "form" }, roomName.row, !isOwner && h("p", { class: "help", id: "name-host", text: "방 이름은 방장만 바꿀 수 있어요." })), backgroundSection()),
         own && page("kind", screen().settingsName || "이 방만의 설정", own),
         page("look", "화면", h("p", { class: "help", text: "이 방만이 아니라 앱 전체에 바뀌어요." }), display()),
         page("link", "방 코드 · 연결", code, h("div", { class: "section" }, h("p", { class: "section-title", text: "연결 진단" }), diag()))].filter(Boolean);
