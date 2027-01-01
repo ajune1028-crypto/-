@@ -9508,7 +9508,7 @@ scenario("나의 고유 코드: a code from another device typed with one letter
   assert.ok(!validMyCode(wrong));
   await click(page, "#my-code-field");
   await page.type(wrong.toLowerCase());
-  await page.waitFor(`/한 글자가 다른/.test(document.getElementById("my-code-note").textContent)`, 3000);
+  await page.waitFor(`/이런 코드는 없어요/.test(document.getElementById("my-code-note").textContent)`, 3000);
   assert.equal(await page.eval(`document.getElementById("my-code-use").disabled`), true, "the wrong code cannot be used");
   assert.match(await page.eval(`document.getElementById("my-code-field").value`), /^[2-9A-HJKMNP-Z]{4}(-[2-9A-HJKMNP-Z]{4}){3}$/, "typed in lower case, it reads in four groups of capitals");
   await page.shot(out("my-code-wrong.png"));
@@ -11576,11 +11576,15 @@ scenario("rail pieces never cover a room's own tools: let go over the whiteboard
   await click(page, "#draw-layers");
   await page.waitFor(`!${q("#layers-panel")}.hidden`);
   await pause(300);
-  assert.deepEqual(await covered("#layers-panel"), [], "the layers window is not covered");
+  // (26 December: opening 레이어 moves no tool. Where the window must lie over one, that one waits out of sight.)
+  assert.deepEqual(await floatAt(), put, "the piece stays where it was put");
+  const coveredNow = await covered("#layers-panel");
+  assert.equal(coveredNow.length === 0 || await page.eval(`getComputedStyle(document.querySelector(".ink-tools.floating:not([hidden])")).opacity === "0"`), true, "nothing lies over the window");
   await page.shot(out("pieces-beside-layers.png"));
   await click(page, "#draw-layers");
   await page.waitFor(`${q("#layers-panel")}.hidden`);
   await pause(300);
+  assert.equal(await page.eval(`getComputedStyle(document.querySelector(".ink-tools.floating:not([hidden])")).opacity`), "1");
   assert.deepEqual(await floatAt(), put, "back where it was put");
 });
 
@@ -17160,4 +17164,73 @@ scenario("작은 것들 1월 1일: a note's paper names stay on one line; ＋ �
   const said = await says();
   await text.release(b[0], b[1] - 50);
   assert.equal(said, "(아직 안 쓴 날)");
+});
+
+// 11 December: "내가 어떻게 아래로 내리던..그걸 유지하면.. 그게 좀 천천히 그리고 정확히 뭘 잘할 수 있는 속도로. 내려가게끔해주고";
+// 5 December: "최근 말들 나오게 하지말고… 그날짜의 칸이 먼저나오고 그아래에.. 그날짜때 적은거… 그날에 한게 없다면… X짜도";
+// 26 December: "원래는 저렇게 안 있던 것들이 저쪽으로 가는 그런 게 나와. 레이어를 하면은".
+scenario("글 방 날짜 버튼 1월 1일: swiped a little or a day and kept there the page goes slowly on, and stays where it is let go; held, the calendar comes first at the day in view with that day's writing under it, and a day with nothing has a small ✕; 레이어 on a lying phone moves no tool", async ({ open }) => {
+  const page = await open({ dev: "jog", width: 390, height: 844, mobile: true });
+  await createRoom(page, { room: "일기", name: "가람" });
+  const spot = () => page.eval(`(() => { const r = document.getElementById("day-jog").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const day = (n) => page.eval(`(() => { const d = new Date(); d.setDate(d.getDate() - ${n}); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); })()`);
+  const write = (d, text) => page.eval(`(() => { const s = window.__app.session, ops = []; let after = "0"; for (const v of ${JSON.stringify(text)}) { const id = s.clock.next(); ops.push({ t: "ins", id, after, v, by: s.me.id, at: Date.now() }); after = id; } s.commit("s:${d}", ops); return true; })()`);
+  for (const [n, text] of [[3, "사흘 전에 쓴 글\n"], [1, "어제 쓴 글\n"], [0, "오늘 쓴 글\n"]]) await write(await day(n), text.repeat(40));
+  await pause(500);
+  await page.eval(`(() => { const b = document.querySelector(".room-body"); b.scrollTop = b.scrollHeight; return 1; })()`);
+  await pause(200);
+  const top = () => page.eval(`document.querySelector(".room-body").scrollTop`);
+  const [x, y] = await spot();
+  // A little, and kept.
+  const t0 = await top();
+  await page.touch("start", [[x, y]]);
+  await page.touch("move", [[x, y + 12]]);
+  await page.touch("move", [[x, y + 24]]);
+  await pause(700);
+  const t1 = await top();
+  await pause(600);
+  const t2 = await top();
+  assert.ok(t2 < t1 - 12 && t2 > t1 - 110, `slowly on: ${t0} ${t1} ${t2}`);
+  await page.touch("end", []);
+  await pause(300);
+  const t3 = await top();
+  await pause(300);
+  assert.ok(Math.abs(await top() - t3) < 1 && Math.abs(t3 - t2) < 40, "stays where it is let go");
+  // A day, and kept: the day first, then slowly on from it.
+  await page.touch("start", [[x, y]]);
+  for (const d of [15, 30, 45]) await page.touch("move", [[x, y + d]]);
+  await pause(1300);
+  const u1 = await top();
+  await pause(600);
+  const u2 = await top();
+  assert.ok(u2 < u1 - 12 || u1 === 0, `on from the day: ${u1} ${u2}`);
+  await page.touch("end", []);
+  await pause(300);
+  // Held: the calendar, the day in view, its writing under it.
+  await page.touch("start", [[x, y]]);
+  await pause(560);
+  await page.touch("end", []);
+  await page.waitFor(q("#day-find-month"));
+  assert.match(await page.eval(`document.querySelector("#day-find-preview .df-p-text").textContent`), /쓴 글/);
+  assert.equal(await page.eval(`document.querySelectorAll("#day-find-month .dfc-none").length <= 1`), true, "only the day with nothing between");
+  await page.shot("out/day-held.png");
+
+  const draw = await open({ dev: "jog-draw", width: 740, height: 360, mobile: true });
+  await click(draw, "#add-creative");
+  await click(draw, '[data-kind="creative-draw"]');
+  await fill(draw, "#room-name", "그림");
+  await fill(draw, "#my-name", "가람");
+  await click(draw, "#create-room");
+  await draw.waitFor(q("#invite-done"));
+  await click(draw, "#invite-done");
+  await draw.waitFor(q("#draw-page"));
+  await pause(400);
+  const tools = () => draw.eval(`[...document.querySelectorAll(".ink-tools:not([hidden])")].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })`);
+  const before = await tools();
+  await click(draw, "#draw-layers");
+  await draw.waitFor(`!document.getElementById("layers-panel").hidden`);
+  await pause(300);
+  assert.deepEqual(await tools(), before);
+  assert.deepEqual(await draw.eval(`(() => { const p = document.getElementById("layers-panel").getBoundingClientRect(); return [...document.querySelectorAll(".ink-tools:not([hidden]):not(.under)")].filter((e) => { const r = e.getBoundingClientRect(); return r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top; }).length; })()`), 0);
+  await draw.shot("out/layers-lying.png");
 });

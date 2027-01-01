@@ -58,7 +58,7 @@ export function openEnterCode(app, root, sheet, { onChange } = {}) {
       class: "input my-code-input", id: "my-code-field", type: "text", autocomplete: "off", autocapitalize: "characters",
       spellcheck: "false", inputmode: "text", placeholder: "XXXX-XXXX-XXXX-XXXX", "aria-label": "나의 고유 코드",
     });
-    const plain = "다른 기기의 설정 맨 위에 있는 코드를 그대로 쳐요. 대문자·소문자, 빈칸은 상관없어요.";
+    const plain = "다른 폰이나 컴퓨터에서 쓰던 내 방들을 여기서도 보려면 넣어요. 그 기기의 설정 맨 위에 있는 내 코드를 그대로 쳐 주세요.";
     const note = h("p", { class: "help", id: "my-code-note", text: plain });
     const go = h("button", { class: "btn", id: "my-code-use", type: "button", text: "이 코드로", disabled: true, onclick: () => use() });
     input.addEventListener("input", () => {
@@ -68,7 +68,7 @@ export function openEnterCode(app, root, sheet, { onChange } = {}) {
       const full = norm.length === CODE_LENGTH;
       const ok = full && validCode(norm);
       go.disabled = !ok;
-      note.textContent = !full ? plain : ok ? "맞는 코드예요." : "한 글자가 다른 것 같아요. 다시 봐 주세요.";
+      note.textContent = !full ? plain : ok ? "맞는 코드예요." : "이런 코드는 없어요. 그 기기의 설정에서 내 코드를 다시 보고 쳐 주세요.";
       note.classList.toggle("warn", full && !ok);
     });
     function use() {

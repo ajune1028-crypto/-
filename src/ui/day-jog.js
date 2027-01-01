@@ -6,8 +6,11 @@
 // way the finger goes, as when the page itself is pushed: a little (within FINE_PX) moves it GAIN times
 // as far, a few lines, and let go it slides on a little; further, it goes a day at a time (every STEP_PX
 // more), gliding to each day's top while a bubble over the button says which day and how it begins.
-// Back within the little, the days are let go of: the page returns to where it was. A tap, or a hold,
-// opens the chooser: a line to type a date or words in (4일, 어제, 12/4, 월요일, 바다…: core/day-find.js),
+// However it was swiped, a finger kept there takes the page slowly on that way until it lets go (11 December:
+// "그걸 유지하면.. 그게 좀 천천히 그리고 정확히 뭘 잘할 수 있는 속도로. 내려가게끔해주고").
+// Back within the little, the days are let go of: the page returns to where it was. A hold opens the calendar
+// at the day in view with what was written that day under it (5 December: "최근 말들 나오게 하지말고… 그날짜의
+// 칸이 먼저나오고 그아래에.. 그날짜때 적은거"). A tap opens the chooser: a line to type a date or words in (4일, 어제, 12/4, 월요일, 바다…: core/day-find.js),
 // the written days under it, found as it is typed; at its left a calendar whose days show their first
 // lines, with 이 날로 가기.
 
@@ -22,6 +25,9 @@ const STEP_PX = 40; // each further stretch: one more day
 const GAIN = 3; // the page moves this many times the finger while nudging
 const HOLD_MS = 450;
 const SLOP_PX = 6;
+const STILL_MS = 320; // kept still this long, the page goes on by itself
+const STILL_PX = 4; // (a finger is never quite still)
+const CREEP_LINES = [1.2, 3.2]; // lines a second: kept near where it began, kept far
 const FINE_RATE = 0.42; // how much of the way the page goes each frame: following the finger
 const DAY_RATE = 0.17; // gliding to a day (an ease that slows into place)
 
@@ -101,7 +107,7 @@ export function dayJog(kit) {
   }
   function sync() {
     // While days go by, or the page glides to one, the button shows that day (not each one passed).
-    if (drag?.mode === "day" || follow?.hold) return;
+    if ((drag?.mode === "day" && !drag.creep) || follow?.hold) return;
     showFace(dayInView());
   }
   let syncFrame = null;
@@ -217,6 +223,64 @@ export function dayJog(kit) {
     if (moved) kit.buzz?.();
     followTo(stop.top, DAY_RATE, null, stop.day);
   }
+  // ---- kept there: the page goes slowly on --------------------------------------------------------
+
+  /** Waits for the finger to rest; then the page goes on, line by line, the way it was swiped. */
+  function restSoon(y) {
+    clearTimeout(drag.rest);
+    drag.stillY = y;
+    drag.rest = setTimeout(startCreep, STILL_MS);
+  }
+  function startCreep() {
+    if (!drag) return;
+    // A day still on its way comes first.
+    if (follow && Math.abs(follow.target - body.scrollTop) > 2) return void (drag.rest = setTimeout(startCreep, 120));
+    const dy = drag.stillY - drag.y0;
+    if (Math.abs(dy) < SLOP_PX) return;
+    stopFollowing();
+    const far = clamp((Math.abs(dy) - SLOP_PX) / (FINE_PX * 2), 0, 1);
+    const line = remPx() * 1.75;
+    const creep = { dir: dy < 0 ? 1 : -1, v: (CREEP_LINES[0] + (CREEP_LINES[1] - CREEP_LINES[0]) * far) * line, top: body.scrollTop, at: performance.now(), stop: null };
+    drag.creep = creep;
+    hideBubble(260);
+    button.classList.add("creeping");
+    const go = () => {
+      if (drag?.creep !== creep) return;
+      const now = performance.now();
+      creep.top += creep.dir * creep.v * Math.min(60, now - creep.at) / 1000;
+      creep.at = now;
+      if (creep.top < 0 && kit.hasOlder?.()) {
+        const before = body.scrollHeight;
+        kit.showOlder();
+        creep.top += body.scrollHeight - before;
+      }
+      creep.top = clamp(creep.top, 0, maxTop());
+      body.scrollTop = creep.top;
+      creep.stop = nextFrame(go);
+    };
+    creep.stop = nextFrame(go);
+  }
+  /** The finger moves again: it goes on from where the page is now. */
+  function endCreep(y) {
+    const { creep } = drag;
+    if (!creep) return;
+    creep.stop?.();
+    drag.creep = null;
+    button.classList.remove("creeping");
+    drag.st0 = body.scrollTop;
+    if (drag.mode === "day") {
+      // As at the first day's mark, so the next stretch is the next day from here.
+      drag.y0 = y + creep.dir * (FINE_PX + 1);
+      drag.base = baseAt(drag.st0);
+      drag.n = 1;
+      drag.n0 = 1;
+      drag.at = -1;
+    } else {
+      drag.y0 = y + creep.dir * SLOP_PX;
+      drag.st0 -= creep.dir * SLOP_PX * GAIN;
+    }
+  }
+
   button.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     // The caret and the keyboard stay where they are: the page moves under them.
@@ -229,11 +293,13 @@ export function dayJog(kit) {
       if (!drag || drag.moved) return;
       drag = null;
       kit.buzz?.();
-      openChooser();
+      openChooser("month");
     }, HOLD_MS);
   });
   button.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.id) return;
+    if (drag.moved && Math.abs(e.clientY - drag.stillY) < STILL_PX) return;
+    endCreep(e.clientY);
     const dy = e.clientY - drag.y0;
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, dy) < SLOP_PX) return;
     if (!drag.moved) {
@@ -242,6 +308,7 @@ export function dayJog(kit) {
       closeChooser();
       button.classList.add("rolling-page");
     }
+    restSoon(e.clientY);
     drag.track.push([e.timeStamp, e.clientY]);
     if (drag.track.length > 6) drag.track.shift();
     if (Math.abs(dy) <= FINE_PX) {
@@ -262,12 +329,13 @@ export function dayJog(kit) {
       drag.mode = "day";
       drag.dir = dir;
       drag.n = 0;
+      drag.n0 = 0;
       drag.at = -1;
       drag.base = baseAt(drag.st0);
     }
     if (n !== drag.n) {
       drag.n = n;
-      dayStep(n, dir);
+      if (n > drag.n0) dayStep(n - drag.n0, dir);
     }
   });
   const letGo = (e, cancelled) => {
@@ -275,11 +343,14 @@ export function dayJog(kit) {
     const d = drag;
     drag = null;
     clearTimeout(d.hold);
-    button.classList.remove("rolling-page");
+    clearTimeout(d.rest);
+    d.creep?.stop?.();
+    button.classList.remove("rolling-page", "creeping");
     if (!d.moved) {
       if (!cancelled && e.timeStamp - d.t0 < HOLD_MS) toggleChooser();
       return;
     }
+    if (d.creep) return void sync(); // it stays where it has come to
     if (d.mode === "fine") {
       // It slides on a little, as a page let go does.
       const [t0, y0] = d.track[0];
@@ -397,7 +468,7 @@ export function dayJog(kit) {
   const dots = (day, max = 3) => h("span", { class: "df-dots" },
     writersOf(day).slice(0, max).map((by) => h("i", { style: { background: kit.colorOf(by) } })));
 
-  function openChooser() {
+  function openChooser(first = "list") {
     if (chooser) return;
     const today = kit.today();
     const input = h("input", { class: "input df-q", id: "day-find-q", type: "search", enterkeyhint: "search", autocomplete: "off", spellcheck: false, placeholder: "날짜나 낱말로 찾기", "aria-label": "날짜나 글로 찾기" });
@@ -444,6 +515,7 @@ export function dayJog(kit) {
     function drawMonth() {
       const days = written();
       const has = new Set(days.filter((d) => (kit.textOf?.(d) || "").trim()));
+      const drew = new Set(days.filter((d) => !has.has(d) && kit.drawn?.(d)));
       const first = days[0] || today;
       const [fy, fm] = first.split("-").map(Number);
       const [ty, tm] = today.split("-").map(Number);
@@ -461,10 +533,10 @@ export function dayJog(kit) {
         if (day > today) return h("span", { class: "dfc later", text: label });
         const cls = "dfc" + (has.has(day) ? " written" : "") + (day === today ? " today" : "") + (day === picked ? " picked" : "");
         return h("button", { class: cls, type: "button", data: { day }, "aria-label": dayLabel(day, today), onclick: () => {
-          if (picked === day && has.has(day)) return void choose(day);
+          if (picked === day && (has.has(day) || drew.has(day))) return void choose(day);
           picked = day;
           drawMonth();
-        } }, h("span", { class: "dfc-n", text: label }), has.has(day) ? dots(day, 3) : null);
+        } }, h("span", { class: "dfc-n", text: label }), has.has(day) ? dots(day, 3) : drew.has(day) ? smallMark("dfc-ink", "0 0 16 10", "M1.5 7C4 2 6 2 7.5 5s4 3 7-2") : day > first && !days.includes(day) ? smallMark("dfc-none", "0 0 10 10", "M2.4 2.6Q5 4.6 7.6 7.4M7.5 2.5Q5.2 5.2 2.5 7.5") : null);
       });
       const grid = h("div", { class: "dfc-grid", id: "day-find-month" }, ["일", "월", "화", "수", "목", "금", "토"].map((w) => h("span", { class: "dfc-w", text: w })), cells);
       // Swiped sideways, the month turns.
@@ -480,7 +552,7 @@ export function dayJog(kit) {
           if (dx > 0 && canBack) turn(-1);
         }
       });
-      const preview = picked ? previewOf(picked, has.has(picked)) : h("p", { class: "df-note", text: "날을 누르면 그날 글을 미리 볼 수 있어요" });
+      const preview = picked ? previewOf(picked, has.has(picked), drew.has(picked)) : h("p", { class: "df-note", text: "날을 누르면 그날 글을 미리 볼 수 있어요" });
       pane.replaceChildren(
         h("div", { class: "dfc-head" },
           canBack ? h("button", { class: "dfc-turn", id: "day-find-prev", type: "button", "aria-label": "지난달", onclick: () => turn(-1) }, chevronSide(-1)) : h("span", { class: "dfc-turn" }),
@@ -490,7 +562,9 @@ export function dayJog(kit) {
         preview);
     }
 
-    function previewOf(day, has) {
+    function previewOf(day, has, drew) {
+      if (!has && drew) return h("div", { class: "df-preview", id: "day-find-preview" }, h("p", { class: "df-p-title", text: dayLabel(day, today) }), h("p", { class: "df-note", text: "그림을 그린 날이에요" }),
+        h("button", { class: "btn small df-p-go", id: "day-find-goto", type: "button", onclick: () => choose(day) }, "이 날로 가기", icon("hideRight")));
       if (!has) return h("div", { class: "df-preview", id: "day-find-preview" }, h("p", { class: "df-p-title", text: dayLabel(day, today) }), h("p", { class: "df-note", text: "이 날은 쓴 글이 없어요" }));
       const names = writersOf(day).map((by) => session.room.member(by)?.name).filter(Boolean);
       const text = (kit.textOf?.(day) || "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 4).join("\n");
@@ -552,13 +626,21 @@ export function dayJog(kit) {
     chooser = { el, close };
     button.setAttribute("aria-expanded", "true");
     place();
-    show("list");
+    show(first);
     // The days' writing is read as it comes (an old day may not be loaded yet), then listed again.
-    Promise.all(written().map((d) => session.loadSheet(d).catch(() => null))).then(() => {
+    Promise.all(written().flatMap((d) => [session.loadSheet(d).catch(() => null), session.load("k:" + d).catch(() => null)])).then(() => {
       if (chooser?.el === el) show(view);
     });
     // With a mouse (a computer) the line is ready for typing; on a phone the keyboard waits for a tap.
     if (matchMedia("(pointer: fine)").matches) input.focus({ preventScroll: true });
+  }
+  function smallMark(cls, box, d) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", box);
+    svg.setAttribute("class", cls);
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>`;
+    return svg;
   }
   const chevronSide = (dir) => {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
