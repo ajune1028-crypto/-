@@ -9,7 +9,8 @@ import { paperBook } from "./paper-book.js";
 import { liftText, placeTextOps } from "../core/edit.js";
 import { ROOT } from "../core/crdt.js";
 import { dayKey } from "../core/time.js";
-import { addItemOps } from "../core/board.js";
+import { addItemOps, setItemOps } from "../core/board.js";
+import { shownOf, photoRise } from "../core/hold.js";
 import { copyInkOps, landStrokesOps, BOARD_INK_UNIT } from "../core/ink.js";
 import { copyPicOps } from "../core/paper-pics.js";
 import { drawn } from "./room-things.js";
@@ -86,8 +87,10 @@ export async function putNoteInto(app, from, { note = null, room = null }) {
         }
         for (const a of p.ink.pics()) {
           const wide = 240;
-          to.commit("board", addItemOps(to.clock, board, { kind: "photo", x: right, y, data: { src: a.src, w: a.w, h: a.h, ...filmOf(a), ...(a.file ? { file: a.file } : {}) }, by: me }).ops);
-          y += Math.round((wide * a.h) / a.w) + 30;
+          const made = addItemOps(to.clock, board, { kind: "photo", x: right, y, data: { src: a.src, w: a.w, h: a.h, ...filmOf(a), ...(a.file ? { file: a.file } : {}) }, by: me });
+          to.commit("board", made.ops);
+          if (Object.keys(shownOf(a)).length) to.commit("board", setItemOps(to.clock, board, made.id, shownOf(a)).ops);
+          y += Math.round(wide * photoRise(a, a.cut)) + 30;
         }
         if (p.sheet.attachments().some((a) => a.kind === "sound" && p.sheet.spanOf(a))) left.push("녹음");
         // What is drawn on the paper lies under its words.

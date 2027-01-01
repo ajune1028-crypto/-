@@ -15,13 +15,14 @@ import { giveOver, giveDrop, giveOff } from "./give.js";
 import { h, icon, iconButton, closeOnOutside, mount, flashHint } from "./dom.js";
 import { getSettings, setSetting } from "../identity.js";
 import { placePieces, railParts, railBand, RAIL_TOP, RAIL_FOOT } from "./ink-pieces.js";
-import { INK_COLORS, thinPoints, withStops, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, GROWN_MAX, scaleStrokesOps, scaledPoints, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
+import { pulled, clickTurn } from "../core/hold.js";
+import { INK_COLORS, thinPoints, withStops, brushOf, widthOf, opacityOf, WIDTH_PX, SIZE_MIN, SIZE_MAX, GROWN_MAX, pullStrokesOps, pulledPoints, nearestWidth, strokesWithinLoop, copyStrokesOps, recolorStrokesOps, eraseOps, enclosedSpots, carryStrokes, landStrokesOps, BOARD_INK_UNIT, strokeBox, boxesMeet, boxWithin, boxAround } from "../core/ink.js";
 import { smudgeMask, smudgeDabs, premultiply, unpremultiply } from "../core/smudge.js";
 import { notePen, penRecently } from "./fingers.js";
 import { closeLoop, insideLoop as loopHas } from "../core/board.js";
 import { cardStamp, cardState, QUAD } from "./ink-gpu.js";
 import { brushLook, tipOf, withTip, TIP_ANGLES, strokePoints, outline, dabs, settledMarks, hasPressure, wobble, quickShape, adjustShape, LazyBrush, sketchLines, crayonMarks, chalkAlpha, chalkTurn, fingerFeel, fingerStep } from "../core/brush.js";
-import { sizeFrame } from "./size-frame.js";
+import { sizeFrame, twoNow } from "./size-frame.js";
 import { LIGHT_MS } from "./live-ink.js";
 import { cutPieces, freshStrips } from "../core/tiles.js";
 import { fillMask, maskRings, simplifyRing, ringsToPoints, pointsToRings } from "../core/fill.js";
@@ -1048,9 +1049,7 @@ export class InkLayer {
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#2f7bf0";
     g.save();
     g.beginPath();
-    const k = shift.k || 1;
-    const at = (v, by, round) => (k === 1 ? v + by : round + (v - round) * k);
-    for (let i = 0; i < loop.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, at(loop[i], shift.dx, shift.ax), at(loop[i + 1], shift.dy, shift.ay));
+    for (let i = 0; i < loop.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, ...pulled(loop[i], loop[i + 1], shift));
     if (closed) {
       g.closePath();
       g.globalAlpha = 0.07;
@@ -1123,6 +1122,7 @@ export class InkLayer {
     c.addEventListener("touchstart", stylus, { passive: false });
     c.addEventListener("touchmove", stylus, { passive: false });
     c.addEventListener("pointerdown", (e) => {
+      if (twoNow()) return; // (two fingers on what the loop holds: ui/size-frame.js)
       this.ringAt(e);
       if (e.pointerType === "pen") {
         this.penAt = performance.now();
@@ -1520,7 +1520,7 @@ export class InkLayer {
     // moves); while a line is being drawn only that line is painted over it each frame.
     const shift = this.shift;
     const ink = this.ink();
-    const scene = [w, hgt, shift ? `${shift.dx},${shift.dy},${shift.k || 1},${shift.ids.size}` : "", currentTheme()].join("|");
+    const scene = [w, hgt, shift ? [shift.dx, shift.dy, shift.k || 1, shift.r || 0, shift.ax || 0, shift.ay || 0, shift.ids.size].join() : "", currentTheme()].join("|");
     const key = [scene, t.a, t.b, t.c, t.d, t.e, t.f].join("|");
     const live = this.live;
     // 문지르기 being drawn is the picture itself, smudged further as the finger goes on.
@@ -1628,7 +1628,7 @@ export class InkLayer {
     for (const s of strokes) {
       const held = !!shift && shift.ids.has(s.id);
       const k = (held && shift.k) || 1;
-      const pts = !held ? s.pts : k !== 1 ? withStops(scaledPoints(s.pts, shift.ax, shift.ay, k), s.zs?.map((v, i) => (i % 2 ? v * k : v))) : s.pts.map((v, i) => (i % 3 === 0 ? v + shift.dx : i % 3 === 1 ? v + shift.dy : v));
+      const pts = !held ? s.pts : withStops(pulledPoints(s.pts, shift), s.zs?.map((v, i) => (i % 2 ? v * k : v)));
       this.paint(pg, pts, s.c, widthOf(s) * k, brushOf(s), !!s.q, opacityOf(s), !!s.a);
     }
     this.kept = { key, scene, version, canvas: pic, doc: ink, t, count: strokes.length, lastId: last?.id ?? null, ids: null };
@@ -1832,9 +1832,15 @@ export class InkLayer {
     const g = carry.shown.getContext("2d");
     g.clearRect(0, 0, w, hgt);
     g.drawImage(carry.rest, 0, 0);
-    // Made larger or smaller in hand (`k` round `ax`, `ay`): the picture of it, stretched; put down it is drawn sharp again.
-    const k = shift.k || 1;
-    g.drawImage(carry.load, shift.dx * t.a + (k === 1 ? 0 : ((shift.ax * t.a + t.e) * (1 - k))), shift.dy * t.d + (k === 1 ? 0 : ((shift.ay * t.d + t.f) * (1 - k))), w * k, hgt * k);
+    // Made larger or turned in hand (core/hold.js): the picture of it, pulled the same way; put down it is drawn sharp again.
+    const ax = (shift.ax || 0) * t.a + t.e;
+    const ay = (shift.ay || 0) * t.d + t.f;
+    g.save();
+    g.translate(ax + (shift.dx || 0) * t.a, ay + (shift.dy || 0) * t.d);
+    if (shift.r) g.rotate((shift.r * Math.PI) / 180);
+    g.scale(shift.k || 1, shift.k || 1);
+    g.drawImage(carry.load, -ax, -ay);
+    g.restore();
     // It is the picture until the screen's is made again with the lines where they were put down.
     this.kept = { key: "carried", scene, version: ink.version, canvas: carry.shown, doc: ink, theme: currentTheme(), t, ids: null, stale: true, turn: 0 };
     return true;
@@ -3204,30 +3210,49 @@ export function lassoActions({ ink, doc, clock, by, commit, carry = null }) {
   // are on the screen, and follows them when the page scrolls or is zoomed.
   const sizer = sizeFrame({
     id: "ink-size",
+    calm: () => { ink.cancelTouch(); ink.shift = null; },
     begin() {
       const box = ink.selectionBox();
       const sel = ink.selection;
       if (!box) return null;
       const lines = [...sel.ids].map((id) => doc().get(id)).filter(Boolean);
+      const mid = [(box.units[0] + box.units[2]) / 2, (box.units[1] + box.units[3]) / 2];
+      const unit = (box.units[2] - box.units[0]) / box.w; // its units in one px of the screen
+      const least = Math.min(1, 12 / Math.max(box.w, box.h));
+      const most = Math.max(1, Math.min(40, ...lines.map((s) => GROWN_MAX / widthOf(s))));
       let to = null;
+      const pull = (next) => {
+        to = next;
+        ink.shift = { dx: 0, dy: 0, ids: sel.ids, ...to };
+        lassoMenuNow?.el.classList.add("moving");
+        const k = to.k ?? 1;
+        const [mx, my] = pulled(...mid, to);
+        const [cx, cy] = [box.x + box.w / 2 + (mx - mid[0]) / unit, box.y + box.h / 2 + (my - mid[1]) / unit];
+        sizer.stand({ x: cx - (box.w * k) / 2, y: cy - (box.h * k) / 2, w: box.w * k, h: box.h * k }, { turn: to.r || 0, turns: !to.two, room: openRoom() });
+        ink.renderSoon();
+      };
       return {
-        least: Math.min(1, 12 / Math.max(box.w, box.h)),
-        most: Math.max(1, Math.min(40, ...lines.map((s) => GROWN_MAX / widthOf(s)))),
-        scale(k, right, low) {
-          to = { k, ax: box.units[right ? 2 : 0], ay: box.units[low ? 3 : 1] };
-          ink.shift = { dx: 0, dy: 0, ids: sel.ids, ...to };
-          lassoMenuNow?.el.classList.add("moving");
-          const [ax, ay] = [right ? box.x + box.w : box.x, low ? box.y + box.h : box.y];
-          sizer.stand({ x: ax + (box.x - ax) * k, y: ay + (box.y - ay) * k, w: box.w * k, h: box.h * k });
-          ink.renderSoon();
+        least, most,
+        scale(k, right, low) { pull({ k, ax: box.units[right ? 2 : 0], ay: box.units[low ? 3 : 1] }); },
+        turn(deg) {
+          const r = clickTurn(deg);
+          pull({ k: 1, r, ax: mid[0], ay: mid[1] });
+          return r;
+        },
+        pinch({ k, r, from, to: on }) {
+          const at = ([clientX, clientY]) => ink.point({ clientX, clientY, pointerType: "mouse", pressure: 0 });
+          const [a, b] = [at(from), at(on)];
+          pull({ k: Math.max(least, Math.min(most, k)), r: clickTurn(r, 6), ax: a[0], ay: a[1], dx: b[0] - a[0], dy: b[1] - a[1], two: true });
         },
         drop() {
           ink.shift = null;
-          if (!to || to.k === 1) return void show(ink.selectionInfo());
+          if (!to || ((to.k ?? 1) === 1 && !to.r && !to.dx && !to.dy)) return void show(ink.selectionInfo());
           const order = doc().strokes().map((s) => s.id).filter((id) => sel.ids.has(id));
-          const made = scaleStrokesOps(clock, doc(), order, to.ax, to.ay, to.k, by);
+          const made = pullStrokesOps(clock, doc(), order, to, by);
           commit(made);
-          ink.setSelection(made.ids, sel.loop.map((v, i) => Math.round(i % 2 ? to.ay + (v - to.ay) * to.k : to.ax + (v - to.ax) * to.k)));
+          const loop = sel.loop.slice();
+          for (let i = 0; i < loop.length; i += 2) [loop[i], loop[i + 1]] = pulled(loop[i], loop[i + 1], to).map(Math.round);
+          ink.setSelection(made.ids, loop);
         },
         cancel() {
           ink.shift = null;
@@ -3237,6 +3262,7 @@ export function lassoActions({ ink, doc, clock, by, commit, carry = null }) {
       };
     },
   });
+  const openRoom = () => ({ left: 0, top: 0, right: innerWidth, bottom: innerHeight - 70 });
   sizer.el.classList.add("over-page");
   let following = 0;
   function follow() {
@@ -3244,7 +3270,7 @@ export function lassoActions({ ink, doc, clock, by, commit, carry = null }) {
     if (lassoMenuNow?.ink !== ink || !ink.host.isConnected) return void sizer.el.remove();
     // (An undo took what it held: nothing is held.)
     if (ink.selection && ![...ink.selection.ids].some((id) => doc().get(id)?.rm % 2 === 0)) return void ink.clearSelection();
-    if (!sizer.pulling) sizer.stand(ink.live?.moving || !ink.selection ? null : ink.selectionBox());
+    if (!sizer.pulling && !ink.shift) sizer.stand(ink.live?.moving || !ink.selection ? null : ink.selectionBox(), { turns: true, room: openRoom() });
     following = requestAnimationFrame(follow);
   }
   const hide = () => {
@@ -3293,7 +3319,7 @@ export function lassoActions({ ink, doc, clock, by, commit, carry = null }) {
     const w = el.offsetWidth;
     const ht = el.offsetHeight;
     el.style.left = Math.max(8, Math.min(innerWidth - w - 8, (r.left + r.right) / 2 - w / 2)) + "px";
-    el.style.top = (r.top - ht - 10 >= 8 ? r.top - ht - 10 : Math.min(innerHeight - ht - 8, r.bottom + 10)) + "px";
+    el.style.top = (r.top - ht - 10 >= 8 ? r.top - ht - 10 : Math.min(innerHeight - ht - 8, r.bottom + 64)) + "px"; // (under the bead that turns it)
   }
   return { show, hide };
 }

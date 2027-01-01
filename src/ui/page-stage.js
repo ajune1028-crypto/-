@@ -3,6 +3,7 @@
 // quick pinch); a mouse wheel zooms around the pointer. onPinch() runs as a second finger lands
 // (a line the first finger began is put away).
 
+import { twoNow } from "./size-frame.js";
 import { h } from "./dom.js";
 import { pickingNow } from "./ink.js";
 import { penDrawing } from "./fingers.js";
@@ -70,6 +71,8 @@ export function pageStage(body, { id, width, height, onPinch = () => {}, avoid =
       // A second finger: no line from it; the page follows the fingers.
       onPinch();
       const [[ax, ay], [bx, by]] = [...touches.values()];
+      // Both on what is in hand: that grows and turns with them (ui/size-frame.js).
+      if (twoNow()) return void (pinch = { own: true });
       const s = stage.getBoundingClientRect();
       const mx = (ax + bx) / 2 - s.left;
       const my = (ay + by) / 2 - s.top;
@@ -81,6 +84,7 @@ export function pageStage(body, { id, width, height, onPinch = () => {}, avoid =
     touches.set(e.pointerId, [e.clientX, e.clientY]);
     if (!pinch || touches.size < 2) return;
     const [[ax, ay], [bx, by]] = [...touches.values()];
+    if (pinch.own) return;
     const s = stage.getBoundingClientRect();
     const mx = (ax + bx) / 2 - s.left;
     const my = (ay + by) / 2 - s.top;
@@ -100,7 +104,7 @@ export function pageStage(body, { id, width, height, onPinch = () => {}, avoid =
     touches.delete(e.pointerId);
     if (touches.size < 2 && pinch) {
       // A quick pinch inward: the whole page again.
-      if (e.timeStamp - pinch.t0 < 350 && zoom < pinch.zoom * 0.8) fit(true);
+      if (!pinch.own && e.timeStamp - pinch.t0 < 350 && zoom < pinch.zoom * 0.8) fit(true);
       pinch = null;
     }
   };

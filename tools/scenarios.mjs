@@ -17469,7 +17469,7 @@ scenario("영상, on a paper and in words: laid on the page it plays there, move
   // Larger by a corner; it goes on playing.
   const size = () => page.eval(`(() => { const r = document.querySelector(".paper-pics .film-box").getBoundingClientRect(); return [r.width, r.height]; })()`);
   const was = await size();
-  const dot = await page.eval(`(() => { const r = document.querySelector(".pic-grip .pic-corner.se").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const dot = await page.eval(`(() => { const r = document.querySelector('#pic-size [data-at="se"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
   await page.touch("start", [dot]);
   for (let i = 1; i <= 6; i++) await page.touch("move", [[dot[0] + i * 9, dot[1] + i * 5]]);
   await page.touch("end");
@@ -17526,4 +17526,287 @@ scenario("영상, the app closed before it went up: it is on this device, and go
   const stands = await page.eval(`window.__app.store.get("films", {})[${JSON.stringify(key)}]`);
   assert.ok(stands?.[0], "it stands on the shelf now: " + JSON.stringify(stands));
   assert.ok(room);
+});
+
+// The owner, 1 January: "이렇게 키우는 그런거도 내가 말한거 다찾아서… 캔바처럼 저런거 키우고 막 그런거 만들자", "우리 지금 무슨 크기를 쪼끔만
+// 이렇게 약간 줄이고 약간 키우고 막 그런 느낌밖에 안 돼서"; 2 January: "우리의 본질 철학 고유성디자인등등 잊지말고 해라".
+const handBoard = async (open, extra = {}) => {
+  const a = await open({ dev: "a", width: 390, height: 760, mobile: true, ...extra });
+  const id = await createBoard(a);
+  await a.eval(`(async () => { const s = window.__app.session, { addItemOps } = await import("/src/core/board.js"), { strokeOps } = await import("/src/core/ink.js");
+    const pic = (w, h, c1, c2) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d"); g.fillStyle = c1; g.fillRect(0, 0, w, h); g.fillStyle = c2; g.fillRect(w / 2, 0, w / 2, h); return c.toDataURL("image/jpeg"); };
+    const board = s.doc("board"); const put = (kind, x, y, data) => { const m = addItemOps(s.clock, board, { kind, x, y, data, by: s.memberId }); s.commit("board", m.ops); return m.id; };
+    window.__p = put("photo", 60, 60, { src: pic(400, 300, "#6aa6d8", "#f3d27a"), w: 400, h: 300 });
+    window.__q = put("photo", 40, 330, { src: pic(300, 300, "#c9a7d8", "#7a6aa8"), w: 300, h: 300 });
+    window.__n = put("note", 60, 262, { text: "바다 보러 갈까?" }); })()`);
+  await a.waitFor(`document.querySelectorAll(".card").length === 3`);
+  await pause(250);
+  const hand = {
+    id,
+    at: (sel, p = a) => p.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`),
+    item: (who = "__p", p = a) => p.eval(`(() => { const i = window.__app.session.doc("board").item(${p === a ? "window." + who : JSON.stringify(who)}); return { x: i.x, y: i.y, w: i.w, turn: i.turn || 0, cut: i.cut || null, z: i.z || 0 }; })()`),
+    card: async (who = "__p") => `.card[data-id="${await a.eval("window." + who)}"]`,
+    take: async (who = "__p") => { await a.tap(...(await hand.at(await hand.card(who)))); await a.waitFor(`!${q("#size-frame")}.hidden && document.querySelector(".card.chosen")?.dataset.id === window.${who}`); await pause(60); },
+    drag: async (from, to, { steps = 8, end = true } = {}) => { await a.touch("start", [from]); for (let i = 1; i <= steps; i++) { await a.touch("move", [[from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps]]); await pause(16); } if (end) { await a.touch("end"); await pause(140); } },
+  };
+  return [a, hand];
+};
+const swung = ([cx, cy], [x, y], deg) => { const t = (deg * Math.PI) / 180; return [cx + (x - cx) * Math.cos(t) - (y - cy) * Math.sin(t), cy + (x - cx) * Math.sin(t) + (y - cy) * Math.cos(t)]; };
+
+scenario("손에 든 것, 돌리기: the bead under it turns it about its middle, straight when nearly straight, two taps put it upright; a friend sees it turn as it goes", async ({ open, out }) => {
+  const [a, hand] = await handBoard(open);
+  const b = await open({ dev: "b", hash: "r-" + hand.id, width: 390, height: 760, mobile: true });
+  await joinNew(b, { name: "나래" });
+  await b.waitFor(`document.querySelectorAll(".card").length === 3`);
+  await a.front();
+  await hand.take();
+  const before = await hand.item();
+  const pid = await a.eval("window.__p");
+  const bead = await hand.at('#size-frame [data-at="turn"]');
+  assert.equal(await a.eval(`document.elementFromPoint(${bead[0]}, ${bead[1]})?.closest("[data-at]")?.dataset.at`), "turn");
+  const mid = await hand.at(await hand.card());
+  await a.touch("start", [bead]);
+  for (let i = 1; i <= 10; i++) { await a.touch("move", [swung(mid, bead, i * 3)]); await pause(20); }
+  await pause(200);
+  // While the hand is still on it: the angle, and on the friend's screen the same turn in a frame with my name.
+  assert.equal(await a.eval(`document.querySelector(".size-says b").textContent`), "30°");
+  await a.shot(out("hand-turning.png"));
+  const there = `(() => { const el = document.querySelector('.card[data-id="${pid}"]'); return Math.abs(parseFloat(el.style.rotate || "0") - 30) < 1.5 && document.querySelector(".friend-hold b")?.textContent; })()`;
+  await b.waitFor(there + ` === "가람"`);
+  assert.equal((await hand.item(pid, b)).turn, 0, "nothing is written while the hand is on it");
+  await b.front(); await pause(150); await b.shot(out("hand-turning-friend.png")); await a.front();
+  await a.touch("end");
+  await pause(150);
+  const after = await hand.item();
+  assert.ok(Math.abs(after.turn - 300) <= 12, "turned: " + after.turn);
+  assert.deepEqual([after.x, after.y, after.w], [before.x, before.y, before.w], "about its own middle");
+  await b.waitFor(`!document.querySelector(".friend-hold") && window.__app.session.doc("board").item("${pid}").turn === ${after.turn}`);
+  // Back to nearly straight is straight.
+  const again = await hand.at('#size-frame [data-at="turn"]');
+  await a.touch("start", [again]);
+  for (let i = 1; i <= 8; i++) { await a.touch("move", [swung(mid, again, (-27.6 * i) / 8)]); await pause(16); }
+  await a.touch("end"); await pause(120);
+  assert.equal((await hand.item()).turn, 0);
+  await click(a, "#board-undo");
+  assert.equal((await hand.item()).turn, after.turn, "one step back");
+  const bead3 = await hand.at('#size-frame [data-at="turn"]');
+  await a.tap(...bead3); await pause(90); await a.tap(...bead3);
+  await pause(120);
+  assert.equal((await hand.item()).turn, 0, "two taps: upright");
+});
+
+scenario("손에 든 것, 두 손가락과 화면 끝: two fingers on it make it larger and turn it, off it the board; pulled to the edge the board goes along and it goes on growing", async ({ open, out }) => {
+  const [a, hand] = await handBoard(open);
+  const zoom = () => a.eval(`new DOMMatrix(getComputedStyle(document.getElementById("board-content")).transform).a`);
+  await hand.take();
+  const was = await hand.item();
+  const [x, y] = await hand.at(await hand.card());
+  // Spread and turned by 20 degrees at once.
+  await a.touch("start", [[x - 40, y], [x + 40, y]]);
+  for (let i = 1; i <= 10; i++) { const r = 40 + i * 3, t = (i * 2 * Math.PI) / 180; await a.touch("move", [[x - r * Math.cos(t), y - r * Math.sin(t)], [x + r * Math.cos(t), y + r * Math.sin(t)]]); await pause(16); }
+  await a.shot(out("hand-two-fingers.png"));
+  await a.touch("end"); await pause(150);
+  const now = await hand.item();
+  assert.ok(Math.abs(now.w / was.w - 1.75) < 0.06, "as much larger as the fingers went apart: " + now.w / was.w);
+  assert.ok(Math.abs(now.turn - 200) <= 10, "turned with them: " + now.turn);
+  assert.ok(Math.abs((await zoom()) - 1) < 0.01, "the board stayed");
+  await click(a, "#board-undo");
+  assert.deepEqual(await hand.item(), was, "one step back");
+  // Not on it: the board, as ever.
+  await a.touch("start", [[120, 590], [220, 590]]);
+  for (let i = 1; i <= 6; i++) { await a.touch("move", [[120 - i * 5, 590], [220 + i * 5, 590]]); await pause(16); }
+  await a.touch("end"); await pause(150);
+  assert.ok((await zoom()) > 1.3);
+  await click(a, "#board-undo").catch(() => {});
+  await a.eval(`(() => { const s = window.__app.session.doc("board").item(window.__p); return s.w; })()`);
+});
+
+scenario("손에 든 것, 화면 끝까지: a corner held at the screen's edge goes on growing, the board going along under it", async ({ open, out }) => {
+  const [a, hand] = await handBoard(open);
+  await hand.take();
+  const was = await hand.item();
+  const se = await hand.at('#size-frame [data-at="se"]');
+  await hand.drag(se, [386, se[1] + 60], { end: false });
+  const at = () => a.eval(`parseFloat(document.querySelector(".card.chosen").style.width)`);
+  const first = await at();
+  await pause(700);
+  const later = await at();
+  assert.ok(later > first + 100, `it goes on while the finger rests at the edge: ${first} → ${later}`);
+  await a.shot(out("hand-edge.png"));
+  await a.touch("end"); await pause(150);
+  const now = await hand.item();
+  assert.ok(now.w > was.w * 1.9 && Math.abs(now.x - was.x) <= 1 && Math.abs(now.y - was.y) <= 1, JSON.stringify([was, now]));
+  await pause(300);
+  assert.equal((await hand.item()).w, now.w);
+});
+
+scenario("손에 든 것, 자르기: a photo's sides are drawn in, the rest is kept and can be drawn out again; the picture moves under its window", async ({ open, out }) => {
+  const [a, hand] = await handBoard(open);
+  await hand.take();
+  const was = await hand.item();
+  await click(a, "#card-crop");
+  await a.waitFor(`document.querySelector(".size-frame.part") && document.querySelector(".cut-ghost")`);
+  const e = await hand.at('#size-frame [data-at="bar-e"]');
+  await hand.drag(e, [e[0] - was.w / 2, e[1]]);
+  await a.shot(out("hand-cut.png"));
+  let now = await hand.item();
+  assert.ok(Math.abs(now.cut[2] - 500) <= 8 && now.cut[0] === 0 && now.cut[1] === 0 && now.cut[3] === 1000, JSON.stringify(now));
+  assert.ok(Math.abs(now.w - was.w / 2) <= 3 && now.x === was.x && now.y === was.y, "what is kept stays where it was: " + JSON.stringify(now));
+  // The picture drawn under its window: the other half shows.
+  const c = await hand.at(await hand.card());
+  await hand.drag(c, [c[0] - 300, c[1]]);
+  now = await hand.item();
+  assert.ok(now.cut[2] === 1000 && Math.abs(now.cut[0] - 500) <= 8, JSON.stringify(now));
+  await click(a, "#card-cut-done");
+  await a.waitFor(`!document.querySelector(".cut-ghost")`);
+  // What is seen is the yellow half only, as large as before.
+  assert.equal(await a.eval(`(() => { const el = document.querySelector(".card.chosen"), img = el.querySelector("img"); const b = el.querySelector(".pic-box").getBoundingClientRect(), i = img.getBoundingClientRect(); return [Math.round(i.width), Math.round(i.right - b.right), Math.round(b.width)].join(); })()`), [was.w, 0, Math.round(was.w / 2)].join());
+  await a.shot(out("hand-cut-done.png"));
+  // All of it again, and a copy keeps its part.
+  await click(a, "#card-crop"); await click(a, "#card-uncut"); await click(a, "#card-cut-done");
+  now = await hand.item();
+  assert.ok(now.cut === null && Math.abs(now.w - was.w) <= 3, JSON.stringify(now));
+  await click(a, "#board-undo");
+  assert.ok((await hand.item()).cut);
+});
+
+scenario("손에 든 것, 앞으로 뒤로와 나란히: one lying under another is brought over it; a thing carried near another's side comes into line with it, and passes freely", async ({ open, out }) => {
+  const [a, hand] = await handBoard(open);
+  await a.eval(`(async () => { const s = window.__app.session, { setItemOps } = await import("/src/core/board.js"); s.commit("board", setItemOps(s.clock, s.doc("board"), window.__q, { x: 120, y: 130 }).ops); })()`);
+  await pause(200);
+  const over = () => a.eval(`document.elementsFromPoint(${180}, ${210}).length && (() => { const c = document.getElementById("board-content").getBoundingClientRect(); for (const el of [...document.querySelectorAll(".card")]) el.style.pointerEvents = "auto"; const el = document.elementFromPoint(c.left + 180, c.top + 170)?.closest(".card"); return el?.dataset.id === window.__p ? "p" : el?.dataset.id === window.__q ? "q" : null; })()`);
+  assert.equal(await over(), "q");
+  // The one below, by the part of it that shows.
+  const [x, y] = await a.eval(`(() => { const c = document.getElementById("board-content").getBoundingClientRect(); return [c.left + 80, c.top + 90]; })()`);
+  await a.tap(x, y);
+  await a.waitFor(q("#card-over"));
+  assert.ok(!(await a.eval(`!!document.getElementById("card-under")`)), "only what would change something");
+  await click(a, "#card-over");
+  await pause(100);
+  assert.equal(await over(), "p");
+  await a.waitFor(q("#card-under") + ` && !document.getElementById("card-over")`);
+  await a.shot(out("hand-over.png"));
+  await click(a, "#board-undo");
+  assert.equal(await over(), "q");
+  // In line: carried to within a few px of the note's left side it comes to it; a little farther it does not.
+  await a.tap(20, 600); await pause(150);
+  const note = await a.eval(`window.__app.session.doc("board").item(window.__n).x`);
+  await a.eval(`(async () => { const s = window.__app.session, { setItemOps } = await import("/src/core/board.js"); s.commit("board", setItemOps(s.clock, s.doc("board"), window.__q, { x: 100, y: 330 }).ops); })()`);
+  await pause(200);
+  const qat = await hand.at(await hand.card("__q"));
+  const carry = async (dx) => { await a.touch("start", [qat]); await a.waitFor(`document.querySelector(".card.lifted")`); for (let i = 1; i <= 8; i++) { await a.touch("move", [[qat[0] + (dx * i) / 8, qat[1] + 2 * i]]); await pause(16); } const line = await a.eval(`!document.querySelector(".line-up.v").hidden`); return line; };
+  assert.equal(await carry(note - 100 + 3), true);
+  await a.shot(out("hand-line.png"));
+  await a.touch("end"); await pause(150);
+  assert.equal(await a.eval(`window.__app.session.doc("board").item(window.__q).x`), note, "in line");
+  await click(a, "#board-undo"); await pause(100);
+  assert.equal(await carry(note - 100 + 12), false);
+  await a.touch("end"); await pause(150);
+  assert.ok(Math.abs(await a.eval(`window.__app.session.doc("board").item(window.__q).x`) - (note + 12)) <= 1, "free");
+});
+
+scenario("손에 든 것, 종이의 사진: on a writing room's paper a photo is made larger, turned and cut by the same frame, the words making way; on a board and in 비서 it is as it was seen", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 390, height: 844, mobile: true });
+  await page.interceptChooser(true);
+  await createRoom(page);
+  await page.eval(`document.querySelector(".typing").focus()`);
+  await page.type("바다에 갔다");
+  await page.eval(`document.activeElement.blur()`);
+  await click(page, "#hand-add");
+  await page.waitFor(q("#photo"));
+  await click(page, "#photo");
+  await page.setFiles("#photo-file", [fixtures.photo]);
+  await page.waitFor(q(".pic-grip"));
+  await pause(500);
+  const doc = `window.__app.session.doc([...window.__app.session.docs.keys()].find((k) => k.startsWith("k:"))).pics()[0]`;
+  const pic = () => page.eval(`(() => { const p = ${doc}; return { x: p.x, y: p.y, s: p.s, turn: p.turn || 0, cut: p.cut || null }; })()`);
+  const at = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]; })()`);
+  if (!(await page.eval(`!!document.querySelector(".pic-grip.held")`))) await click(page, ".pic-grip");
+  await page.waitFor(`!${q("#pic-size")}.hidden`);
+  await page.shot(out("paper-held.png"));
+  const was = await pic();
+  // Smaller first, by a corner; then turned by the bead.
+  const se = await at('#pic-size [data-at="se"]');
+  await page.touch("start", [se.slice(0, 2)]); for (let i = 1; i <= 6; i++) { await page.touch("move", [[se[0] - 12 * i, se[1] - 9 * i]]); await pause(16); } await page.touch("end"); await pause(250);
+  const less = await pic();
+  assert.ok(less.s < was.s * 0.85 && Math.abs(less.x - was.x) <= 3, JSON.stringify([was, less]));
+  const bead = await at('#pic-size [data-at="turn"]');
+  const mid = await at(".pic-grip");
+  await page.touch("start", [bead.slice(0, 2)]); for (let i = 1; i <= 8; i++) { await page.touch("move", [swung(mid, bead, -i * 1.5)]); await pause(16); }
+  await page.shot(out("paper-turning.png"));
+  await page.touch("end"); await pause(300);
+  const turned = await pic();
+  assert.ok(Math.abs(turned.turn + 120) <= 12 && turned.s === less.s, JSON.stringify(turned));
+  const hit = await page.eval(`(() => { const r = document.querySelector(".paper-pic").getBoundingClientRect(); return [...document.querySelector(".typing").closest(".layers").querySelector(".draw").children].filter((e) => /[가-힣]/.test(e.textContent)).filter((e) => { const w = e.getBoundingClientRect(); return w.bottom > r.top + 4 && w.top < r.bottom - 4; }).length; })()`);
+  assert.equal(hit, 0, "the words keep clear of its corners too");
+  assert.ok(await page.eval(`document.querySelector(".typing").closest(".layers").querySelector(".draw").firstElementChild.textContent.includes("바다")`), "the words over it are where they were: nothing was sent under it");
+  // Two fingers on it: larger.
+  const c = await at(".pic-grip");
+  await page.touch("start", [[c[0] - 30, c[1]], [c[0] + 30, c[1]]]); for (let i = 1; i <= 6; i++) { await page.touch("move", [[c[0] - 30 - i * 2, c[1]], [c[0] + 30 + i * 2, c[1]]]); await pause(16); } await page.touch("end"); await pause(300);
+  const more = await pic();
+  assert.ok(more.s > less.s * 1.1 && Math.abs(more.turn - turned.turn) <= 5, JSON.stringify(more));
+  // A part of it.
+  await click(page, '.pic-tool[data-pic="crop"]');
+  await page.waitFor(`document.querySelector("#pic-size.part") && document.querySelector(".pic-ghost")`);
+  const e = await at('#pic-size [data-at="bar-e"]');
+  const t = (more.turn / 10) * (Math.PI / 180);
+  await page.touch("start", [e.slice(0, 2)]); for (let i = 1; i <= 6; i++) { await page.touch("move", [[e[0] - 15 * i * Math.cos(t), e[1] - 15 * i * Math.sin(t)]]); await pause(16); }
+  await page.shot(out("paper-cutting.png"));
+  await page.touch("end"); await pause(250);
+  const cut = await pic();
+  assert.ok(cut.cut && cut.cut[0] === 0 && cut.cut[2] < 800 && cut.s < more.s, JSON.stringify(cut));
+  await click(page, '.pic-tool[data-pic="cut-done"]');
+  await page.waitFor(`!document.querySelector(".pic-ghost")`);
+  await page.shot(out("paper-cut.png"));
+  // Carried to a board it is as it was seen.
+  await click(page, '.pic-tool[data-pic="copy"]');
+  const item = await page.eval(`window.__app.store.get("basket", [])[0]?.item`);
+  assert.deepEqual([item?.kind, item?.turn, item?.cut], ["photo", cut.turn, cut.cut]);
+  await click(page, "#back");
+  await page.waitFor(q("#add-creative"));
+  await createBoard(page);
+  await page.eval(`window.dispatchEvent(new Event("resize"))`);
+  await pause(300);
+  await page.eval(`window.__app.session && 1`);
+});
+
+scenario("손에 든 것, 올가미로 든 그림: turned by the bead and by two fingers on a page, and the page zooms when they are not on it", async ({ open, out }) => {
+  const a = await open({ dev: "a", width: 390, height: 844, mobile: true });
+  await click(a, "#add-creative");
+  await click(a, `[data-kind="creative-draw"]`);
+  await fill(a, "#room-name", "그림"); await fill(a, "#my-name", "가람"); await click(a, "#create-room");
+  await click(a, "#invite-done");
+  await a.waitFor(`[...document.querySelectorAll("canvas")].some((c) => c.inkLayer)`);
+  await a.eval(`window.__ink = () => [...document.querySelectorAll("canvas")].map((c) => c.inkLayer).filter(Boolean).at(-1)`);
+  await pause(400);
+  const span = () => a.eval(`(() => { const s = window.__ink().ink().strokes().at(-1).pts; const xs = s.filter((_, i) => i % 3 === 0), ys = s.filter((_, i) => i % 3 === 1); return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]; })()`);
+  const r = await a.eval(`(() => { const r = window.__ink().host.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.4, r.width]; })()`);
+  await a.touch("start", [[r[0] - 50, r[1]]]); for (let i = 1; i <= 12; i++) { await a.touch("move", [[r[0] - 50 + i * 8, r[1] + (i % 2) * 3]]); await pause(16); } await a.touch("end");
+  await pause(300);
+  const flat = await span();
+  assert.ok(flat[0] > flat[1] * 5, "a level line: " + flat);
+  await click(a, "#ink-lasso");
+  const at = (i) => [r[0] + 75 * Math.cos((i * Math.PI) / 10), r[1] + 50 * Math.sin((i * Math.PI) / 10)];
+  await a.touch("start", [at(0)]); for (let i = 1; i <= 20; i++) { await a.touch("move", [at(i)]); await pause(12); } await a.touch("end");
+  await a.waitFor(q("#ink-size") + ` && !${q("#ink-size")}.hidden`);
+  await pause(100);
+  const mid = async (sel) => a.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const bead = await mid('#ink-size [data-at="turn"]');
+  const c = await mid("#ink-size");
+  await a.touch("start", [bead]); for (let i = 1; i <= 10; i++) { await a.touch("move", [swung(c, bead, i * 9)]); await pause(16); }
+  await a.shot(out("lasso-turning.png"));
+  await a.touch("end"); await pause(250);
+  const up = await span();
+  assert.ok(up[1] > up[0] * 5, "upright now: " + up);
+  const wide = await a.eval(`window.__ink().host.getBoundingClientRect().width`);
+  // Two fingers on it turn it back; the page stays as large as it was.
+  const d = await mid("#ink-size");
+  await a.touch("start", [[d[0], d[1] - 30], [d[0], d[1] + 30]]);
+  for (let i = 1; i <= 10; i++) { const t = (i * 9 * Math.PI) / 180; await a.touch("move", [[d[0] + 30 * Math.sin(t), d[1] - 30 * Math.cos(t)], [d[0] - 30 * Math.sin(t), d[1] + 30 * Math.cos(t)]]); await pause(16); }
+  await a.touch("end"); await pause(250);
+  const back = await span();
+  assert.ok(back[0] > back[1] * 5, "level again: " + back);
+  assert.ok(Math.abs((await a.eval(`window.__ink().host.getBoundingClientRect().width`)) - wide) < 2);
+  await a.touch("start", [[r[0] - 60, r[1] + 190], [r[0] + 60, r[1] + 190]]); for (let i = 1; i <= 6; i++) { await a.touch("move", [[r[0] - 60 - i * 6, r[1] + 190], [r[0] + 60 + i * 6, r[1] + 190]]); await pause(16); } await a.touch("end"); await pause(250);
+  assert.ok((await a.eval(`window.__ink().host.getBoundingClientRect().width`)) > wide * 1.2, "off it, the page");
 });

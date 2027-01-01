@@ -32,6 +32,7 @@ import { photoFile } from "./photo.js";
 import { isFilm, takeFilm, sendFilm, filmUrl, filmBlob, filmDoing, filmWords, onFilms } from "./films.js";
 import { filmView, filmWide, quietFilms } from "./film.js";
 import { filmOf as filmFields } from "../core/film.js";
+import { pulled, spun, evenTurn, clickTurn, boxTurned, lineUp, cutPulled, cutMoved, isWhole, shownOf, WHOLE } from "../core/hold.js";
 import { watchPickers } from "./picker-watch.js";
 import { memberColor, personColor, INK, contrast, PALETTE } from "../core/paint.js";
 import { UndoStack } from "../core/undo.js";
@@ -41,14 +42,15 @@ import { SongDoc, MAX_TAKE_MS, CLIP_SPEEDS, packMs, noteInSeconds, lostAmong } f
 import {
   addItemOps, setItemOps, removeItemOps, linkOps, unlinkOps, invertBoardOps, playOrder, cardsSong,
   cardFromClip, clipFromCard, cardFromSound, songCardData, splitCardOps, saveSlotOps, useSlotOps, songWidth, keepOf, keptFields, slotStands, layCards, withOps,
-  lassoOps, moveLassoOps, removeLassoOps, lassoOrder, orderColor, MAX_PHOTO_CHARS, itemsInLoop, insideLoop,
+  lassoOps, moveLassoOps, removeLassoOps, lassoOrder, orderColor, MAX_PHOTO_CHARS, photoTall, stackOps, itemsInLoop, insideLoop,
   tintLassoOps, redrawLassoOps, rowLayout, boxLoop, strokesInLoop, loopTakes, ORDER_COLORS, PASTEL_COLORS, photoFramed, foundCardNotesOps,
 } from "../core/board.js";
-import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps, scaleStrokesOps, drawingAt, strokeBox, boxAround, widthOf as lineWidth, GROWN_MAX } from "../core/ink.js";
-import { sizeFrame } from "./size-frame.js";
+import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps, pullStrokesOps, drawingAt, strokeBox, boxAround, widthOf as lineWidth, GROWN_MAX } from "../core/ink.js";
+import { sizeFrame, twoNow } from "./size-frame.js";
 import { InkLayer, inkColor, penFrom, drawInkTools, watchPick, pickingNow } from "./ink.js";
 import { releasePieces } from "./ink-pieces.js";
 import { LiveInk } from "./live-ink.js";
+import { liveHolds, friendFrame } from "./live-hold.js";
 import { giveOver, giveDrop, giveOff } from "./give.js";
 import { openColorWheel } from "./color-wheel.js";
 import { clipboardItem, copyItem, newestOf } from "../clipboard.js";
@@ -398,6 +400,7 @@ export function mountBoardRoom(body, app, session, frame) {
     if (menu) placeMenu(false);
     if (writer) placeWriter();
     placeFrame();
+    if (friendFrames.size) standFriends();
     inkSoon();
   }
 
@@ -422,7 +425,8 @@ export function mountBoardRoom(body, app, session, frame) {
     const inOrder = playOrder(board).map((i) => i.id).filter((id) => !withOf.has(id));
     const placeOf = (id) => (inOrder.length + withOf.size > 1 ? inOrder.indexOf(withOf.get(id) ?? id) : -1);
     const keep = new Set();
-    for (const item of items) {
+    for (const kept of items) {
+      const item = holds?.seen(kept) ?? kept; // (in a friend's hand, as it is there now)
       keep.add(item.id);
       let el = content.querySelector(`.card[data-id="${item.id}"]`);
       if (!el) {
@@ -431,9 +435,7 @@ export function mountBoardRoom(body, app, session, frame) {
         wireCard(el, item.id);
         things.append(el);
       }
-      el.style.left = item.x * sx + "px";
-      el.style.top = item.y + "px";
-      el.style.width = widthOf(item) + "px";
+      layCard(el, item);
       wearColor(el, item.tint != null ? memberColor(item.tint, currentTheme()) : colorOf(item.by), currentTheme());
       el.classList.toggle("chosen", item.id === selected || !!picked?.cards.has(item.id));
       el.classList.toggle("link-from", item.id === linkFrom);
@@ -449,7 +451,6 @@ export function mountBoardRoom(body, app, session, frame) {
       if (item.kind === "note") {
         el.style.setProperty("--tc", item.tint != null ? memberColor(item.tint, currentTheme()) : inkColor(item.color || "black"));
         el.dataset.size = String(item.size || 2);
-        wearSize(el, item.fs ? item.fs / 10 : null);
       }
       const key = item.kind + "|" + (item.text ?? "") + "|" + placeOf(item.id) + "|" + !!item.muted + "|" + (item.speed || 1) + "|" + (item.chords !== false) + "|" + (item.kind === "song" ? songMode() : "");
       if (el.dataset.key !== key || el.shownData !== item.data) {
@@ -466,6 +467,7 @@ export function mountBoardRoom(body, app, session, frame) {
       }
     }
     for (const el of [...content.querySelectorAll(".card")]) if (!keep.has(el.dataset.id)) el.remove();
+    stackCards(items);
     for (const [id, view] of films) if (!keep.has(id)) { view.rest(); films.delete(id); }
     drawLines();
     drawCursor();
@@ -541,6 +543,84 @@ export function mountBoardRoom(body, app, session, frame) {
     return t.kind && t.kind !== "녹음" ? `${t.title} · ${t.kind}` : t.title;
   }
 
+  /** A card where it stands: its place, width and turn, how large its letters are, how much of a photo is seen. */
+  function layCard(el, item) {
+    el.style.left = item.x * sx + "px";
+    el.style.top = item.y + "px";
+    el.style.width = widthOf(item) + "px";
+    el.style.rotate = item.turn ? item.turn / 10 + "deg" : "";
+    if (item.kind === "note") wearSize(el, item.fs ? item.fs / 10 : null);
+    if (item.kind === "photo" && cutter?.id !== item.id) wearCut(el, item);
+    el.classList.toggle("friend-held", !!item.live);
+  }
+  /** What friends have in hand goes as their hands go. */
+  function layHeld(ids) {
+    const moving = {};
+    for (const id of ids) {
+      const item = board.item(id);
+      const el = item && !item.removed && cardEl(id);
+      if (!el || (selected === id && sizer.pulling)) continue;
+      const now = holds?.seen(item) ?? item;
+      layCard(el, now);
+      moving[id] = { x: now.x, y: now.y };
+    }
+    if (board.links().length || board.withs().length) drawLines(moving);
+    placeFrame();
+  }
+  const friendFrames = new Map(); // whose → the frame round what they hold
+  let friendsHold = [];
+  function standFriends(all = friendsHold) {
+    friendsHold = all;
+    for (const [key, el] of friendFrames) if (!all.some((o) => o.key === key && !o.done)) { el.remove(); friendFrames.delete(key); }
+    for (const one of all) {
+      if (one.done) continue;
+      let el = friendFrames.get(one.key);
+      if (!el) {
+        friendFrames.set(one.key, (el = friendFrame()));
+        surface.append(el);
+      }
+      const [x, y, w, tall] = one.box;
+      const s = onScreen([x * sx, y, (x + w) * sx, y + tall]);
+      el.style.setProperty("--c", one.color);
+      el.firstChild.textContent = one.name;
+      Object.assign(el.style, { transform: `translate(${s.x}px, ${s.y}px)` + (one.turn ? ` rotate(${one.turn}deg)` : ""), width: s.w + "px", height: s.h + "px" });
+      el.style.setProperty("--lean", (one.turn || 0) + "deg");
+    }
+    // Drawn lines a friend holds, unless I have lines in hand myself (one picture of carried lines at a time).
+    const inked = all.find((o) => o.strokes && o.pull);
+    if (loopDrag || sizer.pulling || (!inked && !friendInk)) return;
+    boardInk.shift = inked ? { ...(friendInk && same(friendInk.ids, inked.strokes) ? { ids: friendInk.ids } : { ids: inked.strokes }), ...inked.pull } : null;
+    friendInk = boardInk.shift;
+    inkSoon();
+  }
+  let friendInk = null;
+  const same = (a, b) => a.size === b.size && [...a].every((v) => b.has(v));
+
+  /** Over and under (앞으로, 뒤로): only where someone said so; the rest lie as they came. */
+  function stackCards(items) {
+    const said = items.some((i) => i.z);
+    const order = said ? items.slice().sort((a, b) => (a.z || 0) - (b.z || 0)) : items; // (the same z: as they came)
+    const mid = order.findIndex((i) => (i.z || 0) >= 0);
+    order.forEach((item, n) => {
+      const at = said ? String(n - (mid < 0 ? order.length : mid) + (n >= mid && mid >= 0 ? 1 : 0)) : "";
+      const el = cardEl(item.id);
+      if (el && el.style.getPropertyValue("--z") !== at) at ? el.style.setProperty("--z", at) : el.style.removeProperty("--z");
+    });
+  }
+  /** The part of a photo that is seen (자르기): the picture lies in its box as large as it is, and the box shows that much of it. */
+  function wearCut(el, item, cut = item.cut) {
+    const on = !isWhole(cut);
+    el.classList.toggle("cut", on);
+    for (const k of ["--cl", "--ct", "--cw", "--ch", "--ca"]) if (!on) el.style.removeProperty(k);
+    if (!on) return;
+    const [l, t, r, b] = cut;
+    el.style.setProperty("--cl", (-l / (r - l)) * 100 + "%");
+    el.style.setProperty("--ct", (-t / (b - t)) * 100 + "%");
+    el.style.setProperty("--cw", (1000 / (r - l)) * 100 + "%");
+    el.style.setProperty("--ch", (1000 / (b - t)) * 100 + "%");
+    el.style.setProperty("--ca", String(((r - l) * item.data.w) / ((b - t) * item.data.h)));
+  }
+
   /** What a card shows. `el` is the card it goes into (its ▶ stays the one it had: a finger may be on it). */
   function cardInside(item, place, el = null) {
     if (item.kind === "note") return [h("p", { class: "card-text", text: item.text || "빈 메모" })];
@@ -549,7 +629,7 @@ export function mountBoardRoom(body, app, session, frame) {
       wantPhoto(item.data.file);
       const full = item.data.file && photoShown.get(item.data.file)?.url;
       const picture = () => h("img", { class: "card-photo", src: full || item.data.src, alt: item.data.video ? "영상" : "사진", draggable: "false", data: { file: item.data.file || "" }, onload: () => drawSoon() });
-      return item.data.video ? [filmOf(item, picture).el] : [picture()];
+      return [h("span", { class: "pic-box" }, item.data.video ? filmOf(item, picture).el : picture())];
     }
     const d = item.data;
     return [
@@ -954,9 +1034,11 @@ export function mountBoardRoom(body, app, session, frame) {
   /** The box round it all, in board pixels: [x0, y0, x1, y1]. */
   function boxOfHand(held) {
     let box = null;
+    const alone = aloneIn(held);
     for (const c of held.cards) {
       const el = cardEl(c.id);
-      if (el) box = boxAround(box, [el.offsetLeft, el.offsetTop, el.offsetLeft + el.offsetWidth, el.offsetTop + el.offsetHeight]);
+      // (One by itself is framed upright and the frame turned with it; among others it counts as it lies.)
+      if (el) box = boxAround(box, boxTurned([el.offsetLeft, el.offsetTop, el.offsetLeft + el.offsetWidth, el.offsetTop + el.offsetHeight], alone ? 0 : turnOf(c)));
     }
     const ink = session.doc(INK_DOC);
     for (const id of held.strokes) {
@@ -965,22 +1047,111 @@ export function mountBoardRoom(body, app, session, frame) {
     }
     return box;
   }
-  const sizer = sizeFrame({ begin: () => takeForSize() });
+  // (By two fingers: not where it covers most of what one sees, nor in a board stretched sideways, nor in 자르기. They zoom the board.)
+  const sizer = sizeFrame({ begin: (at) => (cutter ? takeForCut() : takeForSize(at)), straight: () => straighten(), two: () => !cutter && sx === 1 && !coversView() });
   surface.append(sizer.el);
+  /** What is in hand as one thing that may stand turned: a card by itself (not a recording: its length across is its time). */
+  const aloneIn = (held) => (held.cards.length === 1 && !held.strokes.length && !held.loop ? held.cards[0] : null);
+  const turnOf = (c) => (c && c.kind !== "song" ? (c.turn || 0) / 10 : 0);
+  const mayTurn = (held) => sx === 1 && (held.strokes.length > 0 || held.cards.some((c) => c.kind !== "song"));
+  // What friends have in hand, as it goes, and what I have, to them.
+  let holds = null;
+  const openRoom = () => { const v = inView(); const r = surface.getBoundingClientRect(); return { left: v.left - r.left, top: v.top - r.top, right: v.right - r.left, bottom: v.bottom - r.top }; };
   function placeFrame() {
     if (sizer.pulling) return;
     const held = inHand();
     const box = held && boxOfHand(held);
     content.classList.toggle("framed", !!box);
-    if (!box) return void sizer.stand(null);
-    const one = held.cards.length === 1 && !held.strokes.length && !held.loop ? held.cards[0] : null;
+    if (cutter && (!held || aloneIn(held)?.id !== cutter.id)) endCut();
+    if (!box) {
+      framed = "";
+      return void sizer.stand(null);
+    }
+    const one = aloneIn(held);
     // A song's length across is its time: by itself it is pulled at its right end only.
-    sizer.stand(onScreen(box), { corners: one?.kind !== "song", side: !!one && one.kind !== "photo" });
+    sizer.stand(onScreen(box), { corners: one?.kind !== "song", side: !!one && one.kind !== "photo", turn: turnOf(one), turns: mayTurn(held), part: !!cutter, room: openRoom() });
+    // Round something else than before, the line comes to it.
+    const now = held.cards.map((c) => c.id).join() + "|" + held.strokes.length + "|" + !!cutter;
+    if (now !== framed && one?.kind !== "song") sizer.play();
+    framed = now;
   }
+  let framed = "";
   const onScreen = ([x0, y0, x1, y1]) => ({ x: plane.x + x0 * zoom, y: plane.y + y0 * zoom, w: (x1 - x0) * zoom, h: (y1 - y0) * zoom });
 
-  /** The things in hand under a pull: shown as they go, put down as one undo step. */
-  function takeForSize() {
+  /**
+   * While a finger draws something at the edge of what one sees, the board comes along under it, so a thing grows or goes
+   * beyond the screen in one pull. at(x, y, again) → how far it has gone ([x, y] px); again([x, y]) each time it goes on.
+   */
+  function edgeAlong() {
+    const gone = [0, 0];
+    const REACH = 30;
+    let frame = 0;
+    let last = 0;
+    let to = null;
+    const push = (v, lo, hi) => (v < lo || v > hi ? 0 : v < lo + REACH ? (lo + REACH - v) / REACH : v > hi - REACH ? (hi - REACH - v) / REACH : 0);
+    const tick = (now) => {
+      frame = 0;
+      const r = inView();
+      // (Over the tools and the bar it is being given away, not drawn along.)
+      const inside = to && to.x >= r.left && to.x <= r.right && to.y >= r.top && to.y <= r.bottom;
+      const vx = inside ? push(to.x, r.left, r.right) : 0;
+      const vy = inside ? push(to.y, r.top, r.bottom) : 0;
+      if (!vx && !vy) return void (last = 0);
+      const ms = last ? Math.min(34, now - last) : 16;
+      last = now;
+      panX += vx * ms * 0.6;
+      panY += vy * ms * 0.6;
+      gone[0] += vx * ms * 0.6;
+      gone[1] += vy * ms * 0.6;
+      place();
+      to.again([...gone]);
+      frame = requestAnimationFrame(tick);
+    };
+    return {
+      at(x, y, again) {
+        to = { x, y, again };
+        if (!frame) frame = requestAnimationFrame(tick);
+        return [...gone];
+      },
+      stop() { to = null; cancelAnimationFrame(frame); frame = 0; },
+    };
+  }
+
+  // In line with a neighbour (a side or a middle): a fine line says so, and it comes the last little way. Only when nearly
+  // there, so nothing is ever held fast (the owner, 26 December, of a thing that locked as it was made larger: "자유도 있게").
+  const NEAR = 4;
+  const lineMarks = ["v", "h"].map((way) => h("i", { class: "line-up " + way, hidden: true, "aria-hidden": "true" }));
+  surface.append(...lineMarks);
+  let wasInLine = "";
+  function neighbours(ids) {
+    const v = inView();
+    const a = toBoard(v.left, v.top);
+    const b = toBoard(v.right, v.bottom);
+    const out = [];
+    for (const el of content.querySelectorAll(".card")) {
+      const item = ids.has(el.dataset.id) ? null : board.item(el.dataset.id);
+      if (!item) continue;
+      const box = boxTurned([el.offsetLeft, el.offsetTop, el.offsetLeft + el.offsetWidth, el.offsetTop + el.offsetHeight], turnOf(item));
+      if (box[2] > a.x && box[0] < b.x && box[3] > a.y && box[1] < b.y) out.push(box);
+    }
+    return out.slice(-80);
+  }
+  function showInLine(got) {
+    const now = [got?.v?.[0], got?.h?.[0]].join();
+    if (now !== wasInLine && now !== ",") buzz(5);
+    wasInLine = now === "," ? "" : now;
+    const [v, l] = lineMarks;
+    v.hidden = !got?.v;
+    l.hidden = !got?.h;
+    if (got?.v) { const s = onScreen([got.v[0], got.v[1], got.v[0], got.v[2]]); Object.assign(v.style, { transform: `translate(${s.x}px, ${s.y - 8}px)`, height: s.h + 16 + "px" }); }
+    if (got?.h) { const s = onScreen([got.h[1], got.h[0], got.h[2], got.h[0]]); Object.assign(l.style, { transform: `translate(${s.x - 8}px, ${s.y}px)`, width: s.w + 16 + "px" }); }
+  }
+
+  /**
+   * The things in hand under a pull (core/hold.js): larger, smaller, turned, or taken by two fingers all at once; shown as
+   * they go, put down as one undo step.
+   */
+  function takeForSize(by = "") {
     const held = inHand();
     const box = held && boxOfHand(held);
     if (!box) return null;
@@ -988,11 +1159,18 @@ export function mountBoardRoom(body, app, session, frame) {
     const cards = held.cards.map((c) => {
       const el = cardEl(c.id);
       const css = getComputedStyle(el);
-      return { id: c.id, kind: c.kind, x: c.x, y: c.y, w: c.w, el, fs: c.kind === "note" ? lettersOf(el) : 0, rim: c.kind === "note" && css.boxSizing === "border-box" ? ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((n, k) => n + parseFloat(css[k]), 0) : 0 };
+      return {
+        id: c.id, kind: c.kind, x: c.x, y: c.y, w: c.w, h: c.kind === "photo" ? photoTall(c) : el.offsetHeight, turn: turnOf(c), el, fs: c.kind === "note" ? lettersOf(el) : 0,
+        rim: c.kind === "note" && css.boxSizing === "border-box" ? ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((n, k) => n + (parseFloat(css[k]) || 0), 0) : 0,
+      };
     });
     const strokeIds = new Set(held.strokes);
     const loop = held.loop;
-    let now = null; // what to write when it is let go: { k, ax, ay } or { w }
+    const one = aloneIn(held) && cards[0];
+    const mid = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+    const others = neighbours(new Set(cards.map((c) => c.id)));
+    const edge = edgeAlong();
+    let now = null; // what to write when it is let go: a pull, or { side } (how wide)
     // How far it may go: letters 4 to 800 px, a photo from 60 px, a line no thicker than the document takes.
     let least = 0.05;
     let most = 40;
@@ -1003,45 +1181,119 @@ export function mountBoardRoom(body, app, session, frame) {
     for (const id of strokeIds) most = Math.min(most, GROWN_MAX / lineWidth(ink.get(id)));
     least = Math.min(1, least);
     most = Math.max(1, most);
-    const at = (c, { k, ax, ay }) => ({
-      x: ax + (c.x - ax) * k, y: ay + (c.y - ay) * k,
-      w: c.kind === "note" ? (c.w - c.rim) * k + c.rim : c.w * k, fs: c.fs * k,
-    });
+    /** Lays a card where the pull takes it, and says where that is. */
+    const lay = (c) => {
+      const k = now?.k ?? 1;
+      const to = { x: c.x, y: c.y, w: now?.side ?? c.w, fs: c.fs, turn: c.turn };
+      if (now && !now.side) {
+        to.w = c.kind === "note" ? (c.w - c.rim) * k + c.rim : c.w * k;
+        to.fs = c.fs * k;
+        if (c.kind !== "song") to.turn = one ? clickTurn(c.turn + (now.r || 0), now.near ?? 4) : evenTurn(c.turn + (now.r || 0));
+      }
+      c.el.style.width = to.w + "px";
+      if (c.fs && now && !now.side) wearSize(c.el, to.fs);
+      if (now && (now.r || c.turn)) {
+        // Turned, it goes by its middle; the corner that stays does so however its words have fallen.
+        const tall = c.kind === "photo" ? c.h * (to.w / c.w) : c.el.offsetHeight;
+        let m = now.side ? [c.x + c.w / 2, c.y + c.h / 2] : pulled(c.x + c.w / 2, c.y + c.h / 2, now);
+        const stays = now.side ? [1, 1] : one && now.stays;
+        if (stays) {
+          const f = now.side ? add([c.x + c.w / 2, c.y + c.h / 2], spun(-c.w / 2, -c.h / 2, c.turn)) : [now.ax, now.ay];
+          m = add(f, spun((stays[0] * to.w) / 2, (stays[1] * tall) / 2, to.turn));
+        }
+        to.x = m[0] - to.w / 2;
+        to.y = m[1] - tall / 2;
+      } else if (now && !now.side) [to.x, to.y] = pulled(c.x, c.y, now);
+      c.el.style.left = to.x + "px";
+      c.el.style.top = to.y + "px";
+      c.el.style.rotate = to.turn ? to.turn + "deg" : "";
+      return to;
+    };
+    const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+    const pulledLoop = () => { const out = loop.pts.slice(); for (let i = 0; i < out.length; i += 2) [out[i], out[i + 1]] = pulled(out[i], out[i + 1], now); return out; };
+    const inkPull = () => ({ k: now.k ?? 1, r: now.r || 0, ax: now.ax * INK_UNIT, ay: now.ay * INK_UNIT, dx: (now.dx || 0) * INK_UNIT, dy: (now.dy || 0) * INK_UNIT });
     const show = () => {
       const moving = {};
-      for (const c of cards) {
-        const to = now?.k ? at(c, now) : { x: c.x, y: c.y, w: now?.w ?? c.w, fs: c.fs };
-        c.el.style.left = to.x + "px";
-        c.el.style.top = to.y + "px";
-        c.el.style.width = to.w + "px";
-        if (c.fs && now?.k) wearSize(c.el, to.fs);
-        moving[c.id] = { x: to.x, y: to.y };
-      }
-      if (loop && now?.k) loopDrag = { id: loop.id, dx: 0, dy: 0, pts: scaledLoop() };
-      if (strokeIds.size && now?.k) boardInk.shift = { ids: strokeIds, dx: 0, dy: 0, k: now.k, ax: now.ax * INK_UNIT, ay: now.ay * INK_UNIT };
+      for (const c of cards) moving[c.id] = lay(c);
+      const pull = now && !now.side;
+      if (loop && pull) loopDrag = { id: loop.id, dx: 0, dy: 0, pts: pulledLoop() };
+      if (strokeIds.size && pull) boardInk.shift = { ids: strokeIds, ...inkPull() };
       drawLassos();
       drawLines(moving);
       inkSoon();
-      const p = now?.k ? [now.ax + (box[0] - now.ax) * now.k, now.ay + (box[1] - now.ay) * now.k, now.ax + (box[2] - now.ax) * now.k, now.ay + (box[3] - now.ay) * now.k] : null;
-      const seen = strokeIds.size || !p ? p || boxOfHand(held) : boxOfHand(held);
-      const one = cards.length === 1 && !strokeIds.size && !loop ? cards[0] : null;
-      sizer.stand(onScreen(seen), { corners: one?.kind !== "song", side: !!one && one.kind !== "photo" });
+      // (Taken by two fingers: nothing to hold it by is in the way of them.)
+      const opts = { corners: one?.kind !== "song", side: !!one && one.kind !== "photo", turns: by !== "two" && mayTurn(held), room: openRoom() };
+      const grown = pull && (now.k ?? 1) !== 1;
+      const tell = (b, turn) => holds?.mine({
+        cards: cards.map((c) => [c.id, { ...moving[c.id], fs: grown ? moving[c.id].fs : 0 }]), box: [b[0], b[1], b[2] - b[0], b[3] - b[1]], turn, strokes: strokeIds, pull: strokeIds.size && pull ? inkPull() : null,
+      });
+      if (one || !pull) {
+        const b = boxOfHand(held);
+        const turn = one ? moving[one.id].turn : 0;
+        tell(b, turn);
+        return void sizer.stand(onScreen(b), { ...opts, turn });
+      }
+      // Several: the frame goes as they do.
+      const m = pulled(...mid, now);
+      const w = ((box[2] - box[0]) * (now.k ?? 1)) / 2;
+      const tall = ((box[3] - box[1]) * (now.k ?? 1)) / 2;
+      tell([m[0] - w, m[1] - tall, m[0] + w, m[1] + tall], now.r || 0);
+      sizer.stand(onScreen([m[0] - w, m[1] - tall, m[0] + w, m[1] + tall]), { ...opts, turn: now.r || 0 });
     };
-    const scaledLoop = () => loop.pts.map((v, i) => (i % 2 ? now.ay + (v - now.ay) * now.k : now.ax + (v - now.ax) * now.k));
-    const rest = () => { loopDrag = null; boardInk.shift = null; };
+    const rest = () => { edge.stop(); showInLine(null); loopDrag = null; boardInk.shift = null; };
     return {
       least, most,
+      along: (x, y, again) => edge.at(x, y, again),
       scale(k, right, low) {
-        now = { k, ax: right ? box[2] : box[0], ay: low ? box[3] : box[1] };
+        const [sxn, syn] = [right ? 1 : -1, low ? 1 : -1];
+        const turn = one?.turn || 0;
+        // The corner that stays, where it is on the board.
+        const fix = one ? add([one.x + one.w / 2, one.y + one.h / 2], spun((sxn * one.w) / 2, (syn * one.h) / 2, turn)) : [right ? box[2] : box[0], low ? box[3] : box[1]];
+        let got = null;
+        if (!turn) {
+          // The corner under the finger comes into line with a neighbour when it nearly is.
+          const at = (v) => [pulled(box[0], box[1], v), pulled(box[2], box[3], v)].flat();
+          got = lineUp(at({ k, ax: fix[0], ay: fix[1] }), others, NEAR / zoom, { xs: [right ? 0 : 2], ys: [low ? 0 : 2] });
+          const w = box[2] - box[0];
+          const tall = box[3] - box[1];
+          const byX = got.dx ? k + (right ? -got.dx : got.dx) / w : got.v ? k : null;
+          const byY = got.dy ? k + (low ? -got.dy : got.dy) / tall : got.h ? k : null;
+          const to = byX !== null && (byY === null || Math.abs(byX - k) <= Math.abs(byY - k)) ? "v" : byY !== null ? "h" : null;
+          if (to) k = clamp(to === "v" ? byX : byY, least, most);
+          got = to ? { [to]: got[to] } : null;
+        }
+        now = { k, ax: fix[0], ay: fix[1], stays: [-sxn, -syn] };
         show();
+        showInLine(got);
       },
       side(px) {
-        now = { w: Math.round(clamp(px / zoom, 60, 20000)) };
+        now = { side: Math.round(clamp(px / zoom, 60, 20000)) };
+        show();
+      },
+      /** Turned by so many degrees; → the angle it has now (of several: how far they have turned). */
+      turn(deg) {
+        now = { k: 1, r: one ? deg : clickTurn(deg), ax: mid[0], ay: mid[1] };
+        if (one) now.r = clickTurn(one.turn + deg) - one.turn;
+        const at = one ? clickTurn(one.turn + deg) : now.r;
+        if (at % 45 === 0 && straightAt !== at) buzz(6);
+        straightAt = at % 45 === 0 ? at : null;
+        show();
+        return at;
+      },
+      /** Held by two fingers: grown, turned and taken along all at once. */
+      pinch({ k, r, from: a, to: b }) {
+        const [from, to] = [a, b].map((p) => { const at = toBoard(...p); return [at.x, at.y]; });
+        const turn = one ? clickTurn(one.turn + r, 6) - one.turn : clickTurn(r, 6);
+        now = { k: clamp(k, least, most), r: mayTurn(held) ? turn : 0, ax: from[0], ay: from[1], dx: to[0] - from[0], dy: to[1] - from[1] };
         show();
       },
       drop() {
+        const last = now;
+        const laid = last && cards.map((c) => [c, lay(c)]);
         rest();
-        if (!now || now.k === 1) return void draw();
+        holds?.letGo(last);
+        if (!last || (!last.side && (last.k ?? 1) === 1 && !last.r && !last.dx && !last.dy)) return void draw();
+        now = last;
         const atoms = [];
         const put = (doc, made) => {
           if (!made.ops.length) return made;
@@ -1049,16 +1301,18 @@ export function mountBoardRoom(body, app, session, frame) {
           atoms.push(...(doc === "board" ? made.atoms : made.atoms.map((a) => ({ ...a, doc }))));
           return made;
         };
-        for (const c of cards) {
-          if (!now.k) { put("board", setItemOps(session.clock, board, c.id, { w: now.w })); continue; }
-          const to = at(c, now);
-          put("board", setItemOps(session.clock, board, c.id, { x: to.x, y: to.y, w: clamp(c.kind === "note" ? Math.ceil(to.w) : to.w, 60, 20000), ...(c.fs ? { fs: clamp(to.fs * 10, 40, 8000) } : {}) }));
+        for (const [c, to] of laid) {
+          const turn = Math.round(evenTurn(to.turn) * 10);
+          put("board", setItemOps(session.clock, board, c.id, {
+            ...(now.side && !c.turn ? {} : { x: to.x, y: to.y }), w: clamp(c.kind === "note" ? Math.ceil(to.w) : to.w, 60, 20000),
+            ...(c.fs && !now.side ? { fs: clamp(to.fs * 10, 40, 8000) } : {}), ...(turn !== Math.round(c.turn * 10) ? { turn } : {}),
+          }));
         }
-        if (strokeIds.size && now.k) {
-          const made = put(INK_DOC, scaleStrokesOps(session.clock, ink, held.strokes, now.ax * INK_UNIT, now.ay * INK_UNIT, now.k, session.memberId));
+        if (strokeIds.size && !now.side) {
+          const made = put(INK_DOC, pullStrokesOps(session.clock, ink, held.strokes, inkPull(), session.memberId));
           if (picked) picked.strokes = new Set(made.ids);
         }
-        if (loop && now.k) loopRedrawn(loop.id, put("board", redrawLassoOps(session.clock, board, loop.id, scaledLoop(), session.memberId)).id);
+        if (loop && !now.side) loopRedrawn(loop.id, put("board", redrawLassoOps(session.clock, board, loop.id, pulledLoop(), session.memberId)).id);
         record(atoms);
         draw();
         inkSoon();
@@ -1066,10 +1320,84 @@ export function mountBoardRoom(body, app, session, frame) {
       cancel() {
         now = null;
         rest();
+        holds?.letGo();
         for (const c of cards) wearSize(c.el, board.item(c.id)?.fs ? board.item(c.id).fs / 10 : null);
         draw();
         inkSoon();
       },
+    };
+  }
+  let straightAt = null;
+  /** 두 번 톡: upright again. */
+  function straighten() {
+    const one = inHand() && aloneIn(inHand());
+    if (!one?.turn) return;
+    apply(setItemOps(session.clock, board, one.id, { turn: 0 }));
+    buzz(6);
+  }
+
+  // ---- 자르기: how much of a photo is seen ----
+  // The whole picture shows faintly behind the part that is kept; its sides and corners are drawn in or out, and the picture is
+  // moved under them. Nothing is thrown away: it can be drawn out again at any time.
+  let cutter = null; // { id, ghost }
+  function startCut(id) {
+    const item = board.item(id);
+    if (!item || item.kind !== "photo") return;
+    films.get(id)?.rest();
+    cutter = { id, ghost: h("img", { class: "cut-ghost", src: photoShown.get(item.data.file)?.url || item.data.src, alt: "", draggable: "false" }) };
+    cardEl(id)?.append(cutter.ghost);
+    cardEl(id)?.classList.add("cutting");
+    reveal(id);
+    placeMenu(true);
+    placeFrame();
+  }
+  function endCut() {
+    if (!cutter) return;
+    const el = cardEl(cutter.id);
+    cutter.ghost.remove();
+    el?.classList.remove("cutting");
+    cutter = null;
+    if (menu) menu.view = "main";
+    placeMenu(true);
+    placeFrame();
+  }
+  function takeForCut() {
+    const item = board.item(cutter.id);
+    const el = cardEl(cutter.id);
+    if (!item || !el) return null;
+    const from = item.cut || WHOLE;
+    // The whole picture's size on the board, and the middle of the part.
+    const W = (item.w * 1000) / (from[2] - from[0]);
+    const H = (W * item.data.h) / item.data.w;
+    const turn = turnOf(item);
+    const mid = [item.x + item.w / 2, item.y + photoTall(item) / 2];
+    let now = null;
+    const lay = (still = false) => {
+      const w = ((now[2] - now[0]) * W) / 1000;
+      const tall = ((now[3] - now[1]) * H) / 1000;
+      // The picture stays where it lies and its window changes; moved under it, the window stays.
+      const off = still ? [0, 0] : spun(((now[0] + now[2] - from[0] - from[2]) * W) / 2000, ((now[1] + now[3] - from[1] - from[3]) * H) / 2000, turn);
+      const to = { x: mid[0] + off[0] - w / 2, y: mid[1] + off[1] - tall / 2, w };
+      Object.assign(el.style, { left: to.x + "px", top: to.y + "px", width: w + "px" });
+      wearCut(el, item, now);
+      sizer.stand(onScreen([to.x, to.y, to.x + w, to.y + tall]), { turn, part: true });
+      holds?.mine({ cards: [[item.id, { ...to, turn, cut: isWhole(now) ? null : now }]], box: [to.x, to.y, w, tall], turn });
+      return to;
+    };
+    let moved = false;
+    const on = (dx, dy) => [dx / zoom / W, dy / zoom / H];
+    return {
+      least: 0, most: 1,
+      cut(x, y, dx, dy) { now = cutPulled(from, x, y, ...on(dx, dy)); moved = false; lay(); },
+      /** The picture under its window (the card itself is drawn). */
+      slide(dx, dy) { const [a, b] = on(...spun(dx, dy, -turn)); now = cutMoved(from, -a, -b); moved = true; lay(true); },
+      drop() {
+        if (!now || now.join() === from.join()) return void (holds?.letGo(), draw());
+        const to = lay(moved);
+        apply(setItemOps(session.clock, board, item.id, { x: to.x, y: to.y, w: clamp(to.w, 60, 20000), cut: isWhole(now) ? null : now }));
+        holds?.letGo(now);
+      },
+      cancel() { now = null; holds?.letGo(); draw(); },
     };
   }
   /** The loop was made again (another id): what was chosen for it goes on. */
@@ -1412,7 +1740,8 @@ export function mountBoardRoom(body, app, session, frame) {
       menu.view = "main";
     }
     const coming = item.kind === "song" ? originalLine(item) : item.data?.video ? filmWords(app, item.data.video) : "";
-    const key = [item.id, item.kind, !!item.muted, playsAlone(item.id), readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, mode === "song", menu.view, songMode(), !!settings().piano, item.data?.notes?.length || 0, item.frame, item.round, coming, currentTheme()].join("|");
+    const lies = item.kind === "song" ? {} : liesOn(item);
+    const key = [item.id, item.kind, !!item.muted, playsAlone(item.id), readOnly(), item.color, item.size, item.tint, item.speed, item.chords !== false, mode === "song", menu.view, songMode(), !!settings().piano, item.data?.notes?.length || 0, item.frame, item.round, coming, currentTheme(), cutter?.id === item.id, !isWhole(item.cut), lies.over, lies.under].join("|");
     if (menu.dataset.key === key) return;
     menu.dataset.key = key;
     const can = !readOnly();
@@ -1430,6 +1759,11 @@ export function mountBoardRoom(body, app, session, frame) {
     // 함께: the next taps take more in, to move, size, colour or copy them as one.
     const more = () => can && tool("card-with", "gather", "함께", () => pickMore([item.id]), { label: "다른 것도 함께 고르기" });
     const away = () => can && tool("card-delete", "trash", "지우기", () => removeSelected());
+    // Over and under, only where it lies on another and that would change something.
+    const overUnder = () => [
+      can && lies.over && tool("card-over", "toFront", "앞으로", () => apply(stackOps(session.clock, board, [item.id], 1)), { label: "겹친 것 앞으로" }),
+      can && lies.under && tool("card-under", "toBack", "뒤로", () => apply(stackOps(session.clock, board, [item.id], -1)), { label: "겹친 것 뒤로" }),
+    ];
     const views = {
       // 색 for a song or a photo card: the people colours, and 기본 (whoever placed it).
       tints: () => [
@@ -1466,6 +1800,7 @@ export function mountBoardRoom(body, app, session, frame) {
         can && tool("card-edit", "pen", "고치기", () => write(item.id)),
         can && tool("card-size", "textSize", ["작게", "보통", "크게"][(item.size || 2) - 1], () => set({ size: ((item.size || 2) % 3) + 1, ...(item.fs ? { fs: null } : {}) }), { label: "글자 크기" }),
         can && tool("card-color", { color: inkColor(item.color || "black") }, "색", () => see("colors")),
+        ...overUnder(),
         copy(() => copyLasso({ cards: [board.item(item.id)] })),
         cut(() => copyLasso({ cards: [board.item(item.id)] }, { quiet: true })),
         more(),
@@ -1473,22 +1808,59 @@ export function mountBoardRoom(body, app, session, frame) {
       ],
       photo: () => [
         item.data.video && tool("card-wide", "full", "크게", () => wideFilm(item)),
+        can && tool("card-crop", "crop", "자르기", () => startCut(item.id), { label: "보이는 만큼 자르기" }),
         can && tool("card-frame", "frame", "테두리", () => set({ frame: !photoFramed(item) }), { pressed: photoFramed(item) }),
         // A frame's colour is all 색 changes: without a frame there is nothing to colour.
         photoFramed(item) && tint(),
         can && tool("card-round", "corner", "둥글게", () => set({ round: item.round === false }), { label: "모서리 둥글게", pressed: item.round !== false }),
+        ...overUnder(),
         copy(() => copyPhoto(item.id)),
         cut(() => copyPhoto(item.id)),
         more(),
         away(),
       ],
+      cut: () => [
+        !isWhole(item.cut) && tool("card-uncut", "full", "전부", () => { const { x, y, w } = wholeOf(item); apply(setItemOps(session.clock, board, item.id, { x, y, w, cut: null })); }, { label: "전부 보이게" }),
+        tool("card-cut-done", "check", "다 됐어요", () => endCut()),
+      ],
       other: () => [tint(), away()],
     };
-    const view = views[menu.view] ? menu.view : views[item.kind] ? item.kind : "other";
+    const view = cutter?.id === item.id ? "cut" : views[menu.view] && menu.view !== "cut" ? menu.view : views[item.kind] ? item.kind : "other";
     menu.dataset.view = view;
     hand.hold(menu, () => setChildren(menu, views[view]().filter(Boolean)));
     hand.say(view === "tints" ? h("span", { id: "card-owner" }, h("span", { class: "hand-swatch small", style: { background: colorOf(item.by) } }), `${josa(owner, "이", "가")} 넣었어요`)
       : coming ? h("span", { id: "card-arrival", text: coming === NO_ORIGINAL && can ? coming + PUT_AGAIN : coming }) : null);
+  }
+
+  /** Whether something lies over this card (앞으로 would change it), or under it (뒤로 would). */
+  function liesOn(item) {
+    const el = cardEl(item.id);
+    if (!el) return {};
+    const boxOf = (e, i) => boxTurned([e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight], turnOf(i));
+    const mine = boxOf(el, item);
+    const all = board.items();
+    const place = (i) => [i.z || 0, all.indexOf(i)];
+    const [z, n] = place(all.find((i) => i.id === item.id));
+    const out = {};
+    for (const other of all) {
+      const e = other.id !== item.id && cardEl(other.id);
+      if (!e) continue;
+      const b = boxOf(e, other);
+      if (b[0] >= mine[2] - 2 || b[2] <= mine[0] + 2 || b[1] >= mine[3] - 2 || b[3] <= mine[1] + 2) continue;
+      const [oz, on] = place(other);
+      if (oz > z || (oz === z && on > n)) out.over = true;
+      else out.under = true;
+    }
+    return out;
+  }
+  /** Where a photo lies with all of it seen again: the part that was seen stays where it is. */
+  function wholeOf(item) {
+    const c = item.cut || WHOLE;
+    const w = (item.w * 1000) / (c[2] - c[0]);
+    const tall = (w * item.data.h) / item.data.w;
+    const mid = [item.x + item.w / 2, item.y + photoTall(item) / 2];
+    const off = spun(((1000 - c[0] - c[2]) * w) / 2000, ((1000 - c[1] - c[3]) * tall) / 2000, turnOf(item));
+    return { x: mid[0] + off[0] - w / 2, y: mid[1] + off[1] - tall / 2, w: clamp(w, 60, 20000) };
   }
 
   function letMenu() {
@@ -1670,7 +2042,19 @@ export function mountBoardRoom(body, app, session, frame) {
         }, HOLD_MS);
       }
       const mine = (ev) => ev.pointerId === e.pointerId;
-      const at = (ev) => ({ x: start.ix + (ev.clientX - start.x) / (zoom * sx), y: start.iy + (ev.clientY - start.y) / zoom });
+      let gone = [0, 0]; // (how far the board came along under the finger, at its edge)
+      let edge = null;
+      let others = null;
+      let inLine = null;
+      const at = (ev) => {
+        const to = { x: start.ix + (ev.clientX - start.x - gone[0]) / (zoom * sx), y: start.iy + (ev.clientY - start.y - gone[1]) / zoom };
+        if (sx !== 1 || !start.moved) return to;
+        others ||= neighbours(new Set([id]));
+        const box = boxTurned([to.x, to.y, to.x + el.offsetWidth, to.y + el.offsetHeight], turnOf(item));
+        inLine = lineUp(box, others, NEAR / zoom);
+        return { x: to.x + inLine.dx, y: to.y + inLine.dy };
+      };
+      const sliding = cutter?.id === id ? takeForCut() : null;
       // 잇기: a line drawn from this card over others chains them in the order it passes them.
       const chain = [id];
       let line = null;
@@ -1708,18 +2092,28 @@ export function mountBoardRoom(body, app, session, frame) {
           return;
         }
         if (linking || readOnly() || !start.moved) return;
-        if (bundle) {
-          taken ||= takeBundle(bundle);
-          giveOver(ev.clientX, ev.clientY);
-          return void taken.move(ev.clientX - start.x, ev.clientY - start.y);
-        }
-        const p = at(ev);
+        if (sliding) return void sliding.slide(ev.clientX - start.x, ev.clientY - start.y);
+        edge ||= edgeAlong();
+        const go = () => {
+          if (bundle) {
+            taken ||= takeBundle(bundle);
+            return void taken.move(ev.clientX - start.x - gone[0], ev.clientY - start.y - gone[1]);
+          }
+          const p = at(ev);
+          el.style.left = p.x * sx + "px";
+          el.style.top = p.y + "px";
+          showInLine(inLine);
+          if (selected === id) placeFrameAt(p, el);
+          holds?.mine({ cards: [[id, { ...p, w: item.w, turn: turnOf(item) }]], box: [p.x, p.y, el.offsetWidth / sx, el.offsetHeight], turn: turnOf(item) });
+          drawLines({ [id]: p }); // the order lines follow the card while it moves
+        };
+        gone = edge.at(ev.clientX, ev.clientY, (far) => { if (gesture === cancel) { gone = far; go(); } });
         giveOver(ev.clientX, ev.clientY);
-        el.style.left = p.x * sx + "px";
-        el.style.top = p.y + "px";
-        drawLines({ [id]: p }); // the order lines follow the card while it moves
+        go();
       };
       const stop = () => {
+        edge?.stop();
+        showInLine(null);
         el.removeEventListener("pointermove", move);
         el.removeEventListener("pointerup", up);
         el.removeEventListener("pointercancel", cancel);
@@ -1734,6 +2128,7 @@ export function mountBoardRoom(body, app, session, frame) {
         stop();
         // A swipe over the board is no tap; a card held and let go where it was is chosen.
         if (start.panning) return;
+        if (sliding) return void (start.moved ? sliding.drop() : sliding.cancel());
         // Let go on 비서's icon: it gets a copy, and what was held goes back where it was.
         if (start.moved && giveDrop(root, () => (taken ? copyLasso(loopHolds(bundle.id), { quiet: true }) : item.kind === "song" ? copyCard(id) : copyLasso({ cards: [board.item(id)] }, { quiet: true })))) return void cancel();
         if (taken && start.moved) return void taken.drop();
@@ -1752,7 +2147,10 @@ export function mountBoardRoom(body, app, session, frame) {
           if (chain.length >= 2 && !readOnly()) linkChain(chain);
           return;
         }
-        if (start.moved && !readOnly()) return void apply(setItemOps(session.clock, board, id, at(ev)));
+        if (start.moved && !readOnly()) {
+          holds?.letGo(true);
+          return void apply(setItemOps(session.clock, board, id, at(ev)));
+        }
         if (cutting && item.kind === "song" && !readOnly()) return void cutAt(id, el, ev.clientX);
         // A song card tapped again: a line where it was tapped says "here" (▶ plays from it, 분할 cuts there).
         if (item.kind === "song" && selected === id && !e.target.closest?.(".card-play")) return void setCursor(id, el, ev.clientX);
@@ -1765,7 +2163,9 @@ export function mountBoardRoom(body, app, session, frame) {
         if (ev && !mine(ev)) return;
         stop();
         giveOff();
+        if (sliding) return void sliding.cancel();
         if (taken) return void taken.cancel();
+        if (start.moved) holds?.letGo();
         el.style.left = start.ix * sx + "px";
         el.style.top = start.iy + "px";
         drawLines();
@@ -1775,6 +2175,13 @@ export function mountBoardRoom(body, app, session, frame) {
       el.addEventListener("pointerup", up);
       el.addEventListener("pointercancel", cancel);
     });
+  }
+
+  /** The frame goes with the card a finger takes. */
+  function placeFrameAt(p, el) {
+    const item = board.item(selected);
+    if (!item || !inHand()) return;
+    sizer.stand(onScreen([p.x * sx, p.y, p.x * sx + el.offsetWidth, p.y + el.offsetHeight]), { corners: item.kind !== "song", side: item.kind !== "photo", turn: turnOf(item), turns: false });
   }
 
   /** Numbers the cards a 잇기 line has passed so far (an empty list clears them). */
@@ -2048,8 +2455,9 @@ export function mountBoardRoom(body, app, session, frame) {
   function takeBundle(loop) {
     if (loop.id !== PICKED) focusLoop = loop.id;
     const held = loopHolds(loop.id);
-    const cards = held.cards.map((i) => ({ id: i.id, x: i.x, y: i.y, el: content.querySelector(`.card[data-id="${i.id}"]`) }));
+    const cards = held.cards.map((i) => ({ id: i.id, x: i.x, y: i.y, w: i.w, turn: turnOf(i), el: content.querySelector(`.card[data-id="${i.id}"]`) }));
     const strokeIds = new Set(held.strokes);
+    const round = sx === 1 ? boxOfHand(held) : null;
     let dx = 0;
     let dy = 0;
     const show = () => {
@@ -2065,6 +2473,11 @@ export function mountBoardRoom(body, app, session, frame) {
       // The drawings it holds show where they are going.
       boardInk.shift = strokeIds.size ? { ids: strokeIds, dx: dx * INK_UNIT, dy: dy * INK_UNIT } : null;
       inkSoon();
+      if (!round) return;
+      holds?.mine({
+        cards: cards.map((c) => [c.id, { x: c.x + dx, y: c.y + dy, w: c.w, turn: c.turn }]), box: [round[0] + dx, round[1] + dy, round[2] - round[0], round[3] - round[1]],
+        strokes: strokeIds, pull: strokeIds.size ? { dx: dx * INK_UNIT, dy: dy * INK_UNIT } : null,
+      });
     };
     const rest = () => {
       for (const c of cards) c.el?.classList.remove("lifted");
@@ -2082,6 +2495,7 @@ export function mountBoardRoom(body, app, session, frame) {
       },
       drop() {
         rest();
+        holds?.letGo(dx || dy);
         const atoms = [];
         for (const c of cards) {
           const made = setItemOps(session.clock, board, c.id, { x: c.x + dx, y: c.y + dy });
@@ -2105,6 +2519,7 @@ export function mountBoardRoom(body, app, session, frame) {
         dx = dy = 0;
         show();
         rest();
+        holds?.letGo();
         draw();
         inkSoon();
       },
@@ -2178,6 +2593,14 @@ export function mountBoardRoom(body, app, session, frame) {
   let pinch = null;
   const spread = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const middle = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+  function coversView() {
+    const held = inHand();
+    const box = held && boxOfHand(held);
+    if (!box) return true;
+    const s = onScreen(box);
+    const v = inView();
+    return s.w > v.width * 0.92 && s.h > (v.bottom - v.top) * 0.72;
+  }
   // Only the fingers that began on the board count (a finger held on the size bar is not one: touchesOn).
   surface.addEventListener("touchstart", (e) => {
     const t = touchesOn(surface, e);
@@ -2186,6 +2609,11 @@ export function mountBoardRoom(body, app, session, frame) {
     // Both fingers on the same song card in 노래: that card is stretched, not the board zoomed.
     const a = songCardAt(t[0].clientX, t[0].clientY);
     const card = mode === "song" && a && a === songCardAt(t[1].clientX, t[1].clientY) ? a : null;
+    // Both on what is in hand: that grows and turns with them ("이미지 터치로도 되고"); else they make the board larger, as ever.
+    if (!card && twoNow()) {
+      letPan();
+      return void (pinch = { own: true });
+    }
     pinch = {
       d: spread(t), dx: Math.abs(t[0].clientX - t[1].clientX), dy: Math.abs(t[0].clientY - t[1].clientY),
       zoom, sx, at: toBoard(mx, my), card, w: card ? widthOf(board.item(card)) : 0,
@@ -2198,6 +2626,7 @@ export function mountBoardRoom(body, app, session, frame) {
     e.preventDefault();
     const [mx, my] = middle(t);
     // Two fingers held for 스포이트 read the colour as they go: the board stays (a zoom after starts here).
+    if (pinch.own) return;
     if (pickingNow()) return void (pinch = { ...pinch, d: spread(t), zoom, at: toBoard(mx, my) });
     if (mode === "song" && pinch.card) {
       // Two fingers on one song card in 노래: spreading them sideways makes that card longer in time.
@@ -3378,6 +3807,7 @@ export function mountBoardRoom(body, app, session, frame) {
     await playThese(order, { loop: id });
   }
 
+  holds = liveHolds(session, { item: (id) => board.item(id), line: (id) => session.doc(INK_DOC).strokes().some((s) => s.id === id), lay: layHeld, stood: standFriends });
   const offs = [
     session.on("change", ({ doc }) => {
       if (doc === "board" || doc === "room") draw();
@@ -3386,6 +3816,7 @@ export function mountBoardRoom(body, app, session, frame) {
         findSoon();
       }
       if (doc === INK_DOC) inkSoon();
+      if (doc === "board" || doc === INK_DOC) holds.settle();
       // A full picture all come: it takes the small one's place.
       if (doc === "files" && roomFiles) wantPhotos(true);
       // A chosen song card's menu says how far its original has come.
@@ -3463,7 +3894,7 @@ export function mountBoardRoom(body, app, session, frame) {
       } else if (item.kind === "photo") {
         const wide = 200;
         const where = from || spotFor("photo", { w: item.w, h: item.h });
-        pasteGroup([{ kind: "photo", dx: 0, dy: 0, w: wide, data: { src: item.src, w: item.w, h: item.h, ...filmFields(item), ...(item.file ? { file: item.file } : {}), ...(item.alpha ? { alpha: true } : {}) } }], { at: where });
+        pasteGroup([{ kind: "photo", dx: 0, dy: 0, w: wide, ...shownOf(item), data: { src: item.src, w: item.w, h: item.h, ...filmFields(item), ...(item.file ? { file: item.file } : {}), ...(item.alpha ? { alpha: true } : {}) } }], { at: where });
       } else if (item.kind === "text") {
         const where = spot ? { x: Math.round(spot.x - 20), y: Math.round(spot.y - 14) } : spotFor("note");
         apply(addItemOps(session.clock, board, { kind: "note", x: where.x, y: where.y, data: { text: item.text.slice(0, 4000) }, by: session.memberId }));
@@ -3498,6 +3929,7 @@ export function mountBoardRoom(body, app, session, frame) {
       plane.destroy();
       boardInk?.destroy();
       liveInk.close();
+      holds.close();
       stopTaps();
       stopPick();
       releasePieces(inkTools);

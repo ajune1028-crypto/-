@@ -8,6 +8,8 @@ import { filmWide, filmView } from "./film.js";
 import { keepFile } from "./save-file.js";
 import { filmOf } from "../core/film.js";
 import { watchPickers } from "./picker-watch.js";
+import { twoNow } from "./size-frame.js";
+import { shownOf } from "../core/hold.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { onThemeChange, reducedMotion, currentTheme } from "./theme.js";
 import { SheetEditor } from "./editor.js";
@@ -277,12 +279,15 @@ export function mountTextRoom(body, app, session, frame = {}) {
   // Only the fingers that began on the page count (a finger held on the size bar is not one: touchesOn).
   const onTouchStart = (e) => {
     const t = touchesOn(body, e);
-    if (t.length === 2) pinch = { d: spread(t), z: pageZoom, m: middle(t) };
+    if (t.length !== 2) return;
+    // Both on what is in hand (a photo, drawn lines): that grows and turns with them (ui/size-frame.js).
+    pinch = twoNow() ? { own: true } : { d: spread(t), z: pageZoom, m: middle(t) };
   };
   const onTouchMove = (e) => {
     const t = pinch ? touchesOn(body, e) : null;
     if (!pinch || t.length !== 2) return;
     e.preventDefault();
+    if (pinch.own) return;
     const m = middle(t);
     // Two fingers held for 스포이트 read the colour as they go: the page stays (a zoom after starts here).
     if (pickingNow()) return void (pinch = { d: spread(t), z: pageZoom, m });
@@ -455,7 +460,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
         room: () => (book && book.size().h !== null ? book.size().room * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) : null),
         nextPaper: book ? () => { const key = book.put(day); drawBook(); return editors.get(key)?.pics; } : null,
         copy: (pic) => {
-          copyItem(app.store, { kind: "photo", src: pic.src, w: pic.w, h: pic.h, ...filmOf(pic), ...(pic.file ? { file: pic.file, room: session.roomId } : {}) }, { room: session.roomId, name: session.room.meta("name") || "" });
+          copyItem(app.store, { kind: "photo", src: pic.src, w: pic.w, h: pic.h, ...filmOf(pic), ...shownOf(pic), ...(pic.file ? { file: pic.file, room: session.roomId } : {}) }, { room: session.roomId, name: session.room.meta("name") || "" });
           toast(app.root, "복사했어요. 비서의 바구니에 있어요", 2400);
         },
         wide: (pic, at) => seeFilm(pic.src, pic, at),
@@ -1055,7 +1060,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
       if (small.data.length > MAX_PIC_CHARS) small = await shrinkPhoto(await (await fetch(small.data)).blob());
       const on = landing(at)?.ed;
       if (item.file && item.room && item.room !== session.roomId) await app.blobs.get(item.file).catch(() => null);
-      return void on?.pics?.lay({ src: small.data, w: item.w, h: item.h, file: item.file, ...filmOf(item) });
+      return void on?.pics?.lay({ src: small.data, w: item.w, h: item.h, file: item.file, ...filmOf(item), ...shownOf(item) });
     }
     let photo = { data: item.src, w: item.w, h: item.h };
     if (photo.data.length > MAX_ATT_CHARS) photo = await shrinkPhoto(await (await fetch(photo.data)).blob());

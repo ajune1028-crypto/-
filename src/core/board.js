@@ -23,6 +23,7 @@
 
 import { cmpId, validId, Clock } from "./crdt.js";
 import { filmOk } from "./film.js";
+import { boxTurned, cutOk, photoRise, shownOf } from "./hold.js";
 import { SongDoc, MAX_ROWS, CLIP_SPEEDS, PEAK_MS, isNoteTuple, packNote, unpackNote, EDGE_SLIVER_MS } from "./song.js";
 import { fromBase64, toBase64 } from "./b64.js";
 import { INK_COLORS } from "./ink.js";
@@ -77,7 +78,15 @@ const FIELD_OK = {
   // its round corners (the owner: "색깔을 없애거나 둥글게를 없애거나").
   frame: (v) => typeof v === "boolean",
   round: (v) => typeof v === "boolean",
+  // Turned by hand, in tenths of a degree, about its own middle (x, y, w stay those of it upright).
+  turn: (v) => isInt(v, -1800, 1800),
+  // The part of a photo that is seen, in thousandths: [left, top, right, bottom]; null: all of it. w is the part's width.
+  cut: cutOk,
+  // Over or under the others where they lie on one another: higher is nearer; the same: the later card.
+  z: (v) => isInt(v, -1000000, 1000000),
 };
+/** What a card has of these when nothing was said. */
+const PLAIN = { turn: 0, cut: null, z: 0 };
 
 /** A song card is as wide as its song is long: 60 px a second, 120 to 960. */
 export function songWidth(dur) {
@@ -756,6 +765,7 @@ export function keepOf(item) {
     if (typeof item.frame === "boolean") keep.frame = item.frame;
     if (item.round === false) keep.round = false;
   }
+  if (item.kind !== "song") Object.assign(keep, shownOf(item.kind === "photo" ? item : { turn: item.turn }));
   if (item.kind !== "song" && Number.isInteger(item.w) && item.w !== 200) keep.w = item.w;
   if (item.kind === "song") {
     if ((item.speed || 1) !== 1) keep.speed = item.speed;
@@ -769,16 +779,40 @@ export function keepOf(item) {
 export function keptFields(kind, from, data) {
   const out = {};
   if (!from) return out;
-  const allowed = kind === "note" ? ["color", "size", "tint", "fs", "w"] : kind === "song" ? ["tint", "speed", "muted", "chords"] : kind === "photo" ? ["tint", "frame", "round", "w"] : ["tint"];
+  const allowed = kind === "note" ? ["color", "size", "tint", "fs", "w", "turn"] : kind === "song" ? ["tint", "speed", "muted", "chords"] : kind === "photo" ? ["tint", "frame", "round", "w", "turn", "cut"] : ["tint"];
   for (const k of allowed) {
     const v = from[k];
     if (v === undefined || v === null || !FIELD_OK[k](v)) continue;
-    if ((k === "speed" && v === 1) || (k === "muted" && !v) || (k === "chords" && v) || (k === "round" && v)) continue;
+    if ((k === "speed" && v === 1) || (k === "muted" && !v) || (k === "chords" && v) || (k === "round" && v) || (k === "turn" && !v)) continue;
     out[k] = v;
   }
   void data;
   return out;
 }
+
+/** How high a photo card's picture stands on the board, as much of it as is seen. */
+export const photoTall = (item, w = item.w) => w * photoRise(item.data, item.cut);
+
+/** Ops that bring a card over (1) or under (-1) every other it might lie on. Empty when it is there already. */
+export function stackOps(clock, board, ids, way) {
+  const mine = new Set(ids);
+  const rest = board.items().filter((i) => !mine.has(i.id)).map((i) => i.z || 0);
+  const held = board.items().filter((i) => mine.has(i.id)).sort((a, b) => (a.z || 0) - (b.z || 0));
+  if (!held.length || !rest.length) return { ops: [], atoms: [] };
+  const edge = way > 0 ? Math.max(...rest) : Math.min(...rest);
+  // (Over the topmost that came later than it, so one step more than it; several keep their order among themselves.)
+  const made = held.map((item, i) => [item, way > 0 ? edge + 1 + i : edge - held.length + i]).filter(([item, z]) => (item.z || 0) !== z);
+  const out = { ops: [], atoms: [] };
+  for (const [item, z] of made) {
+    const one = setItemOps(clock, board, item.id, { z });
+    out.ops.push(...one.ops);
+    out.atoms.push(...one.atoms);
+  }
+  return out;
+}
+
+/** The cards as they lie on one another: what was brought over the others last. */
+export const asTheyLie = (items) => (items.some((i) => i.z) ? items.slice().sort((a, b) => (a.z || 0) - (b.z || 0)) : items);
 
 /** Whether a photo card stands in its frame: as set, else a see-through picture stands bare and any other framed. */
 export function photoFramed(item) {
@@ -793,9 +827,9 @@ export function setItemOps(clock, board, itemId, fields) {
   const prev = {};
   for (const [k, v] of Object.entries(fields)) {
     if (!FIELD_OK[k]) continue;
-    next[k] = k === "text" ? String(v).slice(0, 4000) : k === "muted" || k === "chords" || k === "frame" || k === "round" ? !!v : k === "data" || k === "color" || k === "speed" ? v : k === "tint" || k === "fs" ? (v === null ? null : Math.round(v)) : Math.round(v);
+    next[k] = k === "text" ? String(v).slice(0, 4000) : k === "muted" || k === "chords" || k === "frame" || k === "round" ? !!v : k === "data" || k === "color" || k === "speed" || k === "cut" ? v : k === "tint" || k === "fs" ? (v === null ? null : Math.round(v)) : Math.round(v);
     prev[k] = k === "tint" || k === "fs" ? item[k] ?? null : k === "speed" ? item.speed ?? 1 : k === "chords" ? item.chords ?? true :
-      k === "frame" ? item.frame ?? photoFramed(item) : k === "round" ? item.round ?? true : item[k];
+      k === "frame" ? item.frame ?? photoFramed(item) : k === "round" ? item.round ?? true : item[k] ?? PLAIN[k];
   }
   return { ops: [{ t: "iset", id: clock.next(), i: itemId, f: next }], atoms: [{ k: "set", item: itemId, prev, next }] };
 }
@@ -1228,7 +1262,7 @@ export function removeLassoOps(clock, board, lassoId) {
  */
 export function cardMiddle(item) {
   if (item.kind === "song") return [item.x + item.w / 2, item.y + SONG_CARD_H / 2];
-  if (item.kind === "photo") return [item.x + item.w / 2, item.y + (Math.round((item.w * item.data.h) / item.data.w) + 10) / 2];
+  if (item.kind === "photo") return [item.x + item.w / 2, item.y + (Math.round(photoTall(item)) + 10) / 2];
   const em = item.fs ? item.fs / 10 : [13, 16, 22.4][(item.size || 2) - 1] || 16;
   const room = item.w - 10;
   let wide = 0;
@@ -1245,7 +1279,7 @@ export function cardMiddle(item) {
 
 /** Whether a loop takes a card: its middle is inside; a photo also when a third of it is (the owner: "올가미가 사진에도 닿게해주고"). */
 const loopHasCard = (pts, item) => insideLoop(pts, ...cardMiddle(item)) ||
-  (item.kind === "photo" && loopTakes(pts, [item.x, item.y, item.x + item.w, item.y + (item.w * item.data.h) / item.data.w]));
+  (item.kind === "photo" && loopTakes(pts, boxTurned([item.x, item.y, item.x + item.w, item.y + photoTall(item)], (item.turn || 0) / 10)));
 
 /** Every card inside a loop, of any kind, oldest first. */
 export function itemsInLoop(board, lassoId) {

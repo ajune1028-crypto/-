@@ -3,15 +3,18 @@
 //
 // x, y and s (its width) are in hundredths of the writing's size, so words and photos keep to one another at every letter
 // size. y is counted from under the line of the letter `ch` (words written above take the photo down with them), or from the
-// top of the writing where there is none.
+// top of the writing where there is none. They are those of it upright: turn (tenths of a degree) is about its own middle, and cut
+// (core/hold.js) is the part of it that is seen, which is s wide.
 
 import { validId } from "./crdt.js";
 import { filmOf, filmOk } from "./film.js";
+import { cutOk, turnOk, shownOf } from "./hold.js";
 
 export const MAX_PIC_CHARS = 45000;
 export const PIC_MIN = 300;
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-const placeOk = (op) => isInt(op.x, -100000, 100000) && isInt(op.y, -100000, 1000000) && isInt(op.s, 100, 20000) && (op.ch === null || validId(op.ch));
+const placeOk = (op) => isInt(op.x, -100000, 100000) && isInt(op.y, -100000, 1000000) && isInt(op.s, 100, 20000) && (op.ch === null || validId(op.ch)) &&
+  (op.turn === undefined || turnOk(op.turn)) && (op.cut === undefined || cutOk(op.cut));
 
 /** A photo op as it may come from anyone. */
 export function picOk(op) {
@@ -20,12 +23,13 @@ export function picOk(op) {
 }
 export const picPlaceOk = (op) => validId(op.p) && placeOk(op);
 
-const place = ({ x, y, s, ch }) => ({ x: Math.round(x), y: Math.round(y), s: Math.round(s), ch: ch ?? null });
+const place = ({ x, y, s, ch, turn = 0, cut = null }) => ({ x: Math.round(x), y: Math.round(y), s: Math.round(s), ch: ch ?? null, turn: Math.round(turn), cut });
 
 /** Lays a photo down. file: its full picture in the room's files; video, dur: it is a film, its first picture is seen. */
 export function picOps(clock, ink, { src, w, h, file, video, dur, by, at = Date.now(), ...where }) {
   clock.atLeast(ink.maxN);
   const op = { t: "pic", id: clock.next(), src, w, h, ...(file ? { file } : {}), ...filmOf({ video, dur }), ...place(where), by, at };
+  for (const k of ["turn", "cut"]) if (!shownOf(op)[k]) delete op[k];
   return { ops: [op], atoms: [{ k: "ink+", s: op.id }], id: op.id };
 }
 

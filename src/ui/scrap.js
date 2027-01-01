@@ -17,6 +17,7 @@ import { cutInk, pictureOf, doorOf } from "./preview-pic.js";
 import { myOwnColor, currentTheme } from "./theme.js";
 import { textPreview, waveDigits, boardPreview } from "../core/preview.js";
 import { BoardDoc, addItemOps } from "../core/board.js";
+import { photoRise, partIn } from "../core/hold.js";
 import { Clock } from "../core/crdt.js";
 import { lookOf } from "../core/home-look.js";
 import { memberColor, personColor } from "../core/paint.js";
@@ -64,9 +65,17 @@ function boardOf(items, mine) {
   return boardPreview(board, null, { toneOf: () => mine });
 }
 
-const photoEl = (src, wide, high) => h("span", { class: "pc-photo", style: { aspectRatio: String(Math.max(0.72, Math.min(1.8, (wide || 4) / (high || 3)))), backgroundImage: `url("${src}")` } });
+const photoEl = (src, wide = 4, high = 3, cut = null) => {
+  const shape = Math.max(0.72, Math.min(1.8, 1 / photoRise({ w: wide || 4, h: high || 3 }, cut)));
+  const el = h("span", { class: "pc-photo", style: { aspectRatio: String(shape), backgroundImage: `url("${src}")` } });
+  if (!cut) return el;
+  // Only the part that is seen of it.
+  const { size, at } = partIn(wide || 4, high || 3, cut, shape);
+  const all = (v) => v.map((n) => (n * 100).toFixed(2) + "%").join(" ");
+  return Object.assign(el.style, { backgroundSize: all(size), backgroundPosition: all(at) }), el;
+};
 /** A film shows its first picture, and that it is one: ▶ and how long. */
-const seenEl = (p) => { const el = photoEl(p.src, p.w, p.h); if (p.video) el.append(h("span", { class: "pc-film" }, icon("play"), lengthText(p.dur || 0))); return el; };
+const seenEl = (p) => { const el = photoEl(p.src, p.w, p.h, p.cut); if (p.video) el.append(h("span", { class: "pc-film" }, icon("play"), lengthText(p.dur || 0))); return el; };
 const inkEl = (pic) => pic && h("img", { class: "pc-ink", src: pic.img, width: pic.w, height: pic.h, alt: "", draggable: "false" });
 
 /** A recording's rectangle: its shape, its name, how long it is. */
@@ -98,7 +107,7 @@ function bodyOf(app, t) {
   }
   if (t.kind === "cards") {
     const one = (item.items || []).length === 1 && !item.strokes?.length ? item.items[0] : null;
-    if (one?.kind === "photo") return { cls: "pc-print", paper: true, body: [seenEl(one.data)] };
+    if (one?.kind === "photo") return { cls: "pc-print", paper: true, body: [seenEl({ ...one.data, cut: one.cut })] };
     if (one?.kind === "note") return { cls: "pc-paper", paper: true, body: [h("span", { class: "pc-words", text: one.data.text || "" })] };
     if (one?.kind === "song") return { cls: "pc-sound", body: [recording(app, { name: one.data.name, peaks: one.data.peaks, offset: one.data.offset || 0, ms: (one.data.dur || 0) * 1000 || one.data.length || 0, tone: one.tint })] };
     if (!item.items?.length) return { cls: "pc-cut", body: [inkEl(cutInk(item.strokes, { rim: true }))] };

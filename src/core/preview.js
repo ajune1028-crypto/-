@@ -4,6 +4,8 @@
 // they are. It is worked out when one leaves the room and kept with the room on this device; a few hundred bytes.
 
 import { fromBase64 } from "./b64.js";
+import { photoRise, boxTurned } from "./hold.js";
+import { asTheyLie } from "./board.js";
 import { emWidth } from "./page-fit.js";
 import { clipSpan, PEAK_MS } from "./song.js";
 import { songWidth } from "./board.js";
@@ -125,7 +127,7 @@ function cardSize(item) {
   if (item.kind === "song") return [item.w || songWidth(d.dur || 1000), 64];
   if (item.kind === "photo") {
     const w = item.w || 200;
-    return [w, Math.round((w * (d.h || 3)) / (d.w || 4))];
+    return [w, Math.round(w * photoRise({ w: d.w || 4, h: d.h || 3 }, item.cut))];
   }
   const text = String(item.text ?? d.text ?? "");
   const lines = Math.min(6, Math.max(1, text.split("\n").length));
@@ -136,7 +138,7 @@ function cardSize(item) {
 const WORDS_PX = { 1: 13, 2: 16, 3: 22 };
 
 /**
- * The board's cards as a small map, [x, y, width, height, kind (s song, n words, p photo)], within
+ * The board's cards as a small map, [x, y, width, height, kind (s song, n words, p photo), degrees it is turned if it is], within
  * 100 × 60. `ink`: the box what is drawn on the board takes, in board px ([x0, y0, x1, y1]); the map
  * takes it in, and `map` ([x0, y0, scale, ox, oy]) says where it lies, for home to paint the drawing
  * under the cards (the owner, 27 November: what was drawn on a board never showed on home). With `toneOf`, `looks` says
@@ -145,13 +147,14 @@ const WORDS_PX = { 1: 13, 2: 16, 3: 22 };
  * small page looks there.
  */
 export function boardPreview(board, ink = null, { toneOf = null, last = null } = {}) {
-  const items = board.items().slice(0, MAX_CARDS);
+  const items = asTheyLie(board.items().slice(0, MAX_CARDS));
   if (!items.length && !ink) return null;
   const boxes = items.map((it) => {
     const [w, h] = cardSize(it);
-    return { x: it.x || 0, y: it.y || 0, w, h, k: it.kind === "song" ? "s" : it.kind === "photo" ? "p" : "n" };
+    return { x: it.x || 0, y: it.y || 0, w, h, k: it.kind === "song" ? "s" : it.kind === "photo" ? "p" : "n", turn: it.kind === "song" ? 0 : Math.round((it.turn || 0) / 10) };
   });
-  const all = ink ? [...boxes, { x: ink[0], y: ink[1], w: ink[2] - ink[0], h: ink[3] - ink[1] }] : boxes;
+  const lies = boxes.map((b) => { const [x, y, x1, y1] = boxTurned([b.x, b.y, b.x + b.w, b.y + b.h], b.turn); return { x, y, w: x1 - x, h: y1 - y }; });
+  const all = ink ? [...lies, { x: ink[0], y: ink[1], w: ink[2] - ink[0], h: ink[3] - ink[1] }] : lies;
   const x0 = Math.min(...all.map((b) => b.x));
   const y0 = Math.min(...all.map((b) => b.y));
   const x1 = Math.max(...all.map((b) => b.x + b.w));
@@ -163,7 +166,7 @@ export function boardPreview(board, ink = null, { toneOf = null, last = null } =
   const cards = boxes.map((b) => {
     const w = Math.max(2, Math.min(MAP_W, Math.round(b.w * scale)));
     const h = Math.max(2, Math.min(MAP_H, Math.round(b.h * scale)));
-    return [Math.min(MAP_W - w, Math.round(ox + (b.x - x0) * scale)), Math.min(MAP_H - h, Math.round(oy + (b.y - y0) * scale)), w, h, b.k];
+    return [Math.min(MAP_W - w, Math.round(ox + (b.x - x0) * scale)), Math.min(MAP_H - h, Math.round(oy + (b.y - y0) * scale)), w, h, b.k, ...(b.turn ? [b.turn] : [])];
   });
   const out = { t: "board", cards };
   if (last) out.at = [round1(Math.max(0, Math.min(MAP_W, ox + (last[0] - x0) * scale))), round1(Math.max(0, Math.min(MAP_H, oy + (last[1] - y0) * scale)))];
@@ -481,7 +484,7 @@ export function validPreview(p) {
   }
   if (p.t === "board") {
     return Array.isArray(p.cards) && p.cards.length <= 32 && (p.map === undefined || nums(p.map, 5)) &&
-      p.cards.every((c) => Array.isArray(c) && c.length === 5 && nums(c.slice(0, 4), 4) && ["s", "n", "p"].includes(c[4])) &&
+      p.cards.every((c) => Array.isArray(c) && (c.length === 5 || (c.length === 6 && Number.isInteger(c[5]) && Math.abs(c[5]) <= 180)) && nums(c.slice(0, 4), 4) && ["s", "n", "p"].includes(c[4])) &&
       (p.at === undefined || nums(p.at, 2)) &&
       (p.looks === undefined || (Array.isArray(p.looks) && p.looks.length === p.cards.length && p.looks.every((l, i) => (p.cards[i][4] === "p" ? l === 0
         : Array.isArray(l) && isTone(l[0]) && (p.cards[i][4] === "s" ? isWave(l[1]) : typeof l[1] === "string" && l[1].length <= 120)))));

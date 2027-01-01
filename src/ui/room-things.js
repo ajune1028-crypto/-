@@ -12,6 +12,7 @@ import { carryStrokes, BOARD_INK_UNIT as INK_UNIT } from "../core/ink.js";
 import { inkBox } from "../core/preview.js";
 import { noteInSeconds, clipSpan } from "../core/song.js";
 import { keepOf, playOrder } from "../core/board.js";
+import { shownOf } from "../core/hold.js";
 import { frameDocOf } from "../core/anim.js";
 
 /** Opens a room, or a note, quietly. Whoever opens one closes it. */
@@ -72,7 +73,7 @@ export async function readRoom(session, kind, room, { papers = null } = {}) {
     for (const i of items) {
       const by = i.by;
       if (i.kind === "note" && (i.text || "").trim()) add({ kind: "text", text: i.text }, i.at || 0, by);
-      else if (i.kind === "photo") add({ kind: "photo", src: i.data.src, w: i.data.w, h: i.data.h, ...filmOf(i.data), ...(i.data.file ? { file: i.data.file, room } : {}), ...(i.data.alpha ? { alpha: true } : {}) }, i.at || 0, by);
+      else if (i.kind === "photo") add({ kind: "photo", src: i.data.src, w: i.data.w, h: i.data.h, ...filmOf(i.data), ...(i.data.file ? { file: i.data.file, room } : {}), ...(i.data.alpha ? { alpha: true } : {}), ...shownOf(i) }, i.at || 0, by);
       else if (i.kind === "song") add({ kind: "board-items", room, items: [{ kind: "song", dx: 0, dy: 0, data: i.data, ...keepOf(i) }], strokes: [] }, i.at || 0, by, i.data.name);
     }
     add(drawn(ink), Math.max(0, ...ink.strokes().map((s) => s.at || 0)));
@@ -134,7 +135,7 @@ export async function readRoom(session, kind, room, { papers = null } = {}) {
         if (!sheet.spanOf(a)) continue;
         if (a.kind === "photo") add({ kind: "photo", src: a.data, w: a.w, h: a.h, ...filmOf(a) }, a.at || 0, a.by);
       }
-      const laid = ink.pics().map((p) => [{ kind: "photo", src: p.src, w: p.w, h: p.h, ...filmOf(p), ...(p.file ? { file: p.file, room } : {}) }, p]);
+      const laid = ink.pics().map((p) => [{ kind: "photo", src: p.src, w: p.w, h: p.h, ...filmOf(p), ...shownOf(p), ...(p.file ? { file: p.file, room } : {}) }, p]);
       for (const [item, p] of laid) add(item, p.at || 0, p.by);
       const pic = drawn(ink);
       add(pic, Math.max(0, ...ink.strokes().map((s) => s.at || 0)) || Date.parse(key + "T12:00:00") || 0);

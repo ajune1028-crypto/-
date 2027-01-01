@@ -23,6 +23,7 @@
 
 import { picOk, picPlaceOk } from "./paper-pics.js";
 import { filmOf } from "./film.js";
+import { pulled } from "./hold.js";
 import { cmpId, validId } from "./crdt.js";
 import { brushLook, tipOf, withTip } from "./brush.js";
 
@@ -110,7 +111,7 @@ export class InkDoc {
     }
     if (op.t === "pic") {
       if (!picOk(op)) return this.setAside(op);
-      this.picMap.set(op.id, { id: op.id, src: op.src, w: op.w, h: op.h, ...(op.file ? { file: op.file } : {}), ...filmOf(op), x: op.x, y: op.y, s: op.s, ch: op.ch, by: op.by, at: op.at, rm: 0, set: op.id });
+      this.picMap.set(op.id, { id: op.id, src: op.src, w: op.w, h: op.h, ...(op.file ? { file: op.file } : {}), ...filmOf(op), x: op.x, y: op.y, s: op.s, ch: op.ch, turn: op.turn || 0, cut: op.cut || null, by: op.by, at: op.at, rm: 0, set: op.id, worn: op.id });
       this.done(op);
       for (const waiting of this.waiting.get(op.id) || []) this.apply(waiting);
       this.waiting.delete(op.id);
@@ -120,8 +121,11 @@ export class InkDoc {
       if (!picPlaceOk(op)) return this.setAside(op);
       const pic = this.picMap.get(op.p);
       if (!pic) return this.wait(op.p, op);
-      // The latest place is where it lies.
-      if (cmpId(op.id, pic.set) > 0) this.picMap.set(op.p, { ...pic, x: op.x, y: op.y, s: op.s, ch: op.ch, set: op.id });
+      // The latest place is where it lies; the latest that says how it is turned and cut (an older app's does not) is how it is seen.
+      const next = { ...pic };
+      if (cmpId(op.id, pic.set) > 0) Object.assign(next, { x: op.x, y: op.y, s: op.s, ch: op.ch, set: op.id });
+      if (op.turn !== undefined && cmpId(op.id, pic.worn) > 0) Object.assign(next, { turn: op.turn, cut: op.cut || null, worn: op.id });
+      this.picMap.set(op.p, next);
       return this.done(op);
     }
     if (op.t === "srm") {
@@ -416,7 +420,11 @@ export function moveStrokesOps(clock, ink, ids, dx, dy, by) {
  * Strokes made k times as large round (ax, ay), their lines as much thicker: drawn again from their points,
  * so they stay sharp at any size. One undo step puts them back. `ids` are the new lines'.
  */
-export function scaleStrokesOps(clock, ink, ids, ax, ay, k, by) {
+export const scaleStrokesOps = (clock, ink, ids, ax, ay, k, by) => pullStrokesOps(clock, ink, ids, { k, ax, ay }, by);
+
+/** Lines pulled (core/hold.js): grown, turned and moved at once, each made anew as it then lies. */
+export function pullStrokesOps(clock, ink, ids, pull, by) {
+  const k = pull.k ?? 1;
   const ops = [];
   const atoms = [];
   const now = [];
@@ -424,14 +432,23 @@ export function scaleStrokesOps(clock, ink, ids, ax, ay, k, by) {
     const s = ink.get(id);
     if (!s || s.rm % 2 === 1) continue;
     const gone = eraseOps(clock, ink, id);
-    const made = strokeOps(clock, ink, { ...drawnAs(s), pts: scaledPoints(s.pts, ax, ay, k), size: widthOf(s) * k, zs: s.zs ? s.zs.map((v, i) => (i % 2 ? v * k : v)) : null, by });
+    const made = strokeOps(clock, ink, { ...drawnAs(s), pts: pulledPoints(s.pts, pull), size: widthOf(s) * k, zs: s.zs ? s.zs.map((v, i) => (i % 2 ? v * k : v)) : null, by });
     ops.push(...gone.ops, ...made.ops);
     atoms.push(...gone.atoms, ...made.atoms);
     now.push(made.ops[0].id);
   }
   return { ops, atoms, ids: now };
 }
-export const scaledPoints = (pts, ax, ay, k) => pts.map((v, i) => (i % 3 === 0 ? Math.round(ax + (v - ax) * k) : i % 3 === 1 ? Math.round(ay + (v - ay) * k) : v));
+/** A line's points (x, y, pressure, …) where a pull takes them. */
+export function pulledPoints(pts, pull) {
+  const out = pts.slice();
+  for (let i = 0; i + 1 < pts.length; i += 3) {
+    const [x, y] = pulled(pts[i], pts[i + 1], pull);
+    out[i] = Math.round(x);
+    out[i + 1] = Math.round(y);
+  }
+  return out;
+}
 
 /** How far (x, y) is from a line's middle, less half its width: 0 or under is on it (or inside what it fills). */
 function farFrom(s, x, y) {
