@@ -11,6 +11,7 @@ import { reallyThere } from "../sync/really-there.js";
 import { thingsOf } from "../sync/me-place.js";
 import { refSounds } from "../reference.js";
 import { isExample } from "./my-sounds.js";
+import { changesSaid } from "../core/held.js";
 
 const LOOK_AGAIN_MS = 10 * 60 * 1000;
 const TRY_AGAIN_MS = 6000;
@@ -82,6 +83,17 @@ export function accountKind(app, own) {
 
 const ago = (at) => { const m = Math.floor((Date.now() - at) / 60000); return m < 1 ? "방금" : `${m}분 전`; };
 
+/** 로그아웃: at once when all of it is in the account; else what has not gone yet is said first. */
+function leaving(app, safety, ask) {
+  if (!app.account.who || safety.kind === "all") return void app.logOut();
+  ask.replaceChildren(
+    h("p", { text: "아직 구글 계정에 다 저장되지 않았어요. 지금 나가도 이 기기에는 남아 있고, 같은 계정으로 다시 들어오면 이어서 저장돼요." }),
+    h("div", { class: "acc-two" },
+      h("button", { class: "btn", id: "leave-wait", type: "button", text: "기다리기", onclick: () => { ask.hidden = true; } }),
+      h("button", { class: "btn quiet", id: "leave-now", type: "button", text: "그래도 로그아웃", onclick: () => app.logOut() })));
+  ask.hidden = false;
+}
+
 /** The page: safety() is what 설정 counts (ui/my-things.js), more() the connection's own facts. */
 export function accountBlock(app, { safety, more }) {
   const el = h("div", { class: "my-account" });
@@ -90,6 +102,7 @@ export function accountBlock(app, { safety, more }) {
   const way = h("div", { class: "acc-way" });
   const counts = h("div", { class: "acc-counts" });
   const foot = h("div", { class: "acc-foot" });
+  const leaveAsk = h("div", { class: "acc-ask", hidden: true });
   el.append(head, way, counts, foot, more());
   let said = "";
   const paint = () => {
@@ -99,9 +112,11 @@ export function accountBlock(app, { safety, more }) {
     const lost = linked && app.account.lost;
     const names = seen.kind === "missing" && s.own === "all" ? [...seen.missing.rooms, ...seen.missing.sounds] : [];
     const offline = linked && (seen.kind === "out" || navigator.onLine === false);
-    const state = lost ? "lost" : !linked ? "alone" : s.kind === "all" ? "saved" : offline ? "out" : "going";
+    const asked = linked && !lost && app.me?.waiting().length > 0;
+    const state = lost ? "lost" : !linked ? "alone" : asked ? "asked" : s.kind === "all" ? "saved" : offline ? "out" : "going";
     const words = {
-      alone: [`${device.name}에 있어요`, "구글 계정을 연결하면 앱을 지웠다 깔아도, 새 폰에서도 그대로 나와요"],
+      alone: ["고유 코드로 들어와 있어요", "여기서 바꾼 것은 집 주인이 구글 계정으로 들어왔을 때 물어보고 저장돼요"],
+      asked: ["저장할지 정해 주세요", "누가 나의 고유 코드로 들어와서 바꾼 것이 있어요"],
       saved: ["구글 계정에 저장됐어요", `계정에서 다시 꺼내 똑같은지 맞춰 봤어요 · ${ago(seen.at)}`],
       going: ["구글 계정에 저장하고 있어요", names.length ? `아직 가는 중: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}개` : ""}` : s.waiting ? `${s.waiting}개 남았어요 · 그냥 쓰셔도 돼요` : "똑같이 들어갔는지 맞춰 보는 중이에요"],
       out: [`${device.name}에는 저장됐어요`, "인터넷이 이어지면 구글 계정에도 저절로 저장돼요"],
@@ -117,14 +132,11 @@ export function accountBlock(app, { safety, more }) {
       h("span", { class: "acc-road", "aria-hidden": "true" }),
       h("div", { class: "acc-stop" + (state === "saved" ? " on" : "") }, h("i", null, googleMark()), h("b", { text: "구글 계정" })));
     counts.replaceChildren(...[["방", s.rooms], ["녹음", s.sounds], ["노트", s.notes]].map(([name, n]) => h("span", null, name, h("b", { text: String(n) }))));
+    const out = h("button", { class: "btn quiet", id: "google-leave", type: "button", text: linked ? "로그아웃" : "나가기", onclick: () => leaving(app, s, leaveAsk) });
     foot.replaceChildren(...(linked && !lost
-      ? [h("button", { class: "link-btn", id: "google-leave", type: "button", text: "연결 끊기", onclick: () => {
-        app.unlink();
-        app.seenThere = null;
-        paint();
-        toast(app.root, `연결을 끊었어요. ${device.name}에 있는 것도, 계정에 있는 것도 그대로예요`, 4500);
-      } })]
-      : [googleButton(app, lost ? "구글 계정으로 다시 들어가기" : "구글 계정 연결하기"), h("p", { class: "acc-small" }, "이름도 이메일도 가져오지 않아요", h("br"), "연결하지 않아도 다 쓸 수 있어요")]));
+      ? [asked && h("button", { class: "btn", id: "google-asked", type: "button", text: "무엇을 바꿨는지 보기", onclick: () => app.events.emit("me-ask") }),
+        h("div", { class: "acc-two" }, googleButton(app, "계정 바꾸기"), out), leaveAsk].filter(Boolean)
+      : [googleButton(app, lost ? "구글 계정으로 다시 들어가기" : "구글 계정으로 들어가기"), out, leaveAsk]));
   };
   paint();
   const watch = setInterval(() => {
@@ -132,6 +144,40 @@ export function accountBlock(app, { safety, more }) {
     else if (said) clearInterval(watch);
   }, 700);
   return el;
+}
+
+// ---- what somebody changed with my code alone ------------------------------------------------------
+
+const when = (at) => { const d = new Date(at); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+/** "변경사항을 찐저장할까요?" (the owner, 2 January). Shut without a word it is asked again the next time the app opens. */
+export function openWaiting(app, sheet, { onChange = () => {} } = {}) {
+  const waiting = app.me.waiting();
+  const said = changesSaid(waiting, app.store);
+  app.askedOf = waiting.at(-1)?.id;
+  // (Nothing one would see is different: it is not worth a question.)
+  if (!said.length) return void (waiting.length && app.me.judge(true).catch((err) => console.warn(err)));
+  const last = waiting.reduce((a, b) => (b.at > a.at ? b : a));
+  sheet("진짜 저장할까요?", (panel, close) => {
+    const say = async (yes) => {
+      for (const b of panel.querySelectorAll("button")) b.disabled = true;
+      try {
+        await app.me.judge(yes);
+        close();
+        onChange();
+        toast(app.root, yes ? "저장했어요" : "원래대로 두었어요", 3500);
+      } catch (err) {
+        console.warn(err);
+        for (const b of panel.querySelectorAll("button")) b.disabled = false;
+        toast(app.root, "인터넷이 이어지지 않았어요. 다시 해 주세요", 4000);
+      }
+    };
+    panel.append(h("div", { class: "my-account held" },
+      h("p", { text: `누가 나의 고유 코드로 들어와서 바꿨어요 · ${when(last.at)}${last.from ? ", " + last.from + "에서" : ""}` }),
+      h("ul", { class: "held-list" }, said.slice(0, 12).map((text) => h("li", { text })), said.length > 12 && h("li", { text: `외 ${said.length - 12}개` })),
+      h("button", { class: "btn", id: "held-keep", type: "button", text: "저장하기", onclick: () => say(true) }),
+      h("button", { class: "btn quiet", id: "held-back", type: "button", text: "원래대로 두기", onclick: () => say(false) })));
+  });
 }
 
 // ---- back from Google ------------------------------------------------------------------------------
@@ -149,7 +195,7 @@ export function openArrival(app, sheet, { page, onChange = () => {} } = {}) {
   app.arrival = null;
   if (!arrival) return;
   if (arrival.kind === "no") {
-    const why = arrival.why === "access_denied" ? "연결하지 않았어요. 쓰던 것은 그대로예요" : arrival.why === "network" ? "인터넷이 끊겨서 연결하지 못했어요. 쓰던 것은 그대로예요" : "구글 계정에 연결하지 못했어요. 쓰던 것은 그대로예요";
+    const why = arrival.why === "access_denied" ? "구글로 들어가지 않았어요" : arrival.why === "network" ? "인터넷이 끊겨서 들어가지 못했어요" : "구글 계정으로 들어가지 못했어요. 다시 해 주세요";
     return void toast(app.root, why, 4500);
   }
   if (arrival.kind === "ask") {

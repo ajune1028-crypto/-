@@ -23,6 +23,7 @@ export function showJoin(app, session, onDone, invite = null) {
   };
   let as = null; // who I would come in as
   const root = app.root;
+  const guest = !app.inside();
   const attempts = new Attempts();
   const last = app.store.get("last", {}) || {};
   // Asked in by name: who did, and my name is there already (the one I go by on this device first).
@@ -45,7 +46,8 @@ export function showJoin(app, session, onDone, invite = null) {
   };
 
   function newForm() {
-    const pin = inputRow("join-pin", "개인 식별 코드 (숫자 5자리, 안 정해도 돼요)", { maxLength: 5, inputMode: "numeric", value: typed.pin, oninput: () => { typed.pin = pin.input.value; } });
+    // Without an account it is the one way to be the same person here again (ui/gate.js).
+    const pin = inputRow("join-pin", guest ? "이 방에서 쓸 개인 식별 코드 (숫자 5자리)" : "개인 식별 코드 (숫자 5자리, 안 정해도 돼요)", { maxLength: 5, inputMode: "numeric", value: typed.pin, oninput: () => { typed.pin = pin.input.value; } });
     const line = h("div", {});
     const enter = h("button", { class: "btn", id: "enter", type: "button", onclick: enterNew });
     const first = !mainProfile(app.store).name;
@@ -57,8 +59,8 @@ export function showJoin(app, session, onDone, invite = null) {
       mount(line, colorLine(p, first));
       mount(enter, p.name && !first ? [faceOf({ name: p.name, face: p.face, ...colorOf(p) }), h("span", { text: josa(p.name, "으로", "로") + " 들어가기" })] : "들어가기");
     } });
-    const form = formBox(enterNew, as.el, line, error, enter, pin.row,
-      h("p", { class: "help", text: "코드가 있으면 다른 기기에서도 같은 사람, 같은 색으로 들어올 수 있어요." }));
+    const form = formBox(enterNew, as.el, line, ...(guest ? [pin.row, error, enter] : [error, enter, pin.row]),
+      h("p", { class: "help", text: guest ? "다음에 어디서든 이 코드로 같은 사람, 같은 색으로 들어와요. 잊지 않게 적어 두세요." : "코드가 있으면 다른 기기에서도 같은 사람, 같은 색으로 들어올 수 있어요." }));
     as.input.dispatchEvent(new Event("input"));
     return form;
   }
@@ -82,7 +84,7 @@ export function showJoin(app, session, onDone, invite = null) {
   async function enterNew() {
     const pin = typed.pin.trim();
     if (!as.now().name) return void (error.textContent = "별명을 적어 주세요.");
-    if (pin && !validPin(pin)) return void (error.textContent = "개인 식별 코드는 숫자 5자리예요.");
+    if ((pin || guest) && !validPin(pin)) return void (error.textContent = "개인 식별 코드는 숫자 5자리예요.");
     const color = colorOf(as.now());
     const me = as.take();
     if (!me) return;

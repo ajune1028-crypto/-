@@ -162,3 +162,16 @@ test("two room sessions over the database: what one types the other shows, and a
   for (const s of people) s.close();
   void Clock;
 });
+
+test("a large room on a narrow line: it comes however long it takes, and is given up only when nothing of it comes", async (t) => {
+  const { transport } = await setup(t, { drip: { bytes: 300001, ms: 130 } });
+  const a = transport();
+  await a.createRoom({ id: ROOM, kind: "creative-board", name: "큰 방" });
+  const big = "가나다🌙".repeat(40000);
+  for (let i = 0; i < 9; i++) await a.call("POST", `rooms/${ROOM}/docs/board`, { o: JSON.stringify([{ t: "x", i, big }]), w: "k", t: 1 });
+  const t0 = Date.now();
+  const ops = await (await transport().openRoom(ROOM)).load("board");
+  assert.ok(Date.now() - t0 > fast.callTimeoutMs, "longer than one call may take");
+  assert.deepEqual(ops.map((op) => op.i), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.ok(ops.every((op) => op.big === big));
+});

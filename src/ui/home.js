@@ -19,7 +19,8 @@ import { newRoomId, newMemberId, makeVerifier, validPin, createRoomOps, readRoom
 import { SIDES, kindsOf, sideOf, kindInfo } from "./kinds.js";
 import { openReference } from "./reference.js";
 import { myCode, myCodeSection, openMyCodeIntro } from "./my-code.js";
-import { openArrival } from "./my-account.js";
+import { openArrival, openWaiting } from "./my-account.js";
+import { knowMe } from "../sync/know-me.js";
 import { gesturesPage, hintOnce } from "./gestures.js";
 import { pictureOf, doorOf, hangDoor, findNear } from "./preview-pic.js";
 import { burst } from "./motion.js";
@@ -2561,14 +2562,25 @@ export function showHome(app) {
   draw();
   seeNear().catch((err) => console.warn(err));
   // Another device's code typed in: this device meets that universe; whatever it brings, home shows.
-  function codeChanged() {
+  async function codeChanged() {
+    // (The account holds the new code from now on, not from the next time the app opens.)
+    if (app.account?.who) await knowMe({ store: app.store, transport: app.transport });
     app.me?.restart();
     draw();
   }
   // Back from Google: what came of it is told where it can be seen (ui/my-account.js).
-  const arrived = () => { if (alive && app.arrival) openArrival(app, (title, build) => sheet(title, build), { page: () => myThingsPage(app), onChange: draw }); };
+  const arrived = () => { if (alive && app.arrival && app.arrival.kind !== "linked") openArrival(app, (title, build) => sheet(title, build), { page: () => myThingsPage(app), onChange: draw }); };
   const offArrival = app.events.on("arrival", arrived);
   arrived();
+  // What somebody changed in my home with my code alone: asked as soon as nothing else is out (core/held.js).
+  const askWaiting = () => {
+    if (!alive || !app.me?.waiting().length || app.askedOf === app.me.waiting().at(-1).id) return;
+    if (document.querySelector(".scrim:not(.closing)") || document.getElementById("reference") || panelCtl?.isOpen()) return;
+    openWaiting(app, (title, build) => sheet(title, build), { onChange: draw });
+  };
+  const offWaiting = app.events.on("me-waiting", () => setTimeout(askWaiting, 300));
+  const offAsk = app.events.on("me-ask", () => openWaiting(app, (title, build) => sheet(title, build), { onChange: draw }));
+  setTimeout(askWaiting, 900);
   const offMe = app.events.on("me-changed", () => {
     if (alive && !root.querySelector(".scrim:not(.closing)")) drawNews();
   });
@@ -2638,6 +2650,8 @@ export function showHome(app) {
     clearTimeout(homeHint);
     offMe();
     offArrival();
+    offWaiting();
+    offAsk();
     closeSheet?.();
     // (And nothing stays in its place at the top.)
     placeToasts(null);

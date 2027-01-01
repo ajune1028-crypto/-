@@ -17461,11 +17461,31 @@ const mineOpen = async (page) => {
   await page.waitFor(`!document.querySelector('[data-settings-page="diag"]').hidden`);
 };
 const accSays = `(document.querySelector(".my-account h3")?.textContent || "")`;
+/** In by 구글 계정 at the way in (ui/gate.js). */
+const signIn = async (page) => {
+  await page.waitFor(`document.querySelector("#gate #google-go")`, 8000);
+  await click(page, "#google-go");
+  await backHome(page);
+  await page.waitFor(`!document.getElementById("gate")`);
+};
+const nothingOut = `document.querySelectorAll(".scrim:not(.closing)").length === 0`;
+const shutSheets = async (page) => { for (let i = 0; i < 3 && !(await page.eval(nothingOut)); i++) { await click(page, ".scrim:not(.closing) .sheet-close"); await pause(450); } };
 const backHome = (page) => page.waitFor(`window.__app && window.__app.booted && !location.hash.includes("state=") && window.__app.account?.who`, 10000);
 
-scenario("구글 계정: linked on a phone, all of it is read back before it says saved; the app deleted and put in again, the same account brings the same rooms, words, recording and note; nothing of the person is asked for", async ({ open, out, fixtures }) => {
-  fixtures.google.setPerson("gOwner1");
+scenario("구글 계정: nobody is in without it; all of it is read back before it says saved; the app deleted and put in again, the same account brings the same rooms, words, recording; nothing of the person is asked for", async ({ open, out, fixtures }) => {
+  fixtures.google.setPerson(null);
   const phone = await open({ dev: "g1", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) });
+  await phone.waitFor(q("#gate"));
+  assert.equal(await phone.eval(`!!document.getElementById("home-settings")`), false, "home is not there to be used");
+  await pause(300);
+  await phone.shot(out("gate.png"));
+  // Refused at Google's page: still at the door, and told.
+  await click(phone, "#google-go");
+  await phone.waitFor(`/들어가지 않았어요/.test(document.querySelector(".toast")?.textContent || "")`, 10000);
+  assert.ok(await phone.eval(`!!document.getElementById("gate")`));
+  fixtures.google.setPerson("gOwner1");
+  await signIn(phone);
+  await shutSheets(phone);
   const id = await createRoom(phone, { room: "일기", name: "가람" });
   await focusEnd(phone);
   await phone.type("오늘의 기록");
@@ -17480,92 +17500,149 @@ scenario("구글 계정: linked on a phone, all of it is read back before it say
     app.store.set("reference-sounds", [{ id: "s1", name: "흥얼거린 것", blob: "takegoogle1", dur: 3, notes: [], peaks: "", at: Date.now() }]); app.mySounds.keep("takegoogle1"); return true; })()`);
   assert.ok(took);
   await mineOpen(phone);
-  assert.match(await phone.eval(accSays), /^이 (폰|컴퓨터)에 있어요$/);
-  await phone.shot(out("google-alone.png"));
-  await click(phone, "#google-go");
-  await backHome(phone);
   await phone.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 20000);
   await pause(400);
   await phone.shot(out("google-saved.png"));
-  const asked = fixtures.google.asked.at(-1);
-  assert.equal(asked.scope, "openid");
+  assert.equal(fixtures.google.asked.at(-1).scope, "openid");
   assert.ok(!(await phone.eval("location.href")).includes("id_token"), "nothing of the sign-in stays in the address");
   const code = await phone.eval(`window.__app.store.get("me").code`);
 
   // Put in again on an empty phone.
   const again = await open({ dev: "g2", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) + "&welcome=1" });
-  await again.waitFor(q(".my-code-google #google-go"), 5000);
-  await pause(300);
-  await again.shot(out("google-first-open.png"));
-  await click(again, "#google-go");
-  await backHome(again);
+  await signIn(again);
   await again.waitFor(`${q("#arrive-go")} && !document.getElementById("arrive-go").disabled`, 10000);
   await again.waitFor(`/방 1 · 녹음 1/.test(document.getElementById("arrive-count").textContent)`, 8000);
   await again.shot(out("google-found.png"));
   assert.equal(await again.eval(`window.__app.store.get("me").code`), code);
   await click(again, "#arrive-go");
-  await again.waitFor(`document.querySelectorAll(".scrim:not(.closing)").length === 0`);
+  await again.waitFor(nothingOut);
   const sound = await again.eval(`window.__app.mySounds.sound("takegoogle1").then((s) => s && [s.rate, s.samples.length, Math.max(...s.samples.slice(0, 2000)).toFixed(2)])`);
   assert.ok(sound && Math.abs(sound[1] / sound[0] - 3) < 0.05 && Number(sound[2]) > 0.2, "the recording sounds there: " + sound);
   await again.eval(`window.__app.go("r-${id}")`);
   await again.waitFor(TODAY);
   await sameOnAll([again], "오늘의 기록");
   assert.equal(await again.eval(`window.__app.session.me.name`), "가람", "the same person in it, nothing asked");
+
+  // Out of it: the way in is all there is, and nothing of mine is to be seen; in again, all of it is there.
+  await again.eval(`location.hash = ""`);
+  await again.waitFor(q("#home-settings"));
+  await mineOpen(again);
+  await again.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 20000);
+  await click(again, "#google-leave");
+  await again.waitFor(`window.__app?.booted && document.getElementById("gate") && !window.__app.account.who`, 10000);
+  assert.ok(!(await again.eval(`document.body.textContent`)).includes("일기"));
+  await again.eval(`location.hash = "r-${id}"`);
+  await again.waitFor(q("#gate-guest"));
+  await again.eval(`location.hash = ""`);
+  await again.waitFor(q("#gate-by-code"));
+  await signIn(again);
+  await again.waitFor(`window.__app.store.get("rooms", []).map((r) => r.name).join() === "일기"`);
 });
 
-scenario("구글 계정: on somebody else's computer what was there stays apart, each account finds its own again; the line cut or Google refused, nothing is lost and it never says saved", async ({ open, out, fixtures }) => {
-  // My home, on my phone.
+scenario("구글 계정: on one computer each account keeps its own home, and changing accounts goes between them; the line cut, nothing is lost and it never says saved, and 로그아웃 tells first", async ({ open, out, fixtures }) => {
+  const names = `window.__app.store.get("rooms", []).map((r) => r.name).join()`;
   fixtures.google.setPerson("gMine");
-  const phone = await open({ dev: "h1", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) });
-  await createRoom(phone, { room: "내 일기", name: "가람" });
-  await phone.eval(`location.hash = ""`);
-  await phone.waitFor(q("#home-settings"));
-  // Refused at Google's page first.
-  fixtures.google.setPerson(null);
-  await mineOpen(phone);
-  await click(phone, "#google-go");
-  await phone.waitFor(`/연결하지 않았어요/.test(document.querySelector(".toast")?.textContent || "")`, 10000);
-  fixtures.google.setPerson("gMine");
-  await mineOpen(phone);
-  await click(phone, "#google-go");
-  await backHome(phone);
-  await phone.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 20000);
-  // The server goes away, something is made: it is not said to be saved.
+  const pc = await open({ dev: "h1", width: 1280, height: 800, query: withGoogle(fixtures) });
+  await signIn(pc);
+  await shutSheets(pc);
+  await createRoom(pc, { room: "내 일기", name: "가람" });
+  await pc.eval(`location.hash = ""`);
+  await pc.waitFor(q("#home-settings"));
+  await mineOpen(pc);
+  await pc.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 20000);
+  // The server goes away, something is made: it is not said to be saved, and leaving says so first.
   fixtures.firebase.setDown(true);
-  await phone.eval(`(() => { const s = window.__app.store; s.set("homeStars", [s.get("rooms")[0].id]); return 1; })()`);
-  await phone.waitFor(`${accSays} !== "구글 계정에 저장됐어요"`, 20000);
-  await phone.shot(out("google-cut.png"));
+  await pc.eval(`(() => { const s = window.__app.store; s.set("homeStars", [s.get("rooms")[0].id]); return 1; })()`);
+  await pc.waitFor(`${accSays} !== "구글 계정에 저장됐어요"`, 20000);
+  await click(pc, "#google-leave");
+  await pc.waitFor(`!document.querySelector(".acc-ask").hidden`);
+  await pc.shot(out("google-cut.png"));
+  await click(pc, "#leave-wait");
   fixtures.firebase.setDown(false);
-  await phone.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 40000);
-
-  // A computer with somebody's things on it.
-  const pc = await open({ dev: "h2", width: 1280, height: 800, query: withGoogle(fixtures) });
+  await pc.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 40000);
+  // Another account, from the same place.
+  fixtures.google.setPerson("gTheirs");
+  await click(pc, "#google-go");
+  await pc.waitFor(`window.__app?.booted && window.__app.account?.who === "gTheirs" && ${names} === ""`, 15000);
+  await pause(800);
+  await shutSheets(pc);
   await createRoom(pc, { room: "남의 방", name: "나래" });
   await pc.eval(`location.hash = ""`);
   await pc.waitFor(q("#home-settings"));
-  const names = `window.__app.store.get("rooms", []).map((r) => r.name).join()`;
   await mineOpen(pc);
-  await click(pc, "#google-go");
-  await pc.waitFor(q("#arrive-apart"), 10000);
-  await pause(300);
-  await pc.shot(out("google-ask.png"));
-  await click(pc, "#arrive-apart");
-  await pc.waitFor(`window.__app?.booted && window.__app.account?.who && ${names} === "내 일기"`, 15000);
-  assert.equal(await phone.eval(names), "내 일기", "nothing of theirs came into mine");
-  // The one whose computer it is links their own: their room is there again, and mine is not among it.
-  fixtures.google.setPerson("gTheirs");
-  await pc.waitFor(q("#home-settings"));
-  await pc.waitFor(q("#arrive-go"), 8000);
-  await pc.waitFor(`!document.getElementById("arrive-go").disabled`, 10000);
-  await click(pc, "#arrive-go");
-  await pc.waitFor(`document.querySelectorAll(".scrim:not(.closing)").length === 0`);
-  await mineOpen(pc);
-  await click(pc, "#google-leave");
-  await pc.waitFor(`window.__app?.booted && !window.__app.account?.who && ${names} === "남의 방"`, 10000);
-  await mineOpen(pc);
-  await click(pc, "#google-go");
-  await pc.waitFor(`window.__app?.booted && window.__app.account?.who === "gTheirs" && ${names} === "남의 방"`, 15000);
   await pc.waitFor(`${accSays} === "구글 계정에 저장됐어요"`, 20000);
+  fixtures.google.setPerson("gMine");
+  await click(pc, "#google-go");
+  await pc.waitFor(`window.__app?.booted && window.__app.account?.who === "gMine" && ${names} === "내 일기"`, 15000);
+});
+
+scenario("구글 없이: a friend by link is in that room alone, with its five digits; with 나의 고유 코드 my home opens, and what is changed there waits until I, signed in, say 저장 or 원래대로", async ({ open, out, fixtures }) => {
+  const names = (page) => page.eval(`window.__app.store.get("rooms", []).map((r) => r.name).sort().join()`);
+  fixtures.google.setPerson("gOwner2");
+  const mine = await open({ dev: "w1", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) });
+  await signIn(mine);
+  await shutSheets(mine);
+  const id = await createRoom(mine, { room: "일기", name: "가람" });
+  await mine.eval(`location.hash = ""`);
+  await mine.waitFor(q("#home-settings"));
+  await createRoom(mine, { room: "노래", name: "가람" });
+  await mine.eval(`location.hash = ""`);
+  await mine.waitFor(q("#home-settings"));
+  const code = await mine.eval(`window.__app.store.get("me").code`);
+
+  // The friend.
+  const friend = await open({ dev: "w2", width: 390, height: 844, mobile: true, query: withGoogle(fixtures), hash: "r-" + id });
+  await friend.waitFor(q("#gate-guest"));
+  await pause(300);
+  await friend.shot(out("gate-room.png"));
+  await click(friend, "#gate-guest");
+  await friend.waitFor(q("#join-name"), 8000);
+  await fill(friend, "#join-name", "나래");
+  await click(friend, "#enter");
+  await friend.waitFor(`/5자리/.test(document.getElementById("form-error").textContent)`);
+  await friend.shot(out("gate-join.png"));
+  await fill(friend, "#join-pin", "12345");
+  await click(friend, "#enter");
+  await friend.waitFor(TODAY);
+  await friend.eval(`location.hash = ""`);
+  await friend.waitFor(q(".gate-room"));
+  assert.equal(await friend.eval(`!!document.getElementById("home-settings")`), false);
+  await friend.shot(out("gate-been.png"));
+  await click(friend, ".gate-room");
+  await friend.waitFor(TODAY);
+
+  // A code nobody has a home under, and mine.
+  const guest = await open({ dev: "w3", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) });
+  await guest.waitFor(q("#gate-by-code"));
+  await click(guest, "#gate-by-code");
+  await fill(guest, "#gate-code", await friend.eval(`import("/src/core/me.js").then((m) => m.newMyCode())`));
+  await click(guest, "#gate-code-go");
+  await guest.waitFor(`/찾을 수 없어요/.test(document.getElementById("gate-code-note").textContent)`, 8000);
+  await guest.shot(out("gate-code.png"));
+  await fill(guest, "#gate-code", code);
+  await click(guest, "#gate-code-go");
+  await guest.waitFor(`window.__app?.booted && document.getElementById("home-settings") && window.__app.store.get("rooms", []).length === 2`, 12000);
+  const take = `(() => { const s = window.__app.store; s.set("rooms", s.get("rooms").filter((r) => r.name !== "노래")); return 1; })()`;
+  await guest.eval(take);
+  await mine.waitFor(q(".scrim:not(.closing) #held-keep"), 15000);
+  assert.match(await mine.eval(`document.querySelector(".held").textContent`), /'노래' 방을 뺐어요/);
+  assert.equal(await names(mine), "노래,일기");
+  await pause(500);
+  await mine.shot(out("held.png"));
+  await click(mine, "#held-back");
+  await guest.waitFor(`window.__app.store.get("rooms", []).length === 2`, 12000);
+  await mine.waitFor(nothingOut);
+  await guest.eval(take);
+  await mine.waitFor(q(".scrim:not(.closing) #held-keep"), 15000);
+  await mine.front();
+  await pause(900); // (the window comes down)
+  await click(mine, ".scrim:not(.closing) #held-keep");
+  await mine.waitFor(`window.__app.store.get("rooms", []).map((r) => r.name).join() === "일기"`, 12000);
+  // Out again: nothing of my home is left to be seen there.
+  await mineOpen(guest);
+  await guest.shot(out("by-code-page.png"));
+  await click(guest, "#google-leave");
+  await guest.waitFor(`window.__app?.booted && document.getElementById("gate") && !window.__app.store.get("rooms", []).length`, 10000);
 });
 
 scenario("영상, two screens of the trial: a film put on the board plays where it lies at once; it goes onto the page's shelf, not among the room's records; the friend's card plays it from there", async ({ open, fixtures }) => {

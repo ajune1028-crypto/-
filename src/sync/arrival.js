@@ -6,6 +6,7 @@
 import { spaceFor } from "./google.js";
 import { openStore, myCodeOf } from "../identity.js";
 import { homeUsed } from "./know-me.js";
+import { anothers } from "./me-place.js";
 import { normalizeCode, validCode } from "../core/me.js";
 
 /**
@@ -42,6 +43,25 @@ export async function settleArrival(app, came, { base, here, storage = localStor
     reload();
     return true;
   };
+  // Come in with a code before: the home it opened goes to this account when it is this one's already, or nobody's yet and
+  // the account has none. Any other way the account has its own home, and the code's stays where it was.
+  if (came && store.get("byCode", null)) {
+    try {
+      const code = myCodeOf(store).code;
+      const there = await app.transport.myKey(who).read();
+      const same = validCode(there?.code) && normalizeCode(there.code) === normalizeCode(code);
+      if (same || (!there?.used && !(await anothers(app.transport, code, who)))) {
+        store.set("byCode", null);
+        app.arrival = { kind: "linked" };
+        return true;
+      }
+    } catch (err) {
+      console.warn(err);
+      store.set("account", before);
+      tell({ kind: "no", why: "network" });
+      return false;
+    }
+  }
   if (came && moved(spaceFor(storage, who, { base }))) return false;
   if (!store.get("meKnown", null) && homeUsed(store)) {
     let there = null;

@@ -1,7 +1,7 @@
 // 구글 계정 (the owner, 10 December: "구글 계정을 연동시키면 지웠다가 깔았을 때 그 계정으로 다시 로그인하면 그 기록이 남게";
 // 1 January: "우선 로컬로 되다가… 그계정에 저장이되는식으로… 어디서든 그걸로 들어오고 구글계정이 그걸 가지고 있는식").
 //
-// Nobody has to: everything works without it, and friends come in by a link. One who links an account has the key to
+// It is the way in (2 January: "구글그거 안하면 못하게 하장", ui/gate.js). One who links an account has the key to
 // their home (나의 고유 코드) kept under it, where only that account can read it (sync/firebase.js myKey), so any
 // screen that signs in with it finds the home whole (sync/know-me.js).
 //
@@ -167,6 +167,11 @@ export function leaveSpace(storage, base = "hamkke:") {
   if (spaceNow(storage, base) === base) return false;
   storage.setItem(base + "space", "null");
   return true;
+}
+/** Into a space of its own by name ("guest", "code-…"); returns where it lies. */
+export function goToSpace(storage, name, base = "hamkke:") {
+  storage.setItem(base + "space", JSON.stringify(name));
+  return spaceNow(storage, base);
 }
 /**
  * The space `who` belongs in here: the one whose home is theirs, or nobody's yet; else one of their own. `apart`: what

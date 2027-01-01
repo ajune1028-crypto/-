@@ -26,6 +26,7 @@ const ROOM_FIRST_MS = 1200; // a take put into a room begins to go there within 
 const ROOM_WAIT_MS = 60000; // ...and is waited for this long, so it is kept once and not twice
 const CARD_MAX = 150000; // a card's sealed size; a very long take's notes beyond it stay on its device
 const GONE = "mySoundsGone"; // takes taken out of 비서 here that my place has not heard of yet
+const HELD = "mySoundsHeld"; // the same, where this screen came in with the code alone: they wait to be judged (core/held.js)
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** What 비서 shows of a take, as it travels (no device-only parts). */
@@ -91,6 +92,16 @@ export function startMySounds({ app, me }) {
   });
   app.events?.on("me-status", (state) => {
     if (state?.kind === "ok") sweep();
+  });
+
+  // Thrown away by somebody with the code alone: I said yes, and it goes as if I had; or no, and it is back on their screen.
+  app.events?.on("me-drop", (keys) => {
+    store.set(GONE, [...new Set([...store.get(GONE, []), ...keys])].slice(-200));
+    sweep();
+  });
+  app.events?.on("me-undrop", (keys) => {
+    store.set(HELD, store.get(HELD, []).filter((k) => !keys.includes(k)));
+    pull();
   });
 
   async function append(ops) {
@@ -223,6 +234,11 @@ export function startMySounds({ app, me }) {
     for (const key of gone) {
       if (d.isGone(key)) continue;
       try {
+        if (me.held?.()) {
+          await me.hold({ [key]: true });
+          store.set(HELD, [...new Set([...store.get(HELD, []), key])].slice(-200));
+          continue;
+        }
         await append([goneOp(key, Date.now())]);
       } catch {
         still.push(key);
@@ -241,7 +257,7 @@ export function startMySounds({ app, me }) {
       const d = await current().catch(() => null);
       if (!d) return;
       const secret = code();
-      const forgotten = new Set(store.get(GONE, []));
+      const forgotten = new Set([...store.get(GONE, []), ...store.get(HELD, [])]);
       let changed = false;
       for (const s of refSounds(store)) {
         if (s.blob && d.isGone(s.blob)) {
@@ -284,6 +300,10 @@ export function startMySounds({ app, me }) {
     async unforget(key) {
       if (!key) return;
       store.set(GONE, store.get(GONE, []).filter((k) => k !== key));
+      if (store.get(HELD, []).includes(key)) {
+        store.set(HELD, store.get(HELD, []).filter((k) => k !== key));
+        await me.hold({ [key]: false }).catch((err) => console.warn(err));
+      }
       const d = channel() && (await current().catch(() => null));
       const entry = refSounds(store).find((s) => s.blob === key);
       if (d?.isGone(key) && entry) {

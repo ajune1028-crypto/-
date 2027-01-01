@@ -53,7 +53,7 @@ function resolve(value, now) {
   return Object.keys(out).length ? out : null;
 }
 
-export async function startFakeFirebase({ keepAliveMs = 30000, rules = true } = {}) {
+export async function startFakeFirebase({ keepAliveMs = 30000, rules = true, drip = null } = {}) {
   let root = null;
   let down = false;
   let hanging = false;
@@ -180,7 +180,11 @@ export async function startFakeFirebase({ keepAliveMs = 30000, rules = true } = 
         res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
         const stream = { path: parts, res };
         streams.add(stream);
-        send(res, "put", { path: "/", data: clone(get(parts)) });
+        if (drip) {
+          // A narrow line: the room comes a piece at a time, cut anywhere ({ bytes, ms }).
+          const all = Buffer.from(`event: put\r\ndata: ${JSON.stringify({ path: "/", data: get(parts) })}\r\n\r\n`);
+          for (let at = 0; at < all.length; at += drip.bytes) setTimeout(() => res.write(all.subarray(at, at + drip.bytes)), (at / drip.bytes) * drip.ms);
+        } else send(res, "put", { path: "/", data: clone(get(parts)) });
         const beat = setInterval(() => res.write("event: keep-alive\ndata: null\n\n"), keepAliveMs);
         const end = () => {
           clearInterval(beat);
@@ -196,6 +200,7 @@ export async function startFakeFirebase({ keepAliveMs = 30000, rules = true } = 
     }
 
     let raw = "";
+    req.setEncoding("utf8");
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       let body = null;

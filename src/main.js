@@ -1,6 +1,6 @@
 // Start-up: choose how ops travel, then show home or a room.
 
-import { openStore, getSettings, roomEntry } from "./identity.js";
+import { openStore, getSettings, roomEntry, adoptMyCode, markMyCodeShown } from "./identity.js";
 import { Emitter } from "./sync/transport.js";
 import { LocalTransport } from "./sync/local.js";
 import { ClaudeTransport } from "./sync/claude.js";
@@ -12,8 +12,11 @@ import { showNote } from "./ui/note-room.js";
 import { readRoomRoute, roomLink } from "./core/room.js";
 import { BlobStore } from "./sync/blobs.js";
 import { startMyPlace } from "./sync/me-place.js";
+import { placeOf, normalizeCode } from "./core/me.js";
+import { showGate } from "./ui/gate.js";
+import { thisDevice } from "./ui/my-account.js";
 import { knowMe, homeUsed } from "./sync/know-me.js";
-import { GoogleAccount, googleFrom, arriving, backTo, spaceNow, leaveSpace } from "./sync/google.js";
+import { GoogleAccount, googleFrom, arriving, backTo, spaceNow, leaveSpace, goToSpace } from "./sync/google.js";
 import { settleArrival } from "./sync/arrival.js";
 import { nearUnsent } from "./sync/near.js";
 import { openNote } from "./sync/open-note.js";
@@ -78,13 +81,6 @@ async function chooseTransport(app, patience, testing, params) {
     const server = roomServer(params, testing);
     if (server) {
       app.trace("server " + server.replace(/^https?:\/\//, ""));
-      const google = accountServer(params, testing);
-      if (google) app.account = new GoogleAccount(google, app.store);
-      // Let go of: in a space of the account's own, this browser goes back to what it had before.
-      if (google) app.unlink = () => {
-        app.account.leave();
-        if (leaveSpace(localStorage, app.base)) location.reload();
-      };
       return { transport: new FirebaseTransport(server, { callTimeoutMs: patience, account: app.account, log: app.trace }), limited: false };
     }
     // With no server named, rooms live on this device only, and the screens say so.
@@ -167,6 +163,50 @@ export function boot(root) {
     },
   };
   window.__app = app;
+  // At an address with accounts one comes in by 구글 계정 (ui/gate.js): known before anything is drawn.
+  const google = roomServer(params, !!dev) && accountServer(params, !!dev);
+  if (google) app.account = new GoogleAccount(google, store);
+  /** In my home: signed in, or come in with its code alone (then what I change there is held, core/held.js). */
+  app.byCode = () => !!app.account && !app.account.who && !!store.get("byCode", null);
+  app.inside = () => !app.account || !!app.account.who || app.byCode();
+  /** Out of it again. What is in my home stays in the account; this device shows the way in. */
+  app.logOut = () => {
+    if (app.byCode()) leaveSpace(localStorage, base);
+    else app.account.leave();
+    history.replaceState(null, "", backTo(location) + location.search);
+    location.reload();
+  };
+  /** With 나의 고유 코드 and no account: a space of its own here, so nothing of it stays among another's. → what went wrong, or null. */
+  app.enterByCode = async (code) => {
+    try {
+      const place = await placeOf(code);
+      const there = await (await app.ready).openRoom(place);
+      if (!there) return "이 코드의 집을 찾을 수 없어요. 코드를 다시 봐 주세요.";
+      there.close();
+      const space = openStore(localStorage, goToSpace(localStorage, "code-" + place, base));
+      if (!space.get("byCode", null)) adoptMyCode(space, normalizeCode(code));
+      markMyCodeShown(space);
+      space.set("byCode", true);
+      location.reload();
+      return null;
+    } catch (err) {
+      console.warn(err);
+      return "인터넷이 이어지지 않았어요. 다시 해 주세요.";
+    }
+  };
+  /** The rooms a friend's link brought me to without an account; none where a home was (it is logged out of). */
+  app.guestRooms = () => (store.get("meKnown", null) ? [] : (store.get("rooms", []) || []).filter((r) => r?.id && !r.local));
+  /** Into one friend's room without an account. */
+  const asGuest = (roomId) => {
+    if (!store.get("meKnown", null)) {
+      store.set("guestRoom", roomId);
+      return void render();
+    }
+    // (Somebody's home is kept here, logged out of: a guest is not them.)
+    openStore(localStorage, goToSpace(localStorage, "guest", base)).set("guestRoom", roomId);
+    location.reload();
+  };
+  app.comingIn = !!came?.token;
   fitScale();
   // The phone's keyboard over the page: a writing room fits what is still seen (ui/keyboard.js).
   app.keyboard = watchKeyboard((kb) => app.events.emit("keyboard", kb));
@@ -200,6 +240,16 @@ export function boot(root) {
     if (app.account && (came || justLinked) && !(await settleArrival(app, came, { base, here }))) return "nobody";
     return knowMe({ store, transport });
   }).catch(() => "unreachable");
+  // My place is opened once I am in: somebody at the door has none.
+  const isIn = new Promise((ok) => { app.cameIn = ok; });
+  if (app.inside()) app.cameIn();
+  app.known.finally(() => {
+    app.comingIn = false;
+    if (app.inside()) app.cameIn();
+    if (document.getElementById("gate")) render();
+  });
+  // (Two homes here at once are asked about at home, before the rest is known.)
+  app.events.on("arrival", () => { if (document.getElementById("gate") && app.inside()) { app.comingIn = false; render(); } });
   app.known.then(function told(how) {
     app.trace("me " + how);
     if (app.arrival?.kind === "linked") {
@@ -223,7 +273,8 @@ export function boot(root) {
     // The browser is asked not to clear what is kept here when it runs short of room (or, in Safari, after a week away).
     if (homeUsed(store)) navigator.storage?.persist?.().then((yes) => app.trace("kept " + yes), () => {});
   });
-  app.me = startMyPlace({ store, ready: app.known.then(() => app.ready), events: app.events, isLimited: () => app.limited });
+  app.me = startMyPlace({ store, ready: Promise.all([app.known, isIn]).then(() => app.ready), events: app.events, isLimited: () => app.limited,
+    held: app.byCode, from: thisDevice().name.slice(2), owner: () => app.account?.who || null });
   // Every take I keep goes to my place too, so it plays again anywhere I have my code (ui/my-sounds.js).
   app.mySounds = startMySounds({ app, me: app.me });
   // A take that cannot outlast this page (no device store, no place): said once, while it can still be saved.
@@ -259,6 +310,9 @@ export function boot(root) {
     leave?.();
     const to = readRoomRoute(route);
     const note = /^n-([a-z0-9]{12})$/.exec(route);
+    if (!app.inside() && !(to && (store.get("guestRoom", null) === to.room || app.guestRooms().some((r) => r.id === to.room)))) {
+      return void (leave = showGate(app, { room: to?.room || null, onGuest: () => asGuest(to.room) }));
+    }
     if (note) return void (leave = showNote(app, note[1]));
     leave = to ? showRoom(app, to.room, to.invite) : showHome(app);
   }
