@@ -413,7 +413,7 @@ export class Timeline {
     const bare = piano && !notes.some((n) => n.t < hi && n.t + n.d > lo && !(n.h && clip.chords === false));
     if (!piano || bare || model.showWave) {
       // Without its original here the shape is still drawn, lighter (what is said beside it tells why).
-      parts.push(voiceView(peaksOf(source), lo, hi, { cls: "wave" + (piano && !bare ? " faint" : "") + ((!piano || bare) && !hasAudio ? " away" : ""), speed: clip.speed || 1, had: el?.querySelector(".rec-wave") }));
+      parts.push(voiceView(peaksOf(source), lo, hi, { cls: "wave" + (piano && !bare ? " faint" : "") + ((!piano || bare) && !hasAudio ? " away" : ""), speed: clip.speed || 1, had: el?.querySelector(".rec-wave"), timeline: true }));
     }
     if (piano && !bare) {
       const win = pitchWindow(notes);

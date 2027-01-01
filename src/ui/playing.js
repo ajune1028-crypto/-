@@ -94,6 +94,18 @@ export function showPlaying(el, { at, of, line = true, stop = true }) {
   mark.style.left = p * 100 + "%";
 }
 
+/**
+ * Where in its time (0 to 1) a place on the screen lies: between the walls of its glass, as its sand, its seconds and the line that runs (voice-view.js
+ * betweenWalls). Whoever asks where a press was asks here, so that all of them mean the same place.
+ */
+export function timeAt(el, clientX) {
+  const track = el.querySelector(".rec-track") || el;
+  const r = (track.lineIn || track).getBoundingClientRect();
+  return r.width ? Math.max(0, Math.min(1, (clientX - r.left) / r.width)) : 0;
+}
+/** …and where that is in its track, for what lies over it: a CSS length. */
+export const placeIn = (track, p) => (track.hasAttribute("data-in") ? `calc(var(--wall) + ${p} * (100% - 2 * var(--wall)))` : p * 100 + "%");
+
 /** Whether a touch came down where its time runs (its sand), not on its label. */
 export function onItsTime(el, clientY) {
   const r = el.querySelector(".rec-track")?.getBoundingClientRect();

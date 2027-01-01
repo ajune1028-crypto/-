@@ -184,28 +184,47 @@ const STEPS = [[0.5, [0.1]], [1, [0.1, 0.2, 0.5]], [5, [0.5, 1]], [10, [1, 2, 5]
  */
 const AIR = 5;
 const DOTS = 5;
-const roomFor = (s, sec, font) => (s < 1 ? 7.8 * font : markText(Math.max(s, Math.floor(sec / s) * s)).length * 0.64 * font + AIR);
+const roomFor = (s, sec, font) => (s < 1 ? 7.8 * font : wideOf(markText(Math.max(s, Math.floor(sec / s) * s)), font) + AIR);
+/** px what is said takes, `font` px large. */
+const wideOf = (said, font) => [...said].reduce((w, c) => w + (c === "초" ? 0.98 : 0.64), 0) * font;
 const stepsOf = (per, sec, font) => STEPS.find(([s]) => s * per >= roomFor(s, sec, font)) || STEPS[STEPS.length - 1];
 
 /** "4", from a minute on "1:05". */
 export const markText = (sec) => (sec < 60 ? String(Math.round(sec * 10) / 10) : `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`);
 
 /**
- * The seconds marked on a glass that holds `sec` of them (as it sounds) in `px` of the screen, their numbers `font` px large. Nothing is said of its
- * beginning and its end: those are its walls.
+ * How long it is, as it stands at the end of its glass, always: the whole seconds that have gone by (the owner, 2 January: "14.5 초면은 14 초로… 맨 뒤에
+ * 그거 있고", "분명 끝엔 마지막 시간 그것도 뜨게하는당 하라고 했잖아").
  */
-export function secondsOn(sec, px, font = 9.6) {
+export const endText = (sec) => {
+  const all = Math.floor(sec + 0.05); // (13.98 s are 14 to anyone)
+  return sec < 0.95 ? `${Math.max(0.1, Math.round(sec * 10) / 10)}초` : all < 60 ? `${all}초` : `${Math.floor(all / 60)}:${String(all % 60).padStart(2, "0")}`;
+};
+/** Whether there is room for that in `px` of the screen, `edge` px at either end given up. */
+export const endFits = (sec, px, font = 9.6, edge = 0) => sec > 0 && px - 2 * edge >= wideOf(endText(sec), font) + 2;
+
+/**
+ * The seconds marked on a glass that holds `sec` of them (as it sounds) in `px` of the screen, their numbers `font` px large. edge: px at either end
+ * where nothing can stand (its round corner, and where time runs on past it, its wall). Nothing is said of its beginning; its end says how long it is
+ * (endText), and a number that would come near that gives way.
+ */
+export function secondsOn(sec, px, font = 9.6, edge = 0) {
   const per = px / sec;
   if (!(sec > 0) || !(per > 0)) return [];
   const [step] = stepsOf(per, sec, font);
+  const most = px - edge - (endFits(sec, px, font, edge) ? wideOf(endText(sec), font) + AIR : 0);
   const out = [];
-  // (At its very end there is no room for what it says.)
-  for (let k = 1; (sec - k * step) * per >= (k * step >= 60 ? 13 : k * step >= 10 ? 9 : 7); k++) out.push(k * step);
-  return out;
+  for (let k = 1; ; k++) {
+    const s = k * step;
+    const half = wideOf(markText(s), font) / 2;
+    if (s * per + half > most) return out;
+    // (Not the one its end says again.)
+    if (s * per - half >= edge && (s < 1 || markText(s) !== endText(sec).replace("초", ""))) out.push(s);
+  }
 }
 
 /** The dots between those seconds: [[where (s), whether it is half way]…]. */
-export function dotsOn(sec, px, font = 9.6) {
+export function dotsOn(sec, px, font = 9.6, edge = 0) {
   const per = px / sec;
   if (!(sec > 0) || !(per > 0)) return [];
   const [step, ways] = stepsOf(per, sec, font);
@@ -213,6 +232,7 @@ export function dotsOn(sec, px, font = 9.6) {
   if (!small) return [];
   const n = Math.round(step / small);
   const out = [];
-  for (let k = 1; (sec - k * small) * per >= 4; k++) if (k % n && k * small * per >= 4) out.push([k * small, n % 2 === 0 && k % (n / 2) === 0]);
+  const clear = Math.max(4, edge);
+  for (let k = 1; (sec - k * small) * per >= clear; k++) if (k % n && k * small * per >= clear) out.push([k * small, n % 2 === 0 && k % (n / 2) === 0]);
   return out;
 }

@@ -1518,10 +1518,8 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .voice[data-named]::before { content: ""; position: absolute; left: var(--wall); right: var(--wall); top: calc(var(--wall) - var(--over)); height: calc(var(--over) - var(--wall)); border-radius: var(--inner) var(--inner) 0 0; background: linear-gradient(color-mix(in srgb, var(--name, var(--c)) 46%, transparent), color-mix(in srgb, var(--name, var(--c)) 32%, transparent)); pointer-events: none; }
 .voice { color: var(--c); }
 .voice-in { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
-/* Its seconds, as on a ruler, on the lower edge of its label. */
-.voice-ruler { position: absolute; left: 0; right: 0; top: 0; height: 0; pointer-events: none; visibility: hidden; }
-.voice-ruler.on { visibility: visible; }
-.voice-ruler :is(img, canvas) { position: absolute; }
+/* (Its time runs from wall to wall: voice-view.js betweenWalls.) */
+.voice[data-in] > .voice-in { left: var(--wall, 0px); right: var(--wall, 0px); border-radius: 0; }
 .voice-lay, .voice-lay b { position: absolute; inset: 0; }
 .voice-lay i { position: absolute; top: 0; bottom: 0; background-repeat: no-repeat; }
 .voice-lay.on i:not(.laid) { background-image: var(--plain); }
@@ -1670,8 +1668,8 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 /* How much of its original the room has taken: a thin line along its foot. */
 .clip-up { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 0 3px 3px 0; background: var(--c); transition: width 0.4s var(--ease); }
 /* (Under its words is room for its seconds; a low one is all a little smaller, so that its sand has room as well.) */
-.wave { --strip: 0.55; position: absolute; inset: 2.44rem 0 0; }
-.lanes.low .wave { --strip: 0.5; inset: 1.98rem 0 0; }
+.wave { position: absolute; inset: 2.1rem 0 0; }
+.lanes.low .wave { inset: 1.56rem 0 0; }
 .lanes.low .clip-head { left: 2.75rem; height: 1.5rem; padding-top: 0.36rem; padding-left: 0.36rem; }
 .lanes.low .clip-head .rec-play { width: 1.14rem; height: 1.14rem; }
 .notes { position: absolute; inset: 1.62rem 0.1rem 0.25rem; pointer-events: none; }
@@ -2182,7 +2180,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card.song { padding-top: 0.55rem; }
 .card.song > .card-head { position: relative; z-index: 2; height: 2rem; }
 .card.song > .card-head .card-play { margin: 0 0.05rem 0 -0.1rem; }
-.card-wave-box { --strip: 0.72; position: relative; height: 3.5rem; margin: 0.28rem -0.65rem -0.55rem; }
+.card-wave-box { position: relative; height: 3.5rem; margin: 0.28rem -0.65rem -0.55rem; }
 .card-wave-box .card-cursor { bottom: 0; }
 .voice .card-line { top: 0; bottom: 0; }
 .voice-in > canvas.voice-marks { z-index: 3; }
@@ -2538,7 +2536,7 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
 .join-len { flex: none; margin-left: auto; color: var(--muted); font-size: 0.66rem; font-weight: 700; }
 .join-card.slim :is(.join-len, .speed-badge) { display: none; }
 .join-card.slim .join-card-head { padding-inline: 0.44rem; }
-.join-wave { --strip: 0.55; position: relative; flex: 1; min-height: 0; margin-top: 0.5rem; }
+.join-wave { position: relative; flex: 1; min-height: 0; margin-top: 0.1rem; }
 .join-spot { position: absolute; left: 0; top: 0; box-sizing: border-box; height: var(--join-card, 4rem); border: 2px dashed color-mix(in srgb, var(--accent-ink) 55%, transparent); border-radius: 0.8rem; background: color-mix(in srgb, var(--tint) 10%, transparent); transition: translate 0.18s var(--ease); }
 .join-below { position: sticky; left: 0.75rem; top: 0; display: grid; place-items: center; box-sizing: border-box; width: min(calc(100vw - 1.5rem), 24rem); height: 3.4rem; margin: 0; border: 1.5px dashed color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 0.8rem; color: var(--muted); font-size: 0.78rem; font-weight: 600; pointer-events: none; transition: border-color 0.2s, color 0.2s; }
 .join-below.near { border-color: color-mix(in srgb, var(--accent-ink) 50%, transparent); color: var(--accent-ink); }

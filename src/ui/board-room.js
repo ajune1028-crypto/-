@@ -24,7 +24,7 @@ import { Plane } from "./plane.js";
 import { voiceView, voicesRescaled, voicesMoved } from "./voice-view.js";
 import { openNoteEditor } from "./note-editor.js";
 import { timeText, wavePath, arrivalLine, NO_ORIGINAL, PUT_AGAIN, SOON } from "./song-view.js";
-import { sayInside, wearColor, playButton as cardPlay, lengthLabel, sayBeside, showPlaying, showReading, endPlaying, lengthText, onItsTime, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
+import { sayInside, wearColor, playButton as cardPlay, lengthLabel, sayBeside, showPlaying, showReading, endPlaying, lengthText, onItsTime, timeAt, placeIn, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
 import { Originals } from "./originals.js";
 import { SPEEDS } from "./song-room.js";
 import { KEEP_RATE, soundPickers, waysIn, pickerHelp, micRefused } from "./sound-in.js";
@@ -3201,8 +3201,7 @@ export function mountBoardRoom(body, app, session, frame) {
 
   function cutAt(id, el, clientX) {
     const item = board.item(id);
-    const r = el.getBoundingClientRect();
-    const made = splitCardOps(session.clock, board, id, ((clientX - r.left) / r.width) * item.data.dur, session.memberId);
+    const made = splitCardOps(session.clock, board, id, timeAt(el, clientX) * item.data.dur, session.memberId);
     cutting = false;
     if (!made.ops.length) {
       toast(root, "끝에 너무 가까워서 자를 수 없어요");
@@ -3862,7 +3861,7 @@ export function mountBoardRoom(body, app, session, frame) {
         continue;
       }
       if (!line) notes.append(line = h("i", { class: "card-cursor", "aria-hidden": "true" }, h("b", { class: "card-cursor-time" })));
-      line.style.left = (cursor.ms / item.data.dur) * 100 + "%";
+      line.style.left = placeIn(notes, cursor.ms / item.data.dur);
       line.firstChild.textContent = lengthText(cursor.ms / (item.speed || 1));
     }
   }
@@ -3874,11 +3873,8 @@ export function mountBoardRoom(body, app, session, frame) {
    */
   function setCursor(id, el, clientX) {
     const item = board.item(id);
-    const area = trackOf(el) || el;
-    const r = area.getBoundingClientRect();
-    if (!item || !r.width) return;
-    const ratio = clamp((clientX - r.left) / r.width, 0, 1);
-    cursor = { id, ms: Math.round(ratio * item.data.dur) };
+    if (!item) return;
+    cursor = { id, ms: Math.round(timeAt(el, clientX) * item.data.dur) };
     const span = heardNow(id);
     if (span) player.seek(span.from + Math.min(cursor.ms / (item.speed || 1), span.to - span.from - 1));
     draw();

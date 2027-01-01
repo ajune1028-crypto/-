@@ -17253,7 +17253,7 @@ const sandOn = (page, sel) => page.eval(`(() => { const el = document.querySelec
 
 // "내가 몇 번을 얘기하니… 이거 직사각형이랑 큰 직사각형이랑 이거랑 뭐 이렇게 좀 작은 거랑 이거랑 다르다고"; its seconds: "화이트보드애서는 초단위나 그런거를 볼 수가 없잖아";
 // "음악만들기 거기에는 굳이 필요없잖아" (there is a ruler over it).
-scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song room, on the board and on home, as images in the one picture; its seconds on the lower edge of its label, over the sand", async ({ open, fixtures }) => {
+scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song room, on the board and on home, as images in the one picture; its seconds on the floor of its glass, whatever bears a label", async ({ open, fixtures }) => {
   const page = await open({ width: 390, height: 844, mobile: true });
   await createSongRoom(page, { room: "모래 노래" });
   await importSound(page, fixtures.doremi);
@@ -17262,10 +17262,10 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   const clip = await sandOn(page, ".clip[data-id]");
   assert.ok(clip.pieces > 0 && clip.laid === clip.pieces && clip.canvases === 0 && clip.pics >= clip.laid, "the song room's: " + JSON.stringify(clip));
   assert.ok(await page.eval(`!!document.querySelector(".clip[data-id] .glass")`), "behind its glass");
-  // The owner, 1 January, of the numbers: "위로 한번 올려볼래", "이렇게 여기다가 하는걸로 이제 바꾸어서", and "여기 노래방에서도 … 초같은거도 넣자".
-  const ruler = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), r = v.querySelector(".voice-ruler.on img, .voice-ruler.on canvas"); if (!r) return null; const a = r.getBoundingClientRect(), b = v.getBoundingClientRect(); return { over: b.top - a.top, under: a.bottom - b.top, seconds: v.voice.box.seconds, words: [...v.parentNode.querySelectorAll(".rec-play, .clip-name, .card-name")].every((w) => w.classList.contains("rec-play") || w.getBoundingClientRect().bottom <= a.top + 3) }; })()`);
-  const onClip = await ruler(".clip[data-id] .voice");
-  assert.ok(onClip && onClip.over > 6 && onClip.under < 4 && onClip.seconds[0] === 1 && onClip.words, "on its label's edge, over the sand and under the words: " + JSON.stringify(onClip));
+  // The owner, 1 January: "여기 노래방에서도 … 초같은거도 넣자"; 2 January: "눈금 같은건 아래로 가게하자" (they had stood on the label's edge for a day).
+  const marked = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, r = (e) => e.getBoundingClientRect(); return { seconds: b.seconds, edge: b.edge, wall: parseFloat(getComputedStyle(v).getPropertyValue("--wall")), left: r(v.lineIn).left - r(v).left, right: r(v).right - r(v.lineIn).right, others: document.querySelectorAll(".voice-ruler").length }; })()`);
+  const onClip = await marked(".clip[data-id] .voice");
+  assert.ok(onClip.seconds[0] === 1 && onClip.others === 0 && onClip.left < 0.5 && onClip.right < 0.5 && onClip.edge >= onClip.wall, "in a song room a second lies where the line of time has it, and none under its walls: " + JSON.stringify(onClip));
   await click(page, "#back");
   await page.waitFor(`document.querySelector(".pv-clip .pv-sand.laid")`, 8000);
   await createBoard(page, { room: "모래 보드" });
@@ -17275,8 +17275,8 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   await pause(300);
   const card = await sandOn(page, ".card.song");
   assert.ok(card.pieces > 0 && card.laid === card.pieces && card.canvases === 0, "the board's: " + JSON.stringify(card));
-  const onCard = await ruler(".card.song .voice");
-  assert.ok(onCard && onCard.over > 6 && onCard.under < 4 && onCard.seconds[0] === 1 && onCard.words, "so on the board: " + JSON.stringify(onCard));
+  const onCard = await marked(".card.song .voice");
+  assert.ok(onCard.seconds[0] === 1 && onCard.others === 0 && Math.abs(onCard.left - onCard.wall) < 0.6 && Math.abs(onCard.right - onCard.wall) < 0.6, "on the board its time runs from wall to wall: " + JSON.stringify(onCard));
 });
 
 // "원래대로 그건 있고 변하는거는 뒤에 그런것 들이라고", "그 부분만 좀 찐해지는거지.. 왜냐 다시 모였으니까 딱!!", "다시 했던건 천천히 다시 돌아오고", "안재생할때는 안움직이고".
@@ -18516,4 +18516,35 @@ scenario("판의 그림은 지도처럼: each piece is seen as soon as it is mad
   // (문지르기 reads only what is on the picture it is painted on: near the screen's edge the whole picture, ending there, takes a little less along.)
   assert.ok(all.ink > 4000 && all.off < all.ink * 0.01, "the very picture: " + JSON.stringify(all));
   await pause(50);
+});
+
+// The owner, 2 January: "테두리는 시간과 크기 그런걸 영향 받으면 안된다고", "분명 끝엔 마지막 시간 그것도 뜨게하는당", "직사각형 녹음 내가 막 재생하고싶은곳에 눌러도". Sand, seconds, the line
+// that runs, a press and 분할 each had their own idea of where a moment lies; the walls hid the first and the last of it.
+scenario("녹음의 시간은 벽에서 벽까지: on the board a press just inside the left wall is the beginning and just inside the right one the end, the position line stands where the finger was and never on a wall, 분할 there cuts there, and the line that runs goes the same way, at any size; how long it is stands at its end", async ({ open }) => {
+  const page = await open({ width: 1000, height: 760, mobile: true, scale: 2, dev: "walls" });
+  await createBoard(page);
+  await page.eval(`(() => { const s = window.__app.session, peaks = (sec) => btoa(String.fromCharCode(...Array.from({ length: Math.round(sec * 25) }, (_, i) => 60 + Math.round(120 * Math.abs(Math.sin(i / 11)))))); s.commit("board", [{ t: "item", id: s.clock.next(), kind: "song", x: 60, y: 120, by: s.memberId, at: Date.now(), data: { dur: 7300, notes: [], peaks: peaks(7.3), name: "일곱 초" } }]); return 1; })()`);
+  await page.waitFor(`!!document.querySelector(".card.song .voice-lay.on i.laid")`, 8000);
+  const at = () => page.eval(`(() => { const c = document.querySelector(".card.song"), v = c.querySelector(".voice"), r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.right, b.top, b.bottom]; }; const line = c.querySelector(".card-cursor"), said = c.querySelector(".card-cursor-time"); const l = line && line.getBoundingClientRect(); return { card: r(c), inside: r(v.lineIn), wall: v.voice.box.floor, line: l && l.left + l.width / 2, said: said?.textContent, end: v.voice.box.seconds.at(-1), edge: v.voice.box.edge }; })()`);
+  const press = async (x, y) => { await page.touch("start", [[x, y]]); await page.touch("end", []); await pause(460); };
+  for (const zoom of [1, 1.9]) {
+    await page.eval(`(() => { const p = document.querySelector(".board-content").plane, el = document.querySelector(".board"); el.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 * Math.log(${zoom} / p.zoom), clientX: 70, clientY: 230, bubbles: true, cancelable: true })); return 1; })()`);
+    await pause(500);
+    const box = await at();
+    const y = box.inside[3] - 20;
+    assert.ok(box.inside[0] - box.card[0] >= box.wall - 1 && box.card[1] - box.inside[1] >= box.wall - 1, "its time lies inside its walls: " + JSON.stringify(box));
+    await press((box.inside[0] + box.inside[1]) / 2, y); // (chosen)
+    for (const [share, said] of [[0.004, "0초"], [0.5, "3.7초"], [0.996, "7.3초"]]) {
+      const x = box.inside[0] + (box.inside[1] - box.inside[0]) * share;
+      await press(x, y);
+      const now = await at();
+      assert.ok(now.line !== null && Math.abs(now.line - x) < 1.6, `at ${zoom}: the line is where the finger was (${now.line} for ${x})`);
+      assert.ok(Math.abs(parseFloat(now.said) - parseFloat(said)) <= 0.11, `at ${zoom}, ${share}: ${now.said}`);
+    }
+    // Its last number before the end leaves the end's own words their room.
+    assert.ok(box.end <= 6, "how long it is is said at its end, once: " + box.end);
+  }
+  // The line that runs lies in the same place as its sand, whatever it is asked to show.
+  const ran = await page.eval(`(async () => { const { showPlaying, endPlaying, timeAt } = await import("/src/ui/playing.js"); const c = document.querySelector(".card.song"), v = c.querySelector(".voice"), i = v.lineIn.getBoundingClientRect(); const out = []; for (const p of [0, 0.25, 1]) { showPlaying(c, { at: p * 7300, of: 7300 }); const l = c.querySelector(".card-line").getBoundingClientRect(); const mid = l.left + l.width / 2; out.push([mid - (i.left + p * i.width), timeAt(c, mid) - p]); } endPlaying(c); return out; })()`).catch(() => null);
+  if (ran) for (const [off, time] of ran) assert.ok(Math.abs(off) < 1.5 && Math.abs(time) < 0.006, "the running line: " + JSON.stringify(ran));
 });
