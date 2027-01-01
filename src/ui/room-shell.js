@@ -15,6 +15,7 @@ import { openReference } from "./reference.js";
 import { watchContrast } from "./contrast.js";
 import { textPreview, songPreview, boardPreview, drawPreview, lastDone } from "../core/preview.js";
 import { BOARD_INK_UNIT } from "../core/ink.js";
+import { asTheyLie } from "../core/board.js";
 import { writingFacts, songFacts, boardFacts, drawFacts, animFacts } from "../core/room-facts.js";
 import { lastThing } from "../core/room-last.js";
 import { soundTitle } from "./names.js";
@@ -568,7 +569,7 @@ export function showRoom(app, roomId, invite = null) {
       if (preview === undefined || !session.isLoaded("k:board")) return undefined;
       // Its photos small, as they stand on the board now (in the order home's map has them).
       const photos = (preview?.cards || []).some((c) => c[4] === "p")
-        ? smallPhotos(session.doc("board").items().filter((i) => i.kind === "photo").map((i) => root.querySelector(`.card[data-id="${CSS.escape(i.id)}"] img.card-photo`))) : null;
+        ? smallPhotos(asTheyLie(session.doc("board").items().slice(0, 32)).filter((i) => i.kind === "photo").map((i) => [root.querySelector(`.card[data-id="${CSS.escape(i.id)}"] img.card-photo`), i.cut])) : null;
       const ink = preview?.map ? boardInkPicture(session.doc("k:board").strokes(), preview.map, preview) : null;
       return ink || photos ? { ...(ink || { img: "", n: 1, ink: true }), ...(photos ? { photos } : {}) } : null;
     }

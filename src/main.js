@@ -194,6 +194,22 @@ export function boot(root) {
       return "인터넷이 이어지지 않았어요. 다시 해 주세요.";
     }
   };
+  /** Into a friend's room by its code, without an account. → what went wrong, or null. */
+  app.enterRoomByCode = async (id) => {
+    try {
+      const there = await (await app.ready).openRoom(id);
+      if (!there) return "이 코드의 방을 찾을 수 없어요. 코드를 다시 봐 주세요.";
+      there.close();
+      app.cameBy = "code";
+      route = "r-" + id;
+      location.hash = route;
+      asGuest(id);
+      return null;
+    } catch (err) {
+      console.warn(err);
+      return "인터넷이 이어지지 않았어요. 다시 해 주세요.";
+    }
+  };
   /** The rooms a friend's link brought me to without an account; none where a home was (it is logged out of). */
   app.guestRooms = () => (store.get("meKnown", null) ? [] : (store.get("rooms", []) || []).filter((r) => r?.id && !r.local));
   /** Into one friend's room without an account. */

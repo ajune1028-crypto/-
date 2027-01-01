@@ -155,6 +155,18 @@ export async function ownersOf(ops, open) {
   const said = await Promise.all(ops.filter((op) => op?.t === "o" && typeof op.sealed === "string").map(open));
   return [...new Set(said.map((x) => x?.who).filter(Boolean))];
 }
+/** Something lies in the home behind a code, whatever was noted of it when it was begun. */
+export async function livedIn(transport, code) {
+  const channel = await transport.openRoom(await placeOf(code));
+  if (!channel) return false;
+  try {
+    if ((await channel.load("sounds")).some((op) => op?.t === "sc")) return true;
+    const { lying } = await whatLies(await channel.load(DOC), (op) => openFor(code, op.sealed));
+    return mergeBundles(lying.map((x) => x.bundle)).items.some((it) => !it.gone && /^(room|house|prof|note|star):/.test(it.key));
+  } finally {
+    channel.close();
+  }
+}
 /** True when the home behind a code is another account's than `who`. */
 export async function anothers(transport, code, who) {
   const channel = await transport.openRoom(await placeOf(code));

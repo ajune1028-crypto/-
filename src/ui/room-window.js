@@ -218,8 +218,11 @@ function boardView(p, pic, small = 0) {
   if (pic?.ink && pic.img && p.map) el.append(svg("image", { href: pic.img, x: 0, y: 0, width: 100, height: 60, preserveAspectRatio: "none", class: "pv-ink" + (currentTheme() === "dark" ? " dark" : "") }));
   const photoOf = new Map(p.cards.map((c, i) => [i, c[4]]).filter(([, k]) => k === "p").map(([i], n) => [i, n]));
   const shown = near ? nearCards(p, near) : p.cards.map(([x, y, w, hgt], i) => ({ i, x, y, w, h: hgt }));
+  const board = el;
   shown.forEach(({ i, x, y, w, h: hgt }) => {
     const k = p.cards[i][4];
+    const turned = p.cards[i][5];
+    const el = turned ? board.appendChild(svg("g", { transform: `rotate(${turned} ${x + w / 2} ${y + hgt / 2})` })) : board;
     const look = p.looks?.[i];
     const card = (more = {}) => svg("rect", { x, y, width: w, height: hgt, rx: Math.min(1.6, hgt / 3), class: "pv-card pv-" + k, ...more });
     if (k === "p") {

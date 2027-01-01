@@ -56,6 +56,25 @@ test("the app deleted and put in again: the same account finds the same home", a
   assert.equal(myCodeOf(again.store).code, myCodeOf(phone.store).code);
 });
 
+test("a home begun empty and lived in since is a home: another device with things of its own never takes its place", async (t) => {
+  const { startMyPlace } = await import("../src/sync/me-place.js");
+  const w = await world(t);
+  const phone = w.screen();
+  await phone.signIn();
+  assert.equal(await phone.know(), "same"); // (nothing in it yet)
+  const code = myCodeOf(phone.store).code;
+  const mine = startMyPlace({ store: phone.store, ready: Promise.resolve(phone.transport), events: { emit() {} }, pollMs: 1e6 });
+  t.after(() => mine.stop());
+  rememberRoom(phone.store, { id: "abcdefghijk2", kind: "daily-text", name: "일기", memberId: "m" }, 5);
+  while (mine.status().kind !== "ok") await new Promise((r) => setTimeout(r, 10));
+  await mine.syncNow();
+  const pc = w.screen();
+  rememberRoom(pc.store, { id: "abcdefghijk3", kind: "daily-text", name: "다른 방", memberId: "m" }, 5);
+  await pc.signIn();
+  assert.equal(await pc.know(), "joined");
+  assert.equal(myCodeOf(pc.store).code, code);
+});
+
 test("nobody else reads or writes an account's place, and nothing is done with a token this page did not ask for", async (t) => {
   const w = await world(t);
   const a = w.screen();

@@ -12,6 +12,17 @@ import { googleButton, openArrival } from "./my-account.js";
 import { houseShape } from "./house.js";
 import { kindInfo } from "./kinds.js";
 import { normalizeCode, validCode, formatCode, CODE_LENGTH } from "../core/me.js";
+import { readRoomRoute } from "../core/room.js";
+
+/** What was typed: { kind: "room" | "home" | "wrong" | "", code }. */
+export function codeOf(text) {
+  const link = readRoomRoute(/#(r-[a-z2-7-]+)/i.exec(text)?.[1]?.toLowerCase());
+  if (link) return { kind: "room", code: link.room, invite: link.invite };
+  const mine = normalizeCode(text);
+  if (mine.length === CODE_LENGTH) return validCode(mine) ? { kind: "home", code: formatCode(mine) } : { kind: "wrong", code: "" };
+  const room = text.toLowerCase().replace(/[\s-]/g, "");
+  return /^[a-z2-7]{12}$/.test(room) ? { kind: "room", code: room } : { kind: room.length > CODE_LENGTH ? "wrong" : "", code: "" };
+}
 
 /** `room`: the friend's room whose link this is, or null (my own door). Returns what to call when it goes. */
 export function showGate(app, { room = null, onGuest }) {
@@ -47,23 +58,23 @@ export function showGate(app, { room = null, onGuest }) {
   }
 
   function byCode() {
-    const input = h("input", { class: "input my-code-input", id: "gate-code", type: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", placeholder: "XXXX-XXXX-XXXX-XXXX", "aria-label": "나의 고유 코드" });
-    const plain = "그 집에 들어가요. 바꾼 것은 집 주인이 구글 계정으로 들어왔을 때 물어보고 저장돼요.";
+    // One place for both codes: a room's (12 letters, or its whole link) opens that room, 나의 고유 코드 (16) that home.
+    const input = h("input", { class: "input", id: "gate-code", type: "text", maxLength: 200, autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "방 코드나 나의 고유 코드", "aria-label": "방 코드나 나의 고유 코드" });
+    const plain = "친구에게 받은 방 코드면 그 방에, 나의 고유 코드면 내 집에 들어가요.";
     const note = h("p", { class: "gate-small", id: "gate-code-note", role: "status", text: plain });
     const say = (text, warn = false) => { note.textContent = text; note.classList.toggle("warn", warn); };
     const go = h("button", { class: "btn", id: "gate-code-go", type: "button", text: "들어가기", disabled: true, onclick: () => use() });
     input.addEventListener("input", () => {
-      const norm = normalizeCode(input.value).slice(0, CODE_LENGTH);
-      if (input.value !== formatCode(norm)) input.value = formatCode(norm);
-      const full = norm.length === CODE_LENGTH;
-      go.disabled = !(full && validCode(norm));
-      say(full && go.disabled ? "이런 코드는 없어요. 한 글자씩 다시 봐 주세요." : plain, full && go.disabled);
+      const which = codeOf(input.value);
+      go.disabled = which.kind !== "home" && which.kind !== "room";
+      say({ home: "내 집에 들어가요. 바꾼 것은 구글 계정으로 들어왔을 때 물어보고 저장돼요.", room: "이 방에 들어가요. 이 방 안에서만 쓸 수 있어요.", wrong: "이런 코드는 없어요. 한 글자씩 다시 봐 주세요." }[which.kind] || plain, which.kind === "wrong");
     });
     async function use() {
       if (go.disabled) return;
       go.disabled = true;
       say("찾는 중이에요");
-      const wrong = await app.enterByCode(input.value);
+      const which = codeOf(input.value);
+      const wrong = which.kind === "home" ? await app.enterByCode(which.code) : await app.enterRoomByCode(which.code);
       if (!wrong) return;
       go.disabled = false;
       say(wrong, true);
@@ -71,7 +82,7 @@ export function showGate(app, { room = null, onGuest }) {
     const form = formBox(use, input, go, note);
     form.hidden = true;
     form.classList.add("gate-code");
-    const open = h("button", { class: "link-btn", id: "gate-by-code", type: "button", "aria-expanded": "false", text: "구글 없이 나의 고유 코드로 들어가기", onclick: () => {
+    const open = h("button", { class: "link-btn", id: "gate-by-code", type: "button", "aria-expanded": "false", text: "구글 없이 코드로 들어가기", onclick: () => {
       form.hidden = !form.hidden;
       open.setAttribute("aria-expanded", String(!form.hidden));
       if (!form.hidden) input.focus();

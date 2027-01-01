@@ -172,11 +172,17 @@ export function openWaiting(app, sheet, { onChange = () => {} } = {}) {
         toast(app.root, "인터넷이 이어지지 않았어요. 다시 해 주세요", 4000);
       }
     };
+    // What they changed is gone then: asked once more (the owner, 2 January: "원래대로 둔다고 하면 한번 더 물어라… 그게 사라지는거니까").
+    const ask = h("div", { class: "acc-ask", id: "held-sure", hidden: true },
+      h("p", { text: "이 사람이 바꾼 것이 사라져요. 다시 되돌릴 수 없어요. 정말 원래대로 둘까요?" }),
+      h("div", { class: "acc-two" },
+        h("button", { class: "btn quiet", id: "held-no", type: "button", text: "아니요", onclick: () => { ask.hidden = true; } }),
+        h("button", { class: "btn", id: "held-yes", type: "button", text: "네, 원래대로", onclick: () => say(false) })));
     panel.append(h("div", { class: "my-account held" },
       h("p", { text: `누가 나의 고유 코드로 들어와서 바꿨어요 · ${when(last.at)}${last.from ? ", " + last.from + "에서" : ""}` }),
       h("ul", { class: "held-list" }, said.slice(0, 12).map((text) => h("li", { text })), said.length > 12 && h("li", { text: `외 ${said.length - 12}개` })),
       h("button", { class: "btn", id: "held-keep", type: "button", text: "저장하기", onclick: () => say(true) }),
-      h("button", { class: "btn quiet", id: "held-back", type: "button", text: "원래대로 두기", onclick: () => say(false) })));
+      h("button", { class: "btn quiet", id: "held-back", type: "button", text: "원래대로 두기", onclick: () => { ask.hidden = !ask.hidden; } }), ask));
   });
 }
 
@@ -207,9 +213,10 @@ export function openArrival(app, sheet, { page, onChange = () => {} } = {}) {
       panel.append(h("div", { class: "my-account arrival" },
         house(app),
         h("h3", { text: "내 집을 찾았어요" }),
-        h("p", { text: `그런데 ${device.name}에도 만든 것이 있어요 (${countsOf(app)})` }),
-        h("button", { class: "btn", id: "arrive-together", type: "button", text: "내가 만든 거예요 · 내 집에 같이 넣기", onclick: () => pick("together") }),
-        h("button", { class: "btn quiet", id: "arrive-apart", type: "button", text: "다른 사람 거예요 · 따로 두기", onclick: () => pick("apart") })));
+        // (Without a home here before, what there is are the friends' rooms one came into: "내 방에도 하기".)
+        h("p", { text: app.guestRooms().length ? `${device.name}에서 들어갔던 방이 있어요: ${app.guestRooms().slice(0, 3).map((r) => r.name || "이름 없는 방").join(", ")}${app.guestRooms().length > 3 ? ` 외 ${app.guestRooms().length - 3}개` : ""}` : `그런데 ${device.name}에도 만든 것이 있어요 (${countsOf(app)})` }),
+        h("button", { class: "btn", id: "arrive-together", type: "button", text: app.guestRooms().length ? "내 집에도 넣기" : "내가 만든 거예요 · 내 집에 같이 넣기", onclick: () => pick("together") }),
+        h("button", { class: "btn quiet", id: "arrive-apart", type: "button", text: app.guestRooms().length ? "넣지 않기" : "다른 사람 거예요 · 따로 두기", onclick: () => pick("apart") })));
     });
   }
   if (arrival.kind === "found" || arrival.kind === "joined") {

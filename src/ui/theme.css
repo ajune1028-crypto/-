@@ -1728,27 +1728,66 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .paper { isolation: isolate; }
 .paper > .layers { position: relative; z-index: 1; }
 .paper.inking > .layers { pointer-events: none; }
-/* 크기 틀 (ui/size-frame.js): round what is in hand on a board; its dots are a photo's on a note. */
-.size-frame { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; border-radius: 0.5rem; box-shadow: 0 0 0 1.5px var(--accent-ink); }
-.size-frame[hidden], .size-side[hidden] { display: none; }
-.size-frame > * { pointer-events: auto; touch-action: none; }
-.size-frame.no-corners { box-shadow: none; } .size-frame.no-corners > .pic-corner { display: none; }
-.size-side { position: absolute; right: -1.3rem; top: 50%; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; margin-top: -1.3rem; cursor: ew-resize; }
+/* 크기 틀 (ui/size-frame.js): round what is in hand, this app's own line, as a room on home is sized by it (ui/tile-edge.js): fuller where it is
+   drawn from. What a finger takes hold of is wider than what is seen. */
+.size-frame, .size-says { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
+.size-frame[hidden], .size-side[hidden], .size-turn[hidden], .size-says[hidden] { display: none; }
+.size-frame > :not(.tile-edge) { pointer-events: auto; touch-action: none; }
+.size-frame > .tile-edge { --full: 5.6px; filter: drop-shadow(0 0 1px color-mix(in srgb, var(--paper) 90%, transparent)); }
+.size-frame > .pic-corner { z-index: 1; } .size-frame.no-corners > .pic-corner { display: none; }
+.size-side { position: absolute; right: -1.3rem; top: 50%; width: 2.6rem; height: 2.6rem; margin-top: -1.3rem; cursor: ew-resize; }
 .size-frame.low:not(.no-corners) > .size-side { right: -3.1rem; }
 /* (The frame is the line round it: no second one.) */
 .board-content.framed .card.chosen:not(.song) { outline: none; } .board-content.framed .card.photo.chosen:not(.bare) { box-shadow: var(--gloss-edge), 0 6px 18px rgb(30 50 100 / 0.2); }
-.size-side::after { content: ""; width: 0.5rem; height: 1.5rem; border-radius: 999px; background: #fff; border: 2px solid var(--accent-ink); box-sizing: border-box; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
-.size-frame.over-page { position: fixed; z-index: 69; }
-.size-frame.pulling > :not(:active) { opacity: 0.45; }
+.size-frame.over-page, .over-page + .size-says { position: fixed; z-index: 69; }
+/* 자르기: every side is drawn from as well. */
+.size-bar { position: absolute; display: none; width: 2.4rem; height: 2.4rem; } .size-frame.part > .size-bar { display: block; }
+.size-bar.n, .size-bar.s { left: 1.2rem; right: 1.2rem; width: auto; cursor: ns-resize; } .size-bar.e, .size-bar.w { top: 1.2rem; bottom: 1.2rem; height: auto; cursor: ew-resize; }
+.size-bar.n { top: -1.2rem; } .size-bar.s { bottom: -1.2rem; } .size-bar.e { right: -1.2rem; } .size-bar.w { left: -1.2rem; }
+/* The bead it is turned by hangs on the line, sand of my colour in it: the glass turns with the thing, the sand lies level. */
+.size-turn { position: absolute; left: 50%; top: 100%; display: grid; place-items: center; width: 2.9rem; height: 2.9rem; margin: 0.3rem 0 0 -1.45rem; cursor: grab; }
+.size-turn::before { content: ""; position: absolute; left: 50%; top: -0.3rem; width: 1.5px; height: 0.95rem; margin-left: -0.75px; background: var(--clear); opacity: 0.8; }
+.size-frame.turn-up > .size-turn { top: auto; bottom: 100%; margin: 0 0 0.3rem -1.45rem; } .size-frame.turn-up > .size-turn::before { top: auto; bottom: -0.3rem; }
+.size-bead { position: relative; display: block; width: 1.62rem; height: 1.62rem; border-radius: 50%; overflow: hidden; background: color-mix(in srgb, var(--paper) 86%, transparent); box-shadow: 0 0 0 1.5px var(--clear), 0 0 0 2.6px color-mix(in srgb, var(--paper) 80%, transparent), 0 3px 9px rgb(20 40 90 / 0.24); }
+.level-sand { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; rotate: calc(-1 * var(--lean, 0deg)); transition: rotate 0.26s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.size-frame.pulling > .size-turn:not(:active) { opacity: 0; }
+.size-says { display: flex; align-items: center; gap: 0.4rem; padding: 0.26rem 0.7rem 0.26rem 0.3rem; border-radius: 999px; background: color-mix(in srgb, var(--paper) 92%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent), 0 4px 14px rgb(20 40 90 / 0.22); color: var(--ink); font-size: 0.82rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.size-says .size-bead { rotate: var(--lean, 0deg); box-shadow: 0 0 0 1.5px var(--clear); }
+.size-says b { min-width: 2.2em; }
+.size-says.straight b { color: var(--accent-ink); }
+/* What a friend has in hand (ui/live-hold.js): it goes as their hand goes, in a fine line of their colour with their name on it. */
+.friend-hold { position: absolute; left: 0; top: 0; z-index: 2; border-radius: 7px; box-shadow: 0 0 0 1.5px var(--c); pointer-events: none; transition: transform 0.09s linear, width 0.09s linear, height 0.09s linear; }
+.friend-hold > b { position: absolute; left: -1.5px; bottom: 100%; rotate: calc(-1 * var(--lean, 0deg)); transform-origin: 0 100%; max-width: 9rem; margin-bottom: 0.28rem; padding: 0.06rem 0.45rem; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--paper) 92%, transparent); color: var(--c); font-size: 0.68rem; font-weight: 700; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.card.friend-held { transition: left 0.09s linear, top 0.09s linear, width 0.09s linear, rotate 0.09s linear; }
+/* In line with a neighbour (board-room.js): our line between them, which gives a little as it comes, like a string. */
+.line-up { position: absolute; left: 0; top: 0; z-index: 2; width: 1.5px; height: 1.5px; margin: -0.75px; background: var(--clear); pointer-events: none; }
+.line-up[hidden] { display: none; }
+.line-up.v { -webkit-mask: linear-gradient(transparent, #000 12px calc(100% - 12px), transparent); mask: linear-gradient(transparent, #000 12px calc(100% - 12px), transparent); animation: line-up-v 0.36s ease-out; }
+.line-up.h { -webkit-mask: linear-gradient(to right, transparent, #000 12px calc(100% - 12px), transparent); mask: linear-gradient(to right, transparent, #000 12px calc(100% - 12px), transparent); animation: line-up-h 0.36s ease-out; }
+@keyframes line-up-v { 0% { translate: 3px 0; opacity: 0; } 30% { translate: -2px 0; opacity: 1; } 60% { translate: 1px 0; } }
+@keyframes line-up-h { 0% { translate: 0 3px; opacity: 0; } 30% { translate: 0 -2px; opacity: 1; } 60% { translate: 0 1px; } }
+@media (prefers-reduced-motion: reduce) { .line-up { animation: none; } .level-sand { transition: none; } }
+/* A photo of which a part is seen: the picture lies in its box as large as it is, and the box shows that much of it. Not cut, the box is not there. */
+.pic-box { display: contents; }
+.cut > .pic-box { position: relative; display: block; overflow: hidden; aspect-ratio: var(--ca); border-radius: 0.75rem; } .square.cut > .pic-box { border-radius: 0; }
+.cut > .pic-box > .card-photo, .cut > .pic-box > .film-box > :is(img, video) { position: absolute; left: var(--cl); top: var(--ct); width: var(--cw); height: var(--ch); max-width: none; border-radius: 0; object-fit: fill; }
+.cut > .pic-box > .film-box { position: absolute; inset: 0; }
+/* While its part is chosen the whole of it shows faintly behind. */
+.cut-ghost { position: absolute; left: var(--cl, 0); top: var(--ct, 0); z-index: -1; width: var(--cw, 100%); height: var(--ch, 100%); max-width: none; opacity: 0.34; pointer-events: none; }
+.card.photo.cutting { box-shadow: none; border-color: transparent; background: none; } .card.photo.cutting > .pic-box, .card.photo.cutting > .card-photo { border-radius: 0; }
+.card.photo.cutting > :not(.pic-box, .cut-ghost) { visibility: hidden; }
+/* Over and under (앞으로, 뒤로), where it was said. */
+.board-things > .card { z-index: var(--z, auto); } .board-things > :is(.card.lifted, .card.photo.cutting) { z-index: 100000; } .board-things > .card.memo.writing { rotate: 0deg !important; }
 /* 종이에 사진 (ui/paper-pics.js): the picture under the words, what takes hold of it over them. */
 .paper-pics, .pic-grips { position: absolute; inset: 0; pointer-events: none; } .pic-grips { z-index: 3; }
-.paper-pic { position: absolute; display: block; border-radius: 0.5rem; object-fit: cover; -webkit-user-drag: none; }
+.paper-pic { position: absolute; display: block; overflow: hidden; border-radius: 0.5rem; } .paper-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }
+.paper-pic.cut > :is(img, video) { position: absolute; left: var(--cl); top: var(--ct); width: var(--cw); height: var(--ch); max-width: none; object-fit: fill; }
+.pic-ghost { position: absolute; max-width: none; opacity: 0.34; }
 .pic-grip { position: absolute; pointer-events: auto; touch-action: pan-y pinch-zoom; cursor: pointer; border-radius: 0.5rem; outline: 0; } .paper.inking .pic-grip { pointer-events: none; }
-.pic-grip.held { touch-action: none; cursor: grab; box-shadow: 0 0 0 2px var(--accent-ink); }
-.pic-corner { position: absolute; display: none; width: 2.6rem; height: 2.6rem; } .held > .pic-corner { display: grid; place-items: center; }
-.pic-corner::after { content: ""; width: 0.95rem; height: 0.95rem; border-radius: 50%; background: #fff; border: 2.5px solid var(--accent-ink); box-sizing: border-box; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
+.pic-grip.held { touch-action: none; cursor: grab; } .pic-grip.cutting > * { visibility: hidden; }
+.pic-corner { position: absolute; width: 2.6rem; height: 2.6rem; }
 .pic-corner.nw { left: -1.3rem; top: -1.3rem; cursor: nwse-resize; } .pic-corner.ne { right: -1.3rem; top: -1.3rem; cursor: nesw-resize; } .pic-corner.sw { left: -1.3rem; bottom: -1.3rem; cursor: nesw-resize; } .pic-corner.se { right: -1.3rem; bottom: -1.3rem; cursor: nwse-resize; }
-.pic-tools { position: absolute; z-index: 1; left: 50%; top: calc(100% + 0.9rem); translate: -50% 0; display: none; gap: 0.15rem; padding: 0.2rem; border-radius: 999px; color: var(--ink); background: var(--paper); box-shadow: 0 4px 14px rgb(0 0 0 / 0.22); white-space: nowrap; } .held > .pic-tools { display: flex; } .going > .pic-tools { visibility: hidden; }
+.pic-tools { position: absolute; z-index: 3; left: 50%; translate: -50% 0; display: flex; gap: 0.15rem; padding: 0.2rem; border-radius: 999px; color: var(--ink); background: var(--paper); box-shadow: 0 4px 14px rgb(0 0 0 / 0.22); white-space: nowrap; } .pic-tools[hidden] { display: none; } .pic-tools { pointer-events: auto; } .pic-grip.going ~ .pic-tools { visibility: hidden; }
 .pic-tool { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 2.5rem; padding: 0 0.8rem; border: 0; border-radius: 999px; background: none; color: inherit; font: inherit; font-size: 0.85rem; font-weight: 680; } .pic-tool svg { width: 1.1rem; height: 1.1rem; } .pic-tool:active { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .paper canvas.ink.on { pointer-events: auto; touch-action: none; cursor: crosshair; }
 .paper canvas.ink[data-tool="eraser"] { cursor: cell; }
@@ -2034,7 +2073,6 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 @media (prefers-reduced-motion: reduce) { .film-line.up i { animation: none; } }
 .film-box.paper-pic { position: absolute; border-radius: 0.5rem; } .film-box.paper-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pic-grip .film-foot { pointer-events: none; z-index: 1; } .pic-grip .film-foot.clear .rec-play, .card .film-foot.clear .rec-play { pointer-events: none; }
-.pic-grip > .pic-corner { z-index: 2; }
 .pc-photo { position: relative; } .pc-film { position: absolute; left: 50%; bottom: 0.4rem; translate: -50% 0; display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgb(14 18 28 / 0.5); color: #fff; font-size: 0.66rem; font-weight: 700; } .pc-film svg { width: 0.62rem; height: 0.62rem; }
 .pic-tools.many .pic-tool { flex-direction: column; gap: 0.1rem; min-width: 3.1rem; padding: 0.3rem 0.35rem; font-size: 0.68rem; }
 .film-box.reveal-img { width: fit-content; } .film-box.reveal-img img { display: block; width: auto; height: auto; max-width: min(86vw, 30rem); max-height: 62vh; }

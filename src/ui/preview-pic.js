@@ -9,6 +9,7 @@
 import { paintLayers, fixedInk } from "./ink.js";
 import { inkBox, boxMap, filmPlan, nearBoard, NEAR_GRID } from "../core/preview.js";
 import { BOARD_INK_UNIT } from "../core/ink.js";
+import { WHOLE } from "../core/hold.js";
 
 const W = 480; // one picture, 5 : 3 like home's 100 × 60 map (sharp on a page as wide as a phone's half)
 const H = 288;
@@ -208,16 +209,17 @@ export async function findNear(store, roomId, preview) {
   return store.trySet ? store.trySet(keyOf(roomId), next) : (store.set(keyOf(roomId), next), true);
 }
 
-/** A board's photos small, from the pictures standing on it (null where one has not come yet: home draws a plain card). */
+/** A board's photos small, from the pictures standing on it, [picture, the part of it that is seen (core/hold.js)] (null where one has not come yet: home draws a plain card). */
 export function smallPhotos(imgs) {
-  return imgs.slice(0, MAX_PHOTOS).map((img) => {
+  return imgs.slice(0, MAX_PHOTOS).map(([img, cut]) => {
     if (!img?.complete || !img.naturalWidth) return null;
-    const k = Math.min(1, photoSide(imgs.length) / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = canvasOf(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)));
+    const [l, t, r, b] = (cut || WHOLE).map((v, i) => (v / 1000) * (i % 2 ? img.naturalHeight : img.naturalWidth));
+    const k = Math.min(1, photoSide(imgs.length) / Math.max(r - l, b - t));
+    const c = canvasOf(Math.max(1, Math.round((r - l) * k)), Math.max(1, Math.round((b - t) * k)));
     const g = c.getContext("2d");
     if (!g) return null;
     g.imageSmoothingQuality = "high";
-    g.drawImage(img, 0, 0, c.width, c.height);
+    g.drawImage(img, l, t, r - l, b - t, 0, 0, c.width, c.height);
     return encode(c);
   });
 }

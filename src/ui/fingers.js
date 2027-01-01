@@ -35,6 +35,12 @@ export function penRecently(ms = 1500) {
   return performance.now() - penSeen < ms;
 }
 
+let pullAt = -Infinity;
+/** Two fingers are making what is in hand larger or turning it (ui/size-frame.js): however short it was, their lift is no tap. */
+export function notePull() {
+  pullAt = performance.now();
+}
+
 export function watchFingerTaps(el, { two = null, three = null, four = null, slop = 14, within = 360, together = 160 } = {}) {
   const down = new Map();
   let most = 0;
@@ -60,7 +66,7 @@ export function watchFingerTaps(el, { two = null, three = null, four = null, slo
     if (e.type === "pointercancel") spoiled = true;
     down.delete(e.pointerId);
     if (down.size) return;
-    if (!spoiled && e.timeStamp - start <= within) {
+    if (!spoiled && e.timeStamp - start <= within && performance.now() - pullAt > 200) {
       if (most === 2) two?.();
       else if (most === 3) three?.();
       else if (most === 4) four?.();

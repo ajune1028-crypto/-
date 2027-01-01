@@ -6,7 +6,7 @@
 import { spaceFor } from "./google.js";
 import { openStore, myCodeOf } from "../identity.js";
 import { homeUsed } from "./know-me.js";
-import { anothers } from "./me-place.js";
+import { anothers, livedIn } from "./me-place.js";
 import { normalizeCode, validCode } from "../core/me.js";
 
 /**
@@ -50,7 +50,7 @@ export async function settleArrival(app, came, { base, here, storage = localStor
       const code = myCodeOf(store).code;
       const there = await app.transport.myKey(who).read();
       const same = validCode(there?.code) && normalizeCode(there.code) === normalizeCode(code);
-      if (same || (!there?.used && !(await anothers(app.transport, code, who)))) {
+      if (same || (!(there && (there.used || (validCode(there.code) && await livedIn(app.transport, there.code)))) && !(await anothers(app.transport, code, who)))) {
         store.set("byCode", null);
         app.arrival = { kind: "linked" };
         return true;
@@ -74,7 +74,7 @@ export async function settleArrival(app, came, { base, here, storage = localStor
       app.arrival = { kind: "linked" };
       throw err;
     }
-    if (there?.used && validCode(there.code) && normalizeCode(there.code) !== normalizeCode(myCodeOf(store).code)) {
+    if (there && validCode(there.code) && normalizeCode(there.code) !== normalizeCode(myCodeOf(store).code) && (there.used || await livedIn(app.transport, there.code))) {
       const choice = await new Promise((answer) => tell({ kind: "ask", answer }));
       if (choice === "apart" && moved(spaceFor(storage, who, { base, apart: true }))) return false;
       if (choice !== "together") {
