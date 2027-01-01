@@ -19,6 +19,7 @@ import { newRoomId, newMemberId, makeVerifier, validPin, createRoomOps, readRoom
 import { SIDES, kindsOf, sideOf, kindInfo } from "./kinds.js";
 import { openReference } from "./reference.js";
 import { myCode, myCodeSection, openMyCodeIntro } from "./my-code.js";
+import { openArrival } from "./my-account.js";
 import { gesturesPage, hintOnce } from "./gestures.js";
 import { pictureOf, doorOf, hangDoor, findNear } from "./preview-pic.js";
 import { burst } from "./motion.js";
@@ -2564,6 +2565,10 @@ export function showHome(app) {
     app.me?.restart();
     draw();
   }
+  // Back from Google: what came of it is told where it can be seen (ui/my-account.js).
+  const arrived = () => { if (alive && app.arrival) openArrival(app, (title, build) => sheet(title, build), { page: () => myThingsPage(app), onChange: draw }); };
+  const offArrival = app.events.on("arrival", arrived);
+  arrived();
   const offMe = app.events.on("me-changed", () => {
     if (alive && !root.querySelector(".scrim:not(.closing)")) drawNews();
   });
@@ -2578,7 +2583,7 @@ export function showHome(app) {
   const welcome = app.welcome && !myCode(app.store).shown && setTimeout(async () => {
     // Someone the page knows may have a home already: no new code is handed over before that is told (sync/know-me.js).
     await app.known;
-    if (myCode(app.store).shown) return;
+    if (myCode(app.store).shown || app.arrival) return;
     if (!alive || document.querySelector(".scrim:not(.closing)") || document.getElementById("reference") || panelCtl?.isOpen()) return;
     openMyCodeIntro(app, root, (title, build) => sheet(title, build), { onChange: codeChanged });
   }, 450);
@@ -2632,6 +2637,7 @@ export function showHome(app) {
     clearTimeout(welcome);
     clearTimeout(homeHint);
     offMe();
+    offArrival();
     closeSheet?.();
     // (And nothing stays in its place at the top.)
     placeToasts(null);

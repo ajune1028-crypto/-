@@ -13,6 +13,8 @@ import { readRoomRoute, roomLink } from "./core/room.js";
 import { BlobStore } from "./sync/blobs.js";
 import { startMyPlace } from "./sync/me-place.js";
 import { knowMe, homeUsed } from "./sync/know-me.js";
+import { GoogleAccount, googleFrom, arriving, backTo, spaceNow, leaveSpace } from "./sync/google.js";
+import { settleArrival } from "./sync/arrival.js";
 import { nearUnsent } from "./sync/near.js";
 import { openNote } from "./sync/open-note.js";
 import { noteEntry } from "./notes.js";
@@ -59,6 +61,13 @@ function roomServer(params, testing) {
   return serverFrom(document.querySelector('meta[name="hamkke-server"]')?.content || "");
 }
 
+/** Where one signs in with a 구글 계정, named the same way (--google=, ?google= for a stand-in on this machine). */
+function accountServer(params, testing) {
+  const asked = params.get("google");
+  if (asked) return /^http:\/\/(127\.0\.0\.1|localhost):/.test(asked) ? googleFrom(asked) : null;
+  return testing ? null : googleFrom(document.querySelector('meta[name="hamkke-google"]')?.content || "");
+}
+
 async function chooseTransport(app, patience, testing, params) {
   const runtime = await findRuntime();
   // The page's own way of giving a file to keep (ui/save-file.js); null where it has none.
@@ -69,7 +78,14 @@ async function chooseTransport(app, patience, testing, params) {
     const server = roomServer(params, testing);
     if (server) {
       app.trace("server " + server.replace(/^https?:\/\//, ""));
-      return { transport: new FirebaseTransport(server, { callTimeoutMs: patience, log: app.trace }), limited: false };
+      const google = accountServer(params, testing);
+      if (google) app.account = new GoogleAccount(google, app.store);
+      // Let go of: in a space of the account's own, this browser goes back to what it had before.
+      if (google) app.unlink = () => {
+        app.account.leave();
+        if (leaveSpace(localStorage, app.base)) location.reload();
+      };
+      return { transport: new FirebaseTransport(server, { callTimeoutMs: patience, account: app.account, log: app.trace }), limited: false };
     }
     // With no server named, rooms live on this device only, and the screens say so.
     // Test devices (?dev=…) share one browser, so for them the local rooms are shared.
@@ -80,6 +96,9 @@ async function chooseTransport(app, patience, testing, params) {
 }
 
 export function boot(root) {
+  // Coming back from Google's own page: the address is put back as it was before anything reads it.
+  const came = arriving();
+  if (came) history.replaceState(null, "", came.back || backTo(location));
   const params = new URLSearchParams(location.search);
   const dev = params.get("dev");
   const ns = params.get("ns") || "main";
@@ -90,12 +109,21 @@ export function boot(root) {
   let route = location.hash.replace(/^#/, "");
   let localTransport = null;
   // `dev` and `ns` exist for tests: one browser can play several devices, each run in its own space.
-  const store = openStore(dev === "broken" ? refusingStorage() : undefined, dev && dev !== "broken" ? `dev-${dev}:${ns}:` : "hamkke:");
+  // (One browser, two accounts: each has its own space here, sync/google.js.)
+  const base = dev && dev !== "broken" ? `dev-${dev}:${ns}:` : "hamkke:";
+  let here = base;
+  try {
+    here = spaceNow(localStorage, base);
+  } catch {
+    // no storage
+  }
+  const store = openStore(dev === "broken" ? refusingStorage() : undefined, here);
   const app = {
     version: APP_VERSION, root, store, events: new Emitter(),
     // Recordings kept on this device. Test devices get their own.
     // ?blobs=none plays a view whose device store never answers (the Claude app's page), for the scenarios.
     blobs: new BlobStore(dev ? `hamkke-files-${dev}-${ns}` : "hamkke-files", { off: params.get("blobs") === "none" }),
+    base, account: null, arrival: null, // the linked 구글 계정 (sync/google.js), and what came of linking it just now (sync/arrival.js)
     transport: null, limited: false, connecting: true, session: null, handoff: null, fresh: null, booted: false,
     // 나의 고유 코드 is handed over on the first open; test devices (?dev) skip it unless ?welcome=1.
     welcome: !dev || params.get("welcome") === "1",
@@ -164,10 +192,20 @@ export function boot(root) {
 
   // 나의 고유 코드's place: my rooms, houses, stars and settings from every device with the code.
   // First whose screen this is: the person signed in gets their own home back on a new one (sync/know-me.js).
-  app.known = app.ready.then((transport) => (app.limited ? "nobody" : knowMe({ store, transport }))).catch(() => "unreachable");
+  app.known = app.ready.then(async (transport) => {
+    if (app.limited) return "nobody";
+    // (justLinked: the same page a moment ago, now in this account's own space, or one that could not be asked then.)
+    const justLinked = store.get("justLinked", null);
+    if (justLinked) store.set("justLinked", null);
+    if (app.account && (came || justLinked) && !(await settleArrival(app, came, { base, here }))) return "nobody";
+    return knowMe({ store, transport });
+  }).catch(() => "unreachable");
   app.known.then(function told(how) {
     app.trace("me " + how);
-    if (how === "found" || how === "joined") {
+    if (app.arrival?.kind === "linked") {
+      app.arrival = { kind: how };
+      app.events.emit("arrival");
+    } else if (how === "found" || how === "joined") {
       const off = app.events.on("me-status", (state) => {
         if (state.kind !== "ok") return;
         off();

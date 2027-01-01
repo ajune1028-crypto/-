@@ -27,7 +27,7 @@ import { MicRecorder, micSupport } from "../audio/recorder.js";
 import { encodeWav, decodeWav } from "../audio/wav.js";
 import { resample, louder } from "../audio/dsp.js";
 import { fromBase64, toBase64 } from "../audio/peaks.js";
-import { waveBars, waveView } from "./playing.js";
+import { voiceView } from "./voice-view.js";
 import { newBlobId } from "../sync/blobs.js";
 import { takeBytes, isExample } from "./my-sounds.js";
 import { soundFile, saveToPhone } from "./takes.js";
@@ -187,7 +187,7 @@ export function openReference(app, { insert = null, insertSound = null, roomId =
 
     /** A recording's own shape, as in the rooms; with the piano on, its notes as small bars by pitch, named when there is room. */
     function bars(s) {
-      if (!getSettings(app.store).piano || !s.notes?.length) return waveView(waveBars(fromBase64(s.peaks || ""), 0, s.dur * 1000, 72), "pick-wave");
+      if (!getSettings(app.store).piano || !s.notes?.length) return voiceView(fromBase64(s.peaks || ""), 0, s.dur * 1000, { cls: "pick-wave" });
       const ps = s.notes.map((n) => n.p);
       const lo = ps.length ? Math.min(...ps) : 60;
       const hi = ps.length ? Math.max(...ps) : 60;

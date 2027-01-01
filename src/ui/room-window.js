@@ -177,10 +177,10 @@ function songView(p, piano) {
   const pct = (v) => Math.round((v / span) * 1000) / 10 + "%";
   const el = h("span", { class: "room-preview room-preview-song", "aria-hidden": "true", style: { "--rows": String(rows) } },
     clips.map(([x, w, lane], i) => {
-      const [tone, digits, muted] = p.waves?.[i] || [];
+      const [tone, digits, muted, sec] = p.waves?.[i] || [];
       const row = used.indexOf(lane);
       return row >= 0 && h("span", { class: "pv-clip" + (muted ? " muted" : ""), style: { left: pct(x - from), width: pct(w), "--row": String(row), ...(tone != null ? clipLook(tone) : {}) } },
-        digits && !(piano && p.notes.length) && voiceIn(digits));
+        digits && !(piano && p.notes.length) && voiceIn(digits, sec));
     }),
     // The notes only where the piano is on: without it the room shows its takes, and so does this.
     (piano ? p.notes : []).map(([x, w, y]) => h("span", { class: "pv-note", style: { left: pct(x - from), width: pct(w), top: 8 + y * 0.62 + "%" } })));
@@ -239,7 +239,7 @@ function boardView(p, pic, small = 0) {
       const lead = go.size && (go.at + go.size) / px;
       const style = Object.entries(clipLook(look[0])).map(([n, v]) => n + ":" + v).join(";");
       const rect = (cls, more = {}) => svg("rect", { x, y, width: w, height: hgt, rx: r, class: cls, ...more });
-      return void el.append(svg("g", { class: "pv-rec", style }, rect("pv-glass"), svg("image", { class: "pv-sand", x, y, width: w, height: hgt, preserveAspectRatio: "none", "data-wave": look[1], "data-lead": lead.toFixed(2), "data-round": r.toFixed(2) }),
+      return void el.append(svg("g", { class: "pv-rec", style }, rect("pv-glass"), svg("image", { class: "pv-sand", x, y, width: w, height: hgt, preserveAspectRatio: "none", "data-wave": look[1], "data-sec": look[3] || 0, "data-lead": lead.toFixed(2), "data-round": r.toFixed(2) }),
         rect("pv-shine", { x: x + 0.3, y: y + 0.3, width: Math.max(0.4, w - 0.6), height: hgt * 0.42, rx: r * 0.8 }), rect("pv-edge"),
         ...(go.size ? [svg("path", { class: "pv-go", d: GO, transform: `translate(${(x + go.at / px).toFixed(2)} ${(y + hgt / 2 - go.size / px / 2).toFixed(2)}) scale(${(go.size / px / 10).toFixed(3)})` })] : [])));
     }

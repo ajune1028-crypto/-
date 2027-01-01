@@ -5,20 +5,27 @@
 //   rooms/<room>/meta                { id, kind, name, at }        written once
 //   rooms/<room>/docs/<doc>/<key>    { o: "[ops as JSON]", w, t }  batches, never changed
 //   rooms/<room>/peers/<screen>      { s: "{state as JSON}", t }   who is here, refreshed
+//   files/<name>/parts/p<i>          "base64"                      a recording's or a photo's bytes, piece by piece
+//   files/<name>/head                { n, type, size, at }         written last, once: the file is whole
+//   users/<account>/home             { code, used, at }            read and written by that account only
 //
 // A screen in a room keeps one event stream on rooms/<room>. Its first message
 // is the whole room (what load() reads); then come the batches any screen
 // stores and presence changes. Ops travel as JSON text, so the database keeps
-// them exactly (it would turn arrays into objects and drop empty ones).
+// them exactly (it would turn arrays into objects and drop empty ones). Files lie beside the rooms, not in
+// them: whoever opens a room is not handed every song in it (the free plan gives 10 GB a month to read).
 //
 // Rooms are not listed: the rules (docs/firebase-rules.json) let a room be read
 // only by its id, so a room is as private as its link. Batches are written
 // once and never overwritten or deleted by anyone.
 
 import { Emitter } from "./transport.js";
+import { FileRoad } from "./file-road.js";
 
 const ROOM_ID = /^[a-z2-7]{12}$/;
 const DOC_ID = /^[\w:-]{1,40}$/;
+// The database's keys take no . $ # [ ] or /.
+const fileKey = (name) => name.replace(/[.$#[\]/%]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
 const randomKey = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
@@ -60,7 +67,7 @@ function setAt(root, path, value) {
 }
 
 export class FirebaseTransport {
-  constructor(base, { fetchFn = null, callTimeoutMs = 8000, heartbeatMs = 20000, peerTimeoutMs = 60000, quietMs = 75000, retry = [1000, 2000, 5000, 10000, 20000], log = () => {} } = {}) {
+  constructor(base, { fetchFn = null, callTimeoutMs = 8000, heartbeatMs = 20000, peerTimeoutMs = 60000, quietMs = 75000, retry = [1000, 2000, 5000, 10000, 20000], pieceTimeoutMs = 45000, account = null, log = () => {} } = {}) {
     this.base = serverFrom(base);
     if (!this.base) throw new Error("not a database address: " + base);
     this.fetchFn = fetchFn || ((...args) => globalThis.fetch(...args));
@@ -73,6 +80,46 @@ export class FirebaseTransport {
     this.channels = new Set();
     this.lastError = null;
     this.readOnly = false;
+    this.account = account; // the linked 구글 계정 (sync/google.js), or null
+    // The files' own road (sync/file-road.js). What the rules refuse is refused for good.
+    const at = (name, i) => `files/${fileKey(name)}/${i === null ? "head" : "parts/p" + i}`;
+    const slow = (method, path, body) => this.call(method, path, body, method === "PUT" ? "print=silent" : "", { ms: pieceTimeoutMs })
+      .catch((err) => { throw err.code === "permission" ? fail("not_granted", err.message) : err; });
+    this.files = new FileRoad({
+      write: async (name, i, body) => {
+        try {
+          await slow("PUT", at(name, i), i === null ? body : body.data);
+        } catch (err) {
+          // Whole already: another of my devices was first, or an answer got lost on its way back.
+          if (err.code !== "not_granted" || !(await slow("GET", at(name, null)))) throw err;
+        }
+      },
+      read: async (name, i) => {
+        const got = await slow("GET", at(name, i));
+        return i === null ? got : typeof got === "string" ? { i, data: got } : null;
+      },
+      pieces: async (name) => Object.keys((await this.call("GET", `files/${fileKey(name)}/parts`, undefined, "shallow=true")) || {}).length,
+    });
+  }
+
+  /** Whether a room is there (only its head is asked for). */
+  async hasRoom(id) {
+    return ROOM_ID.test(id) && !!(await this.call("GET", `rooms/${id}/meta`));
+  }
+
+  /** The linked account's id, or null. */
+  async whoAmI() {
+    return this.account?.who || null;
+  }
+
+  /** The account's own place, where the key of its home is kept: { code, used, at }. */
+  myKey(id) {
+    const at = async (method, body) => {
+      const token = await this.account?.token();
+      if (!token || this.account.who !== id) throw fail("permission", "not signed in");
+      return this.call(method, `users/${id}/home`, body, "auth=" + encodeURIComponent(token));
+    };
+    return { read: () => at("GET"), write: (body) => at("PUT", body) };
   }
 
   url(path, query = "") {
@@ -85,9 +132,9 @@ export class FirebaseTransport {
   }
 
   /** One REST call with a time limit. Resolves with the parsed answer (null for none). */
-  async call(method, path, body, query = "", { keepalive = false } = {}) {
+  async call(method, path, body, query = "", { keepalive = false, ms = this.callTimeoutMs } = {}) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), this.callTimeoutMs);
+    const timer = setTimeout(() => ctrl.abort(), ms);
     try {
       const res = await this.fetchFn(this.url(path, query), {
         method, signal: ctrl.signal, keepalive,
@@ -99,7 +146,7 @@ export class FirebaseTransport {
       if (!res.ok) throw fail(res.status === 401 || res.status === 403 ? "permission" : "http-" + res.status, text.slice(0, 200) || res.statusText);
       return text ? JSON.parse(text) : null;
     } catch (err) {
-      const reason = ctrl.signal.aborted ? fail("timeout", "no answer in " + this.callTimeoutMs + " ms") : err?.code ? err : fail("network", String(err?.message || err));
+      const reason = ctrl.signal.aborted ? fail("timeout", "no answer in " + ms + " ms") : typeof err?.code === "string" ? err : fail("network", String(err?.message || err));
       this.note(method + " " + path.split("/").slice(0, 3).join("/"), reason);
       throw reason;
     } finally {

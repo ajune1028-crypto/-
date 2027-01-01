@@ -10,6 +10,7 @@ import { serve } from "./serve.mjs";
 import { launch } from "./cdp.mjs";
 import { scenarios } from "./scenarios.mjs";
 import { startFakeFirebase } from "../tests/mocks/fake-firebase.mjs";
+import { startFakeGoogle } from "../tests/mocks/fake-google.mjs";
 import { sing } from "../tests/fixtures/voice.js";
 import { encodeWav } from "../src/audio/wav.js";
 import { renderPianoNote } from "../src/audio/piano.js";
@@ -122,6 +123,7 @@ const server = await serve(dist ? join(root, "dist") : root, PORT);
 const firebase = await startFakeFirebase();
 fixtures.server = firebase.url;
 fixtures.firebase = firebase;
+fixtures.google = await startFakeGoogle(); // and for Google's sign-in page
 
 // (E2E_PHONE=1: drawn as a phone draws, see launch.)
 const browser = await launch({ phone: !!process.env.E2E_PHONE, port: Number(process.env.E2E_CDP_PORT) || 9333, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-audio-capture=" + fixtures.mic, "--autoplay-policy=no-user-gesture-required"] });
@@ -129,6 +131,9 @@ const browser = await launch({ phone: !!process.env.E2E_PHONE, port: Number(proc
 // check ran without it; what the owner did not hear was "heard" here.)
 let strict = null;
 const strictly = async () => (strict ||= await launch({ port: (Number(process.env.E2E_CDP_PORT) || 9333) + 700, args: ["--autoplay-policy=user-gesture-required", "--disable-site-isolation-trials", "--disable-features=IsolateOrigins,site-per-process"] }));
+// And one that draws as a phone does, on a graphics chip (see launch): for what only such a one gets wrong (open({ phone: true })).
+let chip = null;
+const onChip = async () => (chip ||= await launch({ phone: true, port: (Number(process.env.E2E_CDP_PORT) || 9333) + 350 }));
 let seq = 0;
 let failed = 0;
 const started = Date.now();
@@ -144,7 +149,7 @@ for (const { name, run } of scenarios) {
   const ns = "e2e" + Date.now().toString(36) + ++seq;
   const pages = [];
   const open = async ({ dev = "a", hash = "", sandbox = false, query = "", ...view } = {}) => {
-    const page = await (view.framed ? await strictly() : browser).page(`http://127.0.0.1:${PORT}/index.html?ns=${ns}&dev=${dev}${sandbox ? "&sandbox=1" : ""}${query ? "&" + query : ""}${hash ? "#" + hash : ""}`, view);
+    const page = await (view.framed ? await strictly() : view.phone ? await onChip() : browser).page(`http://127.0.0.1:${PORT}/index.html?ns=${ns}&dev=${dev}${sandbox ? "&sandbox=1" : ""}${query ? "&" + query : ""}${hash ? "#" + hash : ""}`, view);
     pages.push(page);
     await page.waitFor("window.__app && window.__app.booted");
     return page;
@@ -172,6 +177,7 @@ for (const { name, run } of scenarios) {
 
 await browser.close();
 await strict?.close();
+await chip?.close();
 server.close();
 await firebase.close();
 console.log(`${failed ? "FAILED" : "PASSED"}: ${failed} failed (${Math.round((Date.now() - started) / 100) / 10} s)`);

@@ -10,11 +10,12 @@
 
 import { h, icon } from "./dom.js";
 import { watchFingers, touchesOn } from "./fingers.js";
-import { wearColor, waveBars, waveView, BAR_PX, playButton, lengthLabel, showSending, showPlaying, showReading, endPlaying } from "./playing.js";
+import { wearColor, playButton, lengthLabel, showPlaying, showReading, endPlaying } from "./playing.js";
 import { currentTheme } from "./theme.js";
 import { giveOver, giveDrop, giveOff } from "./give.js";
 import { solfege } from "../audio/notes.js";
 import { fromBase64, PEAKS_PER_SECOND } from "../audio/peaks.js";
+import { voiceView, voiceGrowing } from "./voice-view.js";
 import { beatMs } from "../core/beat.js";
 import { clipSpan, EDGE_SLIVER_MS } from "../core/song.js";
 import { loopTakes } from "../core/board.js";
@@ -166,6 +167,7 @@ export class Timeline {
     this.drawRuler(seconds, tempo);
     // 박자: faint beat lines and stronger bar lines under the clips.
     this.lanes.classList.toggle("beats", !!tempo);
+    this.lanes.classList.toggle("low", this.rowScale < 0.86);
     if (tempo) {
       const beatPx = (beatMs(tempo) / 1000) * this.pps;
       this.lanes.style.setProperty("--beat-px", beatPx + "px");
@@ -352,21 +354,18 @@ export class Timeline {
     this.tellWhere(el, clip, coming, up);
     this.tell(clip.id);
     el.classList.toggle("no-notes", bare);
+    el.classList.toggle("unglazed", !el.querySelector(".voice:not(.faint)"));
   }
 
   /**
-   * Where its original stands while it goes up to the room or comes from it: words in its head, a thin line along
-   * its foot, a line of words where there is no sound yet. Told in place (they change many times a second, and a
+   * Where its original stands while it goes up to the room or comes from it: a thin line along its foot, a line of
+   * words where there is no sound yet. Told in place (they change many times a second, and a
    * finger may be resting on the clip), never by making the inside again.
    */
   tellWhere(el, clip, coming, up) {
     const head = el.querySelector(".clip-head");
     const rems = this.remsOf(clip);
-    const sending = up !== null && up !== undefined;
-    if (head) {
-      head.classList.toggle("short", rems < 8 || (sending && rems < 12));
-      showSending(head, sending && rems >= 6.4 ? up : null);
-    }
+    head?.classList.toggle("short", rems < 8);
     let line = el.querySelector(".clip-up");
     if (typeof up !== "number") line?.remove();
     else {
@@ -413,9 +412,8 @@ export class Timeline {
     // (With the piano on, a recording without notes sounds as recorded: it is drawn so too.)
     const bare = piano && !notes.some((n) => n.t < hi && n.t + n.d > lo && !(n.h && clip.chords === false));
     if (!piano || bare || model.showWave) {
-      const bars = waveBars(peaksOf(source), lo, hi, ((clipSpan(clip) / 1000) * this.pps) / BAR_PX);
       // Without its original here the shape is still drawn, lighter (what is said beside it tells why).
-      if (bars) parts.push(waveView(bars, "wave" + (piano && !bare ? " faint" : "") + ((!piano || bare) && !hasAudio ? " away" : "")));
+      parts.push(voiceView(peaksOf(source), lo, hi, { cls: "wave" + (piano && !bare ? " faint" : "") + ((!piano || bare) && !hasAudio ? " away" : ""), speed: clip.speed || 1, had: el?.querySelector(".rec-wave") }));
     }
     if (piano && !bare) {
       const win = pitchWindow(notes);
@@ -470,14 +468,14 @@ export class Timeline {
     // In my colour (the owner, 12 December: "녹음할때 색깔이 굳이 빨강이 되는거 촌스러우니까").
     if (rec.color) wearColor(el, rec.color, currentTheme());
     if (rec.peaks) {
-      // Without the piano the take grows as its own waveform, bar by bar.
+      // Without the piano the take grows as its own voice, grain by grain.
       const n = rec.peaks.length;
       if (el.dataset.peaks === String(n)) return;
       el.dataset.peaks = String(n);
       el.querySelector(".notes")?.remove();
-      const bars = waveBars(rec.peaks, 0, (n * 1000) / PEAKS_PER_SECOND, Math.max(1, (rec.ms / 1000) * this.pps / BAR_PX));
-      el.querySelector(".wave")?.remove();
-      if (bars) el.append(waveView(bars, "wave"));
+      let voice = el.querySelector(".voice");
+      if (!voice) el.append(voice = voiceGrowing("wave"));
+      voice.grow(rec.peaks, this.pps);
       return;
     }
     const notes = el.querySelector(".notes");

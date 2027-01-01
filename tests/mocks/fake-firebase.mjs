@@ -96,11 +96,23 @@ export async function startFakeFirebase({ keepAliveMs = 30000, rules = true } = 
   // ---- rules (docs/firebase-rules.json) ------------------------------------------------
 
   const only = (value, keys) => Object.keys(value).every((k) => keys.includes(k));
-  const canRead = (parts) => !rules || (parts[0] === "rooms" && parts.length >= 2 && ROOM_ID.test(parts[1]));
+  // A token in a test says whose it is and until when: "id.<who>.<ms>" (tests/mocks/fake-google.mjs).
+  const whose = (token) => { const m = /^id\.([\w-]+)\.(\d+)$/.exec(token || ""); return m && Number(m[2]) > Date.now() ? m[1] : null; };
+  const canRead = (parts, who) => !rules || (parts[0] === "files" && parts.length >= 2 && parts[1].length <= 200) || (parts[0] === "users" && parts.length === 3 && parts[2] === "home" && who !== null && who === parts[1]) || (parts[0] === "rooms" && parts.length >= 2 && ROOM_ID.test(parts[1]));
 
   /** Whether writing `value` at `parts` is allowed, checked at the level the rules speak about. */
-  function canWrite(parts, value) {
+  function canWrite(parts, value, who) {
     if (!rules) return true;
+    if (parts[0] === "users") {
+      return parts.length === 3 && parts[2] === "home" && who !== null && who === parts[1] && isObject(value) && only(value, ["code", "used", "at"]) &&
+        typeof value.code === "string" && value.code.length <= 24 && typeof value.used === "boolean" && Number.isFinite(value.at);
+    }
+    if (parts[0] === "files") {
+      const head = get(["files", parts[1], "head"]);
+      if (head !== null || value === null) return false;
+      if (parts.length === 4 && parts[2] === "parts") return /^p\d{1,4}$/.test(parts[3]) && typeof value === "string" && value.length <= 300000;
+      return parts.length === 3 && parts[2] === "head" && isObject(value) && only(value, ["n", "type", "size", "at"]) && typeof value.type === "string" && Number.isFinite(value.n) && Number.isFinite(value.size) && Number.isFinite(value.at);
+    }
     if (parts[0] !== "rooms" || parts.length < 3 || !ROOM_ID.test(parts[1])) return false;
     const [, room, part, a, b] = parts;
     if (part === "meta") {
@@ -151,16 +163,19 @@ export async function startFakeFirebase({ keepAliveMs = 30000, rules = true } = 
     const m = /^\/(.*)\.json$/.exec(url.pathname);
     if (!m) return void res.writeHead(404).end(JSON.stringify({ error: "404 Not Found" }));
     const parts = m[1].split("/").filter(Boolean).map(decodeURIComponent);
+    if (parts.some((p) => /[.$#[\]/]/.test(p))) return void res.writeHead(400).end(JSON.stringify({ error: "Invalid path" }));
     requests.push(req.method + " /" + parts.join("/"));
     const reply = (status, body) => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(body === undefined ? "" : JSON.stringify(body));
     };
+    const who = whose(url.searchParams.get("auth"));
     const deny = () => reply(401, { error: "Permission denied" });
     const silent = url.searchParams.get("print") === "silent";
 
     if (req.method === "GET") {
-      if (!canRead(parts)) return deny();
+      if (url.searchParams.has("auth") && who === null) return deny();
+      if (!canRead(parts, who)) return deny();
       if ((req.headers.accept || "").includes("text/event-stream")) {
         res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
         const stream = { path: parts, res };
@@ -194,7 +209,7 @@ export async function startFakeFirebase({ keepAliveMs = 30000, rules = true } = 
       const now = Date.now();
       if (req.method === "PUT" || req.method === "DELETE") {
         const value = req.method === "DELETE" ? null : resolve(body, now);
-        if (!canWrite(parts, value)) return deny();
+        if (!canWrite(parts, value, who)) return deny();
         set(parts, value);
         announce(parts);
         return silent ? reply(204) : reply(200, clone(value));

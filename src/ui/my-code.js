@@ -8,6 +8,7 @@ import { h, toast, formBox } from "./dom.js";
 import { drawCheck } from "./motion.js";
 import { normalizeCode, validCode, formatCode, CODE_LENGTH } from "../core/me.js";
 import { myCodeOf, markMyCodeShown, adoptMyCode } from "../identity.js";
+import { googleButton } from "./my-account.js";
 
 export const myCode = myCodeOf;
 const markShown = markMyCodeShown;
@@ -43,6 +44,8 @@ export function openMyCodeIntro(app, root, sheet, { onChange } = {}) {
       h("div", { class: "my-code-actions" },
         h("button", { class: "btn quiet", id: "my-code-copy", type: "button", text: "복사", onclick: (e) => copyCode(root, me.code, e.currentTarget) }),
         h("button", { class: "btn", id: "my-code-ok", type: "button", text: "알겠어요", onclick: () => close() })),
+      // Somebody who linked their 구글 계정 before gets their home back with it: no code to type.
+      app.account && !app.account.who && h("div", { class: "my-code-google" }, googleButton(app, "쓰던 구글 계정으로 들어가기")),
       h("button", {
         class: "link-btn my-code-have", id: "my-code-have", type: "button", text: "다른 기기에서 쓰던 코드가 있어요",
         onclick: () => { markShown(app.store); openEnterCode(app, root, sheet, { onChange }); },

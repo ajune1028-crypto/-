@@ -85,7 +85,7 @@ export function waveDigits(bytes, fromMs, toMs, n) {
  * The song's notes as bars, [x, width, y]: x and width in thousandths of the part shown (the
  * first 24 seconds at most), y from 0 (the highest note) to 100 (the lowest). Muted clips sound
  * no notes. `clips` gives every clip as [x, width, row], for a song with few or no notes; with `toneOf`, `waves` says of
- * each what it looks like in the room: [tone (its own colour, else its singer's), its wave, 1 when it is muted].
+ * each what it looks like in the room: [tone (its own colour, else its singer's), its wave, 1 when it is muted, its seconds].
  */
 export function songPreview(song, { toneOf = null } = {}) {
   const end = song.end();
@@ -109,11 +109,13 @@ export function songPreview(song, { toneOf = null } = {}) {
   const waves = song.layout().filter((c) => c.start < shown).slice(0, MAX_CLIPS).map((c, i) => {
     const src = song.source(c.src);
     const heard = Math.min(c.length, (shown - c.start) * (c.speed || 1)); // what of it lies within the part shown
-    return [c.tint ?? toneOf(src?.by || c.by), waveDigits(fromBase64(src?.peaks || ""), c.offset, c.offset + heard, barsOf(clips[i][1], 1000)), c.muted ? 1 : 0];
+    return [c.tint ?? toneOf(src?.by || c.by), waveDigits(fromBase64(src?.peaks || ""), c.offset, c.offset + heard, barsOf(clips[i][1], 1000)), c.muted ? 1 : 0, tenths(heard / (c.speed || 1))];
   });
   return { t: "song", notes, clips, waves };
 }
 
+/** How long it sounds, in seconds (its glass is marked off by them). */
+const tenths = (ms) => Math.round(ms / 100) / 10;
 /** How many bars a wave gets on so much of a card's width. */
 const barsOf = (w, whole) => Math.max(3, Math.min(MAX_BARS, Math.round((w / whole) * MAX_BARS)));
 
@@ -170,7 +172,7 @@ export function boardPreview(board, ink = null, { toneOf = null, last = null } =
     out.looks = items.map((it, i) => {
       const d = it.data || {};
       const tone = it.tint ?? toneOf(it.by);
-      if (it.kind === "song") return [tone, waveDigits(fromBase64(d.peaks || ""), d.offset || 0, (d.offset || 0) + (d.dur || 0), barsOf(cards[i][2], MAP_W))];
+      if (it.kind === "song") return [tone, waveDigits(fromBase64(d.peaks || ""), d.offset || 0, (d.offset || 0) + (d.dur || 0), barsOf(cards[i][2], MAP_W)), 0, tenths((d.dur || 0) / (it.speed || 1))];
       if (it.kind === "photo") return 0;
       // (Last: how large they stand on the map.)
       return [tone, String(it.text ?? d.text ?? "").trim().split("\n").slice(0, 4).map((l) => l.slice(0, 24)).join("\n"), it.size || 2, Math.round((WORDS_PX[it.size] || WORDS_PX[2]) * scale * 10) / 10];

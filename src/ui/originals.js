@@ -12,8 +12,6 @@ import { bufferFromSamples } from "../audio/decode.js";
 import { takeSound, shareTake, sendingShare, holdFrom, inHand } from "./share-take.js";
 import { openRoom } from "../sync/open-room.js";
 
-// How long a rectangle says "저장됨" once all of its original is in the room.
-const SAVED_MS = 3000;
 // How many of my other rooms are looked through for originals that are nowhere here, the latest first.
 const ROOMS_SEARCHED = 16;
 
@@ -28,7 +26,6 @@ export class Originals {
     this.known = new Map(); // key → whether this device keeps it; null until its store has answered
     this.closed = false;
     this.going = new Set(); // on their way to the room from here
-    this.savedAt = new Map(); // key → when the room had taken all of it
     this.searched = new Set(); // looked for in my other rooms already
     this.lost = new Set(); // …and found in none of them
     this.searching = null;
@@ -84,24 +81,13 @@ export class Originals {
     }
   }
 
-  /**
-   * How much of it the room's store has taken from here (0 to 1) while it goes up, so nobody closes the page
-   * halfway on faith; "saved" for a moment once the store has all of it; else null.
-   */
+  /** How much of it the room's store has taken from here (0 to 1) while it goes up; null when nothing of it is on its way. */
   sending(key) {
-    if (!key || !this.session || !(inHand(key) || this.here(key) || this.going.has(key) || this.savedAt.has(key))) return null;
+    if (!key || !this.session || !(inHand(key) || this.here(key) || this.going.has(key))) return null;
     const share = sendingShare(this.session, this.files(), key);
-    if (share !== null) {
-      this.going.add(key);
-      return share;
-    }
-    if (this.going.delete(key) && this.inRoom(key)) {
-      this.savedAt.set(key, Date.now());
-      setTimeout(() => { if (!this.closed) this.changed(key); }, SAVED_MS + 40);
-    }
-    if (Date.now() - (this.savedAt.get(key) ?? -Infinity) < SAVED_MS) return "saved";
-    this.savedAt.delete(key);
-    return null;
+    if (share === null) this.going.delete(key);
+    else this.going.add(key);
+    return share;
   }
 
   /**

@@ -149,6 +149,24 @@ export async function launch({ port = 9333, args = [], phone = false } = {}) {
       send: s,
       eval: evaluate,
       waitFor,
+      /** How many tiles of its picture the browser holds just now, by its own count: what a phone runs out of memory for when they are too many. */
+      tiles: async () => {
+        const told = [];
+        let done;
+        const over = new Promise((r) => { done = r; });
+        const on = (msg) => {
+          if (msg.method === "Tracing.dataCollected") told.push(...msg.params.value.filter((e) => e.name === "DidPrepareTiles"));
+          if (msg.method === "Tracing.tracingComplete") done();
+        };
+        listeners.add(on);
+        await s("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: ["cc", "disabled-by-default-cc.debug"] } });
+        // (It counts when something changes: a dot comes and goes.)
+        await evaluate(`new Promise((done) => { const dot = document.createElement("i"); dot.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;background:#234"; document.body.append(dot); setTimeout(() => { dot.remove(); setTimeout(done, 200); }, 120); })`);
+        await s("Tracing.end");
+        await over;
+        listeners.delete(on);
+        return told.pop()?.args?.state?.tile_count ?? null;
+      },
       // The screen's size changed (a keyboard taking height, a phone turned): width × height in CSS px.
       resize: (w, hgt) => s("Emulation.setDeviceMetricsOverride", { width: w, height: hgt, deviceScaleFactor: scale, mobile }),
       goto: async (u) => { await s("Page.navigate", { url: u }); await waitFor("document.readyState === 'complete'"); },
@@ -245,6 +263,25 @@ export async function launch({ port = 9333, args = [], phone = false } = {}) {
         const { data } = await s("Page.captureScreenshot", { format: "png" });
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, Buffer.from(data, "base64"));
+      },
+      /** What the screen shows while `during` goes on, every frame as it was shown: [{ at (ms since it began), width, height, data }]. */
+      film: async (during) => {
+        const got = [];
+        const on = (msg) => {
+          if (msg.sessionId !== sessionId || msg.method !== "Page.screencastFrame") return;
+          got.push({ t: msg.params.metadata.timestamp, png: msg.params.data });
+          s("Page.screencastFrameAck", { sessionId: msg.params.sessionId }).catch(() => {});
+        };
+        listeners.add(on);
+        await s("Page.startScreencast", { format: "png", everyNthFrame: 1 });
+        const t0 = Date.now() / 1000;
+        try {
+          await during();
+        } finally {
+          await s("Page.stopScreencast");
+          listeners.delete(on);
+        }
+        return got.map(({ t, png }) => ({ at: Math.round((t - t0) * 1000), ...decodePng(Buffer.from(png, "base64")) }));
       },
       /** The screen as it is drawn, as RGBA pixels in CSS pixels' grid times the device scale. */
       pixels: async () => {
