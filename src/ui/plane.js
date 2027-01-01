@@ -18,7 +18,8 @@ const REST_MS = 160;
 const FAR = 2;
 
 export class Plane {
-  constructor(shell, things) {
+  constructor(shell, things, rested = null) {
+    this.rested = rested; // the board stands still at another zoom than before
     this.shell = shell;
     this.things = things;
     this.sheet = h("div", { class: "plane-sheet" }, things);
@@ -27,6 +28,7 @@ export class Plane {
     this.y = 0;
     this.zoom = 1;
     this.painted = 1; // the zoom the things are painted at
+    this.stood = 1; // the zoom it last stood still at
     this.timer = 0;
     this.restMs = REST_MS;
     shell.plane = this; // (as a drawing's canvas holds its inkLayer: the checks look at it)
@@ -41,9 +43,9 @@ export class Plane {
     this.zoom = zoom;
     clearTimeout(this.timer);
     const by = zoom / this.painted;
-    if (Math.abs(by - 1) < 1e-4) return;
-    if (by >= FAR || by <= 1 / FAR) this.paint();
-    else this.timer = setTimeout(() => this.paint(), this.restMs);
+    if (Math.abs(by - 1) < 1e-4 && Math.abs(zoom / this.stood - 1) < 1e-4) return;
+    if (by >= FAR || by <= 1 / FAR) { this.paint(); this.timer = setTimeout(() => this.rest(), this.restMs); }
+    else this.timer = setTimeout(() => this.rest(), this.restMs);
   }
 
   /** Painted again at the zoom it is at now. */
@@ -52,6 +54,12 @@ export class Plane {
     this.painted = this.zoom;
     this.things.style.transform = `scale(${this.zoom})`;
     this.sheet.style.transform = `scale(${1 / this.zoom})`;
+  }
+
+  rest() {
+    this.paint();
+    this.stood = this.zoom;
+    this.rested?.();
   }
 
   destroy() {

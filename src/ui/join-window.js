@@ -10,7 +10,8 @@ import { h, icon } from "./dom.js";
 import { layCards, cardLength, arrangeOps, saveSlotOps, orderSlotOps, useSlotOps, nameSlotOps, emptySlotOps, lineColorOps, slotOrder, slotWiths, slotStands } from "../core/board.js";
 import { fromBase64 } from "../core/b64.js";
 import { memberColor, PALETTE } from "../core/paint.js";
-import { waveBars, waveView, wearColor, lengthText } from "./playing.js";
+import { wearColor, lengthText } from "./playing.js";
+import { voiceView } from "./voice-view.js";
 
 const HOLD_MS = 260;
 const SNAP_PX = 14;
@@ -209,8 +210,7 @@ export function openJoinWindow(root, ctx) {
     el.classList.toggle("muted", !!card.muted);
     el.classList.toggle("slim", w < 4.2 * rem);
     el.classList.toggle("chosen", menuFor === card.id);
-    const bars = Math.max(1, Math.round(w / 6));
-    const key = [bars, ctx.nameOf(card), card.speed || 1].join("|");
+    const key = [ctx.nameOf(card), card.speed || 1].join("|");
     if (el.dataset.key === key && el.data === card.data) return;
     el.dataset.key = key;
     el.data = card.data;
@@ -218,7 +218,7 @@ export function openJoinWindow(root, ctx) {
     el.setAttribute("aria-label", `${ctx.nameOf(card)}, ${lengthText(to - from)}`);
     el.replaceChildren(
       h("span", { class: "join-card-head" }, h("span", { class: "join-name", text: ctx.nameOf(card) }), (card.speed || 1) !== 1 && h("b", { class: "speed-badge", text: card.speed + "×" }), h("span", { class: "join-len", text: lengthText(to - from) })),
-      waveView(waveBars(bytes.get(card.data), 0, card.data.dur, bars), "join-wave"));
+      voiceView(bytes.get(card.data), 0, card.data.dur, { cls: "join-wave", speed: card.speed || 1, told: true, had: el.querySelector(".rec-wave") }), h("i", { class: "glass" }));
   }
 
   // ---- a card in hand ----

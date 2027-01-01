@@ -554,8 +554,10 @@ h1, h2, p { margin: 0; }
 .room-thumb.no-preview { height: 4.2rem; }
 /* A drawing's paper stays paper after dark (ink never changes with the theme), a little dimmed. */
 .room-thumb[data-paper="draw"], .room-thumb[data-paper="film"] { --page: #fffefb; --page-ink: #1b2030; --page-soft: #596275; --page-line: rgb(30 40 70 / 0.085); --page-rule: color-mix(in srgb, var(--tint) 17%, transparent); }
-:root[data-theme="dark"] :is(.pv-clip, .pv-rec) { --lit: rgb(255 255 255 / 0.09); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.pv-clip, .pv-rec) { --lit: rgb(255 255 255 / 0.09); } }
+:root[data-theme="dark"] :is(.pv-clip, .pv-rec) { --lit: rgb(255 255 255 / 0.1); --wall: rgb(255 255 255 / 0.1); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.pv-clip, .pv-rec) { --lit: rgb(255 255 255 / 0.1); --wall: rgb(255 255 255 / 0.1); } }
+:root[data-theme="dark"] :is(.clip, .card.song, .join-card, .pick-wave) { --lit: rgb(255 255 255 / 0.1); --wall: rgb(255 255 255 / 0.1); --shine: rgb(255 255 255 / 0.34); --body: 15%; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.clip, .card.song, .join-card, .pick-wave) { --lit: rgb(255 255 255 / 0.1); --wall: rgb(255 255 255 / 0.1); --shine: rgb(255 255 255 / 0.34); --body: 15%; } }
 :root[data-theme="dark"] :is(.room-thumb[data-paper="draw"], .room-thumb[data-paper="film"]) { --page: #eceae3; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.room-thumb[data-paper="draw"], .room-thumb[data-paper="film"]) { --page: #eceae3; } }
 /* Its first line: the day, a line of the page in every room alike - written in the middle, the line running from it to both
@@ -645,9 +647,9 @@ h1, h2, p { margin: 0; }
    falls on the paper under it. --glass: the glass of one in a colour as pale as the paper. */
 .room-thumb[data-paper="song"] { --lines: repeating-linear-gradient(90deg, var(--page-rule) 0 1px, transparent 1px 0.62rem) 0.45rem 0 / 100% 0.2rem no-repeat; }
 .room-preview-song { inset: 0.42rem 0.45rem 0.4rem; --lane: min(1.95rem, (100% - (var(--rows) - 1) * 0.2rem) / var(--rows)); }
-.pv-clip, .pv-rec { --c: var(--tint); --lit: rgb(255 255 255 / 0.62); }
+.pv-clip, .pv-rec { --c: var(--tint); --lit: rgb(255 255 255 / 0.62); --wall: rgb(255 255 255 / 0.6); }
 .pv-clip { position: absolute; top: calc(50% + (var(--row, 0) - var(--rows, 1) / 2) * (var(--lane) + 0.2rem) + 0.1rem); height: var(--lane); border-radius: 0.38rem; overflow: hidden; background: linear-gradient(var(--lit), rgb(255 255 255 / 0.1) 52%, transparent), var(--glass, color-mix(in srgb, var(--c) 17%, var(--page))); box-shadow: 0 1px 2.5px color-mix(in srgb, var(--c) 20%, transparent); }
-.pv-clip::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent), inset 0 1px 0 1px var(--lit); }
+.pv-clip::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 46%, transparent), inset 0 0 0 2.2px var(--wall); }
 .pv-clip.muted { opacity: 0.45; }
 .pv-sand { color: var(--c); opacity: 0; transition: opacity 0.22s linear; } .pv-sand.laid { opacity: 1; }
 .pv-clip .pv-sand { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -1473,14 +1475,31 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 @keyframes rec-wait { to { transform: rotate(1turn); } }
 .rec-len { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .playing .rec-len, .reading .rec-len { color: color-mix(in srgb, var(--play) 72%, var(--ink)); font-weight: 800; }
-/* Its original going up to the room, and for a moment that it is kept there. */
+/* A word beside its length (its notes being looked for). */
 .rec-sending { flex: none; color: color-mix(in srgb, var(--c) 60%, var(--ink)); font-size: 0.62rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rec-sending.saved::before { content: ""; display: inline-block; width: 0.32rem; height: 0.55rem; margin: 0 0.3rem 0.08rem 0.1rem; border: solid currentColor; border-width: 0 0.11rem 0.11rem 0; transform: rotate(42deg); }
 .rec-wave { display: block; pointer-events: none; }
-.rec-wave svg { position: absolute; top: 0; height: 100%; overflow: visible; }
-.rec-wave path { fill: none; stroke-width: 2.4px; stroke-linecap: round; }
-.rec-wave .wave-heard path { stroke: color-mix(in srgb, var(--c) 88%, var(--ink)); }
-.card-line { position: absolute; top: -0.25rem; bottom: -0.25rem; z-index: 1; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--paper) 70%, transparent), 0 0 10px var(--play, var(--accent)); pointer-events: none; }
+/* Its voice is sand in a glass marked off in seconds (voice-sand.js, voice-view.js): the glass is the rectangle itself, a little of its colour in it, the
+   light falling in from above; .glass is its wall, in front of everything that lies in it, and the light on its shoulder. */
+.clip, .card.song, .join-card, .pick-wave { --lit: rgb(255 255 255 / 0.62); --wall: rgb(255 255 255 / 0.6); --shine: rgb(255 255 255 / 0.9); --body: 13%; }
+.clip, .card.song, .join-card { border-width: 1.25px; border-color: color-mix(in srgb, var(--c) 46%, transparent); background: linear-gradient(var(--lit), rgb(255 255 255 / 0.06) 46%, transparent 70%), color-mix(in srgb, var(--c) var(--body), var(--paper)); }
+.voice { color: var(--c); }
+.voice-in { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.voice-lay, .voice-lay b { position: absolute; inset: 0; }
+.voice-lay i { position: absolute; top: 0; bottom: 0; background-repeat: no-repeat; }
+.voice-lay.on i:not(.laid) { background-image: var(--plain); }
+.voice-lay :is(canvas, .voice-pic) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.voice-in > :is(canvas, .voice-pic) { position: absolute; top: 0; height: 100%; }
+.voice-in > canvas.voice-air { width: 26px; }
+.voice-in > canvas.voice-desert { image-rendering: pixelated; }
+.voice-in > canvas.voice-film { z-index: 1; }
+.voice.away .voice-in { opacity: 0.5; }
+.voice.faint .voice-in { opacity: 0.36; }
+.glass { position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 2px var(--wall), inset 0 0 5px 1px color-mix(in srgb, var(--c) 22%, transparent); }
+.glass::before { content: ""; position: absolute; left: 0.7rem; right: 0.7rem; top: 2.6px; height: 1.6px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--shine) 7%, var(--shine) 30%, transparent 62%, transparent 84%, var(--shine) 94%, transparent); }
+/* Where it is now: a line of light in the glass, of the family of its seconds (in its own colour on paper, where a white one would not be seen). */
+.card-line { position: absolute; top: -0.25rem; bottom: -0.25rem; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--c, var(--ink)); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7), 0 0 10px color-mix(in srgb, var(--play, var(--accent)) 60%, transparent); pointer-events: none; }
+:root[data-theme="dark"] .card-line { background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.28), 0 0 9px 1px var(--play, var(--accent)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .card-line { background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.28), 0 0 9px 1px var(--play, var(--accent)); } }
 @media (prefers-reduced-motion: reduce) { .rec-wait { animation-duration: 2.4s; } }
 
 
@@ -1616,13 +1635,7 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .clip-head .rec-sending + .rec-len { margin-left: 0.3rem; }
 /* How much of its original the room has taken: a thin line along its foot. */
 .clip-up { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 0 3px 3px 0; background: var(--c); transition: width 0.4s var(--ease); }
-/* The waveform as round bars (a voice memo's): a stroke that keeps its width however the box stretches. */
-.wave { position: absolute; inset: 1.72rem 0.3rem 0.35rem; }
-.wave path { stroke: color-mix(in srgb, var(--c) 80%, var(--ink)); transition: stroke 0.25s var(--ease); }
-.clip.playing .wave path { stroke: color-mix(in srgb, var(--c) 42%, transparent); }
-.clip.playing .wave .wave-heard path { stroke: color-mix(in srgb, var(--c) 88%, var(--ink)); transition: none; }
-.wave.faint path { stroke: color-mix(in srgb, var(--c) 22%, transparent); }
-.wave.away path { stroke: color-mix(in srgb, var(--c) 26%, transparent); }
+.wave { position: absolute; inset: 1.5rem 0 0; }
 .notes { position: absolute; inset: 1.62rem 0.1rem 0.25rem; pointer-events: none; }
 /* A note: higher is higher; its name sits inside when it fits. */
 .note {
@@ -1994,10 +2007,11 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* Held long enough to move (a quick swipe moves the board instead): it rises off the board. */
 .card.lifted { z-index: 6; cursor: grabbing; box-shadow: var(--gloss-edge), 0 0 0 2px color-mix(in oklab, var(--c, var(--accent)) 70%, white), 0 16px 34px rgb(20 40 90 / 0.32); transition: none; }
 .card.link-from { box-shadow: 0 0 0 3px var(--accent), 0 6px 18px rgb(30 50 100 / 0.2); }
-/* Playing: the card's own colour, lit up (core/paint.js playTone says why and how; playing.js lightUp puts it on).
-   The ring and its glow are the sample's the owner chose from, the same on a card and on a clip. */
-.card, .clip { --sounding: 0 0 0 3px var(--play, var(--c)), 0 0 26px color-mix(in srgb, var(--play, var(--c)) 55%, transparent); }
+/* Playing: the card's own colour, lit up (core/paint.js playTone says why and how; playing.js lightUp puts it on): the glass stays as it is, and its own
+   thin rim shines (the owner, 1 January, of the sand in its glass: "이런느낌에서"; it used to wear a thick ring over it). The same on a card and a clip. */
+.card, .clip { --rim: color-mix(in srgb, var(--play, var(--c)) 50%, var(--c)); --sounding: 0 0 0 0.75px var(--rim), 0 0 18px color-mix(in srgb, var(--play, var(--c)) 46%, transparent); }
 .card.playing { box-shadow: var(--gloss-edge), var(--sounding); }
+.card.song.playing, .clip.playing { border-color: var(--rim); }
 .card-text { white-space: pre-wrap; font-size: 0.85rem; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 .card-head { display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 800; }
 .card-order { display: grid; place-items: center; min-width: 1.3rem; height: 1.3rem; padding: 0 0.25rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.66rem; }
@@ -2043,12 +2057,9 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card.muted { opacity: 0.55; }
 /* What sounds: a glow, and on the board a line running through the notes. */
 .clip.playing { box-shadow: var(--sounding); }
-/* The card's recording: round bars, all of it light and the part already heard full. */
-.card-wave-box { position: relative; height: 3.4rem; margin-top: 0.35rem; padding: 0; border-radius: 0.5rem; background: color-mix(in srgb, var(--c) 8%, transparent); }
-.card-wave-box.ticks { background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--sec) - 1px), color-mix(in srgb, var(--c) 30%, transparent) calc(var(--sec) - 1px) var(--sec)); }
-.card-wave-box svg { top: 0.4rem; height: calc(100% - 0.8rem); }
-.card-wave-box path { stroke: color-mix(in srgb, var(--c) 42%, transparent); stroke-width: 2.6px; }
-.card-wave-box.away path { stroke: color-mix(in srgb, var(--c) 22%, transparent); }
+/* The card's recording fills the card from wall to wall, down to its floor. */
+.card-wave-box { position: relative; height: 4.3rem; margin: 0 -0.65rem -0.55rem; border-radius: 0 0 calc(1rem - 1.25px) calc(1rem - 1.25px); }
+.card-wave-box .card-cursor, .card-wave-box .card-line { bottom: 0; }
 .card-muted svg { width: 0.9rem; height: 0.9rem; }
 .card.cut-ready { cursor: crosshair; box-shadow: 0 0 0 2px var(--accent), 0 6px 18px rgb(30 50 100 / 0.2); }
 .card-notes .note, .pick-notes .note { overflow: hidden; white-space: nowrap; }
@@ -2080,8 +2091,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .pick-notes { position: relative; height: 2.4rem; margin-top: 0.3rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .pick-notes .note { position: absolute; border-radius: 0.3rem; background: var(--accent); }
 /* A recording in a list (비서, 내 노래): its waveform as in the rooms, in my colour. */
-.pick-wave { position: relative; height: 2.2rem; margin: 0.35rem 0.1rem 0.1rem; }
-.pick-wave path { stroke: color-mix(in srgb, var(--accent-ink) 62%, transparent); stroke-width: 2.2px; }
+.pick-wave { --c: var(--accent-ink); position: relative; height: 2.2rem; margin: 0.35rem 0.1rem 0.1rem; border-radius: 0.6rem; background: linear-gradient(var(--lit), rgb(255 255 255 / 0.06) 46%, transparent 70%), color-mix(in srgb, var(--c) var(--body), var(--paper)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent); }
 .ref-heading { margin: 1.2rem 0 0.4rem; font-size: 0.95rem; font-weight: 800; }
 .ref-ways { gap: 0.45rem; }
 .ref-sounds { display: grid; gap: 0.5rem; margin-top: 0.6rem; }
@@ -2403,9 +2413,7 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
 .join-len { flex: none; margin-left: auto; color: var(--muted); font-size: 0.66rem; font-weight: 700; }
 .join-card.slim :is(.join-len, .speed-badge) { display: none; }
 .join-card.slim .join-card-head { padding-inline: 0.3rem; }
-.join-wave { position: relative; flex: 1; min-height: 0; margin: 0.1rem 0.45rem 0.4rem; }
-.join-card.slim .join-wave { margin-inline: 0.2rem; }
-.join-wave path { stroke: color-mix(in srgb, var(--c) 52%, var(--paper)); }
+.join-wave { position: relative; flex: 1; min-height: 0; margin-top: 0.1rem; border-radius: 0 0 calc(0.8rem - 1.25px) calc(0.8rem - 1.25px); }
 .join-spot { position: absolute; left: 0; top: 0; box-sizing: border-box; height: var(--join-card, 4rem); border: 2px dashed color-mix(in srgb, var(--accent-ink) 55%, transparent); border-radius: 0.8rem; background: color-mix(in srgb, var(--tint) 10%, transparent); transition: translate 0.18s var(--ease); }
 .join-below { position: sticky; left: 0.75rem; top: 0; display: grid; place-items: center; box-sizing: border-box; width: min(calc(100vw - 1.5rem), 24rem); height: 3.4rem; margin: 0; border: 1.5px dashed color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 0.8rem; color: var(--muted); font-size: 0.78rem; font-weight: 600; pointer-events: none; transition: border-color 0.2s, color 0.2s; }
 .join-below.near { border-color: color-mix(in srgb, var(--accent-ink) 50%, transparent); color: var(--accent-ink); }
@@ -4408,7 +4416,7 @@ html:not(.in-room) #reference:not(.docked) { max-height: min(70vh, 44rem); }
 .pc-ink { display: block; max-width: 100%; height: auto; max-height: 9rem; object-fit: contain; } .scrap.pc-cut .pc-face { background: none; box-shadow: none; padding: 0.2rem; align-items: center; }
 .pc-photo { display: block; width: 100%; border-radius: 0.5rem; background: center / cover no-repeat; } .scrap.pc-print .pc-face { padding: 0.35rem; }
 .scrap.pc-sound .pc-face { background: color-mix(in srgb, var(--c, var(--accent)) 16%, var(--page)); padding: 0; } .pc-rec { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.3rem 0.5rem; padding: 0.6rem 0.7rem; background: color-mix(in srgb, var(--c) 17%, transparent); }
-.pc-play { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: color-mix(in srgb, var(--c) 26%, transparent); } .pc-play svg { width: 1rem; height: 1rem; } .pc-wave { position: relative; display: block; height: 1.9rem; } .pc-wave svg { position: absolute; top: 0; height: 100%; } .pc-wave path { stroke: color-mix(in srgb, var(--c) 80%, var(--ink)); }
+.pc-play { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: color-mix(in srgb, var(--c) 26%, transparent); } .pc-play svg { width: 1rem; height: 1rem; } .pc-wave { position: relative; display: block; height: 1.9rem; border-radius: 0.5rem; }
 .pc-rec b { grid-column: 1 / 3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.86rem; font-weight: 700; letter-spacing: -0.02em; } .pc-rec em { grid-column: 1 / 3; margin-top: -0.25rem; font-style: normal; font-size: 0.74rem; font-weight: 600; opacity: 0.72; } .scrap.on .pc-face { box-shadow: 0 0 0 2px var(--accent-ink), 0 3px 12px rgb(0 0 0 / 0.14); }
 .pc-window { display: block; } .pc-window .room-thumb { height: 6.4rem; box-shadow: none; background: none; } .pc-window .page-head { display: none; } .scrap.pc-room .room-people { --gap: var(--page); margin: 0; }
 .pc-house { position: absolute; right: 0.45rem; bottom: 0.4rem; width: 1.1rem; } .pc-put { position: absolute; right: -0.25rem; top: -0.35rem; display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border: 0; border-radius: 50%; color: var(--on-accent); background: linear-gradient(180deg, var(--accent-top), var(--accent-bottom)); box-shadow: 0 2px 6px rgb(0 0 0 / 0.18); } .pc-put svg { width: 1.05rem; height: 1.05rem; }

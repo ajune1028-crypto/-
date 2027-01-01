@@ -20,9 +20,10 @@ import { boardPieces, slideModes } from "./board-pieces.js";
 import { watchFingers, watchFingerTaps, toggleBare, touchesOn } from "./fingers.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 import { Plane } from "./plane.js";
+import { voiceView, voicesRescaled } from "./voice-view.js";
 import { openNoteEditor } from "./note-editor.js";
 import { timeText, wavePath, arrivalLine, NO_ORIGINAL, PUT_AGAIN, SOON } from "./song-view.js";
-import { sayInside, wearColor, waveBars, waveView, BAR_PX, playButton as cardPlay, lengthLabel, showSending, showPlaying, showReading, endPlaying, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
+import { sayInside, wearColor, playButton as cardPlay, lengthLabel, sayBeside, showPlaying, showReading, endPlaying, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
 import { Originals } from "./originals.js";
 import { SPEEDS } from "./song-room.js";
 import { KEEP_RATE, soundPickers, waysIn, pickerHelp, micRefused } from "./sound-in.js";
@@ -134,7 +135,7 @@ export function mountBoardRoom(body, app, session, frame) {
   // The cards, the lines and the loops are painted on one picture that moves as a whole (ui/plane.js).
   const things = h("div", { class: "board-things" }, loops, lines);
   const content = h("div", { class: "board-content", id: "board-content" });
-  const plane = new Plane(content, things);
+  const plane = new Plane(content, things, () => voicesRescaled(things));
   const surface = h("div", { class: "board", id: "board" }, content);
   // A pen or a long press on the board never starts a text selection or the phone's menu
   // (they broke strokes on an iPad); the words being written keep theirs.
@@ -454,7 +455,7 @@ export function mountBoardRoom(body, app, session, frame) {
       if (item.kind === "song") {
         nameNotes(el, item);
         // What changes while its recording goes up or comes is told in place, never by making the inside again.
-        showSending(el.querySelector(".card-head"), originals.sending(item.data.blob), settings().piano && !item.data.notes.length ? findingWords(finder.state(item.data.blob)) : "");
+        sayBeside(el.querySelector(".card-head"), settings().piano && !item.data.notes.length ? findingWords(finder.state(item.data.blob)) : "");
         el.querySelector(".card-wave-box")?.classList.toggle("away", originals.missing(item.data.blob));
       }
     }
@@ -560,19 +561,16 @@ export function mountBoardRoom(body, app, session, frame) {
       ...(() => {
         const mode = songMode();
         // (A recording without notes sounds as recorded in 피아노 too: it is drawn so.)
-        if (mode === "original" || !d.notes.length) return [waveBox(d)];
+        if (mode === "original" || !d.notes.length) return [waveBox(d, item.speed || 1, el), h("i", { class: "glass" })];
         return [mode === "both" && waveOf(d, true), noteBars(d, "card-notes", item.chords !== false)].filter(Boolean);
       })(),
     ];
   }
 
-  /**
-   * The recording as round bars across the card (as a voice memo shows it), the part already heard filled in
-   * while it plays. Lighter when its original is nowhere (the menu says why).
-   */
-  function waveBox(d) {
+  /** The recording's voice across the card. Lighter when its original is nowhere (the menu says why). */
+  function waveBox(d, speed, el) {
     if (!peakBytes.has(d)) peakBytes.set(d, fromBase64(d.peaks || ""));
-    return waveView(waveBars(peakBytes.get(d), 0, d.dur, songWidth(d.dur) / BAR_PX), "card-wave-box");
+    return voiceView(peakBytes.get(d), 0, d.dur, { cls: "card-wave-box", speed, had: el?.querySelector(".rec-wave") });
   }
   /** Where a song card's time runs: its waveform, or its notes. */
   const trackOf = (el) => el?.querySelector(".rec-track") || null;
@@ -2887,7 +2885,7 @@ export function mountBoardRoom(body, app, session, frame) {
     closeExtra = close;
     const pick = (data, label, keep = null, from = null) => h("button", { type: "button", class: "song-pick", onclick: () => { close(); placeCard(data, keptFields("song", keep, data)); originals.bring(from, [data.blob]); } },
       h("span", { class: "pick-head" }, h("span", { class: "pick-name", text: label }), h("span", { class: "pick-len", text: (data.dur / 1000).toFixed(1) + "초" })),
-      settings().piano && data.notes.length ? noteBars(data, "pick-notes") : waveView(waveBars(fromBase64(data.peaks || ""), 0, data.dur, 72), "pick-wave"));
+      settings().piano && data.notes.length ? noteBars(data, "pick-notes") : voiceView(fromBase64(data.peaks || ""), 0, data.dur, { cls: "pick-wave" }));
     const copied = clipboardItem(app.store, "song-clip");
     if (copied) list.append(h("div", { class: "drawer-section" }, h("p", { class: "drawer-group", text: "복사한 클립" }), pick(cardFromClip(copied), copied.source?.name || "복사한 클립", copied, copied.room || null)));
     // My song rooms here, then the ones made on my other devices (home lists those too).
@@ -3261,9 +3259,10 @@ export function mountBoardRoom(body, app, session, frame) {
       const notes = trackOf(el);
       if (!item || !notes) continue;
       const chosen = item.id === selected;
-      notes.classList.toggle("ticks", chosen);
-      // A tick each second as it sounds (at 2× a second of the card is two seconds of the take).
-      if (chosen) notes.style.setProperty("--sec", (100000 * (item.speed || 1) / Math.max(1, item.data.dur)) + "%");
+      // (Its voice has its seconds on its glass; its notes get a light tick for each, as it sounds.)
+      const bare = notes.matches(".card-notes");
+      notes.classList.toggle("ticks", chosen && bare);
+      if (chosen && bare) notes.style.setProperty("--sec", (100000 * (item.speed || 1) / Math.max(1, item.data.dur)) + "%");
       let line = notes.querySelector(".card-cursor");
       if (cursor?.id !== item.id) {
         line?.remove();

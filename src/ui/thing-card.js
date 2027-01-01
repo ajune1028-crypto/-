@@ -29,7 +29,7 @@ function songOf(clips, mine) {
   return {
     t: "song", notes: [],
     clips: clips.map((c) => [at(c.start), Math.max(1, Math.min(1000 - at(c.start), at(c.length))), c.row || 0]),
-    waves: clips.map((c) => [c.tint ?? mine, waveDigits(fromBase64(c.peaks || ""), c.offset || 0, (c.offset || 0) + c.length, Math.max(3, Math.round((BARS * c.length) / end))), 0]),
+    waves: clips.map((c) => [c.tint ?? mine, waveDigits(fromBase64(c.peaks || ""), c.offset || 0, (c.offset || 0) + c.length, Math.max(3, Math.round((BARS * c.length) / end))), 0, c.length / (c.speed || 1) / 1000]),
   };
 }
 

@@ -10,7 +10,8 @@ import { h, icon } from "./dom.js";
 import { faceOf } from "./face.js";
 import { houseShape } from "./house.js";
 import { soundTitle } from "./names.js";
-import { waveBars, waveView, lengthText } from "./playing.js";
+import { lengthText } from "./playing.js";
+import { voiceView } from "./voice-view.js";
 import { roomWindow, fitPages } from "./room-window.js";
 import { cutInk, pictureOf, doorOf } from "./preview-pic.js";
 import { myOwnColor, currentTheme } from "./theme.js";
@@ -52,7 +53,7 @@ function songOf(clips, mine) {
   return {
     t: "song", notes: [],
     clips: clips.map((c) => [at(c.start), Math.max(1, Math.min(1000 - at(c.start), at(c.length))), c.row || 0]),
-    waves: clips.map((c) => [c.tint ?? mine, waveDigits(fromBase64(c.peaks || ""), c.offset || 0, (c.offset || 0) + c.length, Math.max(3, Math.round((BARS * c.length) / end))), 0]),
+    waves: clips.map((c) => [c.tint ?? mine, waveDigits(fromBase64(c.peaks || ""), c.offset || 0, (c.offset || 0) + c.length, Math.max(3, Math.round((BARS * c.length) / end))), 0, c.length / (c.speed || 1) / 1000]),
   };
 }
 /** Cards taken from a whiteboard, as they lie to each other. */
@@ -70,7 +71,7 @@ const inkEl = (pic) => pic && h("img", { class: "pc-ink", src: pic.img, width: p
 function recording(app, { name, peaks, offset = 0, ms, tone }) {
   return h("span", { class: "pc-rec", style: { "--c": toneColor(tone ?? myTone(app)) } },
     h("span", { class: "pc-play", "aria-hidden": "true" }, icon("play")),
-    waveView(waveBars(fromBase64(peaks || ""), offset, offset + ms, 30), "pc-wave"),
+    voiceView(fromBase64(peaks || ""), offset, offset + ms, { cls: "pc-wave" }),
     h("b", { text: soundTitle(name).title }), h("em", { text: lengthText(ms) }));
 }
 
