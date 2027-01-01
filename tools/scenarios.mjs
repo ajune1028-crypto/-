@@ -15928,7 +15928,7 @@ scenario("제목: pressed twice the name is written in place, for my friend too;
   await b.waitFor(`document.getElementById("room-title").textContent === "바다 여행"`, 5000);
   await b.front();
   await twice(b);
-  await b.waitFor(`document.querySelector(".toast")?.textContent.includes("만든 사람")`);
+  await b.waitFor(`document.querySelector(".toast")?.textContent.includes("방장만")`);
   await page.front();
   // Pushed up.
   const [x, y] = await page.eval(`(() => { const r = document.getElementById("room-title").getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`);
@@ -18148,4 +18148,36 @@ scenario("손에 든 것, 묶음본에서: a photo put in is turned, drawn in at
   await click(a, "#card-cut-done");
   for (let i = 0; i < 3; i++) { await click(a, "#board-undo"); await pause(60); }
   assert.deepEqual(await item(), was, "three steps back");
+});
+
+// The owner, 2 January: "그리고 방장 그런 것도 만들고. 너가 잘 나눠 진짜 잘 해야 된다", and the crown: "모래 붙은… 그 사람 색깔 보석".
+scenario("방장: whoever made the room wears the crown on both screens and alone renames it; handed on, asked about first, the friend wears it and renames it, and the one before cannot", async ({ open, out }) => {
+  const a = await open({ dev: "a" });
+  const id = await createRoom(a, { room: "같이 쓰는 방", name: "가람" });
+  const b = await open({ dev: "b" });
+  await click(b, "#others .room-row");
+  await joinNew(b, { name: "나래" });
+  const crowned = (page) => page.eval(`[...document.querySelectorAll("#people .face.host")].map((f) => f.getAttribute("aria-label")).join()`);
+  await a.waitFor(`document.querySelectorAll("#people .face").length === 2`, 8000);
+  assert.equal(await crowned(a), "가람, 방장");
+  assert.equal(await crowned(b), "가람, 방장");
+  const whole = await a.eval(`(() => { const c = document.querySelector("#people .crown").getBoundingClientRect(), t = document.querySelector(".plate-title").getBoundingClientRect(); return [c.top - t.top, c.width, c.height]; })()`);
+  assert.ok(whole[0] >= 0 && whole[1] > 15 && whole[2] > 8, "nothing of the crown is cut off: " + whole);
+  const toPeople = async (page) => { await page.front(); await click(page, "#people"); await click(page, "#people-all"); await page.waitFor(q("#people-host .help")); await pause(450); };
+  await toPeople(b);
+  assert.ok(!(await b.eval(q("#host-give"))), "only the 방장 hands it on");
+  assert.match(await text(b, "#people-host .help"), /^가람이 방장이에요/);
+  await b.shot(out("host-friend.png"));
+  await toPeople(a);
+  await a.shot(out("host-people.png"));
+  await click(a, "#host-give");
+  await click(a, "#people-host [data-give]");
+  assert.equal(await a.eval(`window.__app.session.room.host() === window.__app.session.memberId`), true, "asked first");
+  await a.shot(out("host-ask.png"));
+  await click(a, "#host-yes");
+  await b.waitFor(`window.__app.session.room.host() === window.__app.session.memberId`, 8000);
+  await a.waitFor(`!${q("#host-give")} && document.querySelector("#people-now .is-host")?.closest("li").textContent.includes("나래")`);
+  await b.waitFor(q("#host-give"));
+  assert.equal(await crowned(b), "나래, 방장");
+  assert.equal(await crowned(a), "나래, 방장");
 });

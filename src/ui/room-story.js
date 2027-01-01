@@ -77,7 +77,7 @@ export function storyView(hist, { me = null, now = Date.now() } = {}) {
   const byPerson = new Map();
   for (const v of hist.visits) (byPerson.get(v.m) || byPerson.set(v.m, []).get(v.m)).push(v.at);
   const guest = ([m, times]) => h("li", { class: "guest", data: { member: m } },
-    faceOf(who(m)),
+    faceOf(who(m), "", { host: m === hist.host }),
     h("span", { class: "guest-who" }, h("span", { class: "guest-name" }, h("b", { text: nameOf(m) }), m === me && h("i", { text: "나" })),
       // (Their first time, where it is not among the stamps already.)
       h("span", { class: "guest-first" }, howOf(m) && h("span", { class: "guest-how", text: howOf(m) }),

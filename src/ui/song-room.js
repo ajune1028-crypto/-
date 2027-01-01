@@ -1568,7 +1568,7 @@ export function mountSongRoom(body, app, session, frame) {
     if (!clip) return;
     const me = session.memberId;
     if (clip.locked) {
-      const owner = session.room.meta("createdBy") === me;
+      const owner = session.room.host() === me;
       if (clip.lockBy && clip.lockBy !== me && !owner) return void toast(root, "잠근 사람과 방장만 풀 수 있어요");
       apply(setClipOps(session.clock, song, id, { locked: false, lockBy: null }));
     } else apply(setClipOps(session.clock, song, id, { locked: true, lockBy: me }));

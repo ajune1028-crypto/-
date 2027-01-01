@@ -616,6 +616,20 @@ h1, h2, p { margin: 0; }
 .face > b { font-size: calc(var(--face, 1.5rem) * 0.47); font-weight: 780; line-height: 1; letter-spacing: -0.04em; color: color-mix(in oklab, var(--c) 78%, var(--ink)); background: color-mix(in oklab, var(--c) 13%, var(--gap, var(--paper))); }
 .face > b.two { font-size: calc(var(--face, 1.5rem) * 0.36); }
 .face > i { border: max(1px, calc(var(--face, 1.5rem) * 0.045)) solid var(--gap, var(--paper)); box-sizing: border-box; background: center / cover padding-box var(--gap, var(--paper)); }
+/* 방장 (the owner, 2 January: "왕관 같은 거 씌웠는데 모래 붙은… 그 사람 색깔 보석", ui/crown.js): a crown of sand on their face, its stones in
+   their colour. */
+.face.host { position: relative; }
+.face > .crown { --gem: var(--c); position: absolute; left: 50%; bottom: 68%; display: block; width: 100%; height: auto; aspect-ratio: 64 / 46; margin-left: -50%; border-radius: 0; overflow: visible; rotate: -5deg; pointer-events: none; filter: drop-shadow(0 calc(var(--face, 1.5rem) * 0.03) calc(var(--face, 1.5rem) * 0.03) rgb(60 35 10 / 0.35)); }
+:root[data-theme="dark"] .face > .crown { --gem: color-mix(in oklab, var(--c) 80%, #3a2a50); }
+.person-name i.is-host { color: var(--muted); }
+.section.host { display: grid; gap: 0.6rem; }
+.section.host > *, .section.host > * + * { margin: 0; }
+.section.host > .section-title + .help { margin-top: -0.35rem; }
+/* (In a list, room over them for it.) */
+:is(.room-person, .guest, .plate-person):has(> .face.host) { padding-top: 0.55rem; }
+.host-who { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.host-who .chip { display: inline-flex; align-items: center; gap: 0.4rem; height: 2.75rem; padding: 0 0.9rem 0 0.5rem; }
+.host-sure { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
 /* Whoever is in a room with me, at the right end of its card's last line: faces, whoever was there last first, the others
    lapped behind, then names (ui/room-window.js fitPages says how many). */
 .room-people { --face: 1.02rem; --gap: var(--paper); flex: none; display: flex; align-items: center; min-width: 0; height: var(--face); margin-left: auto; }
@@ -1067,6 +1081,8 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 :root[data-theme="dark"] .plate-off { color: #f0a884; }
 .plate-people { flex: none; display: inline-flex; align-items: center; height: 2.1rem; margin-right: 0.1rem; padding: 0 0.32rem 0 0.38rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .plate-people .face { position: relative; --face: 1.56rem; box-shadow: 0 0 0 1.4px var(--paper); }
+/* (A crown among them: they sit a little lower, so all of it shows.) */
+.plate-people:has(.face.host) .face { top: 0.2rem; }
 /* Doing something at this moment (drawing, listening…): a small light in their colour on the ring. */
 .plate-people .face.busy::after { content: ""; position: absolute; right: -0.1rem; bottom: -0.1rem; width: 0.46rem; height: 0.46rem; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px var(--paper), 0 0 6px var(--c); }
 /* A friend comes in and sits down. */

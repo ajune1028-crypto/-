@@ -280,6 +280,12 @@ export class RoomState {
     return this.facts.get(key)?.v;
   }
 
+  /** 방장 (the owner, 2 January: "방장 그런 것도 만들고"): who made the room, until they hand it on to somebody of it. */
+  host() {
+    const to = this.meta("host");
+    return typeof to === "string" && this.people.has(to) ? to : this.meta("createdBy") ?? null;
+  }
+
   member(id) {
     const fields = this.people.get(id);
     const name = fields?.get("name")?.v;
@@ -346,6 +352,7 @@ export class RoomState {
     return {
       createdAt: this.meta("createdAt") ?? null,
       createdBy: this.meta("createdBy") ?? null,
+      host: this.host(),
       lastAt: last ? last.at : null,
       lastBy: last ? last.m : null,
       visitors,
@@ -397,6 +404,11 @@ export function createRoomOps(clock, { kind, name, tz, now, memberId, memberName
     ...Object.entries(facts).map(([k, v]) => ({ t: "meta", id: clock.next(), k, v })),
     ...memberOps(clock, memberId, { name: memberName, ...colorFields(color), ...more, pin: pin ?? null, joinedAt: now }),
   ];
+}
+
+/** The 방장 hands the room on to another of its people; nothing when `by` is not the 방장 or `to` is not there. */
+export function hostOps(clock, room, by, to) {
+  return room.host() === by && to !== by && room.member(to) ? [{ t: "meta", id: clock.next(), k: "host", v: to }] : [];
 }
 
 /** A newcomer's ops; `color` is the colour they begin with, else the first free one. */

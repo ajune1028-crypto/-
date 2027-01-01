@@ -93,7 +93,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
   let writing = null;
   function write() {
     if (writing || folded) return;
-    if (!calls.rename) return void toast(app.root, "방 이름은 방을 만든 사람이 바꿔요", 2200);
+    if (session.room.host() !== memberId) return void toast(app.root, "방 이름은 방장만 바꿀 수 있어요", 2200);
     const was = title.textContent;
     const field = h("input", { class: "plate-write", id: "room-title-write", type: "text", maxLength: 30, value: was, enterkeyhint: "done", autocomplete: "off", spellcheck: "false", "aria-label": "방 이름" });
     const end = (keep) => {
@@ -147,10 +147,11 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     const all = here();
     const shown = all.length > FACES + 1 ? [...all.slice(0, FACES - 1), all.at(-1)] : all;
     const kids = shown.map(({ member: m, doing }) => {
-      const key = [m.name, m.color, m.hex, m.face, currentTheme()].join("|");
+      const host = m.id === session.room.host();
+      const key = [m.name, m.color, m.hex, m.face, currentTheme(), host].join("|");
       let seat = seats.get(m.id);
       if (seat?.key !== key) {
-        const el = faceOf(m);
+        const el = faceOf(m, "", { host });
         el.dataset.member = m.id;
         if (drawn && !seat) el.classList.add("arrive");
         seat = { el, key };
@@ -203,7 +204,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     const friends = all.length - 1;
     mount(pop,
       h("p", { class: "plate-pop-title", text: friends > 0 ? "지금 여기" : "지금은 혼자 있어요" }),
-      h("ul", { class: "plate-list" }, all.map(({ member: m, doing }) => h("li", { class: "plate-person", data: { member: m.id } }, faceOf(m), h("b", { text: m.name }),
+      h("ul", { class: "plate-list" }, all.map(({ member: m, doing }) => h("li", { class: "plate-person", data: { member: m.id } }, faceOf(m, "", { host: m.id === session.room.host() }), h("b", { text: m.name }),
         // (Mine leads to my profiles: which one I wear here.)
         m.id === memberId ? h("button", { class: "chip", id: "people-me", type: "button", text: "프로필", onclick: () => { closePop(); calls.me(); } }) : h("span", { text: doing || "같이 있어요" })))),
       h("button", { class: "plate-all", id: "people-all", type: "button", onclick: () => { closePop(); calls.people(); } }, h("span", { text: "이 방 사람 모두 · 초대" }), h("i", { "aria-hidden": "true", text: "›" })));
