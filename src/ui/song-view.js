@@ -167,6 +167,7 @@ export class Timeline {
     this.drawRuler(seconds, tempo);
     // 박자: faint beat lines and stronger bar lines under the clips.
     this.lanes.classList.toggle("beats", !!tempo);
+    this.lanes.classList.toggle("low", this.rowScale < 0.86);
     if (tempo) {
       const beatPx = (beatMs(tempo) / 1000) * this.pps;
       this.lanes.style.setProperty("--beat-px", beatPx + "px");
@@ -412,7 +413,7 @@ export class Timeline {
     const bare = piano && !notes.some((n) => n.t < hi && n.t + n.d > lo && !(n.h && clip.chords === false));
     if (!piano || bare || model.showWave) {
       // Without its original here the shape is still drawn, lighter (what is said beside it tells why).
-      parts.push(voiceView(peaksOf(source), lo, hi, { cls: "wave" + (piano && !bare ? " faint" : "") + ((!piano || bare) && !hasAudio ? " away" : ""), speed: clip.speed || 1, told: true, had: el?.querySelector(".rec-wave") }));
+      parts.push(voiceView(peaksOf(source), lo, hi, { cls: "wave" + (piano && !bare ? " faint" : "") + ((!piano || bare) && !hasAudio ? " away" : ""), speed: clip.speed || 1, had: el?.querySelector(".rec-wave") }));
     }
     if (piano && !bare) {
       const win = pitchWindow(notes);

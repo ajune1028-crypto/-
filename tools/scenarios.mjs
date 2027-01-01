@@ -17224,7 +17224,7 @@ const sandOn = (page, sel) => page.eval(`(() => { const el = document.querySelec
 
 // "내가 몇 번을 얘기하니… 이거 직사각형이랑 큰 직사각형이랑 이거랑 뭐 이렇게 좀 작은 거랑 이거랑 다르다고"; its seconds: "화이트보드애서는 초단위나 그런거를 볼 수가 없잖아";
 // "음악만들기 거기에는 굳이 필요없잖아" (there is a ruler over it).
-scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song room, on the board and on home, as images in the one picture; seconds where no ruler tells them", async ({ open, fixtures }) => {
+scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song room, on the board and on home, as images in the one picture; its seconds on the lower edge of its label, over the sand", async ({ open, fixtures }) => {
   const page = await open({ width: 390, height: 844, mobile: true });
   await createSongRoom(page, { room: "모래 노래" });
   await importSound(page, fixtures.doremi);
@@ -17233,8 +17233,10 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   const clip = await sandOn(page, ".clip[data-id]");
   assert.ok(clip.pieces > 0 && clip.laid === clip.pieces && clip.canvases === 0 && clip.pics >= clip.laid, "the song room's: " + JSON.stringify(clip));
   assert.ok(await page.eval(`!!document.querySelector(".clip[data-id] .glass")`), "behind its glass");
-  const told = (sel) => page.eval(`document.querySelector(${JSON.stringify(sel)}).voice.told`);
-  assert.equal(await told(".clip[data-id] .voice"), true, "no seconds on it: the ruler over it tells them");
+  // The owner, 1 January, of the numbers: "위로 한번 올려볼래", "이렇게 여기다가 하는걸로 이제 바꾸어서", and "여기 노래방에서도 … 초같은거도 넣자".
+  const ruler = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), r = v.querySelector(".voice-ruler.on img, .voice-ruler.on canvas"); if (!r) return null; const a = r.getBoundingClientRect(), b = v.getBoundingClientRect(); return { over: b.top - a.top, under: a.bottom - b.top, seconds: v.voice.box.seconds, words: [...v.parentNode.querySelectorAll(".rec-play, .clip-name, .card-name")].every((w) => w.classList.contains("rec-play") || w.getBoundingClientRect().bottom <= a.top + 3) }; })()`);
+  const onClip = await ruler(".clip[data-id] .voice");
+  assert.ok(onClip && onClip.over > 6 && onClip.under < 4 && onClip.seconds[0] === 1 && onClip.words, "on its label's edge, over the sand and under the words: " + JSON.stringify(onClip));
   await click(page, "#back");
   await page.waitFor(`document.querySelector(".pv-clip .pv-sand.laid")`, 8000);
   await createBoard(page, { room: "모래 보드" });
@@ -17244,7 +17246,8 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   await pause(300);
   const card = await sandOn(page, ".card.song");
   assert.ok(card.pieces > 0 && card.laid === card.pieces && card.canvases === 0, "the board's: " + JSON.stringify(card));
-  assert.equal(await told(".card.song .voice"), false, "here its glass tells its seconds");
+  const onCard = await ruler(".card.song .voice");
+  assert.ok(onCard && onCard.over > 6 && onCard.under < 4 && onCard.seconds[0] === 1 && onCard.words, "so on the board: " + JSON.stringify(onCard));
 });
 
 // "원래대로 그건 있고 변하는거는 뒤에 그런것 들이라고", "그 부분만 좀 찐해지는거지.. 왜냐 다시 모였으니까 딱!!", "다시 했던건 천천히 다시 돌아오고", "안재생할때는 안움직이고".
@@ -17304,3 +17307,67 @@ scenario("녹음의 모래, 보드를 줄이고 늘려도: at every moment of a 
   assert.deepEqual(seen.bare, [], "never nothing where a recording lies");
   await page.waitFor(`[...document.querySelectorAll(".voice-lay.on i")].filter((i) => { const r = i.getBoundingClientRect(); return r.width >= 1 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; }).every((i) => i.classList.contains("laid"))`, 6000);
 });
+
+// The owner, 1 January (a board whose cards were missing in squares): "크기를 올렸는데 뭐 재생등등 하고 뭐 끝나고등등 하는데 버그 발생".
+scenario("화이트보드, 크게 키워서 듣고 줄여도: the browser holds no more of the board than what one sees of it, so no card is missing in squares", async ({ open, dist, fixtures }) => {
+  if (dist) return; // (it puts its cards on the board by the sources themselves)
+  const page = await open({ width: 384, height: 686, mobile: true, scale: 2.8125, dev: "held", dark: true, phone: true });
+  await createBoard(page, { room: "키웠다 줄이기" });
+  await page.eval(`(async () => { const m = await import("/src/core/board.js"), B = await import("/src/core/b64.js"); const s = window.__app.session, d = s.doc("board");
+    const peaks = (sec, k) => B.toBase64(Uint8Array.from({ length: Math.round(sec * 25) }, (_, i) => 100 + 90 * Math.sin(i / 7 + k) * Math.sin(i / 31)));
+    const pic = (w, h) => { const q = document.createElement("canvas"); q.width = w; q.height = h; const p = q.getContext("2d"); for (let y = 0; y < h; y += 64) for (let x = 0; x < w; x += 64) { p.fillStyle = "hsl(" + ((x + y * 3) / 6 % 360) + " 60% 60%)"; p.fillRect(x, y, 60, 60); } return q.toDataURL("image/jpeg", 0.7); };
+    const add = (o) => s.commit("board", m.addItemOps(s.clock, d, { ...o, by: s.memberId }).ops);
+    add({ kind: "photo", x: -170, y: 90, data: { src: pic(590, 630), w: 590, h: 630 } });
+    add({ kind: "photo", x: 6, y: 60, data: { src: pic(590, 1020), w: 590, h: 1020 } });
+    let x = 60; for (const [n, sec] of [3.3, 5.2, 12, 6.3, 20].entries()) { add({ kind: "song", x, y: 262, w: null, data: { dur: sec * 1000, notes: [], peaks: peaks(sec, n), name: "노래.m4a" } }); x += sec * 60 + 4; }
+    add({ kind: "song", x: -330, y: 360, w: null, data: { dur: 6300, notes: [], peaks: peaks(6.3, 9), name: "빠른 노래.m4a", speed: 1.5 } });
+    return 1; })()`);
+  await click(page, "#mode-song");
+  await page.setFiles("#board-file", [fixtures.doremi]);
+  await page.waitFor(`[...document.querySelectorAll(".card.song")].some((c) => c.dataset.src || c.querySelector(".card-name")?.textContent.includes("doremi"))`, 9000);
+  await click(page, "#mode-all");
+  await pause(900);
+  const mine = () => page.eval(`(() => { const c = [...document.querySelectorAll(".card.song")].find((c) => c.querySelector(".card-name")?.textContent.includes("doremi")); const r = c.querySelector(".rec-play").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const at = await mine();
+  const step = async (k) => { const r = 60, by = Math.max(k, 1 / k), near = [[at[0] - r, at[1] - r], [at[0] + r, at[1] + r]], wide = [[at[0] - r * by, at[1] - r * by], [at[0] + r * by, at[1] + r * by]]; await (k > 1 ? page.pinch(near, wide) : page.pinch(wide, near)); await pause(420); };
+  const zoom = () => page.eval(`document.querySelector(".board-content").plane.zoom`);
+  await step(2.6);
+  await step(2.6);
+  assert.ok((await zoom()) > 3, "near: " + (await zoom()));
+  // Heard while it is as large as that: what it plays with is made anew, at that size.
+  await page.tap(...(await mine()));
+  await page.waitFor(`document.querySelector(".card.playing")`, 6000);
+  await pause(900);
+  await page.tap(...(await mine()));
+  await page.waitFor(`!document.querySelector(".card.playing")`, 6000);
+  await pause(1500);
+  // (A little at a time, as a hand does it that looks for something.)
+  for (const k of [0.8, 0.8, 0.8, 0.7, 0.7, 0.7, 0.6, 0.6]) await step(k);
+  assert.ok((await zoom()) < 0.5, "far: " + (await zoom()));
+  const held = await page.tiles();
+  // (232 of them as it was; about a dozen are seen.)
+  assert.ok(held > 0 && held < 60, `it holds ${held} tiles of it`);
+});
+
+// The owner, 1 January: "색바꾸는데. 이 재생버튼만 색이 바뀌는 문제가 있고".
+scenario("녹음의 색을 바꾸면 전체가 바뀐다: its glass, its label and its sand wear the new colour with its ▶", async ({ open, fixtures }) => {
+  const page = await open({ width: 384, height: 760, dev: "hue" });
+  await createSongRoom(page);
+  await page.setFiles("#song-file", [fixtures.doremi]);
+  await page.waitFor(`document.querySelector(".clip .voice-pic")`, 9000);
+  const look = (sel) => page.eval(`(() => { const r = document.querySelector("${sel}"), v = r.querySelector(".voice"), c = getComputedStyle(v).color; const d = document.createElement("canvas").getContext("2d"); d.fillStyle = c; return { word: d.fillStyle, sand: v.voice.box?.hex, next: !!v.voice.next, name: getComputedStyle(r).getPropertyValue("--name").trim(), air: getComputedStyle(r).getPropertyValue("--sand-a").trim(), glass: v.querySelector(".glass").style.borderImageSource.length }; })()`);
+  const was = await look(".clip");
+  const mid = await page.eval(`(() => { const r = document.querySelector(".clip").getBoundingClientRect(); return [r.left + r.width * 0.6, r.top + r.height * 0.7]; })()`);
+  await page.tap(...mid);
+  await page.waitFor(q("#clip-tint"), 3000);
+  await click(page, "#clip-tint");
+  await page.waitFor(`document.querySelector('#clip-menu [data-tint="6"]')?.offsetWidth > 0`, 3000);
+  await pause(250);
+  await page.eval(`(document.querySelector('#clip-menu [data-tint="6"]').click(), 1)`); // (one of a row that may have to be drawn along first)
+  await page.waitFor(`(() => { const v = document.querySelector(".clip .voice").voice; return v.box && !v.next && v.box.hex !== "${was.sand}"; })()`, 4000);
+  const now = await look(".clip");
+  assert.equal(now.sand, now.word, "its sand is of its rectangle's colour");
+  assert.notEqual(now.name, was.name, "its label as well");
+  assert.notEqual(now.air, was.air, "and its glass");
+});
+

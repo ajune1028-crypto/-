@@ -149,6 +149,24 @@ export async function launch({ port = 9333, args = [], phone = false } = {}) {
       send: s,
       eval: evaluate,
       waitFor,
+      /** How many tiles of its picture the browser holds just now, by its own count: what a phone runs out of memory for when they are too many. */
+      tiles: async () => {
+        const told = [];
+        let done;
+        const over = new Promise((r) => { done = r; });
+        const on = (msg) => {
+          if (msg.method === "Tracing.dataCollected") told.push(...msg.params.value.filter((e) => e.name === "DidPrepareTiles"));
+          if (msg.method === "Tracing.tracingComplete") done();
+        };
+        listeners.add(on);
+        await s("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: ["cc", "disabled-by-default-cc.debug"] } });
+        // (It counts when something changes: a dot comes and goes.)
+        await evaluate(`new Promise((done) => { const dot = document.createElement("i"); dot.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;background:#234"; document.body.append(dot); setTimeout(() => { dot.remove(); setTimeout(done, 200); }, 120); })`);
+        await s("Tracing.end");
+        await over;
+        listeners.delete(on);
+        return told.pop()?.args?.state?.tile_count ?? null;
+      },
       // The screen's size changed (a keyboard taking height, a phone turned): width × height in CSS px.
       resize: (w, hgt) => s("Emulation.setDeviceMetricsOverride", { width: w, height: hgt, deviceScaleFactor: scale, mobile }),
       goto: async (u) => { await s("Page.navigate", { url: u }); await waitFor("document.readyState === 'complete'"); },

@@ -177,25 +177,27 @@ export function packedAt(bytes, fromMs, toMs, w, { h = TALL, fine = 1, a = 0, z 
 }
 
 /** What its glass may be marked off by (seconds), and by what the dots between may go. */
-const STEPS = [[0.5, [0.1]], [1, [0.1, 0.2, 0.5]], [2, [0.2, 0.5, 1]], [5, [0.5, 1]], [10, [1, 2, 5]], [15, [1, 5]], [30, [5, 10]], [60, [5, 10, 30]], [120, [30, 60]], [300, [60]], [600, [60, 120, 300]], [1800, [300, 600]], [3600, [600, 1800]]];
-/** px of the screen from one to the next at the least (in a small glass, where there are their numbers only): as few as tell it. */
-const BETWEEN = 38;
-const SMALL = 17;
+const STEPS = [[0.5, [0.1]], [1, [0.1, 0.2, 0.5]], [5, [0.5, 1]], [10, [1, 2, 5]], [15, [1, 5]], [30, [5, 10]], [60, [5, 10, 30]], [120, [30, 60]], [300, [60]], [600, [60, 120, 300]], [1800, [300, 600]], [3600, [600, 1800]]];
+/**
+ * px of the screen from one to the next at the least: as wide as what is said there, and a little air. Every second says its number where there is
+ * room, else every fifth; never every second one (the owner, 1 January, of 2 · 4 · 6: "저거 큰거에는 1이 안뜨는 버그").
+ */
+const AIR = 5;
 const DOTS = 5;
-const roomFor = (s, small) => (small ? SMALL : BETWEEN) * (s < 1 ? 2 : small && s >= 60 ? 1.5 : 1);
-const stepsOf = (per, small) => STEPS.find(([s]) => s * per >= roomFor(s, small)) || STEPS[STEPS.length - 1];
+const roomFor = (s, sec, font) => (s < 1 ? 7.8 * font : markText(Math.max(s, Math.floor(sec / s) * s)).length * 0.64 * font + AIR);
+const stepsOf = (per, sec, font) => STEPS.find(([s]) => s * per >= roomFor(s, sec, font)) || STEPS[STEPS.length - 1];
 
 /** "4", from a minute on "1:05". */
 export const markText = (sec) => (sec < 60 ? String(Math.round(sec * 10) / 10) : `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`);
 
 /**
- * The seconds marked on a glass (small: a low one) that holds `sec` of them (as it sounds) in `px` of the screen. Nothing is said of its beginning and
- * its end: those are its walls.
+ * The seconds marked on a glass that holds `sec` of them (as it sounds) in `px` of the screen, their numbers `font` px large. Nothing is said of its
+ * beginning and its end: those are its walls.
  */
-export function secondsOn(sec, px, small = false) {
+export function secondsOn(sec, px, font = 9.6) {
   const per = px / sec;
   if (!(sec > 0) || !(per > 0)) return [];
-  const [step] = stepsOf(per, small);
+  const [step] = stepsOf(per, sec, font);
   const out = [];
   // (At its very end there is no room for what it says.)
   for (let k = 1; (sec - k * step) * per >= (k * step >= 60 ? 13 : k * step >= 10 ? 9 : 7); k++) out.push(k * step);
@@ -203,10 +205,10 @@ export function secondsOn(sec, px, small = false) {
 }
 
 /** The dots between those seconds: [[where (s), whether it is half way]…]. */
-export function dotsOn(sec, px) {
+export function dotsOn(sec, px, font = 9.6) {
   const per = px / sec;
   if (!(sec > 0) || !(per > 0)) return [];
-  const [step, ways] = stepsOf(per, false);
+  const [step, ways] = stepsOf(per, sec, font);
   const small = ways.find((s) => s * per >= DOTS);
   if (!small) return [];
   const n = Math.round(step / small);

@@ -345,6 +345,8 @@ export function drawPlain(canvas, { near, far, h, bed = 0, roof = 0, hex, dark =
 const NUMBERED = 17;
 const DOTTED = 30;
 export const isSmall = (h) => h < DOTTED;
+/** How large the numbers on its floor are (px of the screen). */
+export const floorFont = (h) => (h < DOTTED ? 6.9 : 8.5 * larger(h));
 /**
  * px of sand there are where nothing is heard: a dusting on the floor. (There was a bed of it as high as its marks, for those to be seen on; but sand is
  * loudness, from the floor up: the owner, 1 January: "설마 마침표 있고 그런곳은 크기를 나타내는거 아니야??")
@@ -392,6 +394,59 @@ export function drawMarks(pen, { seconds, dots = [], x, H, h, fine: dpx, wall = 
   for (const { mid, said } of shown) pen.fillText(said, mid, foot - 0.3 * fine);
   pen.restore();
   return Math.max(0, ...shown.map((w) => w.half));
+}
+
+// ---- On the label ---------------------------------------------------------------------------------------------------------------
+// In a rectangle that bears a label the seconds stand on the label's lower edge, as on a ruler, and the sand has the glass to itself (the owner, 1
+// January: "그 숫자랑 막 표시하는 거 위로 한번 올려볼래", and of the picture of it "이렇게 여기다가 하는걸로 이제 바꾸어서").
+
+/**
+ * How that ruler is, for sand `h` px tall on the screen under a label with `strip` px free at its foot: font, how large its numbers are (0: none);
+ * stands: they stand on the edge (where there is no room over it they hang under it, by themselves: "특정 작아지면 초만"); drop: how far down a line
+ * reaches from each second, once it is large ("크기가 커지면 초만 좀 선이 있는 느낌으로다가").
+ */
+export function rulerOf(h, strip) {
+  const need = (f) => 0.74 * f + 2.4;
+  let font = 8 * Math.max(1, Math.min(1.6, h / 47));
+  if (strip < need(font)) font = Math.max(6.9, (strip - 2.4) / 0.74);
+  const stands = strip >= need(font) - 0.05;
+  if (!stands) return { font: h < NUMBERED ? 0 : 6.9, stands, drop: 0 };
+  return { font, stands, drop: h < 80 ? 0 : h * Math.min(0.5, 0.12 + (h - 80) / 180) };
+}
+/** A stretch of it, W dots wide, with `strip` px over the edge and whatever hangs under it. bare: [from, to] px where its ▶ is, and no number. */
+export function drawRuler(W, { seconds, dots = [], x, fine, strip, font, stands, drop, bare = null, hex, dark }) {
+  const edge = Math.round(strip * fine);
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = edge + Math.max(1, Math.ceil((stands ? drop : 1.5 + font) * fine));
+  const pen = canvas.getContext("2d", FLAT);
+  const ink = (a) => (dark ? `rgb(255 255 255 / ${a})` : `color-mix(in srgb, ${hex} ${Math.round(a * 100)}%, transparent)`);
+  const g = (font / 9.6) * fine;
+  pen.textBaseline = "alphabetic";
+  pen.textAlign = "center";
+  pen.font = `800 ${(font * fine).toFixed(1)}px Pretendard, system-ui, sans-serif`;
+  const shown = seconds.map((s) => ({ mid: x(s), said: markText(s) })).filter(({ mid }) => mid > -5 * font * fine && mid < W + 5 * font * fine);
+  for (const one of shown) one.half = pen.measureText(one.said).width / 2;
+  const free = shown.filter(({ mid, half }) => !bare || mid + half < bare[0] * fine || mid - half > bare[1] * fine);
+  const line = (mid, wide, top, bottom) => { pen.beginPath(); pen.roundRect(mid - wide / 2, top, wide, bottom - top, wide / 2); pen.fill(); };
+  if (stands) {
+    for (const [s, half] of dots) {
+      const mid = x(s);
+      if (mid < -2 * g || mid > W + 2 * g || free.some((w) => Math.abs(mid - w.mid) < w.half + 2.2 * g)) continue;
+      pen.fillStyle = ink(half ? 0.85 : 0.6);
+      line(mid, g, edge - 0.5 * fine - (half ? 4 : 2.7) * g, edge - 0.5 * fine);
+    }
+    // (Soft at its end: it is felt rather than seen, and the sand lies before it.)
+    if (drop) {
+      const fade = pen.createLinearGradient(0, edge, 0, edge + drop * fine);
+      for (const [at, a] of [[0, 0.5], [0.35, 0.3], [1, 0]]) fade.addColorStop(at, ink(a));
+      pen.fillStyle = fade;
+      for (const { mid } of shown) line(mid, 1.3 * fine, edge, edge + drop * fine);
+    }
+  }
+  pen.fillStyle = ink(0.95);
+  for (const { mid, said } of free) pen.fillText(said, mid, stands ? edge - 1.6 * fine : edge + (1 + 0.74 * font) * fine);
+  return { dots: new Uint32Array(pen.getImageData(0, 0, W, canvas.height).data.buffer), W, H: canvas.height };
 }
 
 const stamps = new Map();
@@ -442,8 +497,9 @@ export function markDots({ dots, W, H }, { seconds, dots: between = [], x, ...lo
 export const GO = "M2.9 1.9 8 5 2.9 8.1Z";
 /** The ▶ of a glass `w` by `h` px: how large, and how far from its left end; size 0: no room for it. */
 export function goIn(w, h) {
-  const size = Math.min(13, h * 0.58);
-  return size >= 5.5 && w >= size * 3.2 ? { size, at: Math.min(7, h * 0.26) } : { size: 0, at: 0 };
+  // (Less than half of it, however short it is: the owner, 1 January, "이렇게 작은거에서는 세모가 안뜨는 버그".)
+  const size = Math.min(13, h * 0.58, w * 0.4);
+  return size >= 5 ? { size, at: Math.min(7, h * 0.26, w * 0.12) } : { size: 0, at: 0 };
 }
 
 const KEEP = 3e6; // px of laid sand kept, all together
@@ -482,7 +538,7 @@ function picture(key, job) {
     c = drawSand(document.createElement("canvas"), sandOf(job));
     const { sec, w, h, lead, fine, hex, dark } = job;
     const [skip, small] = [Math.round(lead * fine), isSmall(h)];
-    if (sec) drawMarks(c.getContext("2d", FLAT), { seconds: secondsOn(sec, w - lead, small), dots: small ? [] : dotsOn(sec, w - lead), x: (at) => skip + (at / sec) * (c.width - skip), H: c.height, h, fine, wall: 1.25, hex, dark });
+    if (sec) drawMarks(c.getContext("2d", FLAT), { seconds: secondsOn(sec, w - lead, floorFont(h)), dots: small ? [] : dotsOn(sec, w - lead, floorFont(h)), x: (at) => skip + (at / sec) * (c.width - skip), H: c.height, h, fine, wall: 1.25, hex, dark });
     keptPx += c.width * c.height;
     for (const [k, old] of kept) {
       if (keptPx <= KEEP) break;

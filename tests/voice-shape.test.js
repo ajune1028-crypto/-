@@ -56,17 +56,17 @@ test("the few digits home keeps are the same shape again", () => {
   assert.ok(at(h, 3.5 / 13) > 0.8 && at(h, 6 / 13) < 0.4 && at(h, 11.5 / 13) > 0.8);
 });
 
-test("the glass is marked off in seconds: as few as tell it, never one on another, however long it is or far off", () => {
+test("the glass is marked off in seconds: every one where its number has room, else every fifth, never one on another, however long it is or far off", () => {
   for (const sec of [0.7, 3.2, 4.6, 29.6, 75, 200, 1800]) {
     for (const px of [44, 90, 328, 1200, 11520]) {
-      for (const small of [false, true]) {
-        const at = secondsOn(sec, px, small).map((s) => (s * px) / sec);
-        for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= (small ? 17 : 38) - 0.01, `${sec}s in ${px}px: ${at[i] - at[i - 1]}px apart`);
+      for (const font of [6.9, 9.6, 12.8]) {
+        const all = secondsOn(sec, px, font);
+        const at = all.map((s) => (s * px) / sec);
+        for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= markText(all[i]).length * 0.64 * font + 4.99, `${sec}s in ${px}px: ${at[i] - at[i - 1]}px apart`);
         assert.ok(at.every((x) => x > 0 && x < px));
+        const every = [...dotsOn(sec, px, font).map(([s]) => (s * px) / sec), ...at].sort((a, b) => a - b);
+        for (let i = 1; i < every.length; i++) assert.ok(every[i] - every[i - 1] >= 5 - 0.01, `${sec}s in ${px}px: dots ${every[i] - every[i - 1]}px apart`);
       }
-      const dots = dotsOn(sec, px).map(([s]) => (s * px) / sec);
-      const all = [...dots, ...secondsOn(sec, px).map((s) => (s * px) / sec)].sort((a, b) => a - b);
-      for (let i = 1; i < all.length; i++) assert.ok(all[i] - all[i - 1] >= 5 - 0.01, `${sec}s in ${px}px: dots ${all[i] - all[i - 1]}px apart`);
       if (px >= 200 && sec >= 3) assert.ok(secondsOn(sec, px).length, `${sec}s in ${px}px says no time at all`);
     }
   }
@@ -74,9 +74,11 @@ test("the glass is marked off in seconds: as few as tell it, never one on anothe
   assert.deepEqual(secondsOn(200, 328).map(markText), ["30", "1:00", "1:30", "2:00", "2:30", "3:00"]);
   assert.deepEqual(dotsOn(2.2, 220).filter(([, half]) => half).map(([s]) => Math.round(s * 10) / 10), [0.5, 1.5], "a little taller half way");
   assert.deepEqual([secondsOn(0, 300), dotsOn(0, 300)], [[], []]);
-  assert.deepEqual(secondsOn(4.6, 84, true).map(markText), ["1", "2", "3", "4"], "a small one says them as well");
-  assert.deepEqual(secondsOn(15.6, 84, true), [5, 10]);
-  assert.deepEqual(secondsOn(4.6, 30, true), [], "where a number has no room there is none");
+  // The owner, 1 January, of a small one that said 2 · 4 · 6: "저거 큰거에는 1이 안뜨는 버그".
+  assert.deepEqual(secondsOn(7.6, 118, 6.9).map(markText), ["1", "2", "3", "4", "5", "6", "7"]);
+  for (const sec of [3, 7.6, 13.8, 40]) for (const px of [60, 90, 130, 220, 400]) for (const font of [6.9, 9.6]) assert.ok([undefined, 0.5, 1, 5, 10, 15, 30].includes(secondsOn(sec, px, font)[0]), `${sec}s in ${px}px begins with ${secondsOn(sec, px, font)[0]}`);
+  assert.deepEqual(secondsOn(15.6, 84, 6.9), [5, 10]);
+  assert.deepEqual(secondsOn(4.6, 30, 6.9), [], "where a number has no room there is none");
 });
 
 // The owner, 1 January: "뭐가 제일 높은건지 모르겠어서". Smoothed alone, the second loudest of a song (83 % of the loudest) stood at 92 % of it.
