@@ -24,11 +24,16 @@ import { doingOf } from "../core/live.js";
 import { buzz, pop as popSound } from "./chime.js";
 import { glide } from "./glide.js";
 import { faceOf } from "./face.js";
+import { bloomLabel } from "./motion.js";
 
 const FACES = 3;
 const HOLD_MS = 420;
 const SLIP = 10; // px a finger may stray before a hold is no hold
 const ENOUGH = 18; // px it is pushed (or drawn) to stay there
+
+const plates = new WeakMap(); // a plate's element → what others may ask of it
+/** The plate of the room `room` (an element), or null: { arranging(calls) }. */
+export const plateIn = (room) => plates.get(room?.querySelector(":scope > .plate")) || null;
 
 /** One of the small tools in the nameplate's second line: its sign and its name on a quiet pill. */
 export function plateChip(id, sign, name, label, onclick) {
@@ -47,7 +52,8 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
   // (A note is mine alone: nobody to show; what stands there is where it is put away.)
   const save = calls.save && h("button", { class: "plate-save", id: "note-save", type: "button", onclick: calls.save }, icon("folder"), h("span", { text: "저장" }));
   const bar = h("div", { class: "bar" },
-    iconButton("back", "back", "홈으로", calls.home),
+    // (While the tools are being moved it leaves only that.)
+    iconButton("back", "back", "홈으로", () => (edit ? edit.done() : calls.home())),
     h("div", { class: "plate-name" }, title, status),
     calls.people && people,
     save,
@@ -232,6 +238,46 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
   }
   const open = () => { if (app.store.get("plateUp", {})?.[kind] === true) fold(true, { quiet: true }); };
 
+  // ---- 편집: the tools of this room are being moved ----
+  let edit = null;
+  /**
+   * The title while they are (ui/glass-pieces.js): the same glass in the same place, only what is on it changes, and it says
+   * so: 편집, as on home. ‹ stays where it is and leaves this, not the room. calls: { reset, done }. What was done is kept as it is
+   * done. Returns { el, changed(on): something is not where it usually is, close() }.
+   */
+  function arranging(calls) {
+    edit?.close();
+    closePop();
+    const back = bar.querySelector("#back");
+    const say = h("b", { class: "plate-edit-name", id: "plate-edit-name", text: "편집" });
+    const reset = h("button", { class: "plate-edit-reset", type: "button", id: "ink-arrange-reset", hidden: true, onclick: calls.reset }, icon("undo"), h("span", { text: "처음대로" }));
+    const row = h("div", { class: "plate-edit", id: "ink-arrange", role: "toolbar", "aria-label": "도구 편집" }, say, reset,
+      h("button", { class: "plate-edit-done", type: "button", id: "ink-arrange-done", "aria-label": "다 됐어요", title: "다 됐어요", onclick: calls.done }, icon("check")));
+    const was = back.getAttribute("aria-label");
+    back.setAttribute("aria-label", "편집 끝내기");
+    piece.append(row);
+    el.classList.add("editing");
+    const room = el.closest(".room");
+    room?.classList.add("room-editing");
+    edit = {
+      el: piece,
+      done: calls.done,
+      changed(on) { reset.hidden = !on; },
+      close() {
+        if (edit?.el !== piece || !row.isConnected) return;
+        edit = null;
+        row.remove();
+        back.setAttribute("aria-label", was);
+        el.classList.remove("editing");
+        room?.classList.remove("room-editing");
+        fit();
+      },
+    };
+    requestAnimationFrame(() => bloomLabel(say));
+    return edit;
+  }
+  plates.set(el, { arranging });
+
   // Held (not on a button), it answers; only then does it go with the finger.
   let hold = null; // { id, x, y, timer, on }
   const pull = (px) => el.style.setProperty("--pull", px.toFixed(1) + "px");
@@ -243,7 +289,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     return Math.max(least, Math.min(most, dy)) + past * 0.22;
   };
   piece.addEventListener("pointerdown", (e) => {
-    if (hold || (e.pointerType === "mouse" && e.button !== 0) || (!folded && e.target.closest("button, input"))) return;
+    if (hold || edit || (e.pointerType === "mouse" && e.button !== 0) || (!folded && e.target.closest("button, input"))) return;
     const at = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, far: false };
     at.timer = setTimeout(() => {
       at.on = true;

@@ -42,6 +42,7 @@ import {
 import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps, scaleStrokesOps, drawingAt, strokeBox, boxAround, widthOf as lineWidth, GROWN_MAX } from "../core/ink.js";
 import { sizeFrame } from "./size-frame.js";
 import { InkLayer, inkColor, penFrom, drawInkTools, watchPick, pickingNow } from "./ink.js";
+import { releasePieces } from "./ink-pieces.js";
 import { LiveInk } from "./live-ink.js";
 import { giveOver, giveDrop, giveOff } from "./give.js";
 import { openColorWheel } from "./color-wheel.js";
@@ -3394,6 +3395,7 @@ export function mountBoardRoom(body, app, session, frame) {
       liveInk.close();
       stopTaps();
       stopPick();
+      releasePieces(inkTools);
       inkTools.remove();
       roomEl?.style.removeProperty("--top-inset");
       roomEl?.style.removeProperty("--bottom-inset");

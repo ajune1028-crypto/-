@@ -1014,6 +1014,24 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .room.plate-folded .plate-title > .bar { opacity: 0; pointer-events: none; }
 .room.plate-folded .plate-band { opacity: 1; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .plate-title { transition: none; } .plate-title.held { animation: none; } }
+/* 편집 (the owner, 1 January, of a line of words that lay over the title: "제목 저거 칸에 딱 맞게 변경되게"; "편집모드인걸. 알아두었으면해"):
+   the tools of the room are being moved, and the title says so in its own glass: ‹ where it always is, 편집 where the name was, a line
+   of my colour round it, as round what is chosen. Pushed up, it comes down for as long, over what is there. */
+.plate.editing .plate-title { box-shadow: var(--glass-shine), inset 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 62%, transparent), 0 6px 18px color-mix(in srgb, var(--tint) 20%, transparent); }
+.plate.editing .plate-title > .bar > :not(#back) { visibility: hidden; }
+.plate-edit { position: absolute; inset: 0 0.18rem 0 2.6rem; display: flex; align-items: center; gap: 0.3rem; animation: hollow-in 0.16s var(--ease); }
+.plate-edit-name { flex: 1; min-width: 0; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.026em; line-height: 1.16; white-space: nowrap; color: var(--accent-ink); }
+.plate-edit-reset { flex: none; display: inline-flex; align-items: center; gap: 0.24rem; height: 2.1rem; padding: 0 0.7rem 0 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: 720; letter-spacing: -0.02em; white-space: nowrap; color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); animation: hollow-in 0.2s var(--ease); }
+.plate-edit-reset[hidden] { display: none; }
+.plate-edit-reset svg { width: 1.02rem; height: 1.02rem; }
+.plate-edit-done { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; color: var(--pick-ink); background: var(--pick-bg); box-shadow: var(--pick-shadow); }
+.plate-edit-done svg { width: 1.3rem; height: 1.3rem; stroke-width: 2.1; }
+.room.plate-folded > .plate.editing { --up: 0px !important; }
+.room.plate-folded > .plate.editing .plate-title > .bar { opacity: 1; pointer-events: auto; }
+.room.plate-folded > .plate.editing .plate-band { opacity: 0; pointer-events: none; }
+/* What cannot be moved steps back while it lasts, so what can is plain to see. */
+.room > :is(.room-body, .toolbar) { transition: opacity 0.22s var(--ease); }
+.room.room-editing > :is(.room-body, .toolbar) { opacity: 0.5; }
 .plate .bar .icon-btn { flex: none; width: 2.5rem; height: 2.5rem; }
 .plate-name { flex: 1; min-width: 0; display: grid; align-content: center; gap: 0.1rem; padding-right: 0.4rem; }
 .plate-name h1 { min-width: 0; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.026em; word-spacing: 0.06em; line-height: 1.16; white-space: nowrap; overflow: hidden; }
@@ -3901,7 +3919,6 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .ink-piece { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
 .ink-piece[hidden] { display: none; }
 .ink-tools.pieced.empty { display: none; }
-.ink-tools.pieced.empty.arranging { display: flex; min-width: 3rem; min-height: 7rem; border-style: dashed; background: color-mix(in srgb, var(--tint) 6%, transparent); box-shadow: none; }
 /* A piece put somewhere stays there (placed by its left and top): the whiteboard's rules that move its
    rail to the right when the modes stand at the left are the dock's only. */
 .ink-tools.floating { top: 0; left: 0; right: auto !important; bottom: auto !important; transform: none; max-height: none; }
@@ -3933,9 +3950,18 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 :is(.ink-tools, .board-glass)[data-turn="180"] .size-thumb { top: calc(0.7rem + var(--t, 0.5) * (100% - 1.4rem)); bottom: auto; margin: -0.575rem 0 0 -0.575rem; }
 /* Coming apart: the pieces part a little, each its own outline, swaying (still when motion is turned down). */
 :is(.ink-tools, .board-glass, .piece-home, .hand).arranging, :is(.ink-tools, .board-glass, .piece-home, .hand).arranging > .ink-stack { touch-action: none; }
-:is(.ink-tools, .board-glass, .piece-home, .hand).arranging > .ink-stack { gap: 0.6rem; padding: 0.15rem; }
-:is(.ink-tools, .board-glass, .piece-home, .hand).arranging :is(.ink-piece:not(.bunch), .bunch > * > *) { padding: 0.2rem; border-radius: 0.85rem; background: color-mix(in srgb, var(--tint) 9%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent); animation: piece-sway 0.5s ease-in-out infinite alternate; cursor: grab; }
+:is(.board-glass, .piece-home, .hand).arranging > .ink-stack { gap: 0.6rem; padding: 0.15rem; }
+:is(.board-glass, .piece-home, .hand).arranging :is(.ink-piece:not(.bunch), .bunch > * > *) { padding: 0.2rem; border-radius: 0.85rem; background: color-mix(in srgb, var(--tint) 9%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent); }
+:is(.ink-tools, .board-glass, .piece-home, .hand).arranging :is(.ink-piece:not(.bunch), .bunch > * > *) { animation: piece-sway 0.5s ease-in-out infinite alternate; cursor: grab; }
 :is(.ink-tools, .board-glass, .piece-home, .hand).arranging :is(.ink-piece:not(.bunch):nth-child(4n+3), .bunch > * > :nth-child(even)) { animation-delay: -0.25s; }
+/* The brush rail's: nothing in it moves or grows as they come loose; each only gets its outline, all as wide as the rail, and the
+   lines between them stay where they were. */
+.ink-tools.arranging > .ink-stack { gap: 0.3rem; margin: -0.28rem; padding: 0.28rem; max-height: calc(var(--rail-max, calc(100dvh - 8rem)) - 0.24rem); }
+.ink-tools.floating.arranging > .ink-stack { max-height: calc(var(--float-max, calc(100dvh - 2rem)) + 0.56rem); }
+.ink-tools.arranging .ink-piece { position: relative; align-self: stretch; --sway: 0.7deg; }
+.ink-tools.arranging .ink-piece[data-piece="color"] { --sway: 1.6deg; }
+.ink-tools.arranging .ink-piece::before { content: ""; position: absolute; inset: -0.2rem; border-radius: 1rem; background: color-mix(in srgb, var(--tint) 9%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent); pointer-events: none; }
+.ink-tools.arranging .ink-piece > * { position: relative; }
 /* (In the bar at the foot they had shown no sign of being loose at all. A little lower than the bar, so their edges are whole.) */
 .room[data-kind] .hand.arranging .rail-btn { height: 2.72rem; grid-template-rows: 1.3rem auto; background: color-mix(in srgb, var(--tint) 9%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent); }
 .hand.arranging .hand-mid { align-self: stretch; padding: 0 0.22rem; }
@@ -3944,13 +3970,13 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 /* What stays where it is steps back meanwhile. */
 .hand :is(.hand-steps, .hand-line, .hand-mid > :not(.piece-home), .hand-add) { transition: opacity 0.18s var(--ease); }
 .room.pieces-loose .hand :is(.hand-steps, .hand-line, .hand-mid > :not(.piece-home), .hand-add) { opacity: 0.34; }
-:is(.ink-tools, .board-glass, .piece-home, .hand).arranging .ink-sep { display: none; }
-@keyframes piece-sway { from { rotate: -1.5deg; } to { rotate: 1.5deg; } }
+@keyframes piece-sway { from { rotate: calc(-1 * var(--sway, 1.5deg)); } to { rotate: var(--sway, 1.5deg); } }
 @media (prefers-reduced-motion: reduce) { :is(.ink-tools, .board-glass, .piece-home, .hand).arranging :is(.ink-piece, .bunch > * > *) { animation: none !important; } }
 /* 돌리기 and 제자리로, under a glass standing by itself while they are loose, where its tab was. */
 :is(.ink-tools, .board-glass).floating.acting > .ink-tab { display: none; }
 .piece-acts { position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 2; display: flex; gap: 0.12rem; width: max-content; padding: 0.2rem; border-radius: 1.1rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 78%, transparent); box-shadow: var(--glass-shine), 0 0 0 1px var(--glass-edge), 0 6px 16px color-mix(in srgb, var(--tint) 22%, transparent); touch-action: none; animation: piece-acts-in 0.2s var(--ease); }
-.piece-acts[data-over="true"] { top: auto; bottom: calc(100% + 0.4rem); }
+.piece-acts[data-at="over"] { top: auto; bottom: calc(100% + 0.4rem); }
+.piece-acts[data-at="beside"] { top: auto; bottom: 0; }
 .piece-act { display: grid; grid-template-rows: 1.2rem auto; justify-items: center; align-items: center; gap: 0.12rem; min-width: 3rem; padding: 0.34rem 0.3rem 0.32rem; border: 0; border-radius: 0.9rem; background: none; color: var(--accent-ink); font: 700 0.64rem/1 var(--font); letter-spacing: -0.02em; white-space: nowrap; }
 .piece-act svg { width: 1.12rem; height: 1.12rem; }
 .piece-act:active { background: color-mix(in srgb, var(--accent-ink) 12%, transparent); }
@@ -3962,6 +3988,17 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .hollow .seg-pill { opacity: 0.4; }
 .snap .hollow { color: var(--accent-ink) !important; background: color-mix(in srgb, var(--accent) 15%, transparent) !important; box-shadow: inset 0 0 0 1.6px color-mix(in srgb, var(--accent) 80%, transparent) !important; }
 @keyframes hollow-in { from { opacity: 0; } }
+.ink-piece.hollow > * { opacity: 0.34; } .ink-tools.arranging .ink-piece.hollow::before { display: none; }
+.hollow.lit { color: var(--accent-ink) !important; background: color-mix(in srgb, var(--accent) 15%, transparent) !important; box-shadow: inset 0 0 0 1.6px color-mix(in srgb, var(--accent) 80%, transparent) !important; }
+/* A line is a place: every one it could go into, and the one it would go into now, lit past both sides of the glass. */
+.piece-lines { position: fixed; inset: 0; z-index: 90; pointer-events: none; animation: hollow-in 0.18s var(--ease); }
+.piece-line, .piece-light { position: absolute; left: 0; top: 0; border-radius: 99px; }
+.piece-line { height: 2px; margin-top: -1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 60%, transparent) 26% 74%, transparent); }
+.piece-line.up { width: 2px; height: auto; margin: 0 0 0 -1px; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 60%, transparent) 26% 74%, transparent); }
+.piece-light { height: 3.5px; margin-top: -1.75px; background: var(--accent); box-shadow: 0 0 5px color-mix(in srgb, var(--accent) 80%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 70%, transparent); opacity: 0; transition: translate 0.18s cubic-bezier(0.3, 0.9, 0.3, 1), width 0.18s var(--ease), height 0.18s var(--ease), opacity 0.13s var(--ease); }
+.piece-light.up { width: 3.5px; height: auto; margin: 0 0 0 -1.75px; }
+.piece-light.on { opacity: 1; }
+.ink-tools .ink-piece, .board-glass .ink-piece, .ink-sep { transition: translate 0.16s cubic-bezier(0.3, 0.9, 0.3, 1); }
 /* Where it will stand, let go here. */
 .piece-spot { position: fixed; left: 0; top: 0; z-index: 7; box-sizing: border-box; border-radius: 1.3rem; pointer-events: none; background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 0 1px 3px color-mix(in srgb, var(--accent) 34%, transparent), inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 52%, transparent); animation: hollow-in 0.16s var(--ease); }
 .piece-spot[hidden] { display: none; }
@@ -3979,7 +4016,6 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 :is(.ink-tools, .board-glass, .room-top, .hand).snap[data-snap="bottom"]::after { left: 12%; right: 12%; bottom: -6px; height: 3px; }
 :is(.ink-tools, .board-glass, .room-top, .hand).snap[data-snap="left"]::after { top: 12%; bottom: 12%; left: -6px; width: 3px; }
 :is(.ink-tools, .board-glass, .room-top, .hand).snap[data-snap="right"]::after { top: 12%; bottom: 12%; right: -6px; width: 3px; }
-/* What can be done while the pieces are loose, at the top; 처음대로, 다 됐어요. */
 /* ---- 화이트보드 조각 (ui/board-pieces.js): 모드, and the tools of each, on a glass as clear as can be: the board is seen through it. ---- */
 .board-rail { display: flex; align-items: center; }
 .board-rail[hidden] { display: none; }
@@ -4056,9 +4092,6 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .board-glass:is([data-turn="0"], [data-turn="180"]) .plate-pair-name { font-size: 0.62rem; }
 .board-glass:is([data-turn="0"], [data-turn="180"]) .plate-pair .plate-chip { width: 2.4rem; height: 2rem; }
 .board-glass:is([data-turn="0"], [data-turn="180"]) .mode-switch { flex-direction: column; width: 3rem; } .board-glass:is([data-turn="0"], [data-turn="180"]) .mode-switch button { min-height: 2.1rem; font-size: 0.66rem; }
-.ink-arrange { position: fixed; left: 50%; top: max(0.6rem, env(safe-area-inset-top)); z-index: 96; translate: -50% 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.35rem 0.6rem; width: max-content; max-width: calc(100vw - 1rem); padding: 0.45rem 0.65rem; border: 1px solid var(--glass-edge); border-radius: 1.1rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 88%, transparent); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); font-size: 0.78rem; font-weight: 700; color: var(--ink); word-break: keep-all; text-align: center; animation: pop-in 0.18s var(--ease); }
-.ink-arrange-buttons { display: flex; gap: 0.35rem; }
-.ink-arrange .chip { height: 1.9rem; padding: 0 0.75rem; }
 /* 컬러드롭: a drop of the colour, its tip where it lands; a ring spreads where it filled. */
 .ink-color-now { touch-action: none; -webkit-touch-callout: none; }
 /* 바로 전 색: held, the colour dot turns over once into the colour before. */

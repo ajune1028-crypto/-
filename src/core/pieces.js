@@ -68,24 +68,30 @@ const copy = (layout) => ({ stacks: layout.stacks.map((s) => ({ ...s, pieces: [.
 // After a change: a single among its own bunch is one of it again, and no float is left empty (a home stays, even empty).
 const tidy = (layout) => ({ stacks: layout.stacks.map((s) => ({ ...s, pieces: settle(s.pieces) })).filter((s) => isHome(s) || s.pieces.length) });
 
+/** Pieces into a stack: in front of the piece `to.before` (null, or one that is not there: at the end), or at the end `to.end`. */
+function joinIn(stack, pieces, to) {
+  const at = "before" in to ? stack.pieces.indexOf(to.before) : to.end === "start" ? 0 : -1;
+  stack.pieces.splice(at < 0 ? stack.pieces.length : at, 0, ...pieces);
+}
+
 /**
  * A piece taken out of its stack and put down: `to` { x, y, turn } stands it on its own there (upright unless turned), or
- * { stack, end: "start" | "end" } joins it to that stack (by its index in `layout`) at that end.
+ * { stack, before } puts it into that stack (by its index in `layout`) in front of that piece (null: last), or
+ * { stack, end: "start" | "end" } at that end of it.
  */
 export function putPiece(layout, piece, to) {
+  if (to?.before === piece) return layout;
   const l = copy(layout);
   const target = Number.isInteger(to?.stack) ? l.stacks[to.stack] : null;
   for (const s of l.stacks) s.pieces = s.pieces.filter((p) => p !== piece);
-  if (target) {
-    if (to.end === "start") target.pieces.unshift(piece);
-    else target.pieces.push(piece);
-  } else l.stacks.push(floatOf([piece], to?.x, to?.y, to?.turn));
+  if (target) joinIn(target, [piece], to);
+  else l.stacks.push(floatOf([piece], to?.x, to?.y, to?.turn));
   return tidy(l);
 }
 
 /**
  * A whole stack moved: `to` { x, y, turn } puts it there (a home's pieces leave it as one float, the home
- * stays empty), or { stack, end } joins all its pieces to another stack at that end.
+ * stays empty), or { stack, before } or { stack, end } puts all its pieces into another stack, as putPiece does.
  */
 export function putStack(layout, i, to) {
   const l = copy(layout);
@@ -95,8 +101,7 @@ export function putStack(layout, i, to) {
   if (target) {
     const moving = from.pieces;
     from.pieces = [];
-    if (to.end === "start") target.pieces.unshift(...moving);
-    else target.pieces.push(...moving);
+    joinIn(target, moving, to);
   } else if (isHome(from)) {
     if (from.pieces.length) l.stacks.push(floatOf(from.pieces, to?.x, to?.y, to?.turn));
     from.pieces = [];

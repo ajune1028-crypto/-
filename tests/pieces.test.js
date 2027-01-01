@@ -211,3 +211,24 @@ test("제자리로: a glass by itself goes back in one go - a single among its f
   assert.deepEqual(sendHome(rail, 1), defaultLayout());
   assert.deepEqual(sendHome(rail, 0), rail);
 });
+
+// The owner (1 January, a photo of the colour held between the tools and the size, the mark lit only at the rail's foot): "안에 넣고 싶은데
+// 잘 안되고… 중간에 넣으려니까 무슨 끝에 아니면 안되는 문제가 있고".
+test("a piece goes in between two others: before the one it is put in front of; a whole glass the same; what is hidden now does not matter", () => {
+  let l = putPiece(defaultLayout(), "widths", { stack: 0, before: "color" });
+  everyPieceOnce(l);
+  assert.deepEqual(l.stacks[0].pieces, ["tools", "widths", "color", "size"]);
+  l = putPiece(l, "tools", { stack: 0, before: "size" });
+  assert.deepEqual(l.stacks[0].pieces, ["widths", "color", "tools", "size"], "within its own glass too");
+  // Put before itself, or before one that is not there: it stays, or goes to the end.
+  assert.deepEqual(putPiece(l, "tools", { stack: 0, before: "tools" }).stacks[0].pieces, ["widths", "color", "tools", "size"]);
+  l = putPiece(l, "size", { x: 0.8, y: 0.4 });
+  assert.deepEqual(putPiece(l, "color", { stack: 1, before: "tools" }).stacks[1].pieces, ["size", "color"]);
+  // Before null: at the end.
+  assert.deepEqual(putPiece(l, "color", { stack: 1, before: null }).stacks[1].pieces, ["size", "color"]);
+  // A whole glass of two, put in between: both, in their order.
+  l = putPiece(l, "color", { stack: 1, before: null });
+  l = putStack(l, 1, { stack: 0, before: "tools" });
+  everyPieceOnce(l);
+  assert.deepEqual(l.stacks.map((s) => s.pieces), [["widths", "size", "color", "tools"]]);
+});

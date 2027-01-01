@@ -37,7 +37,6 @@ export function linePieces({ store, kind, room, top, cls, things }) {
     clear: () => [...(room()?.querySelectorAll(":scope > .ink-tools.rail:not(.floating)") || [])].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect()),
     stands: true,
     holds: true,
-    barTop: () => Math.round((top.parentElement || top).getBoundingClientRect().bottom) + 10,
     carrying: (on) => room()?.classList.toggle("piece-carried", on),
     placed: () => top.classList.toggle("vacant", home.classList.contains("empty")),
   });

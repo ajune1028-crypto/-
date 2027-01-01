@@ -16850,3 +16850,121 @@ scenario("모드를 꾹: held and let go where it is, a mode opens nothing and t
   assert.equal(await a.eval(`document.querySelectorAll(".room-top .mode-btn").length`), 6);
   await a.shot("out/mode-held.png");
 });
+
+// The owner (1 January, four photos of 글 방 with the brush rail loose): "안에 넣고 싶은데 잘 안되고… 중간에 넣으려니까 무슨 끝에 아니면 안되는
+// 문제가 있고"; of the thin lines between its parts: "원래 있는데 저거 없어지거든. 저거를 저기 사이에도 있게하고 즉 저기에도 넣을 수 있다로… 넣으려고
+// 하면 저기에 또 빛나고"; of the words that lay over the title: "제목 저거 칸에 딱 맞게 변경되게", "나가는 버튼 원래 있던거 그거 있게해주고… 누르면
+// 방이나가지는게 아니라. 그 편집창이 나가지는거로하고 자동저장되고"; and "편집모드인걸. 알아두었으면해".
+scenario("도구 편집: loose, nothing in the brush rail moves and the lines between its parts stay; the title itself turns into 편집 in its own glass, ‹ where it was; a part held over a line lights it and goes in between; let go where it was nothing changes; ‹ ends 편집 and not the room, and all is kept", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, scale: 1 });
+  await homeWith(page, 1);
+  await createRoom(page, { room: "우리" });
+  await click(page, "#pen");
+  await page.waitFor(`document.querySelectorAll("#ink-tools .ink-piece:not([hidden])").length === 4`, 3000);
+  await pause(350);
+  const box = (sel) => page.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const piece = (p) => box(`.ink-tools .ink-piece[data-piece="${p}"]:not([hidden])`);
+  const order = () => page.eval(`[...document.querySelectorAll("#ink-tools .ink-piece:not([hidden])")].map((p) => p.dataset.piece).join(" ")`);
+  const lines = () => page.eval(`[...document.querySelectorAll("#ink-tools .ink-sep")].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility === "visible").map((e) => Math.round(e.getBoundingClientRect().top))`);
+  const near = (a, b, px = 1.5) => Math.abs(a.l - b.l) < px && Math.abs(a.t - b.t) < px && Math.abs(a.r - b.r) < px && Math.abs(a.b - b.b) < px;
+
+  // As it is: four parts, a line between each two.
+  const [rail, glass, back, seps] = [await box("#ink-tools"), await box("#plate-title"), await box("#back"), await lines()];
+  assert.equal(seps.length, 3);
+  // Loose: the same lines in the same places, the rail as it was.
+  await click(page, "#ink-tools > .ink-tab");
+  await page.waitFor(`document.querySelector(".ink-tools.arranging") && ${q("#ink-arrange")}`, 2000);
+  await pause(400);
+  assert.deepEqual(await lines(), seps, "the lines between its parts stay where they are");
+  assert.ok(near(await box("#ink-tools"), rail), "and nothing of it grows or moves");
+  // The title is the one that says so: its own glass, ‹ where it is, nothing beside it, nothing over it.
+  assert.ok(near(await box("#plate-title"), glass) && near(await box("#back"), back), "the title's glass and ‹ stay");
+  const said = await page.eval(`(() => { const t = document.getElementById("plate-title"), g = t.getBoundingClientRect(); const seen = [...t.querySelectorAll("b, h1, button, .face")].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility === "visible" && !e.closest(".plate-band")).map((e) => ({ id: e.id || e.className, r: e.getBoundingClientRect() })); return { ids: seen.map((e) => e.id), inside: seen.every((e) => e.r.left >= g.left && e.r.right <= g.right && e.r.top >= g.top - 1 && e.r.bottom <= g.bottom + 1), apart: seen.every((a, i) => seen.slice(i + 1).every((b) => a.r.right <= b.r.left + 1 || b.r.right <= a.r.left + 1)), words: document.getElementById("plate-edit-name").textContent }; })()`);
+  assert.deepEqual(said, { ids: ["back", "plate-edit-name", "ink-arrange-done"], inside: true, apart: true, words: "편집" });
+
+  // 빠른 굵기, the last, taken up: each place it could go into is a line; over the one between 도구 and 색, that one is lit, past both sides
+  // of the rail (the finger and what it carries hide the rest); nothing it is aimed at has moved.
+  const from = await piece("widths");
+  const aim = { x: rail.l + (rail.r - rail.l) / 2 + 5, y: seps[0] };
+  const carry = async (a, b, steps = 14) => { for (let i = 1; i <= steps; i++) { await page.touch("move", [[a.x + ((b.x - a.x) * i) / steps, a.y + ((b.y - a.y) * i) / steps]]); await pause(12); } };
+  await page.touch("start", [[from.x, from.y]]);
+  await carry(from, aim);
+  await pause(260);
+  const lit = await page.eval(`(() => { const l = document.querySelector(".piece-light.on"); if (!l) return null; const r = l.getBoundingClientRect(); return { l: r.left, r: r.right, y: r.top + r.height / 2, glow: getComputedStyle(l).boxShadow !== "none", lines: document.querySelectorAll(".piece-line").length }; })()`);
+  assert.ok(lit && Math.abs(lit.y - seps[0]) < 2 && lit.glow, "the line between the two is lit: " + JSON.stringify({ lit, seps }));
+  assert.ok(lit.l < rail.l - 8 && lit.r > rail.r + 8, "longer than the rail is wide");
+  assert.equal(lit.lines, 3, "before 도구, and between 도구 · 색 · 크기 (after the last is where it came from)");
+  assert.ok(near(await box("#ink-tools"), rail), "the rail stands still under it");
+  await page.shot(out("between-lit.png"));
+  await page.touch("end");
+  await page.waitFor(`(() => { const o = [...document.querySelectorAll("#ink-tools .ink-piece:not([hidden])")].map((p) => p.dataset.piece); return o[1] === "widths"; })()`, 2000);
+  assert.equal(await order(), "tools widths color size", "it stands in between");
+  await page.waitFor(`!document.querySelector(".piece-lines, .ink-ghost, .hollow")`, 2000);
+  await pause(350);
+  assert.equal(await page.eval(`${q("#ink-arrange-reset")}.hidden`), false, "처음대로 is there now that something has moved");
+
+  // Taken up and let go over its own place: as it was.
+  const size = await piece("size");
+  await page.touch("start", [[size.x, size.y]]);
+  await carry(size, { x: size.x + 90, y: size.y });
+  await carry({ x: size.x + 90, y: size.y }, { x: size.x + 8, y: size.y + 10 });
+  await pause(80);
+  assert.ok(await page.eval(`document.querySelector(".hollow").classList.contains("lit") && !document.querySelector(".piece-light.on")`), "its own place answers");
+  await page.touch("end");
+  await pause(450);
+  assert.equal(await order(), "tools widths color size");
+
+  // ‹: 편집 is over, the room is not; the title is as it was; and it is kept.
+  await click(page, "#back");
+  await page.waitFor(`!document.querySelector(".arranging, #ink-arrange") && !document.querySelector(".plate.editing, .room-editing")`, 2000);
+  assert.ok(await page.eval(`location.hash.startsWith("#r-") && document.getElementById("room-title").getClientRects().length > 0 && getComputedStyle(document.getElementById("room-title")).visibility === "visible"`), "still in the room, its name back");
+  assert.deepEqual(await page.eval(`window.__app.store.get("inkRail:daily-text").stacks[0].pieces`), ["tools", "widths", "color", "size"]);
+  // They are tools again; and ‹ is the way out again.
+  await click(page, "#eraser");
+  assert.equal(await page.eval(`document.getElementById("eraser").getAttribute("aria-pressed")`), "true");
+  await click(page, "#back");
+  await page.waitFor(`!location.hash.startsWith("#r-") && document.querySelector(".home")`, 3000);
+});
+
+// The owner (1 January, a photo of home with the words of the arranging still over it): "막 나가면. 막 아직도 3번째처럼 안사라져있는게 문제고".
+// Whatever the kind of room and however it is left (the phone's own way back, a link), nothing of it is left behind.
+scenario("도구 편집 and the way out: a room of any kind left in the middle of 편집 leaves nothing on home, and come back to its tools are tools", async ({ open }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, scale: 1 });
+  await homeWith(page, 1);
+  const rooms = [];
+  const made = async (kind) => { await pause(250); rooms.push([kind, await page.eval("location.hash")]); await page.eval(`location.hash = ""`); await page.waitFor(`document.querySelector(".home")`, 3000); await pause(200); };
+  await createRoom(page, { room: "글" }); await made("daily-text");
+  await createBoard(page, { room: "판" }); await made("creative-board");
+  await createSongRoom(page); await made("creative-song");
+  for (const [kind, name] of [["creative-draw", "그림"], ["creative-anim", "애니"]]) {
+    await click(page, "#add-creative");
+    await click(page, `[data-kind="${kind}"]`);
+    await fill(page, "#room-name", name);
+    await click(page, "#create-room");
+    await page.waitFor(`location.hash.startsWith("#r-") && ${q("#invite-done")}`, 4000);
+    await click(page, "#invite-done");
+    await made(kind);
+  }
+  for (const [kind, hash] of rooms) {
+    await page.eval(`location.hash = ${JSON.stringify(hash)}`);
+    await page.waitFor(`document.querySelector('.room[data-kind="${kind}"]')`, 4000);
+    await pause(350);
+    if (kind === "daily-text") await click(page, "#pen");
+    if (kind === "creative-board") await click(page, "#board-draw").catch(() => {});
+    const tabs = await page.eval(`[...document.querySelectorAll(".ink-tab")].filter((t) => t.getClientRects().length).length`);
+    assert.ok(tabs > 0, kind + ": there is something to take hold of");
+    await page.eval(`[...document.querySelectorAll(".ink-tab")].find((t) => t.getClientRects().length).dataset.look = "1"`);
+    await click(page, '.ink-tab[data-look="1"]');
+    await page.waitFor(`document.querySelector(".arranging") && ${q("#ink-arrange")}`, 2000);
+    await page.eval(`history.length, (location.hash = "")`);
+    await page.waitFor(`document.querySelector(".home") && !document.querySelector(".room")`, 3000);
+    await pause(150);
+    const left = await page.eval(`[...document.querySelectorAll("#ink-arrange, .plate-edit, .piece-acts, .piece-lines, .ink-tools, .board-glass, .ink-tab, .arranging, .ink-ghost")].map((e) => e.className || e.id)`);
+    assert.deepEqual(left, [], kind + ": nothing of it is left on home");
+  }
+  // And back in the last of them, they are tools.
+  await page.eval(`location.hash = ${JSON.stringify(rooms[0][1])}`);
+  await page.waitFor(`document.querySelector('.room[data-kind="daily-text"]')`, 4000);
+  await pause(300);
+  assert.equal(await page.eval(`!!document.querySelector(".arranging, .plate.editing")`), false);
+});
