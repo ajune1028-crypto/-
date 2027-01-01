@@ -9543,7 +9543,7 @@ scenario("나의 고유 코드: two devices with one code - the other device's c
   assert.ok(validMyCode(code), "the phone's code: " + code);
   const phoneMember = await phone.eval(`window.__app.store.get("rooms", []).find((r) => r.id === ${JSON.stringify(roomId)}).memberId`);
   // The phone's place holds what it has.
-  await phone.waitFor(`window.__app.me.status().kind === "ok" && window.__app.store.get("mePushed", null) && /room:/.test(window.__app.store.get("mePushed", ""))`, 8000);
+  await phone.waitFor(`window.__app.me.status().kind === "ok" && /room:/.test(Object.keys(window.__app.store.get("meLedger", null) || {}).join())`, 8000);
 
   const pad = await open({ dev: "b", width: 820, height: 1180 });
   await pad.waitFor(q("#home-settings"));
