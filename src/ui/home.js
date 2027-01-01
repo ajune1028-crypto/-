@@ -36,7 +36,7 @@ import { starred, toggleStar, houses, putInHouse, housesOf, putAt, takeOutOfHous
 import { openHomePanel, lastPanelEdge, rememberPanelEdge } from "./home-panel.js";
 import { houseShape, housePlan, houseColor } from "./house.js";
 import { roomHouses, seatRoomHouses, welcomeHouse } from "./room-houses.js";
-import { roomWindow, roomPage, roomLine, roomFaces, roomFoot, fitPages } from "./room-window.js";
+import { roomWindow, roomPage, roomLine, roomFaces, roomFoot, fitPages, isFitted } from "./room-window.js";
 import { facesOf } from "../faces.js";
 import { faceOf } from "./face.js";
 import { storyView } from "./room-story.js";
@@ -741,7 +741,7 @@ export function showHome(app) {
       held = true;
       roomMenu(room);
     });
-    const cell = h("div", { class: "room-cell" + (row.querySelector(".piece") ? " shaped" : ""), data: { room: room.id } }, row, !packed && star);
+    const cell = h("div", { class: "room-cell", data: { room: room.id } }, row, !packed && star);
     if (spot) placeCell(cell, spot, { layer: spot.layer, piled: spot.piled });
     return cell;
   }
@@ -769,6 +769,17 @@ export function showHome(app) {
     fitPages([cell]);
     seatRoomHouses(cell, { app, live: true });
   }
+  /**
+   * Whoever changes a room's size - a finger, the line between the halves, a turned screen, larger letters - what is on it is
+   * fitted to the size it has: the size itself says so. (Fitted only where some code remembered to, a low card's day stayed as long
+   * as it had been and lay over its picture; the owner, 1 January: "마지막 거는 곂치는문제 발생하고… 번질적인 코드부터".)
+   */
+  const sizes = typeof ResizeObserver === "function" ? new ResizeObserver((list) => {
+    const cells = list.map((x) => x.target).filter((c) => c.isConnected && !isFitted(c));
+    if (!cells.length) return;
+    fitPages(cells);
+    for (const c of cells) seatRoomHouses(c, { app });
+  }) : null;
   /** Every room's small houses where there is room for them now (home was drawn, or its halves changed width). */
   const seatHousesOfAll = (live = false) => {
     fitPages(root.querySelectorAll(".half .room-cell"));
@@ -1287,9 +1298,10 @@ export function showHome(app) {
       knob?.place(c, { floor: roofs(24), tie: shape && ((x, under) => { const y = shapeAt(shape, x - lies.left, under); return y === null ? null : clearOfHouse(cell, x, y + lies.top, under); }) });
       if (!bar) return;
       bar.away(hidden);
-      const at = bar.place(c, { floor: roofs(90) });
-      // (Where it reaches up over the names, they step aside: nothing is cut across.)
-      root.classList.toggle("home-headless", !hidden && at.top < list.top - 8);
+      // (Never over the names, which stay where they are whatever comes out - the owner, 25 December: "일상창작을 언제 없애라고했어", and 1
+      // January, of this very window, which had reached up over them while they stepped aside: where there is no room for it under them,
+      // over the room, it is under the room.)
+      bar.place(c, { floor: roofs(90), ceiling: list ? list.top : 0 });
     }
     /**
      * What hangs from the room goes with it while it still glides to its place (let go, or put on another room, which it must
@@ -1462,7 +1474,7 @@ export function showHome(app) {
       dressed?.stop();
       cell.classList.remove("picked");
       delete cell.dataset.mode;
-      root.classList.remove("home-picked", "home-headless", "home-answer", "home-arranging", "home-all-move", "home-all-size", "home-topbar");
+      root.classList.remove("home-picked", "home-answer", "home-arranging", "home-all-move", "home-all-size", "home-topbar");
       for (const x of [knob, pill, bar, top]) x?.close();
       letPlanetGo();
       letDown(drawWaiting);
@@ -2163,6 +2175,8 @@ export function showHome(app) {
             h("button", { class: "pill note-pill", id: "home-note", type: "button", "aria-label": "노트 바로 쓰기 (비서에 모여요)", onclick: () => startNote(app, { quick: true }) }, icon("pen"), "노트")))));
     // (Before the lists are put back to where they were: a line of houses under a name makes its room taller.)
     seatHousesOfAll();
+    sizes?.disconnect();
+    for (const c of root.querySelectorAll(".half .room-cell")) sizes?.observe(c);
     for (const list of root.querySelectorAll(".half-scroll")) {
       const side = list.closest(".half").dataset.side;
       list.scrollTop = listAt[side];

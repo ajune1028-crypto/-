@@ -18,7 +18,8 @@ import { inkColor } from "./ink.js";
 import { validPreview, nearBoard, nearCards } from "../core/preview.js";
 import { saidName } from "../core/face.js";
 import { validLast } from "../core/room-last.js";
-import { saidPeople, saidWide, daySize, dayMiddle, nameSize, pictureSpot, waveBars, emWidth } from "../core/page-fit.js";
+import { saidPeople, saidWide, daySize, dayMiddle, nameSize, pictureSpot, emWidth } from "../core/page-fit.js";
+import { voiceIn, watchSand, goIn, GO } from "./voice-sand.js";
 import { lookOf, beadOf, cutPath, pieceSize, seatShape, lineIn, placeUnder, SHAPE_PATHS, SHAPE_ROOM, PAGE_W, PAGE_H } from "../core/home-look.js";
 import { houseShape } from "./house.js";
 import { nameWidth, textWidth, HOUSE } from "./room-houses.js";
@@ -35,10 +36,10 @@ const svg = (name, attrs = {}, ...kids) => {
 };
 /** A colour kept in a preview (core/preview.js), on this paper. */
 const toneColor = (tone) => (typeof tone === "string" ? personColor({ hex: tone }, currentTheme()) : memberColor(tone, currentTheme()));
-/** How a recording's rectangle is painted in whoever's colour it is: one as pale as the paper keeps it on its ground, with a clear edge and wave (theme.css --ground). */
+/** How a recording's rectangle is painted in whoever's colour it is: one as pale as the paper keeps that as its glass, with its edge, sand and ▶ a shade deeper (theme.css .pv-clip). */
 const clipLook = (tone) => {
   const mark = typeof tone === "string" ? markTone(tone.toLowerCase(), currentTheme()) : null;
-  return mark && mark !== tone.toLowerCase() ? { "--c": mark, "--ground": tone, "--edge-share": "72%" } : { "--c": toneColor(tone), "--ground": "initial", "--edge-share": "initial" };
+  return mark && mark !== tone.toLowerCase() ? { "--c": mark, "--glass": `color-mix(in oklab, ${tone} 62%, var(--page))` } : { "--c": toneColor(tone), "--glass": "initial" };
 };
 
 const PAPERS = { "daily-text": "words", "creative-song": "song", "creative-draw": "draw", "creative-anim": "film", "creative-board": "board" };
@@ -158,21 +159,12 @@ function pictureView(pic) {
     h("i", { class: "pv-pic", data: pic.box ? { box: pic.box.join(" ") } : {}, style: { backgroundImage: `url("${pic.img}")`, "--n": String(pic.n), "--ms": (pic.ms || 1000) + "ms" } }));
 }
 
-/** A recording's wave: round-ended bars, drawn as many as there is room for once it stands on home (fitPages). */
-function wave(digits, box = null) {
-  const el = svg("svg", { class: "pv-wave", preserveAspectRatio: "none", "aria-hidden": "true", "data-wave": digits, ...(box || {}) }, svg("path"));
-  setBars(el, digits.length);
-  return el;
-}
-function setBars(el, n) {
-  if (el.dataset.bars === String(n)) return;
-  el.dataset.bars = String(n);
-  el.setAttribute("viewBox", `0 0 ${n} 20`);
-  el.firstChild.setAttribute("d", waveBars(el.dataset.wave, n).map((v, i) => `M${i + 0.5} ${(10 - Math.max(0.35, v * 9)).toFixed(2)}V${(10 + Math.max(0.35, v * 9)).toFixed(2)}`).join(""));
-}
-const BAR = 2.7; // px from one bar to the next
-
-/** The recordings on their rows as they lie in the room, each a piece of coloured glass with its own wave. */
+/**
+ * The recordings on their rows as they lie in the room. Each (the owner, 1 January, of four ways laid side by side on home: "이거 2번에다가 4번에
+ * 추가하는거 그것도 추가하는식으로 가자… 잘 계산해서"; of the bars and dots that were there: "너무 더러워", "그 원래거가 더 좋아서… 원래 거에다가 그냥 뭔가 좀 더
+ * 추가되고 색만 약간씩") is its clean piece of glass, the voice lying in it as sand (ui/voice-sand.js), and a small ▶ the sound comes out of,
+ * where there is room for one.
+ */
 function songView(p, piano) {
   const clips = p.clips || [];
   if (!clips.length && !p.notes.length) return null;
@@ -188,7 +180,7 @@ function songView(p, piano) {
       const [tone, digits, muted] = p.waves?.[i] || [];
       const row = used.indexOf(lane);
       return row >= 0 && h("span", { class: "pv-clip" + (muted ? " muted" : ""), style: { left: pct(x - from), width: pct(w), "--row": String(row), ...(tone != null ? clipLook(tone) : {}) } },
-        digits && !(piano && p.notes.length) && wave(digits));
+        digits && !(piano && p.notes.length) && voiceIn(digits));
     }),
     // The notes only where the piano is on: without it the room shows its takes, and so does this.
     (piano ? p.notes : []).map(([x, w, y]) => h("span", { class: "pv-note", style: { left: pct(x - from), width: pct(w), top: 8 + y * 0.62 + "%" } })));
@@ -240,10 +232,16 @@ function boardView(p, pic, small = 0) {
     }
     if (!look) return void el.append(card());
     if (k === "s") {
-      const worn = Object.entries(clipLook(look[0])).map(([n, v]) => n + ":" + v).join(";");
-      const line = wave(look[1], { x: x + 1.2, y: y + hgt * 0.16, width: Math.max(1, w - 2.4), height: hgt * 0.68, style: worn });
-      if (near) setBars(line, Math.max(3, Math.min(look[1].length * 2, Math.round((((w - 2.4) / near[2]) * small) / BAR))));
-      return void el.append(card({ style: worn }), line);
+      // (px: about how large one of its units is seen.)
+      const px = near ? small / near[2] : 1.8;
+      const go = goIn(w * px, hgt * px);
+      const r = Math.min(2.2, hgt / 2.6);
+      const lead = go.size && (go.at + go.size) / px;
+      const style = Object.entries(clipLook(look[0])).map(([n, v]) => n + ":" + v).join(";");
+      const rect = (cls, more = {}) => svg("rect", { x, y, width: w, height: hgt, rx: r, class: cls, ...more });
+      return void el.append(svg("g", { class: "pv-rec", style }, rect("pv-glass"), svg("image", { class: "pv-sand", x, y, width: w, height: hgt, preserveAspectRatio: "none", "data-wave": look[1], "data-lead": lead.toFixed(2), "data-round": r.toFixed(2) }),
+        rect("pv-shine", { x: x + 0.3, y: y + 0.3, width: Math.max(0.4, w - 0.6), height: hgt * 0.42, rx: r * 0.8 }), rect("pv-edge"),
+        ...(go.size ? [svg("path", { class: "pv-go", d: GO, transform: `translate(${(x + go.at / px).toFixed(2)} ${(y + hgt / 2 - go.size / px / 2).toFixed(2)}) scale(${(go.size / px / 10).toFixed(3)})` })] : [])));
     }
     const lines = look[1].split("\n");
     // As large as they stand there; words kept before that was known, as the card's box lets them.
@@ -254,7 +252,7 @@ function boardView(p, pic, small = 0) {
       return line;
     })));
   });
-  return el;
+  return el.querySelector("image.pv-sand") ? watchSand(el) : el;
 }
 
 /** A shape on a one-square room stands a little over its square, so each looks as large as the squares beside it. */
@@ -336,12 +334,39 @@ function seatShapes(cells, rem) { // (its size is a share of the place there is,
 }
 
 /**
+ * A room that looks another way than when it was last fitted - another size's look, another page, cut in a shape or no longer -
+ * starts as it was made: nothing of the fit before stays on it. (The owner, 1 January: a room drawn down to one cell kept the day
+ * of its card across it, "나갔다들어오거나 방들어갔다 나오면 정상이 되긴한데"; the square chosen after a circle left an empty card. Both were
+ * something of before left on it. Whether it is cut in a shape is read from what it holds, never kept beside it.)
+ */
+function afresh(cell) {
+  const thumb = cell.querySelector(".room-thumb");
+  const shaped = !!thumb?.querySelector(".piece");
+  const look = (cell.dataset.look || "") + (shaped ? " shaped" : "");
+  if (cell.fitted?.look === look && cell.fitted.thumb === thumb) return;
+  cell.fitted = { look, thumb };
+  cell.classList.toggle("shaped", shaped);
+  cell.classList.remove("two");
+  cell.querySelector(".room-title > .room-name")?.style.removeProperty("--name");
+  const head = thumb?.querySelector(".page-head");
+  if (head) {
+    head.classList.remove("ends", "ruled", "two", "less", "nowhere", "over", "on-photo");
+    head.removeAttribute("style");
+  }
+}
+
+/** What is on a room is fitted to the size it has now (else something changed its size, and fitPages is due). */
+export const isFitted = (cell) => !!cell.fitted?.size && Math.abs(cell.fitted.size[0] - cell.clientWidth) < 1 && Math.abs(cell.fitted.size[1] - cell.clientHeight) < 1;
+
+/**
  * Fits what is on these rooms' pages to the pages as they stand now: words that run past the foot melt there (those that
  * fit stand whole), a drawing fills its page whatever the page's shape, and under it stand as many of its people as the
  * line has room for. All is read first and written after, so many rooms cost one layout.
  */
 export function fitPages(cells) {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  for (const cell of cells) afresh(cell);
+  for (const cell of cells) cell.fitted.size = [cell.clientWidth, cell.clientHeight];
   seatShapes([...cells], rem);
   // Pieces first: what lies on them is fitted to the size they get.
   const cuts = [];
@@ -359,8 +384,6 @@ export function fitPages(cells) {
       piece.seated = piece.room = null;
       Object.assign(piece.style, { left: "", top: "" });
       (SHAPE_ROOM[piece.dataset.shape] || []).forEach((v, i) => piece.style.setProperty(["--rx", "--ry", "--rw", "--rh"][i], v + "%"));
-      const head = cell.querySelector(".page-head");
-      if (head) { head.classList.remove("nowhere", "over", "on-photo"); Object.assign(head.style, { left: "", top: "", width: "", height: "" }); }
     }
     const rim = 0.2 * rem;
     cuts.push([piece, x, y, w, pieceSize(w, high, on.clientWidth - 2 * rim, on.clientHeight - 2 * rim, cell.dataset.look === "icon" ? 100 * (ON_ICON[piece.dataset.shape] || 1) : cell.dataset.look === "line" ? 100 : Number(piece.dataset.k))]);
@@ -407,10 +430,6 @@ export function fitPages(cells) {
       const [dx, dy] = room ? [(w * room[0]) / 100, (hgt * room[1]) / 100] : [0, 0];
       todo.push(() => Object.assign(pic.style, { left: s.left + dx + "px", top: s.top + dy + "px", width: s.width + "px", height: s.height + "px" }));
     }
-    for (const w of cell.querySelectorAll(".pv-wave")) {
-      const wide = w.getBoundingClientRect().width;
-      if (wide) todo.push(() => setBars(w, Math.max(3, Math.min(w.dataset.wave.length * 2, Math.round(wide / BAR)))));
-    }
     // The name first of all: on a low card as large as there is room for on one line, else on two; on the others small
     // enough to be whole on its line (not cut short for want of a little).
     const name = cell.querySelector(".room-title > .room-name");
@@ -428,7 +447,8 @@ export function fitPages(cells) {
       const row = cell.querySelector(".room-row");
       const rs = getComputedStyle(row);
       line = (row.clientWidth - parseFloat(rs.paddingLeft) - parseFloat(rs.paddingRight) - parseFloat(rs.columnGap || 0) - cell.querySelector(".page-in").offsetWidth) / rem;
-      const { size, lines } = nameSize(ems(name) + 0.03, line);
+      // (A little to spare: letters are a hair wider at one size than at another, and a name just fitting broke in two.)
+      const { size, lines } = nameSize(ems(name) * 1.012 + 0.03, line);
       todo.push(() => { name.style.setProperty("--name", size.toFixed(3) + "rem"); cell.classList.toggle("two", lines > 1); });
     }
     // Whoever is in it, at the right end of its last line: as many faces and names as fit beside its houses, which keep a
@@ -457,9 +477,14 @@ export function fitPages(cells) {
     const mark = head.querySelector(".room-logo");
     const beside = mark?.offsetParent && getComputedStyle(mark).position !== "absolute" ? 2 * (mark.offsetWidth / rem + 0.34) : 0;
     const room = low ? line : (head.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight)) / rem - beside;
-    const { size, two, lines } = low ? daySize(wide, year, room, { most, sides: 1, line: 1.5, two: false }) : dayMiddle(core, end, room, { most });
+    // (A low card that is narrow: the year stands over the day where it is high enough for that, else it is left out. All on one line it
+    // had been too small to read.)
+    const high = low && cell.clientHeight / rem > 6.4;
+    const less = low && !high && room / (wide + year) < 0.62;
+    const { size, two, lines } = low ? daySize(wide, less ? 0 : year, room, { most, sides: 1, line: 1.5, least: 0.62, two: high }) : dayMiddle(core, end, room, { most });
     todo.push(() => {
       head.classList.toggle("ends", !low);
+      head.classList.toggle("less", less);
       head.style.setProperty("--day", size.toFixed(3) + "rem");
       head.classList.toggle("ruled", lines);
       head.classList.toggle("two", two);

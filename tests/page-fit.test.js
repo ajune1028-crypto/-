@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { saidPeople, facesWide, daySize, nameSize, pictureSpot, emWidth, waveBars } from "../src/core/page-fit.js";
+import { saidPeople, facesWide, daySize, nameSize, pictureSpot, emWidth, waveBars, duneHeights } from "../src/core/page-fit.js";
 
 test("whoever is in a room is written on its card: faces, then names where they have room, then how many more", () => {
   const names = [1.3, 3.1, 4.9, 6.7]; // "가람", "가람 · 나래", …
@@ -108,4 +108,29 @@ test("the day stands in the very middle: both its ends take as much; narrow, the
   assert.equal(cell.size, 0.82);
   assert.equal(dayMiddle(1.9, 0, 6).two, false);
   for (const room of [2.4, 3, 4, 5, 6, 8, 12]) { const r = dayMiddle(4.4, 1.3, room); assert.ok(r.size * (r.two ? 4.4 : 4.4 + 3.2) <= room + 0.01); }
+});
+
+// The owner (1 January, of four ways laid side by side): "이거 2번에다가 4번에 추가하는거 그것도 추가하는식으로 가자… 잘 계산해서", and of the first hills:
+// "진짜 생모래… 약간 그라데이션인데 모래 같은": how high a voice lies in its glass.
+test("a voice as dunes of sand: high where it is loud, a thin layer where nobody sings, round everywhere, low about the ▶ it comes out of", () => {
+  const w = 180;
+  const high = duneHeights("0000999900001111", w);
+  assert.equal(high.length, w);
+  assert.ok([...high].every((v) => v >= 0 && v <= 1));
+  const at = (x) => high[Math.round(x * (w - 1))];
+  assert.ok(at(0.37) > 0.8 && at(0.05) < 0.1 && at(0.62) < 0.12, [at(0.05), at(0.37), at(0.62)].join());
+  assert.ok(at(0.95) > 0 && at(0.95) < 0.3, "what is sung softly lies low");
+  // No step anywhere: it is sand.
+  for (let x = 1; x < w; x++) assert.ok(Math.abs(high[x] - high[x - 1]) < 0.09, "round at " + x);
+  // Loud from its first moment on: still low about the ▶, and full soon after it.
+  const led = duneHeights("9999999999999999", w, { lead: 20 });
+  assert.ok(led[6] < 0.2 && led[40] > 0.9, [led[6], led[40]].join());
+  // The dune behind: never nothing, longer and softer than the one before it.
+  const far = duneHeights("0000999900001111", w, { far: true });
+  const steepest = (v) => Math.max(...[...v].slice(1).map((y, i) => Math.abs(y - v[i])));
+  assert.ok(Math.min(...far) >= 0.1 && steepest(far) < steepest(high) * 0.8, [Math.min(...far), steepest(far), steepest(high)].join());
+  // The same voice drawn three times as sharp is the same dunes.
+  const sharp = duneHeights("0000999900001111", w * 3, { px: 3 });
+  for (let x = 0; x < w; x += 9) assert.ok(Math.abs(sharp[x * 3 + 1] - high[x]) < 0.03, "at " + x);
+  assert.ok([...duneHeights("", w)].every((v) => v === 0));
 });

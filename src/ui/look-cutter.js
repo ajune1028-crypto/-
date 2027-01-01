@@ -3,6 +3,7 @@
 // and made larger or smaller with two (or by its small handle). What is inside stays bright, and at once it is what home
 // shows of the room; nothing to confirm. The cut itself is kept by core/home-look.js.
 
+import { watchAll } from "./voice-sand.js";
 import { h, icon } from "./dom.js";
 import { callLines } from "./string-line.js";
 import { SHAPE_PATHS, MARK_AT, PAGE_W, PAGE_H, cutFrom, cutPath } from "../core/home-look.js";
@@ -66,7 +67,7 @@ export function cutter({ page, look = {}, onLook, onTouch = () => {} }) {
   // ---- the same page, cut in each way ----
   const small = new Map();
   const chips = h("div", { class: "cut-tools", role: "group", "aria-label": "어떤 모양으로 보일까요" }, TOOLS.map((id) => {
-    const copy = page.cloneNode(true);
+    const copy = watchAll(page.cloneNode(true));
     const ring = el("svg", { class: "cut-ring", "aria-hidden": "true" });
     ring.append(el("path"));
     const b = h("button", { type: "button", class: "cut-tool", data: { tool: id }, "aria-label": SHAPE_NAMES[id], title: SHAPE_NAMES[id], "aria-pressed": "false", onclick: () => take(id, b) }, h("span", { class: "cut-small" }, copy, ring));

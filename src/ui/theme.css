@@ -342,7 +342,7 @@ h1, h2, p { margin: 0; }
    buttons at the bottom (the owner, 21 November). */
 .half-head { flex: none; box-sizing: border-box; height: var(--home-head, 6.7rem); padding: 1.5rem 0.75rem 0; border-bottom: 1px solid transparent; }
 /* (The line under the names is drawn with its dip: ui/dip-line.js; where that is away it is a plain one.) */
-:is(.home-picked, .home-headless, .home-topbar) .half-head { border-bottom-color: color-mix(in srgb, var(--ink) 9%, transparent); }
+:is(.home-picked, .home-topbar) .half-head { border-bottom-color: color-mix(in srgb, var(--ink) 9%, transparent); }
 .home-wrap { --home-head: 6.7rem; }
 /* The small words under the names are for one who is new here; the third time one comes in the row is left free. */
 .home-wrap.no-notes .half-note { visibility: hidden; }
@@ -552,6 +552,8 @@ h1, h2, p { margin: 0; }
 .room-thumb.no-preview { height: 4.2rem; }
 /* A drawing's paper stays paper after dark (ink never changes with the theme), a little dimmed. */
 .room-thumb[data-paper="draw"], .room-thumb[data-paper="film"] { --page: #fffefb; --page-ink: #1b2030; --page-soft: #596275; --page-line: rgb(30 40 70 / 0.085); --page-rule: color-mix(in srgb, var(--tint) 17%, transparent); }
+:root[data-theme="dark"] :is(.pv-clip, .pv-rec) { --lit: rgb(255 255 255 / 0.09); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.pv-clip, .pv-rec) { --lit: rgb(255 255 255 / 0.09); } }
 :root[data-theme="dark"] :is(.room-thumb[data-paper="draw"], .room-thumb[data-paper="film"]) { --page: #eceae3; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.room-thumb[data-paper="draw"], .room-thumb[data-paper="film"]) { --page: #eceae3; } }
 /* Its first line: the day, a line of the page in every room alike - written in the middle, the line running from it to both
@@ -568,6 +570,13 @@ h1, h2, p { margin: 0; }
 .room-logo { flex: none; display: grid; place-items: center; width: 1.24rem; height: 1.24rem; border-radius: 50%; color: var(--page-ink); background: radial-gradient(circle at 34% 24%, rgb(255 255 255 / var(--marble-light, 0.95)) 0 8%, transparent 46%), radial-gradient(circle at 50% 112%, color-mix(in srgb, var(--tint) 34%, transparent), transparent 62%), color-mix(in srgb, var(--page) 93%, var(--tint)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 20%, transparent); }
 .room-logo svg { width: 0.72rem; height: 0.72rem; }
 .room-thumb:not(.no-preview) .room-logo { display: none; }
+/* Nothing on it yet: its kind's mark stands in the middle of the page, as on a small one, and says alone what kind of room it is; its
+   day has the whole line, as in every room (the owner, 1 January, of the mark squeezed in before the day and a film's holes at the sides
+   saying the same once more: "겹쳐도 되는데 뭔가.. 이건 아니라는건확실함"). */
+.room-thumb.no-preview[data-paper="film"] { --lines: none; }
+:is(.room-cell:not(.tile-icon, .tile-line), .info-page) .room-thumb.no-preview > .page-head { position: static; overflow: visible; }
+:is(.room-cell:not(.tile-icon, .tile-line), .info-page) .room-thumb.no-preview .room-logo { position: absolute; inset: 1.6rem 0 0.2rem; z-index: 2; width: 2.1rem; height: 2.1rem; margin: auto; }
+:is(.room-cell:not(.tile-icon, .tile-line), .info-page) .room-thumb.no-preview .room-logo svg { width: 52%; height: 52%; }
 .room-when { line-height: 1.24rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .room-when b { display: inline-block; font-size: min(var(--day, 9rem), calc(var(--day-most) * 1rem)); font-weight: 760; letter-spacing: -0.02em; color: var(--page-ink); }
 .room-when.fresh b { color: var(--page-new, var(--accent-ink)); }
@@ -585,7 +594,6 @@ h1, h2, p { margin: 0; }
 .page-head.ends::before, .page-head.ends::after, .page-head.ends .yr-word { display: none; } .yr-word { text-decoration: none; }
 .room-thumb:not(.pieced) > .page-head.ends { padding-inline: 0.5rem; } .home-board .tile-tall .room-thumb:not(.pieced) > .page-head.ends { padding-inline: 0.28rem; }
 .page-head.ends .page-day { flex: 1; min-width: 0; }
-.page-head.ends .page-day:has(> .room-logo)::after { content: ""; flex: none; width: 1.24rem; } .room-thumb:not(.no-preview) .page-head.ends .page-day::after { display: none; }
 .page-head.ends .room-when { --line: color-mix(in srgb, var(--page-ink) 24%, transparent); flex: 1; min-width: 0; display: flex; align-items: center; column-gap: 0.28rem; }
 .page-head.ends .room-when i { flex: 1 1 0; min-width: 0; display: flex; align-items: center; column-gap: 0.22rem; margin: 0; font-size: calc(min(var(--day, 9rem), calc(var(--day-most) * 1rem)) * 0.58); font-weight: 650; letter-spacing: 0; }
 .page-head.ends .yr::after, .page-head.ends .room-when i:not(.yr)::before, .page-head.ends .room-when:not(:has(.yr))::before, .page-head.ends .room-when:not(:has(i:not(.yr)))::after { content: ""; flex: 1 1 0; min-width: 0; border-top: 1px solid transparent; }
@@ -628,20 +636,27 @@ h1, h2, p { margin: 0; }
 .room-preview-text { overflow: hidden; padding: 0.05rem 0.52rem 0; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; font-size: 0.735rem; font-weight: 500; line-height: var(--lh); letter-spacing: -0.012em; color: var(--page-ink); }
 .room-preview-text > span { color: color-mix(in oklab, var(--c) 80%, var(--page-ink)); }
 .room-preview-text.cut { -webkit-mask-image: linear-gradient(#000 calc(100% - 1.3em), transparent); mask-image: linear-gradient(#000 calc(100% - 1.3em), transparent); }
-/* 노래: recordings on their rows, pieces of their singers' coloured glass, each with its own wave. */
-.room-thumb[data-paper="song"] { --lines: repeating-linear-gradient(90deg, var(--page-rule) 0 1px, transparent 1px 0.62rem) 0.45rem 0 / 100% 0.2rem no-repeat; }
+/* 노래: recordings on their rows, clean pieces of their singers' coloured glass, the voice lying in each as sand and a small ▶ it comes out
+   of (ui/voice-sand.js). Glass is light, not a pattern: white from above, its colour deeper toward its foot and its edge, and a little of it
+   falls on the paper under it. --glass: the glass of one in a colour as pale as the paper. */
 .room-preview-song { inset: 0.42rem 0.45rem 0.4rem; --lane: min(1.95rem, (100% - (var(--rows) - 1) * 0.2rem) / var(--rows)); }
-.pv-clip { --c: var(--tint); position: absolute; top: calc(50% + (var(--row, 0) - var(--rows, 1) / 2) * (var(--lane) + 0.2rem) + 0.1rem); height: var(--lane); border-radius: min(0.46rem, var(--lane) / 3); background: var(--gloss), var(--ground, color-mix(in srgb, var(--c) 21%, var(--page))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) var(--edge-share, 30%), transparent), 0 1px 3px color-mix(in srgb, var(--c) 20%, transparent); }
+.pv-clip, .pv-rec { --c: var(--tint); --lit: rgb(255 255 255 / 0.62); }
+.pv-clip { position: absolute; top: calc(50% + (var(--row, 0) - var(--rows, 1) / 2) * (var(--lane) + 0.2rem) + 0.1rem); height: var(--lane); border-radius: 0.38rem; overflow: hidden; background: linear-gradient(var(--lit), rgb(255 255 255 / 0.1) 52%, transparent), var(--glass, color-mix(in srgb, var(--c) 17%, var(--page))); box-shadow: 0 1px 2.5px color-mix(in srgb, var(--c) 20%, transparent); }
+.pv-clip::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent), inset 0 1px 0 1px var(--lit); }
 .pv-clip.muted { opacity: 0.45; }
-.pv-clip .pv-wave { position: absolute; left: 0.26rem; top: 15%; width: calc(100% - 0.52rem); height: 70%; }
-.pv-wave { overflow: visible; }
-.pv-wave path { fill: none; stroke: color-mix(in oklab, var(--c) 86%, var(--page-ink)); stroke-width: clamp(1.1px, 0.8cqw, 2.4px); stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.pv-sand { color: var(--c); opacity: 0; transition: opacity 0.22s linear; } .pv-sand.laid { opacity: 1; }
+.pv-clip .pv-sand { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pv-clip .pv-go { position: absolute; top: 50%; translate: 0 -50%; }
+.pv-go path, path.pv-go { fill: var(--go, var(--c)); stroke: var(--go, var(--c)); stroke-width: 1.3; stroke-linejoin: round; }
 .room-preview-song .pv-note { position: absolute; height: 18%; min-width: 3px; border-radius: 999px; background: color-mix(in srgb, var(--tint) 72%, var(--ink) 8%); }
 /* 화이트보드: seen from above on its dots. */
 .room-thumb[data-paper="board"] { --lines: radial-gradient(circle at 50% 50%, var(--page-dot) 0 0.6px, transparent 1.1px) 0 0 / 0.58rem 0.58rem; }
 .room-preview-board { width: 100%; height: 100%; }
 .pv-card { stroke-width: 0.35; }
-.pv-s { --c: var(--tint); fill: var(--ground, color-mix(in srgb, var(--c) 18%, var(--page))); stroke: color-mix(in srgb, var(--c) var(--edge-share, 34%), transparent); }
+.pv-s { --c: var(--tint); fill: color-mix(in srgb, var(--c) 21%, var(--page)); stroke: color-mix(in srgb, var(--c) 34%, transparent); }
+.pv-glass { fill: var(--glass, color-mix(in srgb, var(--c) 17%, var(--page))); }
+.pv-shine { fill: color-mix(in srgb, var(--lit) 62%, transparent); }
+.pv-edge { fill: none; stroke: color-mix(in srgb, var(--c) 36%, transparent); stroke-width: 0.9px; vector-effect: non-scaling-stroke; }
 .pv-n { fill: color-mix(in srgb, var(--page-ink) 20%, transparent); }
 .pv-p { fill: color-mix(in srgb, var(--page-ink) 12%, var(--page)); }
 .pv-words { font-weight: 700; letter-spacing: -0.02em; }
@@ -708,7 +723,6 @@ h1, h2, p { margin: 0; }
 .room-thumb .piece[data-shape="cut"] .piece-page > .room-preview-text { padding: 1px 14px 0; font-size: 19px; font-weight: 500; line-height: 30px; }
 .room-thumb .piece[data-shape="cut"] .piece-page > .room-preview-song { inset: 14px 14px 12px; --lane: min(56px, (100% - (var(--rows) - 1) * 7px) / var(--rows)); }
 .room-thumb .piece[data-shape="cut"] .pv-clip { border-radius: 12px; }
-.room-thumb .piece[data-shape="cut"] .pv-clip .pv-wave { left: 7px; width: calc(100% - 14px); }
 .room-thumb[data-paper="film"] .piece[data-shape="cut"] .room-preview { inset: 3px 13px; }
 /* In a shape it all stands in the room there is inside it (core/home-look.js SHAPE_ROOM); a photo fills the whole of it. */
 .room-thumb .piece:not([data-shape="cut"]) :is(.room-preview-text, .room-preview-song, .room-preview-board, .room-preview-draw) { inset: auto; left: var(--rx); top: var(--ry); width: var(--rw); height: var(--rh); }
@@ -728,7 +742,6 @@ h1, h2, p { margin: 0; }
 .home-board :is(.tile-line, .tile-icon, .tile-tall) .room-preview-text { padding: 0.02rem 0.34rem 0; font-size: 0.52rem; font-weight: 560; }
 .home-board :is(.tile-line, .tile-icon, .tile-tall) .room-preview-song { inset: 0.36rem 0.3rem; --lane: min(1.15rem, (100% - (var(--rows) - 1) * 0.16rem) / var(--rows)); }
 .home-board :is(.tile-line, .tile-icon, .tile-tall) .pv-clip { border-radius: 0.24rem; }
-.home-board :is(.tile-line, .tile-icon, .tile-tall) .pv-clip .pv-wave { left: 0.14rem; width: calc(100% - 0.28rem); }
 .group-label { margin: 1.4rem 0 0.1rem; padding: 0 0.25rem; font-size: 0.7rem; color: var(--muted); }
 .group-label + .rooms { margin-top: 0.4rem; }
 .empty { margin-top: 1.4rem; padding: 0 0.25rem; font-size: 0.8rem; color: var(--muted); }
@@ -2711,6 +2724,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-board .tile-line .page-head.ruled::before { border-top: 1px solid; border-image: linear-gradient(90deg, color-mix(in srgb, var(--ink) 8%, transparent), color-mix(in srgb, var(--ink) 34%, transparent)) 1; }
 .home-board .tile-line .page-head.ruled::after { display: none; }
 .home-board .tile-line .room-when { line-height: 1.1; }
+.home-board .tile-line .page-head.two { height: auto; } .home-board .tile-line .page-head.two .room-when { text-align: right; } .home-board .tile-line .page-head.less .yr { display: none; }
 .home-board .tile-line .room-when b { font-weight: 740; letter-spacing: -0.01em; }
 .home-board .tile-line .room-foot { grid-area: foot; padding: 0; }
 /* (A name of two lines: all closer, so that nothing of it is left out.) */
@@ -2896,7 +2910,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .top-bar.leaving { animation: top-go 0.17s ease-in forwards; pointer-events: none; }
 @keyframes top-go { to { opacity: 0; translate: 0 -0.6rem; } }
 /* (Named one by one: "everything in the head" makes the browser work out the whole of home again.) */
-:is(.home-topbar, .home-headless) :is(.half-title, .half-note, .list-by, .home-top) { opacity: 0; pointer-events: none; } .home-picked :is(.half-note, .list-by) { opacity: 0; pointer-events: none; }
+.home-topbar :is(.half-title, .half-note, .list-by, .home-top) { opacity: 0; pointer-events: none; }
 /* What hangs from a room held and let go, and from the line at the top (ui/room-bar.js): a round button on a string from the
    room's own edge - the string, the ring and the edge are one line - and a tiny oval, 편집. */
 .knob-box { position: fixed; inset: 0; z-index: 86; pointer-events: none; transition: opacity 0.12s ease-out; }
@@ -2955,7 +2969,9 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
    its mark alone (left) to its page alone (right). */
 .room-dress { display: grid; gap: 0.3rem; }
 .room-dress[hidden], .room-dress > [hidden] { display: none; }
-.dress-whats { display: flex; gap: 0.36rem; padding: 0.16rem 0.45rem; overflow-x: auto; scrollbar-width: none; }
+/* (A row that scrolls cuts off all that is outside it, a ring round one of its things too: it is as much larger as the ring is wide, and
+   takes no more room for it. The owner, 1 January: "핑크로 뭘. 선택하고 있는지 보여주는거 저거 좀 짤려있는 문제".) */
+.dress-whats { --ring: 0.3rem; display: flex; gap: 0.42rem; margin: calc(0.16rem - var(--ring)) 0; padding: var(--ring) 0.45rem; overflow-x: auto; scrollbar-width: none; }
 .dress-whats::-webkit-scrollbar { display: none; }
 .room-bar .dress-whats { max-width: min(17.5rem, calc(100vw - 2.2rem)); }
 .dress-what { flex: none; display: grid; place-items: center; width: 2.35rem; height: 2.35rem; border-radius: 0.8rem; color: var(--soft); background: color-mix(in srgb, var(--ink) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent); overflow: hidden; }
@@ -3438,7 +3454,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .home-line { position: absolute; z-index: 4; left: 0; right: 0; top: calc(var(--home-head) - 1rem); height: 1.9rem; touch-action: none; cursor: row-resize; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: opacity 0.2s var(--ease); }
 /* The free strip over it, from under the names and the round buttons on, is the line's too (home.js lineStrip). */
 .half-head { position: relative; } .line-strip { position: absolute; left: 0; right: 0; top: 4.1rem; bottom: 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-:is(.home-picked, .home-headless, .home-topbar, .home-plucked) .line-strip { pointer-events: none; }
+:is(.home-picked, .home-topbar, .home-plucked) .line-strip { pointer-events: none; }
 .home-line-knob { position: absolute; left: var(--pillar, 50%); top: 0; width: min(6rem, 60%); height: calc(100% + 0.6rem); padding: 0; translate: -50% 0; border: 0; background: none; touch-action: none; cursor: row-resize; }
 /* The line itself: thin and grey, and where the halves meet a small white tip of the paper behind it, edged in my colour (ui/dip-line.js). */
 .home-line .sky-line { bottom: auto; top: calc(1rem - 40.5px); }
@@ -3456,7 +3472,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 /* (With the window out the handle is the window's; while a room is held or all of them are moved, the line is for that.) */
 /* (As soon as that window folds up it is there again under it, to be pressed and to take its arrow back.) */
 .sky-open:not([data-sky-side], [data-sky-going]) .home-line, [data-sky-going] .home-line { transition: none; }
-.sky-open:not([data-sky-side], [data-sky-going]) .home-line, .home-picked .home-line, .home-plucked .home-line, .home-headless .home-line, .home-topbar .home-line { opacity: 0; pointer-events: none; }
+.sky-open:not([data-sky-side], [data-sky-going]) .home-line, .home-picked .home-line, .home-plucked .home-line, .home-topbar .home-line { opacity: 0; pointer-events: none; }
 /* 햇살's window is out: it covers what it covers, as a window does, and the round buttons it lies over
    are under it; only 햇살 stays above it and answers (the owner, 21 November: "사라지고 숨기는 게 아니라
    창 나온 거는 원래 다 가려지는데, 그 햇살 창만 안 가려지게"). */
