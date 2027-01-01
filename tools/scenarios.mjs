@@ -18432,7 +18432,8 @@ scenario("누른 곳에서 재생, 선은 하나: a recording that sounds goes o
   const at = () => page.eval(`parseFloat(document.querySelector(".card.song .card-line")?.style.left || "-1")`);
   const lines = () => page.eval(`document.querySelectorAll(".card.song :is(.card-line, .card-cursor)").length`);
   const playIt = async () => { const [x, y, w, h] = await box(".card.song .rec-play"); await page.tap(x + w / 2, y + h / 2); };
-  const press = async (k) => { const [x, y, w, h] = await box(".card.song .rec-track"); await page.tap(x + w * k, y + h * 0.6); };
+  // (A share of its time, which runs from wall to wall.)
+  const press = async (k) => { const [x, y, w, h] = await box(".card.song .rec-track .voice-in"); await page.tap(x + w * k, y + h * 0.6); };
   await playIt();
   await page.waitFor(`document.querySelector(".card.song.playing .card-line")`, 4000);
   await press(0.6);
