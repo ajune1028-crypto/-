@@ -1924,7 +1924,7 @@ export function showHome(app) {
         room.local && h("p", { class: "info-note", id: "room-local", text: "이 방은 이 기기에서만 열려요. 친구는 링크로 들어올 수 없어요." }) || "",
         page,
         story,
-        h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { const out = forgetRoom(app.store, room.id); close(); draw(); sayOf(room, "목록에서 뺐어요. 방은 그대로 있어요", 4000, out && { label: "되돌리기", run: () => { bringBackRoom(app.store, out); draw(); } }); } }));
+        h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { const out = forgetRoom(app.store, room.id); app.keptRooms?.drop(room.id); close(); draw(); sayOf(room, "목록에서 뺐어요. 방은 그대로 있어요", 4000, out && { label: "되돌리기", run: () => { bringBackRoom(app.store, out); draw(); } }); } }));
       paintPage();
       // Its story: when it was made, who has been in, what was made together (ui/room-story.js).
       roomHistory(app, room).then((hist) => {

@@ -9,14 +9,18 @@ export function sealedChannel(channel, key) {
   const open = async (ops) => (await Promise.all((ops || []).map((op) => (isSealed(op) ? openValue(key, op.s) : null)))).filter((op) => op && typeof op === "object");
   let presenceOut = 0;
   let presenceIn = 0;
+  let opening = Promise.resolve(); // what has come and is not opened yet
   return {
+    get whole() { return channel.whole; },
+    // (What came before it is handed on first.)
+    onWhole: (fn) => channel.onWhole?.(() => opening.then(fn)),
     docs: () => channel.docs(),
     load: async (docId) => open(await channel.load(docId)),
     append: async (docId, ops) => channel.append(docId, await Promise.all(ops.map(async (op) => ({ s: await sealValue(key, op) })))),
     subscribe: (fn) => channel.subscribe((docId, ops) => {
-      open(ops).then((plain) => {
+      opening = Promise.all([opening, open(ops).then((plain) => {
         if (plain.length) fn(docId, plain);
-      });
+      })]);
     }),
     setPresence: (state) => {
       const n = ++presenceOut;

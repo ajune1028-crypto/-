@@ -261,6 +261,7 @@ export function animSound(kit) {
     },
   });
   session.load("files").then((files) => { roomFiles = files; shareMine(); }, () => {});
+  session.on("whole", () => { if (roomFiles) shareMine(); });
 
   /** A player for the sounds, its first moment's recordings in hand (not waited for long: the frames go with it). */
   async function makePlayer(heard = song, fromMs = 0) {

@@ -25,7 +25,6 @@ import { buzz, pop as popSound } from "./chime.js";
 import { glide } from "./glide.js";
 import { faceOf } from "./face.js";
 import { bloomLabel } from "./motion.js";
-import { gamesOn } from "./game.js";
 import { getSettings } from "../identity.js";
 
 const FACES = 3;
@@ -83,10 +82,12 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
   };
   /** 비서 and 미니게임 stand on the title for as long as they are on (설정): turned off or on, they go and come at once. */
   const drawTools = () => {
-    const on = getSettings(app.store);
-    const tools = [[games?.button, gamesOn(app.store)], [bar.querySelector("#room-reference"), !!on.reference]];
-    if (!tools.some(([b, is]) => b && b.hidden === is)) return;
-    for (const [b, is] of tools) if (b) b.hidden = !is;
+    const away = () => [...bar.children].filter((b) => b.hidden).length;
+    const was = away();
+    games?.drawButton();
+    const book = bar.querySelector("#room-reference");
+    if (book) book.hidden = !getSettings(app.store).reference;
+    if (away() === was) return;
     fit();
     drawBand();
   };

@@ -478,6 +478,12 @@ export function mountTextRoom(body, app, session, frame = {}) {
         if (!settled && !book && day === today) {
           settled = true;
           body.scrollTop = body.scrollHeight;
+          // What has been written since this device was here last comes a moment later (session "whole"): the end is the end of that, unless I am reading on.
+          if (!session.whole) {
+            const at = body.scrollTop;
+            const off = session.on("whole", () => nextFrame(() => { off(); if (Math.abs(body.scrollTop - at) < 2) body.scrollTop = body.scrollHeight; }));
+            offs.push(off);
+          }
         }
       });
     }

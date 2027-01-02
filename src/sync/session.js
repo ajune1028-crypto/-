@@ -143,6 +143,7 @@ export class RoomSession extends Emitter {
     this.offs = [
       this.channel.subscribe((doc, ops) => this.receive(doc, ops)),
       this.channel.onStatus((status) => this.setStatus(status)),
+      this.channel.onWhole?.(() => this.refreshDocs().then(() => { if (!this.closed) this.emit("whole"); })) || (() => {}),
       this.channel.onPresence((peers) => {
         this.peers = peers;
         this.emit("peers", peers);
@@ -160,6 +161,14 @@ export class RoomSession extends Emitter {
     await this.refreshDocs();
     this.flush();
     return "ok";
+  }
+
+  /**
+   * All there is of the room has come. Until then ("whole" tells of it) what this device kept of it is shown (sync/kept-rooms.js): all of that is so, but
+   * that something is not there can only be said afterwards.
+   */
+  get whole() {
+    return this.channel ? this.channel.whole !== false : true;
   }
 
   /** Learns which documents the room has, so day sheets can be listed before they are read. */

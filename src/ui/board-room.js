@@ -3758,7 +3758,7 @@ export function mountBoardRoom(body, app, session, frame) {
   function whyNot(card) {
     if (card.data.blob && originals.kept(card.data.blob)) return "녹음을 읽지 못했어요. 잠시 뒤에 다시 눌러 주세요";
     const p = roomFiles?.namedProgress(card.data.blob) || 0;
-    return !roomFiles || (p > 0 && p < 1) ? SOON : NO_ORIGINAL;
+    return !originals.open || (p > 0 && p < 1) ? SOON : NO_ORIGINAL;
   }
 
   /** It plays (or is about to play) by itself. */
@@ -3973,6 +3973,7 @@ export function mountBoardRoom(body, app, session, frame) {
     }),
     onThemeChange(draw),
     session.on("sent", () => { if (originals.going.size) drawSoon(); }),
+    session.on("whole", () => { if (!roomFiles) return; shareMine(); findSoon(0); wantPhotos(); draw(); }),
   ];
   session.load("board").then(() => {
     draw();

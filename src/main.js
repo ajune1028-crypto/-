@@ -11,6 +11,7 @@ import { showRoom } from "./ui/room-shell.js";
 import { showNote } from "./ui/note-room.js";
 import { readRoomRoute, roomLink } from "./core/room.js";
 import { BlobStore } from "./sync/blobs.js";
+import { KeptRooms } from "./sync/kept-rooms.js";
 import { startMyPlace } from "./sync/me-place.js";
 import { placeOf, normalizeCode } from "./core/me.js";
 import { showGate } from "./ui/gate.js";
@@ -89,7 +90,7 @@ async function chooseTransport(app, patience, testing, params) {
     // Test devices (?dev=…) share one browser, so for them the local rooms are shared.
     return { transport: app.local(), limited: !testing };
   }
-  const transport = await ClaudeTransport.connect(runtime, { callTimeoutMs: patience, log: app.trace });
+  const transport = await ClaudeTransport.connect(runtime, { callTimeoutMs: patience, kept: app.keptRooms, log: app.trace });
   return transport ? { transport, limited: false } : { transport: app.local(), limited: true };
 }
 
@@ -124,6 +125,8 @@ export function boot(root) {
     // Recordings kept on this device. Test devices get their own.
     // ?blobs=none plays a view whose device store never answers (the Claude app's page), for the scenarios.
     blobs: new BlobStore(dev ? `hamkke-files-${dev}-${ns}` : "hamkke-files", { off: params.get("blobs") === "none" }),
+    // What this device knows of its rooms: they open with it at once (sync/kept-rooms.js).
+    keptRooms: new KeptRooms(dev ? `hamkke-rooms-${dev}-${ns}` : "hamkke-rooms", { off: params.get("blobs") === "none" }),
     base, account: null, arrival: null, // the linked 구글 계정 (sync/google.js), and what came of linking it just now (sync/arrival.js)
     transport: null, limited: false, connecting: true, session: null, handoff: null, fresh: null, booted: false,
     // 나의 고유 코드 is handed over on the first open; test devices (?dev) skip it unless ?welcome=1.

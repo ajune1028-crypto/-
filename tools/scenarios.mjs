@@ -10434,6 +10434,8 @@ scenario("song 벤토: held, the side panel's tiles shake to be arranged - '−'
 // connection stays until it has all gone, and the friend's clip says how much has come, kindly.
 import { decodeWav as decodeWavFile, encodeWav as encodeWavFile } from "../src/audio/wav.js";
 import { writeFileSync } from "node:fs";
+import { Clock, Sheet } from "../src/core/crdt.js";
+import { spliceOps } from "../src/core/edit.js";
 scenario("song 원본 to a friend: the maker leaves the room right after putting a long take in, and the friend still gets all of the voice; while it comes the clip says how much, never '아직 오지 않았어요'", async ({ open, fixtures }) => {
   // A take of about half a minute: several parts, so leaving at once would have cut it.
   const short = decodeWavFile(new Uint8Array(readFileSync(fixtures.doremi)));
@@ -18995,4 +18997,30 @@ scenario("색이 번질 때: a room's 화면 is home's own tiles and its sheet t
   await on();
   const after = await strip();
   assert.ok(held.every((v, i) => Math.abs(v - after[i]) < 10), "the strip while it turns and after: " + JSON.stringify([held, after].map((l) => l.map(Math.round))));
+});
+
+// The owner, 1 January, with a photo of "방을 여는 중이에요 / 아직 연결 중": "방을 들어가는 데 있어서 자꾸 렉이 걸리거나 잘 안 들어가지거나 조금 시간이 많이 지체되거나".
+scenario("이미 있던 방은 바로 열린다: on the trial, a room this device was in stands there at once however slow the way is, and what a friend wrote meanwhile comes into it", async ({ open }) => {
+  const page = await open({ width: 384, height: 700, mobile: true, init: SHARED_RUNTIME, dev: "kept" });
+  await createRoom(page, { room: "느린 길", name: "가람" });
+  await focusEnd(page);
+  await page.type("어제 쓴 글");
+  await pause(900);
+  const id = await page.eval(`location.hash.slice(3)`);
+  const day = await page.eval(`window.__app.session.days().at(-1)`);
+  await click(page, "#back");
+  await page.waitFor(q("#home"));
+  // What this device keeps of it is there a moment after one has left.
+  await page.waitFor(`window.__app.keptRooms.read(${JSON.stringify(id)}).then((p) => (p || []).length > 1)`, 4000);
+  const ops = spliceOps(new Sheet(), new Clock("friend"), { by: "m-friend", now: Date.now() }, [], 0, 0, "나래가 밤에 쓴 글", false).ops;
+  await page.eval(`(() => { const rt = window.__rt; rt.store.set("rooms/${id}/logs/s:${day}~friend~0", { d: "s:${day}", r: "friend", c: 0, ops: ${JSON.stringify(ops)} }); rt.hangReads = true; rt.snapshotDelayMs = 2500; window.__t0 = performance.now(); return 1; })()`);
+  await click(page, '.room-row[data-id="' + id + '"]');
+  const words = `[...document.querySelectorAll(".room-body .paper")].map((e) => e.textContent).join("")`;
+  await page.waitFor(`${words}.includes("어제 쓴 글")`, 1400);
+  const took = await page.eval(`Math.round(performance.now() - window.__t0)`);
+  assert.ok(took < 1600, "there at once, and not after the two and a half seconds of the way: " + took);
+  assert.equal(await page.eval(`window.__app.session.whole`), false);
+  assert.ok(!(await page.eval(words)).includes("나래가"), "what is new is still on its way");
+  await page.waitFor(`${words}.includes("나래가 밤에 쓴 글") && window.__app.session.whole`, 5000);
+  assert.ok((await page.eval(words)).includes("어제 쓴 글"));
 });

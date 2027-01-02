@@ -294,6 +294,7 @@ export function mountGames(app, session) {
 
   return {
     button,
+    drawButton() { button.hidden = !gamesOn(app.store); },
     /** The games, over `anchor`: what was pressed to get here. */
     open: openMenu,
     close() {

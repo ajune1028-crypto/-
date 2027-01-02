@@ -59,13 +59,16 @@ export class Originals {
     return !!key && (this.shelf.state(key) === "here" || inHand(key) || this.here(key) || this.inRoom(key) || !!this.app.mySounds?.has(key));
   }
 
+  /** All the room has of files is open here, and not only what this device kept of them (sync/kept-rooms.js): only then is one that is not there nowhere. */
+  get open() { return !!this.files() && this.session?.whole !== false; }
+
   /**
    * It is nowhere it could be heard from. Not said before this device's store has answered and the room's
    * files are open: a recording that is here is never called missing for a moment on the way in.
    */
   missing(key) {
     if (!key) return true;
-    if (this.kept(key) || !this.files()) return false;
+    if (this.kept(key) || !this.open) return false;
     return this.known.get(key) === false;
   }
 
@@ -76,7 +79,7 @@ export class Originals {
 
   /** What the room lacks of these goes to it from here or from my place (each once; safe to call often). */
   share(keys) {
-    if (!this.session || !this.files()) return;
+    if (!this.session || !this.open) return;
     for (const key of keys) {
       if (!key || this.inRoom(key)) continue;
       if (this.here(key) || inHand(key) || this.app.mySounds?.has(key)) shareTake(this.app, this.session, key);
@@ -129,7 +132,7 @@ export class Originals {
     return this.searching;
   }
   async search(keys) {
-    if (this.closed || !this.session || !this.files() || this.session.transport?.readOnly) return;
+    if (this.closed || !this.session || !this.open || this.session.transport?.readOnly) return;
     let left = [];
     for (const key of new Set(keys)) {
       if (!key || this.searched.has(key) || this.inRoom(key)) continue;
@@ -154,9 +157,9 @@ export class Originals {
     let sound = ctx && (await takeSound(this.app, this.files(), key, ctx));
     // A room just come into shows its cards before its files are open. Pressed then, ▶ said there was no recording, and a moment later it played (the
     // owner, 2 January: "재생이 안 됐는데 갑자기 또 된 거고", "이미 있던방에 막 안돼고"): it is looked for again as soon as they are.
-    if (ctx && !sound && this.expects && !this.files()) {
+    if (ctx && !sound && this.expects && !this.open) {
       const until = Date.now() + OPEN_WAIT_MS;
-      while (!this.files() && !this.closed && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+      while (!this.open && !this.closed && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
       sound = this.closed ? null : await takeSound(this.app, this.files(), key, ctx);
     }
     return sound ? bufferFromSamples(ctx, sound.samples, sound.rate) : null;

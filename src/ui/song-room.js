@@ -665,7 +665,7 @@ export function mountSongRoom(body, app, session, frame) {
   /** Why a recording is not heard: still on its way, or nowhere. */
   function whyNot(srcId) {
     const src = song.source(srcId);
-    if (src?.blob && !roomFiles) return SOON;
+    if (src?.blob && !originals.open) return SOON;
     return src?.blob && originals.kept(src.blob) ? "녹음을 읽지 못했어요. 잠시 뒤에 다시 눌러 주세요" : arrivalLine(arrivalOf(srcId) || { p: 0, none: true }, false) || NO_ORIGINAL;
   }
 
@@ -2086,6 +2086,7 @@ export function mountSongRoom(body, app, session, frame) {
       presenceTimer = setTimeout(draw, PRESENCE_EVERY_MS);
     }),
     session.on("status", drawButtons),
+    session.on("whole", () => { if (!roomFiles) return; shareMine(); readAhead(); findSoon(); draw(); }),
     session.on("sent", () => { drawButtons(); if (originals.going.size) drawSoon(); }),
     app.events.on("settings", draw),
     onThemeChange(draw),
