@@ -138,3 +138,11 @@ test("every name brought in from another module is there", async () => {
   }
   assert.deepEqual(wrong, []);
 });
+
+// The phone drew its own grey bar down the home's middle line while a list moved (the owner, 2 January: "검정 뭐시기 얼룩있는 버그").
+test("the home's lists scroll without the phone's own bar", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../src/ui/theme.css", import.meta.url), "utf8");
+  assert.match(css, /\.half-scroll \{[^}]*scrollbar-width: none;/);
+  assert.match(css, /\.half-scroll::-webkit-scrollbar \{ display: none; \}/);
+});
