@@ -367,7 +367,10 @@ h1, h2, p { margin: 0; }
   padding: 0.85rem 0.75rem 7rem;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* The phone's own bar would lie as a grey stain along the middle line (the owner, 2 January: "검정 뭐시기 얼룩"). */
+  scrollbar-width: none;
 }
+.half-scroll::-webkit-scrollbar { display: none; }
 .half-scroll > .rooms:first-child, .half-scroll > .empty:first-child { margin-top: 0; }
 .half + .half { box-shadow: var(--split); }
 /* The unseen spot on the line, a little above the middle: nothing shows until it is held; then a thin
