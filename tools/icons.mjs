@@ -1,9 +1,8 @@
 // The app's home-screen icon, drawn here as a PNG without any tools (for the manifest the share
-// sheet needs: src/sw.js, src/ui/share-in.js). Our house as home itself is (the owner, 2 January 2027: "저런 반 나눈 게",
-// and of the three drawn "3번으로 가자"): 일상's orange from its upper right, 창작's blue at its lower left, one going
-// roundly into the other as in the light of the very first icon (a line was too strong: "너무 선이 찐해서"; upright it was
-// "너무 직선느낌이라서 이런거 비슷하게하자"). The light of each lies faintly on the ground beside it. Full bleed, so it is also
-// a maskable icon: what matters sits inside the middle 80% circle.
+// sheet needs: src/sw.js, src/ui/share-in.js). The round light the icon has had from the first ("지금의 딱 그런 건데 색감만
+// 좀 바뀐 그런 걸로", the owner, 2 January 2027), now with home's halves in their places: 일상's orange on the left, 창작's
+// blue on the right, smudged into each other and never a line. On it our house as a silhouette, its window in my glass
+// colour. Full bleed, so it is also a maskable icon: what matters sits inside the middle 80% circle.
 
 import { deflateSync } from "node:zlib";
 import { ACCENTS, iconFile } from "../src/core/accents.js";
@@ -27,11 +26,12 @@ function chunk(type, data) {
 }
 
 const hex = (s) => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
+const WHITE = [255, 255, 255];
 // 밝게 (the owner, 2 January: "밝은 모드로 했을때 저게 하얀색이 되게끔도"): all that is black in 어둡게 is white there, so the two
-// halves are as deep as white stands out on.
+// lights are as deep as white stands out on.
 const LOOKS = {
-  dark: { top: hex("#26262e"), low: hex("#131318"), daily: hex("#ffae76"), between: [248, 186, 205], creative: hex("#aebdff"), shadow: [0, 0, 0], cast: 0.5, ground: "#16161b" },
-  light: { top: hex("#ffffff"), low: hex("#f1f2fa"), daily: hex("#ff9a55"), between: [243, 150, 186], creative: hex("#8ea2ff"), shadow: hex("#3b3566"), cast: 0.34, ground: "#f7f8fc" },
+  dark: { top: hex("#26262e"), low: hex("#131318"), daily: hex("#ffae76"), between: [248, 186, 205], creative: hex("#aebdff"), house: [hex("#2b2b34"), hex("#17171c")], rim: [10, 10, 16], dim: 0.15, shadow: [0, 0, 0], cast: 0.275, ground: "#16161b" },
+  light: { top: hex("#ffffff"), low: hex("#f1f2fa"), daily: hex("#ff9a55"), between: [243, 150, 186], creative: hex("#8ea2ff"), house: [WHITE, hex("#f4f4fb")], rim: [90, 60, 120], dim: 0.06, shadow: hex("#3b3566"), cast: 0.187, ground: "#f7f8fc" },
 };
 
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -40,7 +40,7 @@ const over = (dst, src, alpha) => mix(dst, src, Math.max(0, Math.min(1, alpha)))
 // The house is the app's own (ui/house.js, the same numbers on its 100 × 100), as a silhouette: the owner, 2 January,
 // "우리집모양인데 실루엣으로만 한 그거로 바꾸어줄래". All in one piece: a line of light under the roof and an open door
 // were tried and were not ours ("우리집은 저런거 없다고").
-const HOUSE = { x: 50, y: 51.5, k: 0.00702 }; // the middle of it, and how large one of its units is on the icon
+const HOUSE = { x: 50, y: 51.5, k: 0.0054 }; // the middle of it, and how large one of its units is on the icon
 const ROOF = [[12.5, 45.5], [46, 17.36], [48, 15.9], [50, 15.44], [52, 15.9], [54, 17.36], [87.5, 45.5]];
 const ROOF_R = 5.6;
 const toLine = (x, y, [ax, ay], [bx, by]) => {
@@ -75,7 +75,6 @@ function inWindow(px, py) {
   const t = (77 - x) / 54;
   return y <= (1 - t) ** 2 * 57 + 2 * t * (1 - t) * 48 + t * t * 59;
 }
-const WHITE = [255, 255, 255];
 const windowColour = (key, light) => (light ? (key === "clear" ? hex("#dfe4f0") : hex(ACCENTS.find(([k]) => k === key)[2])) : key === "clear" ? hex("#eef1f8") : key === "graphite" ? hex("#a3a8b4") : mix(hex(ACCENTS.find(([k]) => k === key)[2]), WHITE, 0.24));
 
 const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -98,6 +97,7 @@ function soften(map, n, r) {
   return m;
 }
 
+const ROUND = 0.365;
 /** Every pixel without its window's colour: [r, g, b, how much of that colour it takes], drawn at twice the size. */
 function draw(size, look) {
   const n = size * 2;
@@ -120,16 +120,21 @@ function draw(size, look) {
       const i = y * n + x;
       const X = (x + 0.5) / n;
       const Y = (y + 0.5) / n;
-      const t = ease(0.16, 0.74, Math.hypot(X - 0.8, Y - 0.2)); // (by way of a colour of dusk, so the middle is not grey)
+      const d = Math.hypot(X - 0.5, Y - 0.5);
+      // How far into the blue: from the left to the right, slanting and waving a little, as if drawn across by a finger.
+      const t = ease(-0.3, 0.3, X - 0.5 + (Y - 0.5) * 0.4 + 0.035 * Math.sin(Y * 7.5 + 0.6) + 0.9 * d * d - 0.06); // (by way of a colour of dusk, so the middle is not grey)
       const half = mix(mix(look.daily, look.between, t), mix(look.between, look.creative, t), t);
       const glow = 1 - ease(0.1, 1, Math.hypot((X - 0.5) / 0.6, (Y - 0.55) / 0.72));
-      let c = over(mix(look.top, look.low, Y), half, glow * 0.3);
+      const inside = Math.max(0, Math.min(1, ((ROUND - d) * n) / 2 + 0.5)); // in the round of light, lit from above its left
+      let c = over(mix(look.top, look.low, Y), half, inside);
+      c = over(c, WHITE, inside * 0.16 * (1 - ease(0.1, 0.62, Math.hypot(X - 0.42, Y - 0.3))));
+      c = over(c, look.rim, inside * look.dim * ease(0.1, ROUND, d));
       c = over(c, look.shadow, shade[Math.max(0, y - fall) * n + x] * look.cast * (1 - house[i]));
-      c = over(c, over(half, WHITE, 0.22 * (1 - ease(0.25, 0.6, Y))), house[i]);
+      c = over(c, mix(...look.house, ease(0.28, 0.75, Y)), house[i]);
       const lift = 0.22 * (1 - ease(0.38, 0.56, Y)); // the window, lit from above too
       // (A breath of our sand, the same every time it is drawn.)
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const sand = (seed / 2 ** 32 - 0.5) * 9 * (0.35 + glow) * (1 - pane[i]);
+      const sand = (seed / 2 ** 32 - 0.5) * 8 * (0.35 + glow) * (1 - pane[i]);
       const to = ((y >> 1) * size + (x >> 1)) * 4;
       for (let q = 0; q < 3; q++) out[to + q] += (c[q] * (1 - pane[i]) + 255 * lift * pane[i] + sand) / 4;
       out[to + 3] += (pane[i] * (1 - lift)) / 4;
