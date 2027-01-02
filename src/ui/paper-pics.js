@@ -151,7 +151,7 @@ export class PaperPics {
     box.classList.toggle("cut", !!c);
     for (const [k, v] of [["--cl", c && -c[0] / (c[2] - c[0])], ["--ct", c && -c[1] / (c[3] - c[1])], ["--cw", c && 1000 / (c[2] - c[0])], ["--ch", c && 1000 / (c[3] - c[1])]]) c ? box.style.setProperty(k, v * 100 + "%") : box.style.removeProperty(k);
     if (grip.dataset.id !== this.held) return;
-    this.frame.stand(r, { turn: r.turn, turns: !how.two, part: this.cutting });
+    this.frame.stand(r, { turn: r.turn, turns: !how.two, part: this.cutting, round: 8 });
     // Its tools stay on the paper, under it and the bead that turns it.
     const t = this.taken(r);
     const half = (this.tools.offsetWidth || 190) / 2;
@@ -450,8 +450,13 @@ export class PaperPics {
     this.put(pic.id, was, { ...was, turn: 0 });
   }
   grip(id, video = null) {
-    const el = h("div", { class: "pic-grip", role: "button", tabindex: "0", "aria-label": video ? "영상" : "사진", data: { id } });
-    el.addEventListener("click", () => this.hold(id));
+    const el = h("div", { class: "pic-grip", role: "button", tabindex: "0", "aria-label": video ? "영상" : "사진", data: { id, twice: "" } });
+    // (Two taps: 자르기, as on the whiteboard. The first takes it in hand.)
+    el.addEventListener("click", (e) => {
+      if (this.held === id) return;
+      this.hold(id);
+      this.tapped = { id, t: e.timeStamp, x: e.clientX, y: e.clientY };
+    });
     el.addEventListener("pointerdown", (e) => {
       if (this.held !== id || this.drag || e.button > 0 || e.target.closest(".film-foot .rec-play, .film-line")) return;
       e.preventDefault();
@@ -489,8 +494,12 @@ export class PaperPics {
       el.classList.remove("going");
       if (e.type !== "pointerup") giveOff();
       else if (giveDrop(this.app.root, () => this.copy(this.ink().pic(id)))) return void this.render();
-      if (d.moved && e.type === "pointerup") this.put(id, d.was, d.now);
-      else this.render();
+      if (d.moved && e.type === "pointerup") return this.put(id, d.was, d.now);
+      const was = this.tapped;
+      const again = e.type === "pointerup" && was?.id === id && e.timeStamp - was.t < 400 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 40;
+      this.tapped = again || e.type !== "pointerup" ? null : { id, t: e.timeStamp, x: e.clientX, y: e.clientY };
+      if (again && !this.readOnly()) return this.cutting ? this.endCut() : this.startCut();
+      this.render();
     };
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);

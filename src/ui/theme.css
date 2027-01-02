@@ -1151,8 +1151,6 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
   /* A notice never stands in the way of a tap. */
   pointer-events: none;
 }
-/* Above the drawing tools or the chosen words' row while they are out. */
-#app:has(.sel-tools:not([hidden])) .toast { bottom: 12.8rem; }
 /* A notice with one thing to do: only its button takes a tap. */
 .toast.with-act { display: flex; align-items: center; gap: 0.7rem; padding: 0.35rem 0.4rem 0.35rem 0.95rem; white-space: nowrap; }
 /* Too long for one line (a room's name in it), its words take two: the button never runs off the screen. */
@@ -1363,14 +1361,17 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 /* Where the room's own tools need the space, ＋ stands by itself. */
 .hand.tight .hand-add { width: 2.55rem; margin-left: 0.15rem; padding: 0; justify-content: center; }
 .hand.tight .hand-add-name { display: none; }
-.hand-fan { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 0.5rem); display: flex; gap: 0.32rem; max-width: calc(100vw - 1.2rem); padding: 0.45rem; border: 1px solid var(--glass-edge); border-radius: 1.45rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 86%, transparent); box-shadow: var(--glass-shine), 0 10px 30px color-mix(in srgb, var(--tint) 24%, transparent); transform-origin: calc(100% - 2.6rem) 100%; animation: hand-fan 0.24s var(--ease); }
+/* What stands over the bar, one over another (room-hand.js): ＋'s fan at the bar, the line about what is chosen, and what the room itself says. */
+.hand-over { position: absolute; z-index: 6; left: 0; right: 0; bottom: calc(100% + 0.42rem); display: flex; flex-direction: column; align-items: center; gap: 0.4rem; pointer-events: none; }
+.hand-over > * { flex: none; }
+.hand-fan { align-self: flex-end; width: max-content; margin-bottom: 0.08rem; pointer-events: auto; display: flex; gap: 0.32rem; max-width: calc(100vw - 1.2rem); padding: 0.45rem; border: 1px solid var(--glass-edge); border-radius: 1.45rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 86%, transparent); box-shadow: var(--glass-shine), 0 10px 30px color-mix(in srgb, var(--tint) 24%, transparent); transform-origin: calc(100% - 2.6rem) 100%; animation: hand-fan 0.24s var(--ease); }
 .hand .hand-fan .hand-tool { width: 3.15rem; height: 3.35rem; background: color-mix(in srgb, var(--ink) 5%, transparent); cursor: pointer; animation: hand-item 0.3s var(--ease) calc(var(--i, 0) * 28ms) backwards; }
 .hand .hand-fan .hand-tool svg { color: var(--accent-ink); }
 .hand .hand-fan .hand-name { font-size: 0.7rem; color: var(--ink); }
 @keyframes hand-fan { from { opacity: 0; scale: 0.86; translate: 0 0.5rem; } }
 @keyframes hand-item { from { opacity: 0; scale: 0.6; translate: 0.6rem 0.8rem; } }
 /* A line over the bar about what is chosen. */
-.hand-say { position: absolute; left: 50%; bottom: calc(100% + 0.42rem); width: max-content; max-width: min(calc(100vw - 2rem), 24rem); margin: 0; padding: 0.32rem 0.8rem; translate: -50% 0; border: 1px solid var(--glass-edge); border-radius: 1rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 84%, transparent); color: var(--soft); font-size: 0.74rem; font-weight: 640; line-height: 1.35; text-align: center; word-break: keep-all; pointer-events: none; }
+.hand-say { width: max-content; max-width: min(calc(100vw - 2rem), 24rem); margin: 0; padding: 0.32rem 0.8rem; border: 1px solid var(--glass-edge); border-radius: 1rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 84%, transparent); color: var(--soft); font-size: 0.74rem; font-weight: 640; line-height: 1.35; text-align: center; word-break: keep-all; pointer-events: none; }
 .hand.holding .hand-held { animation: hand-in 0.22s var(--ease); }
 .hand-say:has(.tile-edit-foot) { pointer-events: auto; }
 .hand-say .menu-info { margin: 0; padding: 0; font: inherit; color: inherit; }
@@ -1518,10 +1519,8 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .voice[data-named]::before { content: ""; position: absolute; left: var(--wall); right: var(--wall); top: calc(var(--wall) - var(--over)); height: calc(var(--over) - var(--wall)); border-radius: var(--inner) var(--inner) 0 0; background: linear-gradient(color-mix(in srgb, var(--name, var(--c)) 46%, transparent), color-mix(in srgb, var(--name, var(--c)) 32%, transparent)); pointer-events: none; }
 .voice { color: var(--c); }
 .voice-in { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
-/* Its seconds, as on a ruler, on the lower edge of its label. */
-.voice-ruler { position: absolute; left: 0; right: 0; top: 0; height: 0; pointer-events: none; visibility: hidden; }
-.voice-ruler.on { visibility: visible; }
-.voice-ruler :is(img, canvas) { position: absolute; }
+/* (Its time runs from wall to wall: voice-view.js betweenWalls.) */
+.voice[data-in] > .voice-in { left: var(--wall, 0px); right: var(--wall, 0px); border-radius: 0; }
 .voice-lay, .voice-lay b { position: absolute; inset: 0; }
 .voice-lay i { position: absolute; top: 0; bottom: 0; background-repeat: no-repeat; }
 .voice-lay.on i:not(.laid) { background-image: var(--plain); }
@@ -1529,7 +1528,6 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .voice-in > :is(canvas, .voice-pic) { position: absolute; top: 0; height: 100%; }
 .voice-in > canvas.voice-air { width: 26px; }
 .voice-in > canvas.voice-desert { image-rendering: pixelated; }
-.voice.away .voice-in { opacity: 0.5; }
 .voice.faint .voice-in { opacity: 0.36; }
 /* Its wall (glass.js draws it, as the image of this border), behind all that is in it: the sand before it, the words before that. */
 .glass { position: absolute; inset: 0; box-sizing: border-box; border: 0.01px solid transparent; pointer-events: none; }
@@ -1670,8 +1668,8 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 /* How much of its original the room has taken: a thin line along its foot. */
 .clip-up { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 0 3px 3px 0; background: var(--c); transition: width 0.4s var(--ease); }
 /* (Under its words is room for its seconds; a low one is all a little smaller, so that its sand has room as well.) */
-.wave { --strip: 0.55; position: absolute; inset: 2.44rem 0 0; }
-.lanes.low .wave { --strip: 0.5; inset: 1.98rem 0 0; }
+.wave { position: absolute; inset: 2.1rem 0 0; }
+.lanes.low .wave { inset: 1.56rem 0 0; }
 .lanes.low .clip-head { left: 2.75rem; height: 1.5rem; padding-top: 0.36rem; padding-left: 0.36rem; }
 .lanes.low .clip-head .rec-play { width: 1.14rem; height: 1.14rem; }
 .notes { position: absolute; inset: 1.62rem 0.1rem 0.25rem; pointer-events: none; }
@@ -1746,6 +1744,8 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .paper.inking > .layers { pointer-events: none; }
 /* 크기 틀 (ui/size-frame.js): round what is in hand, this app's own line, as a room on home is sized by it (ui/tile-edge.js): fuller where it is
    drawn from. What a finger takes hold of is wider than what is seen. */
+/* What lies over the cards of a board in its own thickness, and goes with them (plane.js). */
+.plane-over { position: absolute; left: 0; top: 0; z-index: 2; width: 0; height: 0; transform-origin: 0 0; will-change: transform; pointer-events: none; }
 .size-frame, .size-says { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
 .size-frame[hidden], .size-side[hidden], .size-turn[hidden], .size-says[hidden] { display: none; }
 .size-frame > :not(.tile-edge) { pointer-events: auto; touch-action: none; }
@@ -1754,16 +1754,16 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .size-side { position: absolute; right: -1.3rem; top: 50%; width: 2.6rem; height: 2.6rem; margin-top: -1.3rem; cursor: ew-resize; }
 .size-frame.low:not(.no-corners) > .size-side { right: -3.1rem; }
 /* (The frame is the line round it: no second one.) */
-.board-content.framed .card.chosen:not(.song) { outline: none; } .board-content.framed .card.photo.chosen:not(.bare) { box-shadow: var(--gloss-edge), 0 6px 18px rgb(30 50 100 / 0.2); }
+.board-content.framed .card.chosen:not(.song) { outline: none; } .board-content.framed .card.photo.chosen:not(.bare) { box-shadow: var(--gloss-edge), 0 6px 18px color-mix(in srgb, var(--c) 18%, transparent); }
 .size-frame.over-page, .over-page + .size-says { position: fixed; z-index: 69; }
 /* 자르기: every side is drawn from as well. */
 .size-bar { position: absolute; display: none; width: 2.4rem; height: 2.4rem; } .size-frame.part > .size-bar { display: block; }
 .size-bar.n, .size-bar.s { left: 1.2rem; right: 1.2rem; width: auto; cursor: ns-resize; } .size-bar.e, .size-bar.w { top: 1.2rem; bottom: 1.2rem; height: auto; cursor: ew-resize; }
 .size-bar.n { top: -1.2rem; } .size-bar.s { bottom: -1.2rem; } .size-bar.e { right: -1.2rem; } .size-bar.w { left: -1.2rem; }
 /* The bead it is turned by hangs on the line, sand of my colour in it: the glass turns with the thing, the sand lies level. */
-.size-turn { position: absolute; left: 50%; top: 100%; display: grid; place-items: center; width: 2.9rem; height: 2.9rem; margin: 0.3rem 0 0 -1.45rem; cursor: grab; }
+.size-turn { position: absolute; left: 50%; top: 100%; display: grid; place-items: center; width: 2.9rem; height: 2.9rem; margin: calc(0.3rem + var(--off, 0px)) 0 0 -1.45rem; cursor: grab; }
 .size-turn::before { content: ""; position: absolute; left: 50%; top: -0.3rem; width: 1.5px; height: 0.95rem; margin-left: -0.75px; background: var(--clear); opacity: 0.8; }
-.size-frame.turn-up > .size-turn { top: auto; bottom: 100%; margin: 0 0 0.3rem -1.45rem; } .size-frame.turn-up > .size-turn::before { top: auto; bottom: -0.3rem; }
+.size-frame.turn-up > .size-turn { top: auto; bottom: 100%; margin: 0 0 calc(0.3rem + var(--off, 0px)) -1.45rem; } .size-frame.turn-up > .size-turn::before { top: auto; bottom: -0.3rem; }
 .size-bead { position: relative; display: block; width: 1.62rem; height: 1.62rem; border-radius: 50%; overflow: hidden; background: color-mix(in srgb, var(--paper) 86%, transparent); box-shadow: 0 0 0 1.5px var(--clear), 0 0 0 2.6px color-mix(in srgb, var(--paper) 80%, transparent), 0 3px 9px rgb(20 40 90 / 0.24); }
 .level-sand { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; rotate: calc(-1 * var(--lean, 0deg)); transition: rotate 0.26s cubic-bezier(0.3, 1.4, 0.5, 1); }
 .size-frame.pulling > .size-turn:not(:active) { opacity: 0; }
@@ -1793,7 +1793,9 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .card.photo.cutting { box-shadow: none; border-color: transparent; background: none; } .card.photo.cutting > .pic-box, .card.photo.cutting > .card-photo { border-radius: 0; }
 .card.photo.cutting > :not(.pic-box, .cut-ghost) { visibility: hidden; }
 /* Over and under (앞으로, 뒤로), where it was said. */
-.board-things > .card { z-index: var(--z, auto); } .board-things > :is(.card.lifted, .card.photo.cutting) { z-index: 100000; } .board-things > .card.memo.writing { rotate: 0deg !important; }
+/* (A card is one thing: nothing in it lies over what covers the card. Its ▶ and its name did, on a board where no card had been brought forward:
+   the owner, 2 January, "여기에서 삐져나오잖니".) */
+.board-things > .card { z-index: var(--z, auto); isolation: isolate; } .board-things > :is(.card.lifted, .card.photo.cutting) { z-index: 100000; } .board-things > .card.memo.writing { rotate: 0deg !important; }
 /* 종이에 사진 (ui/paper-pics.js): the picture under the words, what takes hold of it over them. */
 .paper-pics, .pic-grips { position: absolute; inset: 0; pointer-events: none; } .pic-grips { z-index: 3; }
 .paper-pic { position: absolute; display: block; overflow: hidden; border-radius: 0.5rem; } .paper-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }
@@ -2057,7 +2059,10 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* A picture card. The picture is the card's own size; its frame goes round it, outside (the owner, 11
    December: with the frame inside, putting it on or taking it off made the picture smaller or bigger): one fine line in
    the colour of whoever put it there, right at the picture (it was a white band and a line, two frames). */
-.card.photo { box-sizing: content-box; margin: -1.5px; padding: 0; background: none; }
+/* (Its corners are the picture's with the line's own width round them. They were the plain card's, rounder than the picture's, and the picture lay over the line
+   at every corner: the owner, 2 January, "테두리가 짤렸잖아".) */
+.card.photo { --pic-r: 0.75rem; box-sizing: content-box; margin: -1.5px; padding: 0; border-radius: calc(var(--pic-r) + 1.5px); background: none; }
+.card.photo.bare { border-radius: var(--pic-r); }
 .card-photo { display: block; width: 100%; height: auto; border-radius: 0.75rem; pointer-events: none; -webkit-user-drag: none; }
 /* A photo without its frame: the picture alone on the board, a see-through one showing the board
    through it (the owner: "그대로 그 투명색"). Chosen, a dashed line says so, as for plain words. */
@@ -2164,8 +2169,9 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .rail-btn[aria-pressed="true"] { background: var(--switch-on); color: var(--on-accent); }
 .rail-btn[aria-pressed="true"] .rail-cap { color: inherit; }
 .rail-btn:disabled { opacity: 0.4; }
-/* The one that is why one came (올가미's 듣기): in my colour. */
-.rail-btn.main { border-color: transparent; background: var(--btn-bg); color: var(--on-accent); }
+/* The one that is why one came (올가미's 듣기): in my colour, as ＋ is. (It stands in the glass of the bar without a ground of its own; while it still had a
+   filled button's white letters there, it was white on white.) */
+:is(.hand, .board-glass) .rail-btn.main { color: var(--accent-ink); }
 .rail-btn.main .rail-cap { color: inherit; }
 .board-status { position: absolute; left: 50%; top: 0.9rem; z-index: 4; transform: translateX(-50%); padding: 0.35rem 0.9rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--paper); font-size: 0.75rem; white-space: nowrap; }
 .card.muted { opacity: 0.55; }
@@ -2175,7 +2181,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card.song { padding-top: 0.55rem; }
 .card.song > .card-head { position: relative; z-index: 2; height: 2rem; }
 .card.song > .card-head .card-play { margin: 0 0.05rem 0 -0.1rem; }
-.card-wave-box { --strip: 0.72; position: relative; height: 3.5rem; margin: 0.28rem -0.65rem -0.55rem; }
+.card-wave-box { position: relative; height: 3.5rem; margin: 0.28rem -0.65rem -0.55rem; }
 .card-wave-box .card-cursor { bottom: 0; }
 .voice .card-line { top: 0; bottom: 0; }
 .voice-in > canvas.voice-marks { z-index: 3; }
@@ -2309,7 +2315,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .w.locked::before { content: ""; position: absolute; inset: -0.05em -0.12em; z-index: -1; border-radius: 0.3em; background: color-mix(in srgb, var(--muted) 20%, transparent); pointer-events: none; }
 .w.lock-end::before { right: -0.78em; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f9c' stroke-width='2.4' stroke-linecap='round'%3E%3Crect x='5.5' y='10.5' width='13' height='9' rx='2'/%3E%3Cpath d='M8.5 10.5V8a3.5 3.5 0 017 0v2.5'/%3E%3C/svg%3E") right 0.08em center / 0.58em 0.58em no-repeat, color-mix(in srgb, var(--muted) 20%, transparent); }
 p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
-.board-hint { position: absolute; left: 1.4rem; right: 1.4rem; bottom: 0.8rem; z-index: 2; padding: 0.4rem 0.8rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 80%, transparent); color: var(--paper); font-size: 0.74rem; text-align: center; pointer-events: none; word-break: keep-all; }
+.board-hint { margin: 0 0 0.68rem; padding: 0.4rem 0.8rem; border-radius: 999px; background: color-mix(in srgb, var(--ink) 80%, transparent); color: var(--paper); font-size: 0.74rem; text-align: center; pointer-events: none; word-break: keep-all; }
 .text-btn { width: auto; min-width: 2.6rem; padding: 0 0.5rem; font-size: 0.8rem; font-weight: 800; }
 .note-area { height: auto; min-height: 7rem; padding: 0.7rem 0.85rem; line-height: 1.5; resize: vertical; }
 
@@ -2342,7 +2348,7 @@ p.rec-time { margin: 0.4rem 0 0.8rem; font-size: 2rem; font-weight: 800; text-al
 .card-menu { background: color-mix(in srgb, var(--paper) 92%, transparent); }
 .clip-menu button { padding: 0.3rem 0.42rem; font-size: 0.7rem; }
 .clip-menu .menu-act { padding: 0.3rem 0.55rem; font-size: 0.7rem; }
-.board-hint { left: 50%; right: auto; width: max-content; max-width: min(80%, 21rem); transform: translateX(-50%); padding: 0.25rem 0.75rem; border: 1px solid var(--glass-edge); background: color-mix(in srgb, var(--paper) 72%, transparent); color: var(--soft); font-size: 0.68rem; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); animation: hint-fade 8s ease-in forwards; }
+.board-hint { width: max-content; max-width: min(80vw, 21rem); padding: 0.25rem 0.75rem; border: 1px solid var(--glass-edge); background: color-mix(in srgb, var(--paper) 72%, transparent); color: var(--soft); font-size: 0.68rem; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); animation: hint-fade 8s ease-in forwards; }
 @keyframes hint-fade { 0%, 82% { opacity: 1; } 100% { opacity: 0; } }
 .rail-btn { width: 2.5rem; height: 2.5rem; border-radius: 0.8rem; background: color-mix(in srgb, var(--paper) 62%, transparent); }
 .rail-btn svg { width: 1rem; height: 1rem; }
@@ -2531,7 +2537,7 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
 .join-len { flex: none; margin-left: auto; color: var(--muted); font-size: 0.66rem; font-weight: 700; }
 .join-card.slim :is(.join-len, .speed-badge) { display: none; }
 .join-card.slim .join-card-head { padding-inline: 0.44rem; }
-.join-wave { --strip: 0.55; position: relative; flex: 1; min-height: 0; margin-top: 0.5rem; }
+.join-wave { position: relative; flex: 1; min-height: 0; margin-top: 0.1rem; }
 .join-spot { position: absolute; left: 0; top: 0; box-sizing: border-box; height: var(--join-card, 4rem); border: 2px dashed color-mix(in srgb, var(--accent-ink) 55%, transparent); border-radius: 0.8rem; background: color-mix(in srgb, var(--tint) 10%, transparent); transition: translate 0.18s var(--ease); }
 .join-below { position: sticky; left: 0.75rem; top: 0; display: grid; place-items: center; box-sizing: border-box; width: min(calc(100vw - 1.5rem), 24rem); height: 3.4rem; margin: 0; border: 1.5px dashed color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 0.8rem; color: var(--muted); font-size: 0.78rem; font-weight: 600; pointer-events: none; transition: border-color 0.2s, color 0.2s; }
 .join-below.near { border-color: color-mix(in srgb, var(--accent-ink) 50%, transparent); color: var(--accent-ink); }
@@ -3262,7 +3268,7 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
    at the side of the song room, the timeline keeps the rest of the width; nothing floats over rows. */
 .song-side { display: none; }
 /* What ＋ 넣기 opens stands over the panel beside the song, not under it. */
-.room .toolbar.hand:has(.hand-fan) { z-index: 8; }
+.room .toolbar.hand.fanned { z-index: 8; }
 @media (min-width: 1000px) and (min-height: 600px) and (orientation: landscape) {
   .room-body.song-body { --side-w: 15rem; }
   .room-body.song-body .timeline { margin-right: calc(var(--side-w) + 1.1rem); }
@@ -4191,7 +4197,7 @@ body img, body a, body svg, body canvas { -webkit-user-drag: none; }
 .room-top > .piece-home .ink-tab-grip { width: 0.44rem; height: 1.35rem; border-radius: 0 0.7rem 0.7rem 0; }
 .hand > .ink-tab { left: 50%; top: auto; bottom: 100%; width: 2.8rem; height: 1.15rem; margin: 0 0 -0.02rem -1.4rem; align-items: end; }
 .hand > .ink-tab .ink-tab-grip { width: 1.6rem; height: 0.44rem; border-radius: 0.7rem 0.7rem 0 0; }
-.hand:not(.tabbed) > .ink-tab, .hand.holding > .ink-tab, .hand:has(> .hand-say:not([hidden])) > .ink-tab { display: none; }
+.hand:not(.tabbed) > .ink-tab, .hand.holding > .ink-tab, .hand:has(> .hand-over > .hand-say:not([hidden])) > .ink-tab { display: none; }
 .board-glass { position: absolute; z-index: 6; top: 0; left: 0; box-sizing: border-box; width: max-content; max-width: calc(100vw - 1rem); padding: 0.26rem; border: 1px solid var(--glass-edge); border-radius: 1.3rem; background: var(--glass-bg), color-mix(in srgb, var(--paper) 54%, transparent); box-shadow: var(--glass-shine), 0 8px 22px color-mix(in srgb, var(--tint) 17%, transparent), 0 1px 3px rgb(20 40 90 / 0.08); }
 .board-glass.empty { display: none; }
 .board-glass > .ink-stack { display: flex; flex-direction: column; align-items: center; gap: 0.16rem; overflow: hidden auto; scrollbar-width: none; }
@@ -4280,9 +4286,9 @@ canvas.fill-preview { position: absolute; z-index: 0; pointer-events: none; }
 
 /* ---- 올가미: what it holds, at the foot of the board --------------------------------------------
    전체 4 · 곡 2 · 글 1 · 그림 1 (its tools take the one chosen) and 풀기, one line of glass at a finger's size
-   however far the board is. The hint has the same place while nothing is gathered yet; both stand above the
-   tools where those are a row along the bottom (they used to lie under them, unread). */
-.loop-bar { position: absolute; left: 50%; bottom: 0.7rem; z-index: 4; display: flex; align-items: center; gap: 0.15rem; max-width: calc(100% - 1.2rem); padding: 0.22rem; border: 1px solid var(--glass-edge); border-radius: 999px; background: var(--glass-bg); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); transform: translateX(-50%); white-space: nowrap; }
+   however far the board is. The hint has the same place while nothing is gathered yet; both stand in the column over
+   the bar (.hand-over). */
+.loop-bar { width: max-content; margin-bottom: 0.58rem; pointer-events: auto; display: flex; align-items: center; gap: 0.15rem; max-width: min(calc(100vw - 1.2rem), 34rem); padding: 0.22rem; border: 1px solid var(--glass-edge); border-radius: 999px; background: var(--glass-bg); box-shadow: var(--glass-shine), var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); white-space: nowrap; }
 .loop-bar[hidden] { display: none; }
 .loop-bar .seg { padding: 0; background: none; }
 .loop-bar .seg button { flex: none; height: 2.2rem; padding: 0 0.75rem; font-size: 0.82rem; font-weight: 700; }
@@ -4292,8 +4298,6 @@ canvas.fill-preview { position: absolute; z-index: 0; pointer-events: none; }
 .loop-free::before { content: ""; display: inline-block; width: 1px; height: 0.9rem; margin-right: 0.8rem; background: var(--line); vertical-align: -0.12rem; }
 .loop-bar.fresh { animation: loop-up 0.42s var(--ease) both; }
 @keyframes loop-up { from { opacity: 0; translate: 0 0.8rem; scale: 0.94; } }
-/* Standing at a side, the tools keep clear of that line at the foot. */
-.board-body.gathered .board-rail { bottom: 3.9rem; }
 @media (prefers-reduced-motion: reduce) { .loop-bar.fresh { animation: none; } }
 
 /* ---- the top of home: the names stay, and what comes up comes into the row under them (ui/sky.js) ------------- */

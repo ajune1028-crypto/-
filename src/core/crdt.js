@@ -129,7 +129,7 @@ export class Sheet {
         // A photo (its small picture in the op) or a recording (a file of the room) hidden in the
         // words from ch to to; it waits for both letters.
         const by = typeof op.by === "string" && op.by.length <= 40;
-        const photo = op.kind === "photo" && typeof op.data === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(op.data) &&
+        const photo = op.kind === "photo" && typeof op.data === "string" && /^data:image\/(jpeg|png|webp|gif);base64,/.test(op.data) &&
           op.data.length <= MAX_ATT_CHARS && [op.w, op.h].every((v) => Number.isInteger(v) && v > 0 && v <= 4096) && filmOk(op);
         const sound = op.kind === "sound" && validId(op.file) && Number.isInteger(op.dur) && op.dur > 0 && op.dur <= MAX_SOUND_MS;
         if (!validId(op.ch) || !validId(op.to) || !by || !(photo || sound)) return this.setAside(op);

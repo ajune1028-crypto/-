@@ -14,6 +14,7 @@ import { noteInSeconds, clipSpan } from "../core/song.js";
 import { keepOf, playOrder } from "../core/board.js";
 import { shownOf } from "../core/hold.js";
 import { frameDocOf } from "../core/anim.js";
+import { filmAsPhoto } from "./moving.js";
 
 /** Opens a room, or a note, quietly. Whoever opens one closes it. */
 export async function openPlace(app, id) {
@@ -153,6 +154,47 @@ export async function readRoom(session, kind, room, { papers = null } = {}) {
   pieces.sort((a, b) => b.at - a.at);
   return { pieces, whole };
 }
+
+/**
+ * One thing of a room whole, as it travels (src/clipboard.js's items): p is a piece as core/made.js found it. The session must be open and
+ * its documents read (ui/made-keep.js readWhole). as: what the room it goes into wants of an animation: its "frames", else a picture that moves.
+ */
+export async function takeOut(session, kind, room, p, { as = "photo" } = {}) {
+  if (p.k === "film") {
+    if (as === "photo") return filmAsPhoto(session);
+    return (await readRoom(session, kind, room)).whole.find((i) => i.kind === "frames") || null;
+  }
+  if (p.whole) return (await readRoom(session, kind, room)).whole[0] || null;
+  if (p.k === "ink") return drawn(session.doc(p.doc), 260, p.strokes);
+  if (p.k === "words" && p.doc) {
+    const sheet = session.doc(p.doc);
+    const chars = sheet.chars();
+    const from = chars.findIndex((c) => c.id === p.id);
+    const to = chars.findIndex((c) => c.id === p.z);
+    return from < 0 || to < from ? null : { ...liftText(sheet, chars.slice(from, to + 1).map((c) => c.id)), room };
+  }
+  if (kind === "creative-board") {
+    const i = session.doc("board").item(p.id);
+    if (!i) return null;
+    if (i.kind === "note") return { kind: "text", text: i.text || "" };
+    if (i.kind === "photo") return photoItem({ ...i.data, ...shownOf(i) }, room);
+    return { kind: "board-items", room, items: [{ kind: "song", dx: 0, dy: 0, data: i.data, ...keepOf(i) }], strokes: [] };
+  }
+  if (p.k === "sound") {
+    const song = session.doc("song");
+    const c = song.layout().find((x) => x.id === p.id);
+    const item = c && clipOf(song, c);
+    return item ? { kind: "song-clip", room, ...item } : null;
+  }
+  for (const day of session.days()) {
+    const a = session.doc("s:" + day).attachments().find((x) => x.id === p.id);
+    if (a) return photoItem({ ...a, src: a.data }, room);
+    const pic = session.doc("k:" + day).pics().find((x) => x.id === p.id);
+    if (pic) return photoItem(pic, room);
+  }
+  return null;
+}
+const photoItem = (o, room) => ({ kind: "photo", src: o.src, w: o.w, h: o.h, ...filmOf(o), ...shownOf(o), ...(o.file ? { file: o.file, room } : {}), ...(o.alpha ? { alpha: true } : {}) });
 
 /** Several drawings read as one. */
 function joined(inks) {

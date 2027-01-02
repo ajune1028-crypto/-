@@ -218,10 +218,11 @@ export class ClaudeTransport {
       .filter((r) => r && typeof r.id === "string" && typeof r.name === "string" && typeof r.kind === "string");
   }
 
-  async openRoom(id) {
+  /** quiet: only to read what is there. Its live channel is not joined: nothing is waited for, and nobody there sees me come. */
+  async openRoom(id, { quiet = false } = {}) {
     const snap = await this.call("open", () => this.db.doc("rooms/" + id).get());
     if (!snap.exists) return null;
-    const channel = new ClaudeChannel(this, id);
+    const channel = new ClaudeChannel(this, id, quiet);
     this.channels.add(channel);
     await channel.start();
     return channel;
@@ -242,9 +243,10 @@ export class ClaudeTransport {
 }
 
 class ClaudeChannel {
-  constructor(transport, room) {
+  constructor(transport, room, quiet = false) {
     this.transport = transport;
     this.room = room;
+    this.quiet = quiet;
     this.replica = randomKey();
     this.events = new Emitter();
     this.logs = transport.db.collection("rooms/" + room + "/logs");
@@ -280,7 +282,7 @@ class ClaudeChannel {
 
   /** Joins this room's live channel once the view has one. Safe to call again. */
   async joinLive() {
-    if (!this.transport.live || this.named || this.joining || this.closed) return;
+    if (this.quiet || !this.transport.live || this.named || this.joining || this.closed) return;
     this.joining = true;
     let named = null;
     try {

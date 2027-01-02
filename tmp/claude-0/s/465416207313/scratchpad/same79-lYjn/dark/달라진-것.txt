@@ -1,8 +1,0 @@
-없어짐 div.card.photo>img.card-photo
-    보드 전체·dark, 보드 이동·dark, 보드 글쓰기·dark, 보드 잇기·dark 등 10곳
-새로 생김 span.pic-box>img.card-photo
-    보드 전체·dark, 보드 이동·dark, 보드 글쓰기·dark, 보드 잇기·dark 등 10곳
-새로 생김 #size-frame>svg.tile-edge
-    보드 카드·dark
-모서리 8.66667px → 0px | #size-frame
-    보드 카드·dark

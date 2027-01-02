@@ -134,6 +134,19 @@ export function guardZoom({ onZoomed = null } = {}) {
     document.addEventListener("pointerup", (e) => reading.up(e), opt);
     document.addEventListener("pointercancel", (e) => reading.up(e), opt);
   }
+  // Two quick taps are the app's (on a photo 자르기). An iPad makes the page larger by them whatever the page says of touch (WebKit 273511 and what came of
+  // it): its second finger's lift is not the browser's. Where a tap is a button's or the words', it stays theirs. (The owner, 2 January: "두번 누르면 이딴기능
+  // 나오는것 같은대".)
+  const TWICE_MS = 420;
+  const mine = (at) => !!at.closest("[data-twice]") || !at.closest("button, a, input, textarea, select, label, summary, [role=button], [role=slider], [contenteditable]") && getComputedStyle(at).cursor !== "pointer";
+  let last = null;
+  document.addEventListener("touchend", (e) => {
+    const t = e.changedTouches[0];
+    const now = { t: e.timeStamp, x: t.clientX, y: t.clientY };
+    const again = last && !e.touches.length && now.t - last.t < TWICE_MS && Math.hypot(now.x - last.x, now.y - last.y) < 44;
+    last = e.touches.length ? null : now;
+    if (again && !zoomed && e.cancelable && e.target?.closest && mine(e.target)) e.preventDefault();
+  }, { capture: true, passive: false });
   // While zoomed, two fingers are the browser's (to zoom back out): the room's own pinches (board,
   // timeline, writing) do not take them, so nothing stops the browser.
   const yield2 = (e) => {

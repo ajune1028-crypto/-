@@ -10,7 +10,7 @@ import { h, icon } from "./dom.js";
 import { faceOf } from "./face.js";
 import { houseShape } from "./house.js";
 import { soundTitle } from "./names.js";
-import { lengthText } from "./playing.js";
+import { lengthText } from "../core/voice-shape.js";
 import { voiceView } from "./voice-view.js";
 import { roomWindow, fitPages } from "./room-window.js";
 import { cutInk, pictureOf, doorOf } from "./preview-pic.js";

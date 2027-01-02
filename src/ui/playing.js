@@ -8,6 +8,8 @@
 
 import { h, icon } from "./dom.js";
 import { playTone } from "../core/paint.js";
+import { lengthText } from "../core/voice-shape.js";
+import { voicesColoured } from "./voice-view.js";
 
 // ▶: a recording heard within the first moment is waited for (so its beginning is not lost), but never long:
 // one that comes later is heard from its place on. One rectangle by itself has nothing to go on with meanwhile.
@@ -15,18 +17,12 @@ export const FIRST_MS = 300;
 export const START_WAIT_MS = 1500;
 export const ALONE_WAIT_MS = 8000;
 
-/** "3.4초"; from a minute on "1:05". */
-export function lengthText(ms) {
-  const t = Math.max(0, ms);
-  if (t < 60000) return (Math.floor(t / 100 + 0.001) / 10).toFixed(1) + "초";
-  return `${Math.floor(t / 60000)}:${String(Math.floor((t % 60000) / 1000)).padStart(2, "0")}`;
-}
-
-/** A recording's colour on its rectangle (--c). */
+/** A recording's colour on its rectangle (--c): the one place where it is given, so all of it is told here. */
 export function wearColor(el, hex, theme) {
   if (el.worn?.hex === hex && el.worn.theme === theme) return;
   el.worn = { hex, theme };
   el.style.setProperty("--c", hex);
+  voicesColoured(el);
   if (el.lit) lightUp(el);
 }
 
@@ -90,6 +86,24 @@ export function showPlaying(el, { at, of, line = true, stop = true }) {
   if (!track) return void mark?.remove();
   if (!mark) (track.lineIn || track).append(mark = h("span", { class: "card-line", "aria-hidden": "true" }));
   mark.style.left = p * 100 + "%";
+}
+
+/**
+ * Where in its time (0 to 1) a place on the screen lies: between the walls of its glass, as its sand, its seconds and the line that runs (voice-view.js
+ * betweenWalls). Whoever asks where a press was asks here, so that all of them mean the same place.
+ */
+export function timeAt(el, clientX) {
+  const track = el.querySelector(".rec-track") || el;
+  const r = (track.lineIn || track).getBoundingClientRect();
+  return r.width ? Math.max(0, Math.min(1, (clientX - r.left) / r.width)) : 0;
+}
+/** …and where that is in its track, for what lies over it: a CSS length. */
+export const placeIn = (track, p) => (track.hasAttribute("data-in") ? `calc(var(--wall) + ${p} * (100% - 2 * var(--wall)))` : p * 100 + "%");
+
+/** Whether a touch came down where its time runs (its sand), not on its label. */
+export function onItsTime(el, clientY) {
+  const r = el.querySelector(".rec-track")?.getBoundingClientRect();
+  return !!r && clientY >= r.top;
 }
 
 /** Its recording is being read, a moment before it sounds. */

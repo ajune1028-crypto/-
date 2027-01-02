@@ -10,7 +10,8 @@ import { h, icon } from "./dom.js";
 import { layCards, cardLength, arrangeOps, saveSlotOps, orderSlotOps, useSlotOps, nameSlotOps, emptySlotOps, lineColorOps, slotOrder, slotWiths, slotStands } from "../core/board.js";
 import { fromBase64 } from "../core/b64.js";
 import { memberColor, PALETTE } from "../core/paint.js";
-import { wearColor, lengthText } from "./playing.js";
+import { wearColor } from "./playing.js";
+import { lengthText } from "../core/voice-shape.js";
 import { voiceView } from "./voice-view.js";
 
 const HOLD_MS = 260;
@@ -218,7 +219,7 @@ export function openJoinWindow(root, ctx) {
     el.setAttribute("aria-label", `${ctx.nameOf(card)}, ${lengthText(to - from)}`);
     el.replaceChildren(
       h("span", { class: "join-card-head" }, h("span", { class: "join-name", text: ctx.nameOf(card) }), (card.speed || 1) !== 1 && h("b", { class: "speed-badge", text: card.speed + "×" }), h("span", { class: "join-len", text: lengthText(to - from) })),
-      voiceView(bytes.get(card.data), 0, card.data.dur, { cls: "join-wave", speed: card.speed || 1, had: el.querySelector(".rec-wave") }));
+      voiceView(bytes.get(card.data), 0, card.data.dur, { cls: "join-wave", speed: card.speed || 1, had: el.querySelector(".rec-wave"), timeline: true }));
   }
 
   // ---- a card in hand ----

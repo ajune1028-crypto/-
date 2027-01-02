@@ -21,6 +21,7 @@ const BARS = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] };
 const TURN_ROOM = 58; // px under the frame for the bead that turns it
 const TAPS_MS = 380;
 const ROUND = 7; // px: the line's own corners
+const OFF = 4.6; // px: how far off the thing it goes round
 const standing = new Set(); // the frames two fingers may take
 const SAND = 76; // px: the glass the sand is made for; what holds it shows a part of it
 
@@ -67,9 +68,11 @@ function levelSand() {
  *     (ax, ay: 0 or 1, the corner that stays).
  * straight(): the bead that turns it was tapped twice. per(): how many px of the screen one of its layer's is. two(): whether two
  * fingers may take it now (else they are the room's: it zooms); calm(): they are about to, so what one finger had begun goes back.
- * Returns { el, stand(box | null, { corners, side, turn, turns, part, room }), pulling, around(x, y) }: box { x, y, w, h } upright,
+ * Returns { el, stand(box | null, { corners, side, turn, turns, part, room, round }), pulling, around(x, y) }: box { x, y, w, h } upright,
  * on the layer it lies on, in pixels there; turn: degrees about its middle; turns: it may be turned; part: it is a photo whose seen
- * part is being chosen; room: { left, top, right, bottom } of that layer that nothing covers.
+ * part is being chosen; room: { left, top, right, bottom } of that layer that nothing covers; round: how round the thing's own corners are, px, and rim: how wide a line of its own goes round it. The
+ * line goes round it a little way off, at the same roundness, so the thing's own rim is seen whole (laid right on a photo's round
+ * rim it covered its sides and left a gap at each corner: the owner, 2 January, "테두리봤지? 개엉망이야,, 원래대로 해라", "테두리가 짤렸잖아").
  */
 export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per = () => 1, two = () => true, calm = () => {} }) {
   watchTwo();
@@ -92,7 +95,7 @@ export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per =
 
   el.addEventListener("pointerdown", (e) => {
     const at = e.target.closest?.("[data-at]")?.dataset.at;
-    if (!at || pull || !box || (e.pointerType === "touch" && !e.isPrimary)) return;
+    if (!at || pull || !box || (e.pointerType === "touch" && !e.isPrimary)) return; // (one whose finger has gone is over by now: `press`)
     e.preventDefault();
     e.stopPropagation();
     const held = begin(at);
@@ -147,7 +150,7 @@ export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per =
       says.hidden = true;
       if (pull === mine) pull = null;
     };
-    mine.stop = () => { stop(); held.cancel(); };
+    mine.stop = (keep) => { stop(); if (keep && mine.moved) held.drop(); else held.cancel(); };
     for (const [t, fn] of [["pointermove", move], ["pointerup", end], ["pointercancel", end]]) el.addEventListener(t, fn);
   });
 
@@ -169,8 +172,10 @@ export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per =
   const api = {
     el,
     get pulling() { return !!pull; },
-    /** A second finger, or the thing gone: as it was. */
-    letGo() { pull?.stop(); },
+    /** The finger that pulls it, or null. */
+    get finger() { return pull?.id ?? null; },
+    /** It is let go of from without: a second finger comes down elsewhere (it stays as far as it has come), or the thing is gone. */
+    letGo(keep = false) { pull?.stop(keep); },
     /** Whether a point of the screen lies in the frame (or within `near` px of it), turned as it is. */
     around(x, y, near = 10) {
       if (!box || el.hidden) return false;
@@ -185,7 +190,7 @@ export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per =
     /** The line comes round it, as when a room on home is taken hold of. */
     play() { if (!el.hidden) edge.play({ from: "b", pull: 3.5 }); },
     stand(to, opts = {}) {
-      const { corners = true, side: wide = false, turn = 0, turns = false, part = false, room = null } = opts;
+      const { corners = true, side: wide = false, turn = 0, turns = false, part = false, room = null, round = null, rim = 0 } = opts;
       box = to;
       asked = opts;
       angle = turn;
@@ -207,7 +212,10 @@ export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per =
       turner.hidden = !turns || part;
       if (!turner.hidden) bead.wear();
       const four = ["tl", "tr", "br", "bl"];
-      edge.set({ x: 0, y: 0, w, h: tall, r: part ? 2 : ROUND }, part ? [...four, "t", "r", "b", "l"] : [...(corners ? four : []), ...(wide ? ["r"] : [])]);
+      // (In 자르기 the line is the edge of what is seen itself.)
+      const off = part || round === null ? 0 : OFF + rim;
+      el.style.setProperty("--off", off + "px");
+      edge.set({ x: -off, y: -off, w: w + 2 * off, h: tall + 2 * off, r: part ? 2 : round === null ? ROUND : Math.max(ROUND, round + OFF) }, part ? [...four, "t", "r", "b", "l"] : [...(corners ? four : []), ...(wide ? ["r"] : [])]);
       // The bead hangs under it, or stands over it where the tools are in the way.
       const mid = to.y + to.h / 2;
       const reach = (Math.abs(Math.cos((turn * Math.PI) / 180)) * tall + Math.abs(Math.sin((turn * Math.PI) / 180)) * w) / 2;
@@ -241,6 +249,9 @@ function watchTwo() {
     // (The pen always draws: fingers down beside it are a hand at rest.)
     if (e.pointerType === "pen" || (e.pointerType === "touch" && (e.isPrimary || penDrawing()))) touches.clear();
     if (e.pointerType === "pen" && pair) end(false);
+    // A phone may take a finger away without a word (the app put away in the middle of a turn): a fresh touch tells that it has gone. What it
+    // had done stays. (It held on for good: the frame stood where it was with its angle on it while the board went from under it.)
+    if (e.pointerType !== "touch" || e.isPrimary) for (const f of standing) if (f.finger !== null && f.finger !== e.pointerId) f.letGo(true);
     if (e.pointerType !== "touch" || penDrawing()) return;
     touches.set(e.pointerId, [e.clientX, e.clientY]);
     if (pair) return void end(false); // (a third finger: as it was)
@@ -276,4 +287,5 @@ function watchTwo() {
   window.addEventListener("pointermove", move, true);
   window.addEventListener("pointerup", lift, true);
   window.addEventListener("pointercancel", lift, true);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { if (pair) end(true); touches.clear(); for (const f of standing) f.letGo(true); } });
 }
