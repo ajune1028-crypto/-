@@ -5,7 +5,7 @@
 import { placeOf, openFor, mergeBundles, viewOf, inOrder } from "../core/me.js";
 import { myCodeOf } from "../identity.js";
 import { normalizeCode } from "../core/me.js";
-import { thingsOf, putOn, whatLies } from "./me-place.js";
+import { thingsOf, putOn, whatLies, screenOf } from "./me-place.js";
 import { MySounds } from "../core/my-sounds.js";
 import { openStore } from "../identity.js";
 
@@ -57,6 +57,7 @@ export async function reallyThere({ store, transport, sounds = [] }) {
   const bundles = (await whatLies(ops, (op) => openFor(code, op.sealed))).lying.map((x) => x.bundle);
   // Put on an empty device, it has to be the same home.
   const fresh = emptyStore();
+  fresh.set("screenKind", screenOf(store));
   putOn(fresh, viewOf(mergeBundles(bundles).items), { keep: true });
   const there = thingsOf(fresh);
   const rooms = (store.get("rooms", []) || []).filter((r) => r?.id);

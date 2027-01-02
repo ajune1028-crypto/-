@@ -1,23 +1,20 @@
 // What 나의 고유 코드 carries to my other devices (sync/me-place.js): rooms, houses, stars and the
-// settings that are mine wherever I am - now also where the line between 일상 and 창작 stands (a share
-// of the width, the same on a phone and a tablet). A board's arrangement stays on its device: its
-// cells are counted from that screen's width.
+// settings that are mine wherever I am - also where the line between 일상 and 창작 stands (a share
+// of the width, the same on a phone and a tablet), and how the rooms stand on the board and are dressed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { thingsOf, putOn, knows, startMyPlace } from "../src/sync/me-place.js";
-import { itemsNow, ledgerOf, mergeBundles, viewOf } from "../src/core/me.js";
-import { openStore, rememberRoom } from "../src/identity.js";
+import { thingsOf, putOn, knows, startMyPlace, boardSpots } from "../src/sync/me-place.js";
+import { itemsNow, ledgerOf, mergeBundles, viewOf, newMyCode } from "../src/core/me.js";
+import { openStore, rememberRoom, readUpTo, unreadRooms } from "../src/identity.js";
 import { housesOf, updateHouse, putInHouse, takeOutOfHouse } from "../src/houses.js";
 import { memoryStorage, LocalTransport } from "../src/sync/local.js";
 
-test("the line between the halves goes with my code; a board's cells stay on the device", () => {
+test("the line between the halves goes with my code", () => {
   const here = openStore(memoryStorage());
   here.set("settings", { homeSplit: 0.58, roomView: "board" });
-  here.set("homeBoard", { r1: [0, 0, 1, 1] });
   const things = thingsOf(here);
   assert.equal(things.get("set:homeSplit"), 0.58);
   assert.equal(things.get("set:roomView"), "board");
-  assert.ok(![...things.keys()].some((k) => k.includes("homeBoard")), "the board's cells are this device's");
   const there = openStore(memoryStorage());
   const changed = putOn(there, { rooms: [], houses: [], stars: [], settings: { homeSplit: 0.58 } });
   assert.deepEqual(changed, ["homeSplit"]);
@@ -180,4 +177,106 @@ test("a place written by an earlier version of the app (one piece per device) is
     await until(() => mine.status().kind === "ok");
     assert.deepEqual(store.get("rooms", []).map((r) => r.name), ["새 일기"]);
   } finally { mine.stop(); transport.close(); }
+});
+
+// The owner, 2 January: "그 코드로 들어갔더니 방의 배열과 크기와 막 어떻게 꾸몄는지 그런 거는 1도 안 같이 갔어. 그리고 아직 안 본 방이라고 뜨네".
+const DRESS = { homeBoard: { r1: [0, 0, 2, 2, 1], r2: [0, 2, 1, 1] }, homeLooks: { r1: { s: "heart", w: "door" } }, "door:r1": { img: "data:image/jpeg;base64,AAAA", from: null } };
+function newScreen(code, kind = "s") {
+  const store = openStore(memoryStorage());
+  store.set("me", { code, at: 1, shown: true });
+  store.set("screenKind", kind);
+  return store;
+}
+function homeOf(code, put = {}) {
+  const store = newScreen(code);
+  for (const id of ["r1", "r2"]) rememberRoom(store, { id, kind: "daily-text", name: id, memberId: "m1" }, 5);
+  for (const [k, v] of Object.entries(put)) store.set(k, v);
+  return store;
+}
+async function meet(t, server, store) {
+  const transport = new LocalTransport({ ns: server.ns ||= "dress" + Math.random(), storage: server });
+  const me = startMyPlace({ store, ready: Promise.resolve(transport), events: null, pollMs: 1e6 });
+  t.after(() => { me.stop(); transport.close?.(); });
+  for (let i = 0; i < 400 && me.status().kind !== "ok"; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(me.status().kind, "ok");
+  await me.syncNow();
+  return me;
+}
+const dressOf = (s) => ({ homeBoard: s.get("homeBoard", {}), homeLooks: s.get("homeLooks", {}), "door:r1": s.get("door:r1", null) });
+
+test("where my rooms stand, how large, and how I dressed them come along with my code", async (t) => {
+  const code = newMyCode();
+  const server = memoryStorage();
+  const a = homeOf(code, DRESS);
+  const one = await meet(t, server, a);
+  const b = newScreen(code);
+  const two = await meet(t, server, b);
+  assert.deepEqual(dressOf(b), DRESS);
+  // Changed on one, changed on the other; taken down on one, down on the other.
+  b.set("homeBoard", { r1: [0, 0, 2, 2, 1], r2: [1, 3, 1, 2] });
+  b.set("homeLooks", {});
+  b.remove("door:r1");
+  await two.syncNow();
+  await one.syncNow();
+  assert.deepEqual(dressOf(a), { homeBoard: { r1: [0, 0, 2, 2, 1], r2: [1, 3, 1, 2] }, homeLooks: {}, "door:r1": null });
+});
+
+test("two devices that kept their own until now: the one where more was arranged stays, whichever is opened first", async (t) => {
+  const plain = { homeBoard: { r1: [0, 0, 3, 2], r2: [0, 2, 3, 2] } };
+  for (const first of [0, 1]) {
+    const code = newMyCode();
+    const server = memoryStorage();
+    const stores = [homeOf(code, DRESS), homeOf(code, plain)];
+    // (Both had met before: each has its ledger.)
+    for (const s of stores) s.set("meLedger", {});
+    const order = first ? [stores[1], stores[0]] : stores;
+    const running = [await meet(t, server, order[0]), await meet(t, server, order[1])];
+    await running[0].syncNow();
+    for (const s of stores) assert.deepEqual(dressOf(s), DRESS, "opened first: " + first);
+  }
+});
+
+test("a phone's board and a tablet's are each their own; one with none yet begins from the other's", async (t) => {
+  const code = newMyCode();
+  const server = memoryStorage();
+  const phone = homeOf(code, { homeBoard: DRESS.homeBoard });
+  const one = await meet(t, server, phone);
+  const pad = newScreen(code, "l");
+  const two = await meet(t, server, pad);
+  assert.deepEqual(boardSpots(pad), DRESS.homeBoard);
+  const wide = { r1: [5, 0, 3, 2], r2: [0, 0, 3, 2] };
+  pad.set("homeBoard", wide);
+  await two.syncNow();
+  await one.syncNow();
+  assert.deepEqual(boardSpots(phone), DRESS.homeBoard, "the phone's is as it was");
+  const newPad = newScreen(code, "l");
+  await meet(t, server, newPad);
+  assert.deepEqual(boardSpots(newPad), wide);
+});
+
+test("a photo that finds no room on a full device is not taken off my other devices", async (t) => {
+  const code = newMyCode();
+  const server = memoryStorage();
+  const a = homeOf(code, DRESS);
+  const one = await meet(t, server, a);
+  const b = newScreen(code);
+  b.trySet = () => false;
+  const two = await meet(t, server, b);
+  assert.equal(b.get("door:r1", null), null);
+  await two.syncNow();
+  await one.syncNow();
+  assert.deepEqual(a.get("door:r1", null), DRESS["door:r1"]);
+});
+
+test("a room opened on another device since is to be read here; one left here is not", () => {
+  const s = openStore(memoryStorage());
+  rememberRoom(s, { id: "seen", kind: "daily-text", name: "a", memberId: "m" }, 5);
+  s.set("roomWords", { seen: { text: "a", at: 5 } });
+  rememberRoom(s, { id: "never", kind: "daily-text", name: "b", memberId: "m" }, 6);
+  rememberRoom(s, { id: "here", kind: "daily-text", name: "c", memberId: "m", local: true }, 7);
+  assert.deepEqual(unreadRooms(s).map((r) => r.id), ["never"]);
+  readUpTo(s, "never");
+  assert.deepEqual(unreadRooms(s), []);
+  rememberRoom(s, { id: "seen", kind: "daily-text", name: "a", memberId: "m" }, 9);
+  assert.deepEqual(unreadRooms(s).map((r) => r.id), ["seen"]);
 });

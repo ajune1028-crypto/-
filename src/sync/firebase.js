@@ -165,8 +165,29 @@ export class FirebaseTransport {
     return [];
   }
 
-  async openRoom(id) {
+  /** A room only looked into: its documents as they lie there, one by one as they are asked for, and nothing said of being in it. */
+  async peekRoom(id) {
     if (!ROOM_ID.test(id)) return null;
+    const names = Object.keys((await this.call("GET", `rooms/${id}/docs`, undefined, "shallow=true")) || {});
+    if (!names.length) return null;
+    const none = () => () => {};
+    return {
+      docs: async () => names,
+      load: async (doc) => {
+        if (!names.includes(doc)) return [];
+        const batches = (await this.call("GET", `rooms/${id}/docs/${doc}`, undefined, "", { ms: this.callTimeoutMs * 3 })) || {};
+        return Object.keys(batches).sort().flatMap((key) => parseOps(batches[key]?.o));
+      },
+      // (Only something still waiting here to go to it, sync/session.js.)
+      append: (doc, ops) => this.call("POST", `rooms/${id}/docs/${doc}`, { o: JSON.stringify(ops), w: randomKey(), t: { ".sv": "timestamp" } }),
+      subscribe: none, onPresence: none, onStatus: none, setPresence() {}, close() {},
+    };
+  }
+
+  /** quiet: only to look into it (sync/open-room.js). */
+  async openRoom(id, { quiet = false } = {}) {
+    if (!ROOM_ID.test(id)) return null;
+    if (quiet) return this.peekRoom(id);
     if (!(await this.call("GET", `rooms/${id}/meta`))) return null;
     const channel = new FirebaseChannel(this, id);
     this.channels.add(channel);

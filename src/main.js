@@ -300,6 +300,8 @@ export function boot(root) {
     // The browser is asked not to clear what is kept here when it runs short of room (or, in Safari, after a week away).
     if (homeUsed(store)) navigator.storage?.persist?.().then((yes) => app.trace("kept " + yes), () => {});
   });
+  // (Whose board of rooms this is: a phone's or a larger screen's, however it is held: sync/me-place.js.)
+  store.set("screenKind", Math.min(screen.width, screen.height) >= 600 ? "l" : "s");
   app.me = startMyPlace({ store, ready: Promise.all([app.known, isIn]).then(() => app.ready), events: app.events, isLimited: () => app.limited,
     held: app.byCode, from: thisDevice().name.slice(2), owner: () => app.account?.who || null });
   // Every take I keep goes to my place too, so it plays again anywhere I have my code (ui/my-sounds.js).

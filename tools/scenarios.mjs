@@ -9546,6 +9546,10 @@ scenario("나의 고유 코드: two devices with one code - the other device's c
   // The phone's place holds what it has.
   await phone.waitFor(`window.__app.me.status().kind === "ok" && /room:/.test(Object.keys(window.__app.store.get("meLedger", null) || {}).join())`, 8000);
 
+  // What I did to the room on home, and a room that only the phone has been in.
+  await phone.eval(`(() => { const st = window.__app.store; st.set("homeBoard", { [${JSON.stringify(roomId)}]: [0, 1, 1, 1] }); st.set("homeLooks", { [${JSON.stringify(roomId)}]: { s: "heart" } }); st.set("settings", { ...st.get("settings", {}), roomView: "board" }); return 1; })()`);
+  await phone.waitFor(`/look:/.test(Object.keys(window.__app.store.get("meLedger", null) || {}).join())`, 8000);
+
   const pad = await open({ dev: "b", width: 820, height: 1180 });
   await pad.waitFor(q("#home-settings"));
   assert.equal(await pad.eval(`document.documentElement.dataset.theme`) === "dark", false, "the iPad starts in its own look");
@@ -9561,6 +9565,12 @@ scenario("나의 고유 코드: two devices with one code - the other device's c
   assert.equal(padRoom.name, "우리 둘의 노래");
   assert.equal(padRoom.memberId, phoneMember, "the same person in that room on both devices");
   await pad.waitFor(`[...document.querySelectorAll(".room-row, .room-card")].some((r) => /우리 둘의 노래/.test(r.textContent))`, 5000);
+  // It stands there as I put it and dressed as I dressed it, and is known without having been opened here (the owner, 2 January:
+  // "방의 배열과 크기와 막 어떻게 꾸몄는지… 아직 안 본 방이라고 뜨네").
+  await pad.waitFor(`document.querySelector('.home-board .room-cell[data-room="${roomId}"]')?.dataset.look === "icon"`, 5000);
+  assert.deepEqual(await pad.eval(`window.__app.store.get("homeLooks", {})`), { [roomId]: { s: "heart" } });
+  await pad.waitFor(`!!window.__app.store.get("roomWords", {})[${JSON.stringify(roomId)}]`, 12000);
+  assert.ok(await pad.eval(`!!window.__app.store.get("rooms", []).find((r) => r.id === ${JSON.stringify(roomId)}).facts`), "what it holds is known");
   await pad.shot(out("my-code-two-devices.png"));
   // The iPad forgets the room; the phone loses it too.
   await pad.eval(`(() => { const st = window.__app.store; st.set("rooms", st.get("rooms", []).filter((r) => r.id !== ${JSON.stringify(roomId)})); })()`);

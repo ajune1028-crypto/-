@@ -46,6 +46,8 @@ import { cutter } from "./look-cutter.js";
 import { dressRows } from "./room-dress.js";
 import { shrinkPhoto, pictureTo, DOOR_SIDE } from "./photo.js";
 import { dayWords, sayWhen } from "../core/time.js";
+import { boardSpots } from "../sync/me-place.js";
+import { readRooms } from "./room-reader.js";
 import { LIST_BY, listGroups, rowWhen } from "../core/home-list.js";
 import { lookOf, overallOf, validLook } from "../core/home-look.js";
 
@@ -154,7 +156,7 @@ export function showHome(app) {
     const gap = BOARD_GAP * remPx();
     return Math.max(2, Math.min(10, Math.floor((width + gap) / (BOARD_CELL * remPx() + gap))));
   }
-  const savedSpots = () => app.store.get("homeBoard", {}) || {};
+  const savedSpots = () => boardSpots(app.store);
   function keepSpots(layout) {
     const was = savedSpots();
     const now = { ...was, ...keptSpots(layout) };
@@ -2581,7 +2583,10 @@ export function showHome(app) {
   const offWaiting = app.events.on("me-waiting", () => setTimeout(askWaiting, 300));
   const offAsk = app.events.on("me-ask", () => openWaiting(app, (title, build) => sheet(title, build), { onChange: draw }));
   setTimeout(askWaiting, 900);
+  // A room I opened on another device is read quietly here too, so it shows what is in it, and is found by its words.
+  const reader = readRooms(app, { onRoom: (id) => { if (alive) showPage(id); }, onDone: () => { if (alive && !root.querySelector(".scrim:not(.closing)")) drawNews(); } });
   const offMe = app.events.on("me-changed", () => {
+    reader.look();
     if (alive && !root.querySelector(".scrim:not(.closing)")) drawNews();
   });
   // 몸짓 on home, once there are rooms to hold and throw (never over a sheet).
@@ -2649,6 +2654,7 @@ export function showHome(app) {
     clearTimeout(welcome);
     clearTimeout(homeHint);
     offMe();
+    reader.stop();
     offArrival();
     offWaiting();
     offAsk();
