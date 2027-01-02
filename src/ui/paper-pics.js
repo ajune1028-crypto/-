@@ -13,6 +13,7 @@ import { newBlobId } from "../sync/blobs.js";
 import { shareTake, holdFile, takeFile } from "./share-take.js";
 import { filmOf } from "../core/film.js";
 import { filmView } from "./film.js";
+import { buzz } from "./chime.js";
 import { sendFilm, filmUrl, filmDoing, onFilms } from "./films.js";
 import { sizeFrame } from "./size-frame.js";
 import { spun, pulled, clickTurn, boxTurned, photoRise, cutPulled, cutMoved, isWhole, shownOf, WHOLE } from "../core/hold.js";
@@ -134,11 +135,11 @@ export class PaperPics {
   film(el, pic) {
     el.view = filmView({
       picture: el.img, over: el.grip, seconds: (pic.dur || 0) / 1000,
-      find: () => filmUrl(this.app, this.session, pic.video),
+      find: () => filmUrl(this.app, this.session, pic.video), felt: () => buzz(this.app),
       say: (words) => toast(this.app.root, words, 3400),
     });
     el.view.key = pic.video;
-    el.view.play.addEventListener("click", (e) => { e.stopPropagation(); el.view.toggle(); });
+    el.view.play.addEventListener("click", (e) => { e.stopPropagation(); el.view.press(); });
     el.view.doing(filmDoing(this.app, pic.video));
     el.box = el.view.el;
     el.box.classList.add("paper-pic");

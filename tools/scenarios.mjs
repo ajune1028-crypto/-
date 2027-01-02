@@ -19358,3 +19358,57 @@ scenario("잇기를 손으로: a line drawn to a card that follows another alrea
   await frames(page);
   assert.deepEqual(await said(), ["cabd", "ab bd ca", ""]);
 });
+
+// The owner, 2 January: "그 재생되는 걸 꾹 누르면은 잠금 표시로 바뀌어져 가지고 재생 계속 되는 걸로 바꾸자. 추가하자".
+for (const kind of ["board", "paper"]) scenario("영상, 꾹 눌러 잠그기 (" + kind + "): held while it runs its ▶ turns into a lock and it goes on, over and over, whatever is tapped; held again, or its lock tapped, it is as before; also over the whole screen", async ({ open, fixtures }) => {
+  if (!fixtures.film) return;
+  const page = await open({ width: 384, height: 686, mobile: true, dev: "lock-" + kind });
+  await (kind === "board" ? createBoard(page, { room: "영상 판" }) : createRoom(page, { room: "영상 글" }));
+  await page.setFiles(kind === "board" ? "#board-photo-file" : "#photo-file", [fixtures.film]);
+  await page.waitFor(q(".film-foot .rec-play"), 15000);
+  await pause(500);
+  const now = (top = "") => page.eval(`(() => { const v = document.querySelector("${top} video.film-seen"); return { runs: !!v && !v.paused && !v.ended, icon: document.querySelector("${top} .film-foot .rec-play").dataset.icon, framed: [...document.querySelectorAll(".size-frame")].some((f) => !f.hidden), cut: !!document.querySelector(".cutting") }; })()`);
+  const mid = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const hold = async (at) => { await page.touch("start", [at]); await pause(650); await page.touch("end"); await pause(250); };
+  await page.tap(360, 560); // (out of my hand)
+  await page.eval(`document.activeElement?.blur()`);
+  await pause(300);
+  await page.tap(...(await mid(".film-foot .rec-play")));
+  await page.waitFor(`document.querySelector("video.film-seen")?.currentTime > 0.2`, 6000);
+  const film = await mid(".film-box");
+  await hold(film);
+  assert.deepEqual(await now(), { runs: true, icon: "lock", framed: false, cut: false }, "locked, and nothing else");
+  for (let i = 0; i < 3; i++) { await page.tap(film[0] + i * 12, film[1] - 20); await pause(150); }
+  assert.deepEqual(await now(), { runs: true, icon: "lock", framed: false, cut: false }, "taps on it change nothing");
+  await page.tap(360, 560);
+  await page.eval(`document.activeElement?.blur()`);
+  // (The film is 3 seconds.)
+  await pause(3000);
+  assert.deepEqual(await now(), { runs: true, icon: "lock", framed: false, cut: false }, "it begins again at its end");
+  // Its lock stays to be seen, and a tap on it opens it: it runs on, and a tap stops it again.
+  assert.ok(+(await page.eval(`getComputedStyle(document.querySelector(".film-foot")).opacity`)) > 0.3, "the lock is seen");
+  await page.tap(...(await mid(".film-foot .rec-play")));
+  await pause(200);
+  assert.deepEqual(await now(), { runs: true, icon: "pause", framed: false, cut: false }, "open again, and it runs");
+  await hold(film);
+  assert.equal((await now()).icon, "lock");
+  await hold(film);
+  assert.deepEqual(await now(), { runs: true, icon: "pause", framed: false, cut: false }, "held again: open");
+  await page.tap(...film);
+  await pause(300);
+  assert.equal((await now()).runs, false, "and a tap stops it");
+  // Held while it stands it is a card as ever, no lock.
+  await hold([film[0], film[1] - 30]);
+  assert.equal((await now()).icon, "play");
+  if (!(await now()).framed) await page.tap(film[0], film[1] - 30);
+  await click(page, kind === "board" ? "#card-wide" : '.pic-tool[data-pic="wide"]');
+  await page.waitFor(`document.querySelector("#film-wide video")?.currentTime > 0.2`, 6000);
+  await hold([192, 330]);
+  assert.equal((await now("#film-wide")).icon, "lock");
+  await page.tap(192, 330);
+  await page.tap(192, 90);
+  await pause(300);
+  assert.equal((await now("#film-wide")).runs, true, "locked over the whole screen: a stray tap neither stops nor closes it");
+  await click(page, "#film-close");
+  await page.waitFor(`!${q("#film-wide")}`, 2000);
+});

@@ -1080,7 +1080,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
   /** A film over the whole screen, from a paper or out of the words it hides in. */
   function seeFilm(src, { video, dur, w, h: tall }, at = 0) {
     filmWide({
-      root: app.root, src, w, h: tall, seconds: (dur || 0) / 1000, at, find: () => filmUrl(app, session, video),
+      root: app.root, src, w, h: tall, seconds: (dur || 0) / 1000, at, find: () => filmUrl(app, session, video), felt: () => buzz(app),
       save: async () => {
         const blob = await filmBlob(app, session, video).catch(() => null);
         if (!blob) return void toast(app.root, "영상이 아직 방에 다 올라오지 않았어요", 3400);
@@ -1169,7 +1169,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
       grab = null;
       if (!g.moved) {
         if (g.onDark) shut();
-        else if (e.type === "pointerup") onTap(g.on);
+        else if (e.type === "pointerup") onTap(g.on, e.clientX, e.clientY);
         return;
       }
       const [t0, y0] = g.track[0];
@@ -1320,16 +1320,16 @@ export function mountTextRoom(body, app, session, frame = {}) {
     const what = att.video ? "영상" : "사진";
     const picture = h("img", { class: att.video ? "" : "reveal-img", src: att.data, alt: "숨겨 둔 " + what, width: att.w, height: att.h });
     // A film comes out playing, as a recording does.
-    const film = att.video && filmView({ picture, seconds: (att.dur || 0) / 1000, find: () => filmUrl(app, session, att.video), say: (words) => toast(app.root, words, 3400) });
+    const film = att.video && filmView({ picture, seconds: (att.dur || 0) / 1000, find: () => filmUrl(app, session, att.video), felt: () => buzz(app), say: (words) => toast(app.root, words, 3400) });
     if (film) film.el.classList.add("reveal-img");
     revealBox("photo-reveal", "숨겨 둔 " + what, from, [
       h("span", { class: "reveal-burst", "aria-hidden": "true" }),
       film ? film.el : picture,
       h("p", { class: "reveal-who", text: hiddenBy(att, first, what) }),
       downHint(),
-    ], () => film && film.rest(), sparkOf(first.by), (on) => film && film.el.contains(on) && film.toggle());
+    ], () => film && film.rest(), sparkOf(first.by), (on, x, y) => film && film.el.contains(on) && !film.tapped(x, y) && film.toggle());
     if (!film) return;
-    film.play.addEventListener("click", () => film.toggle());
+    film.play.addEventListener("click", () => film.press());
     film.toggle();
   }
 

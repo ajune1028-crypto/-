@@ -1802,7 +1802,7 @@ export function mountBoardRoom(body, app, session, frame) {
       // A tap on the empty board only lets the card go; one on another card chooses that card at
       // once (the card itself and the tool bars still work).
       menu.stopGuard = closeOnOutside(
-        (t) => menu?.contains(t) || sizer.el.contains(t) || !!content.querySelector(`.card[data-id="${selected}"]`)?.contains(t),
+        (t) => menu?.contains(t) || sizer.el.contains(t) || !!t.closest?.(".film-wide") || !!content.querySelector(`.card[data-id="${selected}"]`)?.contains(t),
         () => { selected = null; draw(); }, menu, (t) => !!t.closest?.(".card[data-id]"));
     }
     if (menu.forItem !== item.id) {
@@ -2111,6 +2111,7 @@ export function mountBoardRoom(body, app, session, frame) {
       if (fingers.pinching) return;
       const item = board.item(id);
       if (!item) return;
+      films.get(id)?.down(e);
       el.setPointerCapture?.(e.pointerId);
       const linking = mode === "link";
       const start = { x: e.clientX, y: e.clientY, ix: item.x, iy: item.y, moved: false, px: panX, py: panY, panning: false, lifted: false, timer: 0 };
@@ -2124,7 +2125,7 @@ export function mountBoardRoom(body, app, session, frame) {
       let taken = null;
       if (holdToMove && !readOnly()) {
         start.timer = setTimeout(() => {
-          if (start.panning || gesture !== cancel) return;
+          if (start.panning || gesture !== cancel || films.get(id)?.playing) return; // (a film that runs is locked by it: ui/film.js)
           start.lifted = true;
           if (bundle) taken = takeBundle(bundle);
           else el.classList.add("lifted");
@@ -2964,9 +2965,10 @@ export function mountBoardRoom(body, app, session, frame) {
       find: () => filmUrl(app, session, key),
       say: (words) => { const el = cardOf(item.id); if (!el || !sayInside(el, words)) toast(root, words, 3400); },
       began: () => { if (soundNow()) stopPlaying(); },
+      felt: () => buzz(),
     });
     view.key = key;
-    view.play.addEventListener("click", (e) => { if (e.detail === 0) view.toggle(); });
+    view.play.addEventListener("click", (e) => { if (e.detail === 0) view.press(); });
     view.doing(filmDoing(app, key));
     films.set(item.id, view);
     return view;
@@ -3010,7 +3012,7 @@ export function mountBoardRoom(body, app, session, frame) {
     const view = films.get(item.id);
     const at = view?.at || 0;
     view?.rest();
-    filmWide({ root, src: item.data.src, w: item.data.w, h: item.data.h, seconds: (item.data.dur || 0) / 1000, at, find: () => filmUrl(app, session, item.data.video), save: () => saveFilm(item) });
+    filmWide({ root, src: item.data.src, w: item.data.w, h: item.data.h, seconds: (item.data.dur || 0) / 1000, at, find: () => filmUrl(app, session, item.data.video), save: () => saveFilm(item), felt: () => buzz() });
   }
   async function saveFilm(item) {
     const blob = await filmBlob(app, session, item.data.video).catch(() => null);
