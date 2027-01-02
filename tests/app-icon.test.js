@@ -19,13 +19,18 @@ test("each has a manifest naming its own pictures, and they differ; the blue one
   assert.equal(iconFile("blue", 512), "icon-512.png");
   assert.equal(manifestFile("pink", true), "manifest-pink-light.webmanifest");
   const seen = new Set();
+  const drawn = new Set();
   for (const light of [false, true]) for (const [key] of ACCENTS) {
     const m = manifest(key, light);
-    assert.deepEqual(m.icons.map((i) => i.src), [iconFile(key, 192, light), iconFile(key, 512, light), iconFile(key, 512, light)]);
+    assert.deepEqual(m.icons.map((i) => i.src.split("?")[0]), [iconFile(key, 192, light), iconFile(key, 512, light), iconFile(key, 512, light)]);
+    // (The phone only looks at a picture again when its address is another: it goes by what is drawn.)
+    assert.match(m.icons[0].src, /\?[0-9a-f]{8}$/);
+    drawn.add(m.icons[0].src.split("?")[1]);
     assert.equal(m.start_url, "./", "the same app, whatever its colour");
     seen.add(appIcon(48, key, light).toString("base64"));
   }
   assert.equal(seen.size, ACCENTS.length * 2);
+  assert.equal(drawn.size, ACCENTS.length * 2);
 });
 
 /** The pixels of one of our own PNGs, as (x, y in 0..1) → [r, g, b]. */

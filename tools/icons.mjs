@@ -4,6 +4,7 @@
 // blue on the right, smudged into each other and never a line. On it our house as a silhouette, its window in my glass
 // colour. Full bleed, so it is also a maskable icon: what matters sits inside the middle 80% circle.
 
+import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { ACCENTS, iconFile } from "../src/core/accents.js";
 
@@ -167,6 +168,9 @@ export function appIcon(size, key = "blue", light = false) {
 /** The manifest: the app's name and icon on the home screen, and its place in the share sheet for sounds. */
 export function manifest(key = "blue", light = false) {
   const { ground } = LOOKS[light ? "light" : "dark"];
+  // The phone keeps the picture it was installed with and asks to change it only when its address is another
+  // (developer.chrome.com/blog/improvements-to-web-app-updates), so the address says what is drawn.
+  const at = (size) => iconFile(key, size, light) + "?" + createHash("sha256").update(appIcon(48, key, light)).digest("hex").slice(0, 8);
   return {
     name: "hamkke · 작은 우주를 기록해 보자",
     short_name: "hamkke",
@@ -178,9 +182,9 @@ export function manifest(key = "blue", light = false) {
     background_color: ground,
     theme_color: ground,
     icons: [
-      { src: iconFile(key, 192, light), sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: iconFile(key, 512, light), sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: iconFile(key, 512, light), sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: at(192), sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: at(512), sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: at(512), sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     share_target: {
       action: "./share",
