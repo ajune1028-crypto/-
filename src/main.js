@@ -28,6 +28,7 @@ import { startMySounds } from "./ui/my-sounds.js";
 import { sealedTransport } from "./sync/sealed.js";
 import { keyFromText } from "./core/lock.js";
 import { offerShareIn, takeShared } from "./ui/share-in.js";
+import { keepNewest } from "./ui/newest.js";
 import { openReference } from "./ui/reference.js";
 import { toast, flashHint, leaveNotices } from "./ui/dom.js";
 import { watchKeyboard } from "./ui/keyboard.js";
@@ -376,6 +377,7 @@ export function boot(root) {
   // On a public address: the home screen and the share sheet. A sound sent from the phone's recorder
   // app ('공유' → this app) comes into 비서's 녹음, over whatever is open.
   offerShareIn();
+  keepNewest(app, () => shown === "home");
   takeShared().then((files) => {
     if (files.length) openReference(app, { tab: "sounds", incoming: files });
   });

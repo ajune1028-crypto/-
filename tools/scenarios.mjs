@@ -10615,6 +10615,32 @@ scenario("엑스레이 inside a shape: a shape drawn before in the painted colou
 // address the app goes on the home screen; then the phone's recorder app's '공유' lists it, and a sound
 // sent that way is posted to ./share. The service worker keeps it and opens the app, which puts it in
 // 비서's 녹음, ready for '보내기'. (The worker and the manifest are made with the bundle: --dist only.)
+scenario("새 판: the app left open turns into the one put up meanwhile when it is looked at again, at home with nothing open; in an open window it waits", async ({ open, dist }) => {
+  if (!dist) return;
+  const page = await open({ query: "sw=1" });
+  await page.waitFor(`!!window.__app?.booted && !!document.querySelector(".home-wrap")`, 8000);
+  const again = () => page.eval(`document.dispatchEvent(new Event("visibilitychange"))`);
+  await page.eval(`(window.stays = 1, window.__asked = 0, window.__fetch = window.fetch, window.fetch = (u, o) => (u === "built.txt" ? (window.__asked++, Promise.resolve(new Response(window.__up || "0"))) : window.__fetch(u, o)), true)`);
+  // The same one is up: nothing happens.
+  await page.eval(`(window.__up = document.querySelector('meta[name="hamkke-built"]').content, true)`);
+  await again();
+  await pause(400);
+  assert.equal(await page.eval(`window.stays === 1 && window.__asked`), 1);
+  // A newer one, while a window is open: it waits.
+  await page.eval(`(window.__up = "newer1234567", true)`);
+  await click(page, "#home-settings");
+  await page.waitFor(`!!document.querySelector(".scrim")`, 3000);
+  await again();
+  await pause(400);
+  assert.equal(await page.eval(`window.stays`), 1);
+  // The window shut and the app looked at again.
+  await page.eval(`document.querySelector(".scrim .sheet-close").click()`);
+  await page.waitFor(`!document.querySelector(".scrim")`, 3000);
+  await again().catch(() => {});
+  await pause(500);
+  await page.waitFor(`!window.stays && !!window.__app?.booted && !!document.querySelector(".home-wrap")`, 8000);
+});
+
 scenario("공유로 받기: a sound shared from the phone's recorder app (posted to ./share as Android does) comes into 비서's 녹음; the manifest lists the app for sounds", async ({ open, fixtures, dist }) => {
   if (!dist) return;
   const page = await open({ query: "sw=1" });
