@@ -80,6 +80,25 @@ test("ops stored on one device reach the other at once and load later exactly as
   assert.deepEqual(await late.load("s:2026-11-15"), [{ t: "ins", id: "3@a" }]);
 });
 
+test("a room only looked into: what lies there is read document by document, none of its files, and nobody is told", async (t) => {
+  const { server, transport } = await setup(t);
+  const a = transport();
+  await a.createRoom({ id: ROOM, kind: "daily-text", name: "우리 방" });
+  const ch = await a.openRoom(ROOM);
+  await ch.append("room", [{ t: "one" }]);
+  await ch.append("files", [{ t: "large" }]);
+  await ch.append("k:F1@abc", [{ t: "stroke" }]);
+  server.requests.length = 0;
+  const b = await transport().openRoom(ROOM, { quiet: true });
+  assert.deepEqual((await b.docs()).sort(), ["files", "k:F1@abc", "room"]);
+  assert.deepEqual(await b.load("room"), [{ t: "one" }]);
+  assert.deepEqual(await b.load("k:F1@abc"), [{ t: "stroke" }]);
+  assert.deepEqual(await b.load("song"), []);
+  b.close();
+  assert.ok(!server.requests.some((r) => /files|peers/.test(r)), server.requests.join("\n"));
+  assert.equal(await transport().openRoom("zzzzzzzzzzzz", { quiet: true }), null);
+});
+
 test("every kind of document the rooms make is taken: a drawing's layers and an animation's frames too, whose names carry an op's id", async (t) => {
   const { transport } = await setup(t);
   const a = transport();

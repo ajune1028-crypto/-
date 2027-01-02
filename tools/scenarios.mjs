@@ -9550,6 +9550,10 @@ scenario("나의 고유 코드: two devices with one code - the other device's c
   // The phone's place holds what it has.
   await phone.waitFor(`window.__app.me.status().kind === "ok" && /room:/.test(Object.keys(window.__app.store.get("meLedger", null) || {}).join())`, 8000);
 
+  // What I did to the room on home, and a room that only the phone has been in.
+  await phone.eval(`(() => { const st = window.__app.store; st.set("homeBoard", { [${JSON.stringify(roomId)}]: [0, 1, 1, 1] }); st.set("homeLooks", { [${JSON.stringify(roomId)}]: { s: "heart" } }); st.set("settings", { ...st.get("settings", {}), roomView: "board" }); return 1; })()`);
+  await phone.waitFor(`/look:/.test(Object.keys(window.__app.store.get("meLedger", null) || {}).join())`, 8000);
+
   const pad = await open({ dev: "b", width: 820, height: 1180 });
   await pad.waitFor(q("#home-settings"));
   assert.equal(await pad.eval(`document.documentElement.dataset.theme`) === "dark", false, "the iPad starts in its own look");
@@ -9565,6 +9569,12 @@ scenario("나의 고유 코드: two devices with one code - the other device's c
   assert.equal(padRoom.name, "우리 둘의 노래");
   assert.equal(padRoom.memberId, phoneMember, "the same person in that room on both devices");
   await pad.waitFor(`[...document.querySelectorAll(".room-row, .room-card")].some((r) => /우리 둘의 노래/.test(r.textContent))`, 5000);
+  // It stands there as I put it and dressed as I dressed it, and is known without having been opened here (the owner, 2 January:
+  // "방의 배열과 크기와 막 어떻게 꾸몄는지… 아직 안 본 방이라고 뜨네").
+  await pad.waitFor(`document.querySelector('.home-board .room-cell[data-room="${roomId}"]')?.dataset.look === "icon"`, 5000);
+  assert.deepEqual(await pad.eval(`window.__app.store.get("homeLooks", {})`), { [roomId]: { s: "heart" } });
+  await pad.waitFor(`!!window.__app.store.get("roomWords", {})[${JSON.stringify(roomId)}]`, 12000);
+  assert.ok(await pad.eval(`!!window.__app.store.get("rooms", []).find((r) => r.id === ${JSON.stringify(roomId)}).facts`), "what it holds is known");
   await pad.shot(out("my-code-two-devices.png"));
   // The iPad forgets the room; the phone loses it too.
   await pad.eval(`(() => { const st = window.__app.store; st.set("rooms", st.get("rooms", []).filter((r) => r.id !== ${JSON.stringify(roomId)})); })()`);
@@ -10608,6 +10618,32 @@ scenario("엑스레이 inside a shape: a shape drawn before in the painted colou
 // address the app goes on the home screen; then the phone's recorder app's '공유' lists it, and a sound
 // sent that way is posted to ./share. The service worker keeps it and opens the app, which puts it in
 // 비서's 녹음, ready for '보내기'. (The worker and the manifest are made with the bundle: --dist only.)
+scenario("새 판: the app left open turns into the one put up meanwhile when it is looked at again, at home with nothing open; in an open window it waits", async ({ open, dist }) => {
+  if (!dist) return;
+  const page = await open({ query: "sw=1" });
+  await page.waitFor(`!!window.__app?.booted && !!document.querySelector(".home-wrap")`, 8000);
+  const again = () => page.eval(`document.dispatchEvent(new Event("visibilitychange"))`);
+  await page.eval(`(window.stays = 1, window.__asked = 0, window.__fetch = window.fetch, window.fetch = (u, o) => (u === "built.txt" ? (window.__asked++, Promise.resolve(new Response(window.__up || "0"))) : window.__fetch(u, o)), true)`);
+  // The same one is up: nothing happens.
+  await page.eval(`(window.__up = document.querySelector('meta[name="hamkke-built"]').content, true)`);
+  await again();
+  await pause(400);
+  assert.equal(await page.eval(`window.stays === 1 && window.__asked`), 1);
+  // A newer one, while a window is open: it waits.
+  await page.eval(`(window.__up = "newer1234567", true)`);
+  await click(page, "#home-settings");
+  await page.waitFor(`!!document.querySelector(".scrim")`, 3000);
+  await again();
+  await pause(400);
+  assert.equal(await page.eval(`window.stays`), 1);
+  // The window shut and the app looked at again.
+  await page.eval(`document.querySelector(".scrim .sheet-close").click()`);
+  await page.waitFor(`!document.querySelector(".scrim")`, 3000);
+  await again().catch(() => {});
+  await pause(500);
+  await page.waitFor(`!window.stays && !!window.__app?.booted && !!document.querySelector(".home-wrap")`, 8000);
+});
+
 scenario("공유로 받기: a sound shared from the phone's recorder app (posted to ./share as Android does) comes into 비서's 녹음; the manifest lists the app for sounds", async ({ open, fixtures, dist }) => {
   if (!dist) return;
   const page = await open({ query: "sw=1" });

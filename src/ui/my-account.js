@@ -41,7 +41,7 @@ export function googleButton(app, text) {
 
 // ---- is it truly there ------------------------------------------------------------------------------
 
-const mark = (app) => JSON.stringify([...thingsOf(app.store)].map(([k, v]) => [k, v?.at])) + refSounds(app.store).length;
+const mark = (app) => JSON.stringify([...thingsOf(app.store)].map(([k, v]) => [k, /^(spot|look):/.test(k) ? v : v?.at])) + refSounds(app.store).length;
 
 /** Reads it all back, when it is time to: something changed since, or a while has gone by. */
 function look(app) {

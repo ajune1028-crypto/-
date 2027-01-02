@@ -1,8 +1,9 @@
 // The app's home-screen icon, drawn here as a PNG without any tools (for the manifest the share
-// sheet needs: src/sw.js, src/ui/share-in.js). A glass of the deep graphite the app wears in 어둡게,
-// with the home's two halves meeting in it: 일상's warm orange and 창작's soft lilac (theme.css
-// --daily-b, --creative-b), and a small house on them (집과 방 = 주소). Full bleed, so it is also a
-// maskable icon: what matters sits inside the middle 80% circle.
+// sheet needs: src/sw.js, src/ui/share-in.js). Our house as home itself is (the owner, 2 January 2027: "저런 반 나눈 게",
+// and of the three drawn "3번으로 가자"): 일상's orange from its upper right, 창작's blue at its lower left, one going
+// roundly into the other as in the light of the very first icon (a line was too strong: "너무 선이 찐해서"; upright it was
+// "너무 직선느낌이라서 이런거 비슷하게하자"). The light of each lies faintly on the ground beside it. Full bleed, so it is also
+// a maskable icon: what matters sits inside the middle 80% circle.
 
 import { deflateSync } from "node:zlib";
 import { ACCENTS, iconFile } from "../src/core/accents.js";
@@ -26,15 +27,11 @@ function chunk(type, data) {
 }
 
 const hex = (s) => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
-const DAILY = hex("#ffb27d");
-const CREATIVE = hex("#b9c6ff");
-const GRAPHITE = hex("#16161b");
-const LIFT = hex("#2a2a33");
 // 밝게 (the owner, 2 January: "밝은 모드로 했을때 저게 하얀색이 되게끔도"): all that is black in 어둡게 is white there, so the two
-// lights are as deep as white stands out on.
+// halves are as deep as white stands out on.
 const LOOKS = {
-  dark: { top: LIFT, low: GRAPHITE, house: GRAPHITE, on: 0.9, daily: DAILY, creative: CREATIVE, ground: "#16161b" },
-  light: { top: hex("#ffffff"), low: hex("#eef0f7"), house: hex("#ffffff"), on: 1, daily: hex("#ff9a57"), creative: hex("#7f95f5"), ground: "#f7f8fc" },
+  dark: { top: hex("#26262e"), low: hex("#131318"), daily: hex("#ffae76"), between: [248, 186, 205], creative: hex("#aebdff"), shadow: [0, 0, 0], cast: 0.5, ground: "#16161b" },
+  light: { top: hex("#ffffff"), low: hex("#f1f2fa"), daily: hex("#ff9a55"), between: [243, 150, 186], creative: hex("#8ea2ff"), shadow: hex("#3b3566"), cast: 0.34, ground: "#f7f8fc" },
 };
 
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -43,7 +40,7 @@ const over = (dst, src, alpha) => mix(dst, src, Math.max(0, Math.min(1, alpha)))
 // The house is the app's own (ui/house.js, the same numbers on its 100 × 100), as a silhouette: the owner, 2 January,
 // "우리집모양인데 실루엣으로만 한 그거로 바꾸어줄래". All in one piece: a line of light under the roof and an open door
 // were tried and were not ours ("우리집은 저런거 없다고").
-const HOUSE = { x: 50, y: 51.5, k: 0.0054 }; // the middle of it, and how large one of its units is on the icon
+const HOUSE = { x: 50, y: 51.5, k: 0.00702 }; // the middle of it, and how large one of its units is on the icon
 const ROOF = [[12.5, 45.5], [46, 17.36], [48, 15.9], [50, 15.44], [52, 15.9], [54, 17.36], [87.5, 45.5]];
 const ROOF_R = 5.6;
 const toLine = (x, y, [ax, ay], [bx, by]) => {
@@ -81,47 +78,78 @@ function inWindow(px, py) {
 const WHITE = [255, 255, 255];
 const windowColour = (key, light) => (light ? (key === "clear" ? hex("#dfe4f0") : hex(ACCENTS.find(([k]) => k === key)[2])) : key === "clear" ? hex("#eef1f8") : key === "graphite" ? hex("#a3a8b4") : mix(hex(ACCENTS.find(([k]) => k === key)[2]), WHITE, 0.24));
 
-/** One pixel's colour, from a few samples inside it (smooth edges). */
-function shade(px, py, size, look) {
-  const n = 4;
-  let lit = 0; // how much of it is window
-  let acc = [0, 0, 0];
-  for (let sy = 0; sy < n; sy++) {
-    for (let sx = 0; sx < n; sx++) {
-      const x = (px + (sx + 0.5) / n) / size;
-      const y = (py + (sy + 0.5) / n) / size;
-      // The glass: graphite, lit a little from above.
-      let c = mix(look.top, look.low, Math.min(1, y * 1.25));
-      // The two halves meeting in a round light (orange from the lower right, lilac from the upper left).
-      const d = Math.hypot(x - 0.5, y - 0.5);
-      if (d < 0.36) {
-        const t = Math.max(0, Math.min(1, (x + (1 - y)) / 2 - 0.25) / 0.5);
-        const glow = mix(look.creative, look.daily, t);
-        const edge = Math.max(0, Math.min(1, (0.36 - d) / 0.012));
-        c = over(c, glow, edge * (0.92 - 0.25 * Math.max(0, d - 0.22) / 0.14));
+const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** An n × n map, softened r pixels around (a box each way, three times). */
+function soften(map, n, r) {
+  let m = map;
+  for (let pass = 0; pass < 6; pass++) {
+    const [step, line] = pass % 2 ? [n, 1] : [1, n];
+    const out = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) {
+      let sum = 0;
+      for (let i = -r; i < n; i++) {
+        if (i + r < n) sum += m[j * line + (i + r) * step];
+        if (i - r > 0) sum -= m[j * line + (i - r - 1) * step];
+        if (i >= 0) out[j * line + i * step] = sum / (2 * r + 1);
       }
-      // The house on it, in the graphite (a door into the light).
-      if (inHouse(x, y)) c = over(c, look.house, look.on);
-      if (inWindow(x, y)) { lit++; continue; }
-      acc = [acc[0] + c[0], acc[1] + c[1], acc[2] + c[2]];
     }
+    m = out;
   }
-  return [...acc.map((v) => v / (n * n)), lit / (n * n)];
+  return m;
 }
 
-const drawn = new Map(); // size and look → every pixel without its window's colour: [r, g, b, how much is window]
+/** Every pixel without its window's colour: [r, g, b, how much of that colour it takes], drawn at twice the size. */
+function draw(size, look) {
+  const n = size * 2;
+  const house = new Float32Array(n * n);
+  const pane = new Float32Array(n * n);
+  for (let i = 0; i < n * n; i++) {
+    for (const [a, b] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+      const x = ((i % n) + a) / n;
+      const y = (Math.floor(i / n) + b) / n;
+      if (inHouse(x, y)) house[i] += 0.25;
+      if (inWindow(x, y)) pane[i] += 0.25;
+    }
+  }
+  const shade = soften(house, n, Math.max(1, Math.round(n * 0.018)));
+  const fall = Math.round(n * 0.016); // the light is from above
+  const out = new Float32Array(size * size * 4);
+  let seed = 7;
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      const X = (x + 0.5) / n;
+      const Y = (y + 0.5) / n;
+      const t = ease(0.16, 0.74, Math.hypot(X - 0.8, Y - 0.2)); // (by way of a colour of dusk, so the middle is not grey)
+      const half = mix(mix(look.daily, look.between, t), mix(look.between, look.creative, t), t);
+      const glow = 1 - ease(0.1, 1, Math.hypot((X - 0.5) / 0.6, (Y - 0.55) / 0.72));
+      let c = over(mix(look.top, look.low, Y), half, glow * 0.3);
+      c = over(c, look.shadow, shade[Math.max(0, y - fall) * n + x] * look.cast * (1 - house[i]));
+      c = over(c, over(half, WHITE, 0.22 * (1 - ease(0.25, 0.6, Y))), house[i]);
+      const lift = 0.22 * (1 - ease(0.38, 0.56, Y)); // the window, lit from above too
+      // (A breath of our sand, the same every time it is drawn.)
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const sand = (seed / 2 ** 32 - 0.5) * 9 * (0.35 + glow) * (1 - pane[i]);
+      const to = ((y >> 1) * size + (x >> 1)) * 4;
+      for (let q = 0; q < 3; q++) out[to + q] += (c[q] * (1 - pane[i]) + 255 * lift * pane[i] + sand) / 4;
+      out[to + 3] += (pane[i] * (1 - lift)) / 4;
+    }
+  }
+  return out;
+}
+
+const drawn = new Map(); // size and look → what draw() gave
 /** The icon as PNG bytes, size × size, its window in the glass colour of that name. */
 export function appIcon(size, key = "blue", light = false) {
   const which = size + (light ? "l" : "d");
-  if (!drawn.has(which)) drawn.set(which, Array.from({ length: size * size }, (_, i) => shade(i % size, Math.floor(i / size), size, LOOKS[light ? "light" : "dark"])));
+  if (!drawn.has(which)) drawn.set(which, draw(size, LOOKS[light ? "light" : "dark"]));
   const all = drawn.get(which);
   const glass = windowColour(key, light);
   const raw = Buffer.alloc((size * 3 + 1) * size);
   for (let y = 0; y < size; y++) {
-    raw[y * (size * 3 + 1)] = 0;
     for (let x = 0; x < size; x++) {
-      const [r, g, b, lit] = all[y * size + x];
-      raw.set([r + glass[0] * lit, g + glass[1] * lit, b + glass[2] * lit].map(Math.round), y * (size * 3 + 1) + 1 + x * 3);
+      const i = (y * size + x) * 4;
+      for (let q = 0; q < 3; q++) raw[y * (size * 3 + 1) + 1 + x * 3 + q] = Math.max(0, Math.min(255, Math.round(all[i + q] + glass[q] * all[i + 3])));
     }
   }
   const head = Buffer.alloc(13);

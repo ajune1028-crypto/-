@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const MOCKS = join(dirname(fileURLToPath(import.meta.url)), "..", "tests", "mocks");
 
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 
 // What the trial host puts before the page: its own base style (the owner's screen has it, so every check has it too. On 31 December a picture
 // of the app's was drawn 0 px wide there and nowhere else).

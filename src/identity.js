@@ -153,6 +153,25 @@ export function rememberRoom(store, { id, kind, name, memberId, local, people, w
   store.set("rooms", rooms);
 }
 
+// Which rooms this device has read as they were when they were last opened anywhere (ui/room-reader.js).
+const READ = "roomsRead";
+export function readUpTo(store, id) {
+  const room = roomEntry(store, id);
+  if (room) store.set(READ, { ...readRooms(store), [id]: room.at || 0 });
+}
+function readRooms(store) {
+  const known = store.get(READ, null);
+  if (known && typeof known === "object") return known;
+  // (Before this was written down: a room whose words or page are here was read here.)
+  const words = store.get("roomWords", {}) || {};
+  return Object.fromEntries(store.get("rooms", []).filter((r) => r && (words[r.id] || r.preview)).map((r) => [r.id, r.at || 0]));
+}
+/** My rooms that were opened on another device since this one read them, or never read here: the last opened first. */
+export function unreadRooms(store) {
+  const known = readRooms(store);
+  return store.get("rooms", []).filter((r) => r && typeof r.id === "string" && !r.local && !(known[r.id] >= (r.at || 0))).sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
 export function roomEntry(store, id) {
   return store.get("rooms", []).find((r) => r.id === id) || null;
 }

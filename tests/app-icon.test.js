@@ -1,6 +1,7 @@
 // The icon on the home screen in my glass colour (core/accents.js, tools/icons.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { inflateSync } from "node:zlib";
 import { ACCENTS, iconKey, manifestFile, iconFile } from "../src/core/accents.js";
 import { appIcon, manifest } from "../tools/icons.mjs";
 
@@ -25,4 +26,28 @@ test("each has a manifest naming its own pictures, and they differ; the blue one
     seen.add(appIcon(48, key, light).toString("base64"));
   }
   assert.equal(seen.size, ACCENTS.length * 2);
+});
+
+/** The pixels of one of our own PNGs, as (x, y in 0..1) → [r, g, b]. */
+function pixels(png, size) {
+  const at = png.indexOf("IDAT");
+  const raw = inflateSync(png.subarray(at + 4, at + 4 + png.readUInt32BE(at - 4)));
+  return (x, y) => { const i = Math.floor(y * size) * (size * 3 + 1) + 1 + Math.floor(x * size) * 3; return [...raw.subarray(i, i + 3)]; };
+}
+
+test("the house wears home's two lights: 일상's orange from its upper right, 창작's blue at its lower left, going roundly into each other; white around in 밝게, graphite in 어둡게", () => {
+  for (const light of [false, true]) {
+    const at = pixels(appIcon(192, "violet", light), 192);
+    const warm = ([r, , b]) => r - b;
+    assert.ok(warm(at(0.74, 0.43)) > 60, "its right eave is orange");
+    assert.ok(warm(at(0.32, 0.74)) < -40, "its lower left is blue");
+    const row = (y) => { let x = 0.3; while (x < 0.7 && warm(at(x, y)) < 0) x += 0.01; return x; };
+    assert.ok(row(0.6) < row(0.66) - 0.02, "slanting, not straight up and down");
+    let last = warm(at(0.3, 0.64));
+    for (let x = 0.32; x < 0.7; x += 0.02) { const now = warm(at(x, 0.64)); assert.ok(Math.abs(now - last) < 45, "no line between them: " + x.toFixed(2)); last = now; }
+    const corner = at(0.02, 0.02);
+    assert.ok(light ? Math.min(...corner) > 235 : Math.max(...corner) < 60, "the ground is the look's own");
+    const [r, g, b] = at(0.5, 0.45);
+    assert.ok(b > r && r > g, "the window is my glass colour, whole over the line");
+  }
 });

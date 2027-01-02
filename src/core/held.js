@@ -54,6 +54,8 @@ export function changesSaid(waiting, store) {
     else if (kind === "house") say(houses, it.v?.name, "집", ["을", "없앴어요", "지었어요"]);
     else if (kind === "note") say(notes, it.v?.title || it.v?.name, "노트", ["를", "지웠어요", "만들었어요"]);
     else if (kind === "prof") say(faces, it.v?.name, "프로필", ["을", "지웠어요", "만들었어요"]);
+    else if (kind === "spot") out[2].push("방 자리와 크기를 바꿨어요");
+    else if (kind === "look" || kind === "door") out[2].push("방 꾸민 것을 바꿨어요");
     else if (kind === "star") out[2].push("별을 바꿨어요");
     else if (kind === "set") out[2].push((SETTINGS[id] || "다른 설정을") + " 바꿨어요");
   }

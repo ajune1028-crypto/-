@@ -5,6 +5,7 @@ import { googleFrom } from "../src/sync/google.js";
 import { appIcon, manifest } from "./icons.mjs";
 import { ACCENTS, manifestFile, iconFile } from "../src/core/accents.js";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join, posix } from "node:path";
 
@@ -69,6 +70,8 @@ if (googleArg) swap("<title>", `<meta name="hamkke-google" content="${googleArg}
 if (server) swap("<title>", `<meta name="hamkke-server" content="${server}">\n<title>`);
 swap('<script type="module" src="./src/main.js"></script>', `<script>\n${script}\n</script>`);
 // --out=PATH: write somewhere else than dist/index.html (the unit tests build into a file of their own).
+const edition = createHash("sha256").update(html).digest("hex").slice(0, 12); // which one this is (src/ui/newest.js)
+swap("<title>", `<meta name="hamkke-built" content="${edition}">\n<title>`);
 const outArg = process.argv.slice(2).find((a) => a.startsWith("--out="))?.slice(6) || "";
 const outFile = outArg || join(root, "dist/index.html");
 mkdirSync(dirname(outFile), { recursive: true });
@@ -83,6 +86,7 @@ if (!outArg) {
     writeFileSync(join(dir, manifestFile(key, light)), JSON.stringify(manifest(key, light), null, 2) + "\n");
     for (const size of [192, 512]) writeFileSync(join(dir, iconFile(key, size, light)), appIcon(size, key, light));
   }
+  writeFileSync(join(dir, "built.txt"), edition + "\n");
   writeFileSync(join(dir, "sw.js"), readFileSync(join(root, "src/sw.js"), "utf8"));
 }
 console.log(`${outArg || "dist/index.html"}: ${order.length} modules, ${Math.round(html.length / 1024)} KB${shareBase ? ", links point to " + shareBase : ""}${server ? ", rooms on " + server : ""}`);

@@ -8,6 +8,7 @@
 // on this device and 설정 says so.
 
 import { placeOf, sealFor, openFor, mergeBundles, itemsNow, ledgerOf, viewOf, inOrder } from "../core/me.js";
+import { CARD } from "../core/home-board.js";
 import { heldId, judged, onlyOpened } from "../core/held.js";
 import { myCodeOf } from "../identity.js";
 
@@ -35,7 +36,7 @@ export const SHARED_SETTINGS = ["theme", "accent", "textScale", "tintAmount", "c
   "soundEffects", "haptics", "lineColors", "animOnion", "boardText", "roomView", "homePreview", "homeListBy", "homeListShut", "songTiles", "homeSplit", "face", "profile", "whoWrote", "driveOf"];
 
 /** Whether this version has a use for a thing kept under my code; what it does not know it leaves as it is. */
-export const knows = (key) => /^(room|house|prof|star|note):/.test(key) || (key.startsWith("set:") && SHARED_SETTINGS.includes(key.slice(4)));
+export const knows = (key) => /^(room|house|prof|star|note|spot|look|door):/.test(key) || (key.startsWith("set:") && SHARED_SETTINGS.includes(key.slice(4)));
 const ROOM_FIELDS = ["id", "kind", "name", "memberId", "at", "key"];
 /** What a later version of the app keeps of a room beside these, or null. */
 function moreOf(v) {
@@ -50,6 +51,40 @@ function deviceOf(store) {
     store.set("meDevice", id);
   }
   return id;
+}
+
+// How my rooms stand on my home and how I dressed them (the owner, 2 January: "그 코드로 들어갔더니 방의 배열과 크기와 막 어떻게 꾸몄는지
+// 그런 거는 1도 안 같이 갔어"): each room's spot on the board, its look and the photo hung on it. A board's cells are counted
+// from the screen's width, so a phone (s) and a tablet or computer (l) have each their own spots, and both go along: a phone
+// finds the phone's again, and one with none of its own yet begins from the other's (boardSpots).
+const DRESSED = /^(spot|look|door):/;
+export const screenOf = (store) => (store.get("screenKind", "s") === "l" ? "l" : "s");
+const OTHER = "homeBoardOther";
+/** The board as it is to be laid: this kind of screen's own, or before it has any, the other kind's. */
+export function boardSpots(store) {
+  const own = store.get("homeBoard", {}) || {};
+  return Object.keys(own).length ? own : store.get(OTHER, {}) || {};
+}
+const spotOk = (v) => Array.isArray(v) && v.length >= 4 && v.length <= 5 && v.every(Number.isFinite);
+function dressedOf(store, mine) {
+  const out = [];
+  const [here, there] = screenOf(store) === "l" ? ["l", "s"] : ["s", "l"];
+  for (const [kind, key] of [[here, "homeBoard"], [there, OTHER]]) {
+    for (const [id, v] of Object.entries(store.get(key, {}) || {})) if (mine.has(id) && spotOk(v)) out.push([`spot:${kind}:${id}`, v]);
+  }
+  for (const [id, v] of Object.entries(store.get("homeLooks", {}) || {})) if (mine.has(id) && v) out.push(["look:" + id, v]);
+  for (const id of mine) { const v = store.get("door:" + id, null); if (v && typeof v.img === "string") out.push(["door:" + id, v]); }
+  return out;
+}
+/**
+ * The first time a home's dress is told (apps before this kept it on the device alone): nobody knows when each was done. So
+ * the device where the most was arranged and dressed goes before one where hardly anything was, whichever is opened first, and
+ * both stand behind whatever is changed from now on.
+ */
+function firstTold(things) {
+  const dressed = [...things].filter(([k]) => DRESSED.test(k));
+  const at = 1 + dressed.reduce((n, [k, v]) => n + (k.startsWith("spot:") ? (v[2] === CARD.w && v[3] === CARD.h ? 1 : 3) : 3), 0);
+  return Object.fromEntries(dressed.map(([k, v]) => [k, { at, h: JSON.stringify(v) }]));
 }
 
 /** This device's things as register values ("이 기기만" rooms stay here: no other device could open them). */
@@ -69,6 +104,7 @@ export function thingsOf(store) {
   // 내 노트 (src/notes.js): which there are and the key each is opened with; its papers come from its own place.
   for (const n of store.get("notes", []) || []) if (n && typeof n.id === "string") things.set("note:" + n.id, { ...n, id: undefined, ink: undefined, page: undefined });
   for (const id of store.get("homeStars", [])) if (typeof id === "string") things.set("star:" + id, true);
+  for (const [k, v] of dressedOf(store, new Set([...things.keys()].filter((k) => k.startsWith("room:")).map((k) => k.slice(5))))) things.set(k, v);
   const raw = store.get("settings", {}) || {};
   for (const k of SHARED_SETTINGS) if (raw[k] !== undefined) things.set("set:" + k, raw[k]);
   return things;
@@ -108,6 +144,30 @@ export function putOn(store, view, { keep = false } = {}) {
 
   const stars = new Set([...(keep ? store.get("homeStars", []) : []), ...view.stars]);
   store.set("homeStars", [...stars]);
+
+  // What is told of the rooms we share is as it is there; of a room only on this device it stays (and with `keep`, so does all).
+  const shared = new Set(keep ? [] : [...had.filter((r) => !r.local).map((r) => r.id), ...there]);
+  const laid = (key, now) => {
+    if (!now) return;
+    const was = store.get(key, {}) || {};
+    const next = { ...Object.fromEntries(Object.entries(was).filter(([id]) => !shared.has(id))), ...now };
+    if (inOrder(was) !== inOrder(next)) store.set(key, next);
+  };
+  const big = screenOf(store) === "l";
+  laid("homeBoard", big ? view.spots?.l : view.spots?.s);
+  laid(OTHER, big ? view.spots?.s : view.spots?.l);
+  laid("homeLooks", view.looks);
+  if (view.doors) {
+    const away = [];
+    for (const id of new Set([...shared, ...Object.keys(view.doors)])) {
+      const was = store.get("door:" + id, null);
+      const now = view.doors[id];
+      if (!now) { if (was) store.remove("door:" + id); continue; }
+      if (inOrder(was) !== inOrder(now) && !(store.trySet("door:" + id, now))) away.push("door:" + id);
+    }
+    // (No room for it on this device: it is not here, which is not to say that it was taken down.)
+    if (away.length || (store.get("meAway", []) || []).length) store.set("meAway", away);
+  }
 
   const raw = { ...(store.get("settings", {}) || {}) };
   const changed = [];
@@ -269,7 +329,11 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
         for (const k of putOn(store, viewOf(there.items), { keep: true })) changed.add(k);
         ledger = ledgerOf(there.items);
       }
-      const now = itemsNow(thingsOf(store), ledger, Date.now(), knows);
+      // (A photo that found no room on this device is left as it lies there.)
+      const known = (key) => knows(key) && !(store.get("meAway", []) || []).includes(key);
+      const things = thingsOf(store);
+      if (!store.get("meDressed", false)) ledger = { ...firstTold(things), ...ledger };
+      const now = itemsNow(things, ledger, Date.now(), known);
       // What this screen had changed with the code alone, and was told no: it goes back to what lies there.
       const done = new Set(store.get("meRefused", []));
       const back = refused.filter((x) => x.dev === me && !done.has(x.id));
@@ -286,8 +350,9 @@ export function startMyPlace({ store, ready, events, isLimited = () => false, po
         if (drops.length) events?.emit("me-undrop", drops);
       }
       for (const k of putOn(store, viewOf(all.items))) changed.add(k);
-      const settled = itemsNow(thingsOf(store), ledgerOf(all.items), Date.now(), knows);
+      const settled = itemsNow(thingsOf(store), ledgerOf(all.items), Date.now(), known);
       store.set("meLedger", settled.ledger);
+      store.set("meDressed", true);
       lastThings = JSON.stringify([...thingsOf(store)]);
       // What lies there already, mine too, is not written again.
       const own = wait.filter((x) => x.dev === me).map((x) => ({ items: x.items }));

@@ -28,6 +28,7 @@ import { startMySounds } from "./ui/my-sounds.js";
 import { sealedTransport } from "./sync/sealed.js";
 import { keyFromText } from "./core/lock.js";
 import { offerShareIn, takeShared } from "./ui/share-in.js";
+import { keepNewest } from "./ui/newest.js";
 import { openReference } from "./ui/reference.js";
 import { toast, flashHint, leaveNotices } from "./ui/dom.js";
 import { watchKeyboard } from "./ui/keyboard.js";
@@ -303,6 +304,8 @@ export function boot(root) {
     // The browser is asked not to clear what is kept here when it runs short of room (or, in Safari, after a week away).
     if (homeUsed(store)) navigator.storage?.persist?.().then((yes) => app.trace("kept " + yes), () => {});
   });
+  // (Whose board of rooms this is: a phone's or a larger screen's, however it is held: sync/me-place.js.)
+  store.set("screenKind", Math.min(screen.width, screen.height) >= 600 ? "l" : "s");
   app.me = startMyPlace({ store, ready: Promise.all([app.known, isIn]).then(() => app.ready), events: app.events, isLimited: () => app.limited,
     held: app.byCode, from: thisDevice().name.slice(2), owner: () => app.account?.who || null });
   // Every take I keep goes to my place too, so it plays again anywhere I have my code (ui/my-sounds.js).
@@ -374,6 +377,7 @@ export function boot(root) {
   // On a public address: the home screen and the share sheet. A sound sent from the phone's recorder
   // app ('공유' → this app) comes into 비서's 녹음, over whatever is open.
   offerShareIn();
+  keepNewest(app, () => shown === "home");
   takeShared().then((files) => {
     if (files.length) openReference(app, { tab: "sounds", incoming: files });
   });
