@@ -43,7 +43,7 @@ import { holdOpen, shareTake, takeSound, holdSound } from "./share-take.js";
 import { plateChip } from "./room-plate.js";
 import { roomHand, toolsIn } from "./room-hand.js";
 import { Originals } from "./originals.js";
-import { sayInside, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
+import { sayInside, FIRST_MS, ALONE_WAIT_MS } from "./playing.js";
 import { reachableRooms, meIn, sendOriginals } from "./room-actions.js";
 import { KEEP_RATE, RECORDING_TYPES, soundPickers, waysIn as soundWays, pickerHelp as noChooserHelp, micRefused, micReason, importLabel, importHelp, isApple } from "./sound-in.js";
 import { shareInHint } from "./share-in.js";
@@ -631,6 +631,15 @@ export function mountSongRoom(body, app, session, frame) {
   let starting = null; // the clips being read for ▶ ({ ids, all }), told inside them
   let alone = null; // { ids, player, doc, from, group }: clips heard by themselves
 
+  /** The press is seen at once, however long the speaker and the recording take ("읽는 중…" in its clips): call off with clearTimeout. */
+  const seenSoon = (mine, ids, all) => setTimeout(() => {
+    if (mine !== turn || !alive || starting) return;
+    starting = { ids, all };
+    showSounding();
+  }, 80);
+  /** Pressed again while it is still being read: it goes on, and the phone has one more press to give its sound to. */
+  const pressAgain = () => void audioContext();
+
   /** Before anything sounds: the recordings of its first moment, read while the clips say so. What is not here then. */
   async function readFirst(doc, from, ids, all, ms) {
     const mine = turn;
@@ -677,23 +686,31 @@ export function mountSongRoom(body, app, session, frame) {
 
   async function togglePlay() {
     if (rec) return;
-    if (player?.playing || starting?.all) {
+    if (starting?.all) return pressAgain();
+    if (player?.playing) {
       stopSong();
       showSounding();
       return void draw();
     }
     stopAlone();
     const mine = ++turn;
-    if (!(await ready()) || mine !== turn) return;
     const all = heard();
     if (playhead >= all.end() && all.end() > 0) playhead = 0;
-    if (!audible(all, playhead)) {
-      const first = all.layout().find((c) => !c.muted && c.start + clipSpan(c) > playhead);
-      return void sayWhy(first);
-    }
     const from = playhead;
-    await readFirst(all, from, all.layout().filter((c) => c.start < from + FIRST_MS && c.start + clipSpan(c) > from).map((c) => c.id), true, START_WAIT_MS);
+    const ids = all.layout().filter((c) => c.start < from + FIRST_MS && c.start + clipSpan(c) > from).map((c) => c.id);
+    const seen = seenSoon(mine, ids, true);
+    const ctx = await ready();
+    clearTimeout(seen);
+    if (mine !== turn) return;
+    if (!ctx || !audible(all, playhead)) {
+      starting = null;
+      showSounding();
+      const first = ctx && all.layout().find((c) => !c.muted && c.start + clipSpan(c) > playhead);
+      return void (first && sayWhy(first));
+    }
+    await readFirst(all, from, ids, true, ALONE_WAIT_MS);
     if (mine !== turn || !alive) return;
+    starting = null;
     player.setMetronome(metronome());
     player.play(playhead);
     timeline.goAlong();
@@ -811,12 +828,17 @@ export function mountSongRoom(body, app, session, frame) {
     stopSong();
     stopAlone();
     const mine = ++turn;
-    const ctx = await ready();
-    if (!ctx || mine !== turn || !clips.length) return;
-    const { part, from } = songOf(clips);
+    if (!clips.length) return;
     const ids = clips.map((c) => c.id);
-    if (!audible(part, 0)) return void sayWhy(clips.find((c) => clips.length === 1 || !c.muted) ?? clips[0]);
+    const seen = seenSoon(mine, ids, false);
+    const ctx = await ready();
+    clearTimeout(seen);
+    if (mine !== turn) return;
+    if (!ctx) { starting = null; return void showSounding(); }
+    const { part, from } = songOf(clips);
     starting = null;
+    if (!audible(part, 0)) showSounding();
+    if (!audible(part, 0)) return void sayWhy(clips.find((c) => clips.length === 1 || !c.muted) ?? clips[0]);
     const missing = await readFirst(part, 0, ids, false, ALONE_WAIT_MS);
     if (mine !== turn || !alive) return;
     if (clips.length === 1 && missing.length && !settings().piano) {
@@ -864,7 +886,8 @@ export function mountSongRoom(body, app, session, frame) {
   /** ▶ or ■ of one clip (inside it, or in its menu). */
   function playClip(id) {
     if (rec) return;
-    if (playsAlone(id) || starting?.ids.includes(id)) return void stopAlone();
+    if (starting?.ids.includes(id)) return pressAgain();
+    if (playsAlone(id)) return void stopAlone();
     const clip = song.layout().find((c) => c.id === id);
     if (clip) playAlone([clip]);
   }
@@ -1341,7 +1364,8 @@ export function mountSongRoom(body, app, session, frame) {
 
   /** ▶ of the group: only the gathered clips, as they stand to each other; with 반복, again and again. */
   function playGroup() {
-    if (alone?.group || (starting && !starting.all)) return void stopAlone();
+    if (starting && !starting.all) return pressAgain();
+    if (alone?.group) return void stopAlone();
     playAlone(song.layout().filter((c) => group.has(c.id)), true);
   }
 

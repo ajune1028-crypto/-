@@ -18766,3 +18766,68 @@ scenario("발치에서는 아무것도 겹치지 않는다: a notice, 올가미'
     if (copy) { await click(page, "#sel-copy"); await clear("words copied"); }
   }
 });
+
+// The owner, 2 January, on a board with two long recordings, in 올가미: "재생이 안됌. 버그야", "올가미 문제는 또 왜 안고친거야?", "직사각형 녹음 된 거라든지 사진
+// 이라던지 뭐 여러 가지 것들과 그냥 조금만 다도 그게 인식". A loop round the ends of both had only one of them; a drag inside it drew another, tiny one; ▶ did nothing
+// there; and that tiny one, which held no song, kept 재생 in 노래 from playing.
+scenario("올가미, 조금만 닿아도: whatever the loop touches is in it, a drag anywhere inside moves it all, a card's ▶ plays there too, and a loop that holds no song keeps nothing from playing", async ({ open, fixtures }) => {
+  const page = await open({ width: 820, height: 900, mobile: true, dev: "touch" });
+  await createBoard(page, { room: "닿는 올가미" });
+  for (const n of [1, 2]) {
+    await page.setFiles("#board-file", [fixtures.doremi]);
+    await page.waitFor(`document.querySelectorAll(".card.song .voice-lay").length === ${n}`, 12000);
+  }
+  await pause(400);
+  const boxes = () => page.eval(`[...document.querySelectorAll(".card.song")].map((c) => { const r = c.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }).sort((a, b) => a[0] - b[0] || a[1] - b[1])`);
+  const loops = () => page.eval(`window.__app.session.doc("board").lassos().map((l) => l.id)`);
+  const draw = async (pts) => { await page.touch("start", [pts[0]]); for (const p of pts.slice(1)) await page.touch("move", [p]); await page.touch("end"); await pause(350); };
+  await click(page, "#mode-lasso");
+  const [a, b] = await boxes();
+  // Round the last 20 px of the one and the first 20 of the other (or, one under the other, the edges between them).
+  const beside = b[0] >= a[2] - 2;
+  const box = beside ? [a[2] - 20, Math.min(a[1], b[1]) - 14, b[0] + 20, Math.max(a[3], b[3]) + 60] : [a[0] - 30, a[3] - 14, Math.max(a[2], b[2]) + 60, b[1] + 14];
+  const ring = ([x0, y0, x1, y1]) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0 + 6]].flatMap(([x, y], i, all) => { const [p, q] = all[Math.min(i + 1, all.length - 1)]; return Array.from({ length: 6 }, (_, k) => [x + ((p - x) * k) / 6, y + ((q - y) * k) / 6]); });
+  await draw(ring(box));
+  const one = await loops();
+  assert.equal(one.length, 1);
+  assert.match(await text(page, "#loop-bar"), /곡 2/, "both recordings, though only their edges were touched");
+  // Anywhere inside the loop, where nothing lies.
+  const at = beside ? [(box[0] + box[2]) / 2, box[3] - 12] : [box[2] - 12, (box[1] + box[3]) / 2];
+  await draw([at, [at[0] + 8, at[1] + 10], [at[0] + 20, at[1] + 30], [at[0] + 30, at[1] + 50], [at[0] + 30, at[1] + 50]]);
+  const now = await boxes();
+  assert.ok(now.every(([x, y], i) => Math.abs(x - [a, b][i][0] - 30) < 3 && Math.abs(y - [a, b][i][1] - 50) < 3), "both went with the finger: " + JSON.stringify([a, b, now]));
+  assert.deepEqual(await loops(), one, "and no other loop was drawn");
+  const play = async (what) => { const [x, y] = await page.eval(`(() => { const r = document.querySelector(".card.song .rec-play").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); await page.tap(x, y); await page.waitFor(`document.querySelector(".card.song.playing")`, 4000).catch(() => assert.fail(what)); await page.tap(x, y); await page.waitFor(`!document.querySelector(".card.song.playing")`, 2000); };
+  await play("▶ of a card, in 올가미");
+  // One that holds nothing at all, left behind.
+  await draw(ring([700, 700, 780, 760]));
+  const two = await loops();
+  assert.ok(two.length === 1 && two[0] !== one[0], "one loop at a time");
+  await play("▶ of a card outside the loop");
+  await click(page, "#mode-song");
+  await click(page, "#board-play");
+  await page.waitFor(`document.querySelector(".card.song.playing")`, 4000);
+  assert.ok(!(await page.eval(`document.querySelector(".board-content, .board")?.classList.contains("focus") || !!document.querySelector(".focus")`)), "and nothing is dimmed for it");
+});
+
+// The song room's own 올가미: the same touch, and its ▶ (the owner, 27 December: "이거 터치가 안돼").
+scenario("올가미, 노래 방: ▶ of a clip plays while 올가미 is on, and a clip is gathered by a touch", async ({ open, fixtures }) => {
+  const page = await open({ width: 820, height: 900, mobile: true, dev: "touch2" });
+  await createSongRoom(page, { room: "닿는 노래" });
+  await importSound(page, fixtures.doremi);
+  await page.waitFor(`document.querySelector(".clip[data-id] .voice-lay")`, 10000);
+  await pause(300);
+  await click(page, "#song-lasso");
+  const clip = () => page.eval(`(() => { const c = document.querySelector(".clip[data-id]").getBoundingClientRect(), p = document.querySelector(".clip[data-id] .rec-play").getBoundingClientRect(); return { c: [c.left, c.top, c.right, c.bottom], p: [p.left + p.width / 2, p.top + p.height / 2] }; })()`);
+  const { c, p } = await clip();
+  await page.tap(p[0], p[1]);
+  await page.waitFor(`document.querySelector(".clip[data-id].playing")`, 4000);
+  await page.tap(p[0], p[1]);
+  await page.waitFor(`!document.querySelector(".clip[data-id].playing")`, 2000);
+  const [x, y] = [c[2] - 8, c[3] - 10];
+  await page.touch("start", [[x, y]]);
+  for (const q of [[x + 60, y], [x + 60, y + 70], [x, y + 70], [x, y + 8]]) await page.touch("move", [q]);
+  await page.touch("end");
+  await pause(300);
+  assert.equal(await page.eval(`document.querySelectorAll(".clip[data-id].grouped").length`), 1, "its last corner was enough");
+});

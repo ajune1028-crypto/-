@@ -50,6 +50,7 @@ export function orderColor(n, style = "rainbow", mine = ORDER_COLORS[4], own = n
   return list[(n - 1) % list.length];
 }
 const MAX_UNKNOWN = 300;
+const MAX_ALSO = 400; // things a loop holds by a touch
 const MAX_LOOP_POINTS = 300;
 const MAX_MS = 600000;
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -367,9 +368,10 @@ export class BoardDoc {
       }
       case "lasso": {
         const ok = Array.isArray(op.pts) && op.pts.length >= 6 && op.pts.length <= MAX_LOOP_POINTS * 2 && op.pts.length % 2 === 0 &&
-          op.pts.every((v) => isInt(v, -1000000, 1000000)) && isText(op.by, 40);
+          op.pts.every((v) => isInt(v, -1000000, 1000000)) && isText(op.by, 40) &&
+          (op.also === undefined || (Array.isArray(op.also) && op.also.length <= MAX_ALSO && op.also.every(validId)));
         if (!ok) return this.setAside(op);
-        this.lassosById.set(op.id, { id: op.id, pts: op.pts.slice(), by: op.by, x: 0, y: 0, at: op.id, rm: 0 });
+        this.lassosById.set(op.id, { id: op.id, pts: op.pts.slice(), by: op.by, also: op.also?.slice() || [], x: 0, y: 0, at: op.id, rm: 0 });
         return this.done(op);
       }
       case "lacl": {
@@ -499,7 +501,7 @@ export class BoardDoc {
   /** 올가미 loops as they stand now, oldest first: { id, pts: [x, y, x, y…], by, x, y }. */
   lassos() {
     return [...this.lassosById.values()].filter((l) => l.rm % 2 === 0).sort((p, q) => cmpId(p.id, q.id))
-      .map((l) => ({ id: l.id, by: l.by, x: l.x, y: l.y, tint: l.tint ?? null, pts: l.pts.map((v, i) => v + (i % 2 ? l.y : l.x)) }));
+      .map((l) => ({ id: l.id, by: l.by, x: l.x, y: l.y, tint: l.tint ?? null, also: l.also, pts: l.pts.map((v, i) => v + (i % 2 ? l.y : l.x)) }));
   }
 
   /** Visible cards, oldest first (the order they are drawn in). */
@@ -1116,6 +1118,36 @@ export function loopTakes(pts, [x0, y0, x1, y1]) {
   return held * 3 >= across * down;
 }
 
+/** The corners [x, y, x, y…] of a box turned by `deg` about its middle. */
+export function cornersOf([x0, y0, x1, y1], deg = 0) {
+  const [mx, my] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].flatMap(([x, y]) => [mx + (x - mx) * c - (y - my) * s, my + (x - mx) * s + (y - my) * c]);
+}
+
+/**
+ * Whether a loop so much as touches what has these corners: its line goes over the edge, or round a corner of it, or lies on it (the owner, 2 January: "직사각형 녹음
+ * 된 거라든지 사진 이라던지 뭐 여러 가지 것들과 그냥 조금만 다도 그게 인식"). `on`: what is said of one that lies on it altogether.
+ */
+export function loopMeets(pts, corners, { on = true } = {}) {
+  for (let i = 0; i < corners.length; i += 2) if (insideLoop(pts, corners[i], corners[i + 1])) return true;
+  if (pathCrosses(pts, corners, true)) return true;
+  return on && insideLoop(corners, pts[0], pts[1]);
+}
+
+/** Whether a loop's line (closed) and a path of [x, y…] cross anywhere; `closed`: that path comes back to its beginning. */
+function pathCrosses(loop, path, closed = false) {
+  const [n, m] = [loop.length / 2, path.length / 2];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    for (let k = 0; k < (closed ? m : m - 1); k++) {
+      const q = (k + 1) % m;
+      if (crossing(loop[2 * i], loop[2 * i + 1], loop[2 * j], loop[2 * j + 1], path[2 * k], path[2 * k + 1], path[2 * q], path[2 * q + 1])) return true;
+    }
+  }
+  return false;
+}
+
 /** Where segment p1-p2 crosses p3-p4 (strictly inside both), or null. */
 function crossing(x1, y1, x2, y2, x3, y3, x4, y4) {
   const d = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3);
@@ -1178,12 +1210,14 @@ function thinLoop(pts) {
 }
 
 /** A loop from a stroke (board coordinates), closed the shortest way; nothing when it is too small. */
-export function lassoOps(clock, board, stroke, by) {
+export function lassoOps(clock, board, stroke, by, touched = null) {
   if (!Array.isArray(stroke) || stroke.length < 6 || stroke.length % 2 || !stroke.every(Number.isFinite)) return { ops: [], atoms: [] };
   const pts = closeLoop(thinLoop(stroke.map((v) => Math.round(v)))).map((v) => Math.round(v));
   if (pts.length < 6 || Math.abs(area2(pts)) < 600) return { ops: [], atoms: [] };
   clock.atLeast(board.maxN);
-  const op = { t: "lasso", id: clock.next(), pts, by };
+  // (touched(pts) → the ids of what its line only touches: they are the loop's as well, for as long as they lie at it.)
+  const also = touched?.(pts)?.slice(0, MAX_ALSO) || [];
+  const op = { t: "lasso", id: clock.next(), pts, by, ...(also.length ? { also } : {}) };
   return { ops: [op], atoms: [{ k: "lasso-add", lasso: op.id }], id: op.id };
 }
 
@@ -1192,7 +1226,7 @@ export function redrawLassoOps(clock, board, lassoId, pts, by) {
   const loop = board.lassosById.get(lassoId);
   if (!loop || loop.rm % 2 === 1) return { ops: [], atoms: [] };
   const gone = removeLassoOps(clock, board, lassoId);
-  const op = { t: "lasso", id: clock.next(), pts: pts.map((v) => Math.round(v)), by };
+  const op = { t: "lasso", id: clock.next(), pts: pts.map((v) => Math.round(v)), by, ...(loop.also?.length ? { also: loop.also } : {}) };
   const ops = [...gone.ops, op];
   const atoms = [...gone.atoms, { k: "lasso-add", lasso: op.id }];
   if (loop.tint != null) {
@@ -1266,6 +1300,14 @@ export function removeLassoOps(clock, board, lassoId) {
 export function cardMiddle(item) {
   if (item.kind === "song") return [item.x + item.w / 2, item.y + SONG_CARD_H / 2];
   if (item.kind === "photo") return [item.x + item.w / 2, item.y + (Math.round(photoTall(item)) + 10) / 2];
+  const [x0, y0, x1, y1] = cardBox(item);
+  return [(x0 + x1) / 2, (y0 + y1) / 2];
+}
+
+/** What one sees of a card, before it is turned: [x0, y0, x1, y1]. (Of words, the words themselves; `tall`: how tall a song's card stands, where that is known.) */
+export function cardBox(item, tall = SONG_CARD_H) {
+  if (item.kind === "song") return [item.x, item.y, item.x + item.w, item.y + tall];
+  if (item.kind === "photo") return [item.x, item.y, item.x + item.w, item.y + photoTall(item)];
   const em = item.fs ? item.fs / 10 : [13, 16, 22.4][(item.size || 2) - 1] || 16;
   const room = item.w - 10;
   let wide = 0;
@@ -1277,30 +1319,45 @@ export function cardMiddle(item) {
     wide = Math.max(wide, Math.min(room, w));
     rows += Math.max(1, Math.ceil(w / room));
   }
-  return [item.x + 5 + wide / 2, item.y + 2.5 + (rows * em * 1.42) / 2];
+  return [item.x + 5, item.y + 2.5, item.x + 5 + wide, item.y + 2.5 + rows * em * 1.42];
 }
 
-/** Whether a loop takes a card: its middle is inside; a photo also when a third of it is (the owner: "올가미가 사진에도 닿게해주고"). */
-const loopHasCard = (pts, item) => insideLoop(pts, ...cardMiddle(item)) ||
-  (item.kind === "photo" && loopTakes(pts, boxTurned([item.x, item.y, item.x + item.w, item.y + photoTall(item)], (item.turn || 0) / 10)));
+/**
+ * Whether a loop has a card: its middle is inside; a photo also when a third of it is (the owner: "올가미가 사진에도 닿게해주고"); and one its line only touched when
+ * it was drawn (loop.also), as long as that one still lies at it. (What comes to lie at a loop later, by being moved about, is not taken by that alone.)
+ */
+const loopHasCard = (loop, item) => insideLoop(loop.pts, ...cardMiddle(item)) ||
+  (item.kind === "photo" && loopTakes(loop.pts, boxTurned(cardBox(item), (item.turn || 0) / 10))) ||
+  (loop.also.includes(item.id) && loopMeets(loop.pts, cornersOf(cardBox(item, SONG_CARD_H * 1.5), (item.turn || 0) / 10)));
 
 /** Every card inside a loop, of any kind, oldest first. */
 export function itemsInLoop(board, lassoId) {
   const loop = board.lassos().find((l) => l.id === lassoId);
   if (!loop) return [];
-  return board.items().filter((item) => loopHasCard(loop.pts, item));
+  return board.items().filter((item) => loopHasCard(loop, item));
 }
 
-/** The drawings inside a loop (by the middle of each stroke); strokes count in `unit`s per board pixel. */
-export function strokesInLoop(strokes, loopPts, unit = 100 / 16) {
+/**
+ * The drawings inside a loop (by the middle of each stroke), and of those in `also` every one that its line touches; strokes count in `unit`s per board
+ * pixel. (Where something was rubbed out goes only with what it lies in the midst of: taken by its edge alone it would bare what stays behind.)
+ */
+export function strokesInLoop(strokes, loopPts, unit = 100 / 16, also = null) {
   const out = [];
+  const xs = loopPts.filter((_, i) => i % 2 === 0), ys = loopPts.filter((_, i) => i % 2);
+  const [l, t, r, b] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   for (const s of strokes) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < s.pts.length; i += 3) {
       x0 = Math.min(x0, s.pts[i]); x1 = Math.max(x1, s.pts[i]);
       y0 = Math.min(y0, s.pts[i + 1]); y1 = Math.max(y1, s.pts[i + 1]);
     }
-    if (insideLoop(loopPts, (x0 + x1) / 2 / unit, (y0 + y1) / 2 / unit)) out.push(s.id);
+    if (insideLoop(loopPts, (x0 + x1) / 2 / unit, (y0 + y1) / 2 / unit)) { out.push(s.id); continue; }
+    if (s.b === "erase" || !(also === true || also?.includes(s.id)) || x1 / unit < l || x0 / unit > r || y1 / unit < t || y0 / unit > b) continue;
+    const path = [];
+    for (let i = 0; i < s.pts.length; i += 3) path.push(s.pts[i] / unit, s.pts[i + 1] / unit);
+    let met = false;
+    for (let i = 0; i < path.length && !met; i += 2) met = insideLoop(loopPts, path[i], path[i + 1]);
+    if (met || pathCrosses(loopPts, path)) out.push(s.id);
   }
   return out;
 }
@@ -1309,5 +1366,5 @@ export function strokesInLoop(strokes, loopPts, unit = 100 / 16) {
 export function lassoOrder(board, lassoId) {
   const loop = board.lassos().find((l) => l.id === lassoId);
   if (!loop) return [];
-  return playOrder(board).filter((card) => insideLoop(loop.pts, card.x + card.w / 2, card.y + SONG_CARD_H / 2));
+  return playOrder(board).filter((card) => loopHasCard(loop, card));
 }

@@ -813,3 +813,46 @@ test("an order kept in a slot is an order, lines or none: the cards moved about 
   assert.deepEqual(playOrder(board).map((i) => i.id), [a.id, b.id, c.id]);
   assert.deepEqual(pairs(), all);
 });
+
+test("a loop takes whatever its line so much as touches, and holds it while it lies there; what comes by later is not taken by a touch", async () => {
+  const { itemsInLoop, lassoOps, lassoOrder, redrawLassoOps, moveLassoOps, loopMeets, cornersOf, strokesInLoop } = await import("../src/core/board.js");
+  const loop = [100, 0, 300, 0, 300, 100, 100, 100];
+  assert.ok(loopMeets(loop, cornersOf([290, 20, 900, 80])), "just its beginning");
+  assert.ok(loopMeets(loop, cornersOf([0, 40, 900, 60])), "right through it, no corner of it inside");
+  assert.ok(loopMeets(loop, cornersOf([0, -50, 900, 200])), "it lies on it altogether");
+  assert.ok(!loopMeets(loop, cornersOf([0, -50, 900, 200]), { on: false }), "(said otherwise of a photo it is drawn on)");
+  assert.ok(!loopMeets(loop, cornersOf([301, 20, 900, 80])), "beside it");
+  assert.ok(loopMeets(loop, cornersOf([305, 20, 405, 80], 45)) && !loopMeets(loop, cornersOf([305, 20, 405, 80])), "a turned one where it really is");
+
+  const board = new BoardDoc();
+  const clock = new Clock("t");
+  const put = (made) => { for (const op of made.ops) board.apply(op); return made; };
+  const song = (x, y) => put(addItemOps(clock, board, { kind: "song", x, y, w: 960, data: { dur: 180000, notes: [], peaks: "AAAA", name: "긴 노래" }, by: "a" })).ops[0].id;
+  const [up, low] = [song(-288, -746), song(-64, -335)];
+  // Round the right parts of both, as on the owner's own board: the middle of the lower one only.
+  const pts = [356, -812, 836, -812, 836, -168, 356, -168];
+  const made = put(lassoOps(clock, board, pts, "a", () => [up, low]));
+  assert.deepEqual(itemsInLoop(board, made.id).map((i) => i.id).sort(), [up, low].sort());
+  assert.equal(lassoOrder(board, made.id).length, 2, "and its ▶ plays both");
+  const plain = put(lassoOps(clock, board, pts, "a"));
+  assert.deepEqual(itemsInLoop(board, plain.id).map((i) => i.id), [low], "a loop from before has what it had");
+  put(moveLassoOps(clock, board, made.id, 50, 0));
+  assert.equal(itemsInLoop(board, made.id).length, 2);
+  const again = put(redrawLassoOps(clock, board, made.id, pts, "a"));
+  assert.equal(itemsInLoop(board, again.id).length, 2, "drawn again it is the same bundle");
+  put(setItemOps(clock, board, up, { x: -2000 }));
+  assert.deepEqual(itemsInLoop(board, again.id).map((i) => i.id), [low], "drawn away from it by itself, it is out");
+  const by = song(800, -500);
+  assert.ok(!itemsInLoop(board, again.id).some((i) => i.id === by), "one put down at its edge later is not taken");
+  // A friend's app from before knows nothing of it, and a broken one is set aside.
+  const other = new BoardDoc();
+  other.apply({ t: "lasso", id: "1@zz", pts, by: "a", also: "no" });
+  assert.equal(other.lassos().length, 0);
+
+  const unit = 100 / 16;
+  const line = (id, from, to, b) => ({ id, b, pts: [[from, 50], [(from + to) / 2, 50], [to, 50]].flatMap(([x, y]) => [x * unit, y * unit, 50]) });
+  const strokes = [line("in", 150, 250), line("touch", 280, 900), line("through", -500, 1500), line("out", 320, 500), line("rub", 280, 900, "erase")];
+  assert.deepEqual(strokesInLoop(strokes, loop, unit), ["in"]);
+  assert.deepEqual(strokesInLoop(strokes, loop, unit, true), ["in", "touch", "through"], "what was rubbed out stays where it is");
+  assert.deepEqual(strokesInLoop(strokes, loop, unit, ["touch"]), ["in", "touch"]);
+});

@@ -104,3 +104,41 @@ test("what the device keeps is not all held in the page's memory as well: only a
     for (let i = 0; i < 10; i++) assert.equal((await store.get("f" + i))?.data.byteLength, 40, "f" + i);
   });
 });
+
+test("a store the browser let go of while the page was away is opened again, and what was asked is answered", async () => {
+  const saved = globalThis.indexedDB;
+  const kept = new Map([["x", { type: "audio/wav", data: new ArrayBuffer(4) }]]);
+  let opened = 0;
+  const open = () => {
+    opened++;
+    const db = { gone: false, transaction() {
+      // (As WebKit says it: the connection stands there and every call on it fails.)
+      if (this.gone === "throws") throw new DOMException("lost", "InvalidStateError");
+      const answer = (result) => { const req = {}; setTimeout(() => (this.gone ? req.onerror?.({}) : ((req.result = result), req.onsuccess?.({}))), 0); return req; };
+      const tx = { objectStore: () => ({ get: (id) => answer(kept.get(id)), count: (id) => answer(kept.has(id) ? 1 : 0), put: (v, id) => { if (!db.gone) kept.set(id, v); setTimeout(() => (db.gone ? tx.onerror?.() : tx.oncomplete?.()), 0); } }) };
+      return tx;
+    } };
+    open.last = db;
+    const req = { result: db };
+    setTimeout(() => req.onsuccess?.(), 0);
+    return req;
+  };
+  globalThis.indexedDB = { open };
+  try {
+    const store = new BlobStore("lost", { waitMs: 400 });
+    assert.equal(await store.has("x"), true);
+    open.last.gone = true;
+    assert.ok(await store.get("x"), "read after all");
+    assert.equal(opened, 2);
+    store.memory.clear();
+    open.last.gone = "throws";
+    assert.equal(await store.has("x"), true);
+    open.last.gone = true;
+    assert.equal(await store.put("y", new ArrayBuffer(2)), true);
+    assert.ok(kept.has("y"));
+    assert.equal(opened, 4);
+  } finally {
+    if (saved === undefined) delete globalThis.indexedDB;
+    else globalThis.indexedDB = saved;
+  }
+});

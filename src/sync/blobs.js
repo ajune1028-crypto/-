@@ -30,6 +30,8 @@ function within(promise, ms, fallback) {
   });
 }
 
+const LOST = Symbol("lost");
+
 export class BlobStore {
   /**
    * waitMs: how long to wait for the browser's database before going on without it. Some app
@@ -53,7 +55,12 @@ export class BlobStore {
         try {
           const req = indexedDB.open(this.name, 1);
           req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-          req.onsuccess = () => resolve(req.result);
+          req.onsuccess = () => {
+            const db = req.result;
+            // (Shut from outside: opened again by whoever asks next.)
+            db.onclose = () => { this.opening = null; };
+            resolve(db);
+          };
           req.onerror = () => resolve(null);
           req.onblocked = () => resolve(null);
         } catch {
@@ -64,6 +71,31 @@ export class BlobStore {
       this.opening = within(open, this.waitMs, null);
     }
     return this.opening;
+  }
+
+  /**
+   * One call to the device's store: run(files, done, lost) inside a transaction. An iPad lets go of a page's database while the app is away, and every call
+   * after that fails for good ("Connection to Indexed Database server lost"): it is opened once more, and asked again.
+   */
+  async ask(mode, run, fallback, db = null) {
+    for (let again = false; ; again = true) {
+      const open = (!again && db) || (await this.db());
+      if (!open) return fallback;
+      const at = this.opening;
+      const answer = await within(new Promise((resolve) => {
+        const lost = () => resolve(LOST);
+        try {
+          const tx = open.transaction(STORE, mode);
+          tx.onabort = lost;
+          run(tx.objectStore(STORE), resolve, lost, tx);
+        } catch {
+          lost();
+        }
+      }), this.waitMs, fallback);
+      if (answer !== LOST) return answer;
+      if (again) return fallback;
+      if (this.opening === at) this.opening = null;
+    }
   }
 
   /** True when what is kept here outlasts this page (the device's database answers). */
@@ -77,56 +109,37 @@ export class BlobStore {
     const whole = bytes instanceof ArrayBuffer || (globalThis.Blob && bytes instanceof Blob);
     const record = { type, data: whole ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
     this.remember(id, record, false);
-    const db = await this.db();
-    if (!db) return false;
-    return within(new Promise((resolve) => {
-      try {
-        const tx = db.transaction(STORE, "readwrite");
-        tx.objectStore(STORE).put(record, id);
-        tx.oncomplete = () => {
-          if (this.memory.get(id) === record) this.saved.add(id);
-          this.letGo();
-          resolve(true);
-        };
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
-      } catch {
-        resolve(false);
-      }
-    }), this.waitMs, false);
+    return this.ask("readwrite", (files, done, lost, tx) => {
+      files.put(record, id);
+      tx.oncomplete = () => {
+        if (this.memory.get(id) === record) this.saved.add(id);
+        this.letGo();
+        done(true);
+      };
+      tx.onerror = () => (tx.error?.name === "QuotaExceededError" ? done(false) : lost());
+      tx.onabort = tx.onerror;
+    }, false);
   }
 
   /** Lets a file go, from the memory and from the device. */
   async delete(id) {
     this.memory.delete(id);
     this.saved.delete(id);
-    const db = await this.db();
-    if (!db) return;
-    await within(new Promise((resolve) => {
-      try {
-        const tx = db.transaction(STORE, "readwrite");
-        tx.objectStore(STORE).delete(id);
-        tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
-      } catch {
-        resolve();
-      }
-    }), this.waitMs, null);
+    await this.ask("readwrite", (files, done, lost, tx) => {
+      files.delete(id);
+      tx.oncomplete = () => done();
+      tx.onerror = tx.onabort = lost;
+    }, null);
   }
 
   /** Whether a file is kept here, told without reading it (a long take is tens of megabytes). */
   async has(id) {
     if (this.memory.has(id)) return true;
-    const db = await this.db();
-    if (!db) return false;
-    return within(new Promise((resolve) => {
-      try {
-        const req = db.transaction(STORE, "readonly").objectStore(STORE).count(id);
-        req.onsuccess = () => resolve(req.result > 0);
-        req.onerror = () => resolve(false);
-      } catch {
-        resolve(false);
-      }
-    }), this.waitMs, false);
+    return this.ask("readonly", (files, done, lost) => {
+      const req = files.count(id);
+      req.onsuccess = () => done(req.result > 0);
+      req.onerror = lost;
+    }, false);
   }
 
   /**
@@ -138,18 +151,14 @@ export class BlobStore {
     if (known) return this.remember(id, known, this.saved.has(id));
     const db = openMs < this.waitMs ? await within(this.db(), openMs, null) : await this.db();
     if (!db) return null;
-    return within(new Promise((resolve) => {
-      try {
-        const req = db.transaction(STORE, "readonly").objectStore(STORE).get(id);
-        req.onsuccess = () => {
-          if (req.result) this.remember(id, req.result, true);
-          resolve(req.result || null);
-        };
-        req.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      }
-    }), this.waitMs, null);
+    return this.ask("readonly", (files, done, lost) => {
+      const req = files.get(id);
+      req.onsuccess = () => {
+        if (req.result) this.remember(id, req.result, true);
+        done(req.result || null);
+      };
+      req.onerror = lost;
+    }, null, db);
   }
 
   /** Held in memory as the one used last; `saved` when the device has it too. */
