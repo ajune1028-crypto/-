@@ -34,12 +34,11 @@ const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[
 const over = (dst, src, alpha) => mix(dst, src, Math.max(0, Math.min(1, alpha)));
 
 // The house is the app's own (ui/house.js, the same numbers on its 100 × 100), as a silhouette: the owner, 2 January,
-// "우리집모양인데 실루엣으로만 한 그거로 바꾸어줄래". Its thick roof with round ends stands off the walls by a thin line of
-// light, and its door, open to the light, keeps its knob.
+// "우리집모양인데 실루엣으로만 한 그거로 바꾸어줄래". All in one piece: a line of light under the roof and an open door
+// were tried and were not ours ("우리집은 저런거 없다고").
 const HOUSE = { x: 50, y: 51.5, k: 0.0054 }; // the middle of it, and how large one of its units is on the icon
 const ROOF = [[12.5, 45.5], [46, 17.36], [48, 15.9], [50, 15.44], [52, 15.9], [54, 17.36], [87.5, 45.5]];
-const ROOF_R = 6;
-const SEAM = 3;
+const ROOF_R = 5.6;
 const toLine = (x, y, [ax, ay], [bx, by]) => {
   const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
   return Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay));
@@ -53,18 +52,13 @@ const inBox = (x, y, [l, t, r, b], rt, rb) => {
   return Math.hypot(dx, dy) <= q;
 };
 const roofFrom = (x, y) => { let d = Infinity; for (let i = 1; i < ROOF.length; i++) d = Math.min(d, toLine(x, y, ROOF[i - 1], ROOF[i])); return d; };
-/** Whether (x, y) in 0..1 lies on the dark of it. */
+/** Whether (x, y) in 0..1 lies on it: roof, chimney and walls in one piece, nothing cut out. */
 function inHouse(px, py) {
   const x = HOUSE.x + (px - 0.5) / HOUSE.k;
   const y = HOUSE.y + (py - 0.5) / HOUSE.k;
   if (x < 0 || x > 100 || y < 0 || y > 100) return false;
-  const roof = roofFrom(x, y);
-  if (roof <= ROOF_R) return true;
-  const underRoof = y > 15.44 + Math.abs(x - 50) * 0.84;
-  if (!underRoof) return inBox(x, y, [66, 14.5, 78.5, 40], 3.6, 0);
-  if (roof <= ROOF_R + SEAM || !inBox(x, y, [17, 10, 83, 91], 0, 11)) return false;
-  const door = inBox(x, y, [39.5, 55, 60.5, 91], 6, 0);
-  return !door || Math.hypot(x - 55.4, y - 74.5) <= 2.1;
+  const under = y > 15.44 + Math.abs(x - 50) * 0.84;
+  return roofFrom(x, y) <= ROOF_R || inBox(x, y, [66, 14.5, 78.5, 40], 3.6, 0) || (under && inBox(x, y, [17, 10, 83, 91], 0, 11));
 }
 
 /** One pixel's colour, from a few samples inside it (smooth edges). */

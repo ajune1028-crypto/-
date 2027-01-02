@@ -38,7 +38,8 @@ export function showGate(app, { room = null, onGuest }) {
     if (app.comingIn) return void body.replaceChildren(h("h1", { text: "들어가고 있어요" }), h("p", { class: "gate-line", text: "내 집을 찾는 중이에요" }));
     body.replaceChildren(...[
       h("h1", {}, room ? "친구가 방에 초대했어요" : ["작은 우주를", h("br"), "기록해 보자"]),
-      h("p", { class: "gate-line" }, room ? "구글 계정으로 들어오면 이 방도, 내 집도 그 계정에 저장돼요" : "구글 계정으로 들어오면 내 집이 그 계정에 저장돼요. 새 폰에서도 그대로 나와요"),
+      h("p", { class: "gate-line" }, room ? "구글 계정으로 들어오면 이 방도, 내가 만드는 것도 모두 그 계정에 저장돼요" : "여기서 만든 것은 모두 내 구글 계정에 저장돼요. 새 폰에서도 그대로 나와요",
+        h("small", { text: "원하면 구글 드라이브에도 넣을 수 있어요" })),
       googleButton(app, "구글 계정으로 들어가기"),
       // The maker's own word, where one hesitates (the owner, 2 January: "정보는 절대 빼앗아 가지 않는다는… 만든이는 고1이다… 신뢰성을 주는 한방").
       // It is so: sync/google.js asks for `openid` alone.
