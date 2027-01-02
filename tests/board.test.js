@@ -50,7 +50,7 @@ test("잇기 lines set the order; each line has its number and a rainbow colour 
   const lines = board.links();
   // (Their numbers are the songs' own: d plays first, so the way from it to a is 1, though nobody joined them.)
   assert.deepEqual(lines.map((l) => [l.n, l.color]), [[2, ORDER_COLORS[1]], [3, ORDER_COLORS[2]]]);
-  assert.deepEqual(ORDER_COLORS.length, 8, "빨주노초파남보검");
+  assert.deepEqual([ORDER_COLORS.length, ORDER_COLORS[7] === ORDER_COLORS[0]], [12, false], "빨주노초파남보, 그 사이의 색 넷, 검");
 });
 
 test("a line to a card already in a chain, or back to itself, is refused", () => {
@@ -266,7 +266,13 @@ test("photo cards: a small picture stands on the board, moves and goes like any 
   }
   // Order lines: 무지개 by default, 파스텔, or one colour of the person's own; then around again.
   assert.equal(orderColor(1, "rainbow"), ORDER_COLORS[0]);
-  assert.equal(orderColor(9, "rainbow"), ORDER_COLORS[0]);
+  // Twelve go round once, the last of them black; from the thirteenth on it begins again ("13부터는 그냥 다시 숫자만 하고.. 색깔 다시 반복").
+  for (const [style, list] of [["rainbow", ORDER_COLORS], ["pastel", PASTEL_COLORS]]) {
+    assert.equal(new Set(Array.from({ length: 12 }, (_, i) => orderColor(i + 1, style))).size, 12, "no two alike in one round");
+    for (let n = 13; n <= 30; n++) assert.equal(orderColor(n, style), list[(n - 1) % 12]);
+    assert.equal(orderColor(13, style), orderColor(1, style));
+  }
+  assert.equal(orderColor(12, "rainbow"), "#2b2b30");
   assert.equal(orderColor(2, "pastel"), PASTEL_COLORS[1]);
   assert.equal(orderColor(5, "mine", "#123456"), "#123456");
   // Or any colour from the wheel, the same for every line; without one yet, 무지개.

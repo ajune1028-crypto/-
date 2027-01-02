@@ -28,10 +28,10 @@ import { SongDoc, MAX_ROWS, CLIP_SPEEDS, PEAK_MS, isNoteTuple, packNote, unpackN
 import { fromBase64, toBase64 } from "./b64.js";
 import { INK_COLORS } from "./ink.js";
 
-/** 빨 주 노 초 파 남 보 검. */
-export const ORDER_COLORS = ["#e5484d", "#f2802a", "#e8b422", "#2f9e5b", "#2f7bf0", "#3b45c4", "#9a4fd8", "#2b2b30"];
+/** One round of turns: 빨 주 노 초 파 남 보, four that lie between those (분홍 연두 청록 하늘), and 검 for the twelfth. From the thirteenth on it begins again. */
+export const ORDER_COLORS = ["#e5484d", "#f2802a", "#e8b422", "#2f9e5b", "#2f7bf0", "#3b45c4", "#9a4fd8", "#e867ab", "#8dbb2c", "#16a39c", "#3fb1ee", "#2b2b30"];
 /** The same order in soft pastel. */
-export const PASTEL_COLORS = ["#f4a3a6", "#f8c29a", "#f2d98a", "#9fd8b2", "#9cc4f7", "#a9b0ea", "#cfaaf0", "#9a9aa3"];
+export const PASTEL_COLORS = ["#f4a3a6", "#f8c29a", "#f2d98a", "#9fd8b2", "#9cc4f7", "#a9b0ea", "#cfaaf0", "#f5b0d6", "#cbe08e", "#8fd5cf", "#a5dcf8", "#9a9aa3"];
 /** How long after a card starts another may start with it (an hour). */
 const MAX_AT = 3600000;
 const isLineColor = (c) => c === null || (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c));
