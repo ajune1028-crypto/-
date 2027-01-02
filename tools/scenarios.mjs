@@ -17910,6 +17910,7 @@ scenario("구글 계정: nobody is in without it; all of it is read back before 
   const phone = await open({ dev: "g1", width: 390, height: 844, mobile: true, query: withGoogle(fixtures) });
   await phone.waitFor(q("#gate"));
   assert.equal(await phone.eval(`!!document.getElementById("home-settings")`), false, "home is not there to be used");
+  assert.match(await phone.eval(`document.querySelector(".gate-word").textContent`), /절대 가져가지 않아요.*고1/);
   await pause(300);
   await phone.shot(out("gate.png"));
   // Refused at Google's page: still at the door, and told.
