@@ -35,34 +35,58 @@ export function wayBetween(a, b) {
 export const wayAt = (way, t) => polar(way, t, t, t);
 /** All of it, as a path's `d`. */
 export const wayPath = ([a, b, c, d]) => `M${say(a)} C${say(b)} ${say(c)} ${say(d)}`;
+/** Its part from the beginning as far as t. */
+export const wayUntil = (way, t) => wayPath([way[0], polar(way, 0, 0, t), polar(way, 0, t, t), polar(way, t, t, t)]);
+/** The straight line between two boxes ([left, top, right, bottom]): along the line between their middles, from the rim of the one to the rim of the other. */
+export function straightBetween(a, b) {
+  const [p, q] = [a, b].map(([l, t, r, e]) => [(l + r) / 2, (t + e) / 2, (r - l) / 2, (e - t) / 2]);
+  const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
+  const out = ([x, y, w, h], s) => { const k = Math.min(1, 1 / Math.max(Math.abs(dx) / w || 0, Math.abs(dy) / h || 0, 1e-6)); return [x + s * dx * k, y + s * dy * k]; };
+  return [out(p, 1), out(q, -1)];
+}
+/** How long it is (px), where one is on it after `s` px, and how many px it is to t: { long, at(s) → t, to(t) → s }. */
+export function measured(way, n = 80) {
+  const marks = [0];
+  let p = wayAt(way, 0);
+  for (let i = 1; i <= n; i++) {
+    const q = wayAt(way, i / n);
+    marks.push(marks[i - 1] + Math.hypot(q[0] - p[0], q[1] - p[1]));
+    p = q;
+  }
+  const long = marks[n];
+  const to = (t) => { const i = Math.min(n - 1, Math.floor(t * n)); return marks[i] + (marks[i + 1] - marks[i]) * (t * n - i); };
+  return { long, to, at: (s) => {
+    if (s <= 0) return 0;
+    if (s >= long) return 1;
+    let i = 1;
+    while (marks[i] < s) i++;
+    return (i - 1 + (s - marks[i - 1]) / (marks[i] - marks[i - 1] || 1)) / n;
+  } };
+}
 
-/** Where on it something of half sizes [w, h] stands clear of every one of `boxes`: the t nearest its middle; null: nowhere, or only farther from the middle than `off`. */
-export function standOn(way, [w, h], boxes, off = 0.44) {
+/**
+ * Where on it something round, `r` px to its rim, stands clear of every one of `boxes`: the t nearest its middle; null: nowhere, or only farther from the
+ * middle than `off`.
+ */
+export function standOn(way, r, boxes, off = 0.44) {
   for (let i = 0; i <= off * 100; i++) {
     const t = 0.5 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.02;
     const [x, y] = wayAt(way, t);
-    if (!boxes.some((b) => x + w > b[0] && x - w < b[2] && y + h > b[1] && y - h < b[3])) return t;
+    if (!boxes.some((b) => Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3])) < r)) return t;
   }
   return null;
 }
 
-/**
- * The same way with room at t for something of half sizes [w, h]: two strokes, each from there out to its end, so that dots begin evenly at both sides of it.
- * The first of them is `step` px from its middle at the least (then it has taken the place of one dot).
- */
-export function partedAt(way, t, [w, h], step = 0) {
+/** The same way with room about its point at t, `r` px all round: two strokes, each from there out to its end, so that the dots begin evenly at both sides of it. */
+export function partedAt(way, t, r) {
   const mid = wayAt(way, t);
   const out = [];
   for (const to of [0, 1]) {
     let at = t;
-    let from = mid;
-    let gone = 0;
     while (at !== to) {
       at = to ? Math.min(1, at + 0.004) : Math.max(0, at - 0.004);
       const p = wayAt(way, at);
-      gone += Math.hypot(p[0] - from[0], p[1] - from[1]);
-      from = p;
-      if (gone >= step && (Math.abs(p[0] - mid[0]) > w || Math.abs(p[1] - mid[1]) > h)) break;
+      if (Math.hypot(p[0] - mid[0], p[1] - mid[1]) >= r) break;
     }
     if (at !== to) out.push(wayPath([polar(way, at, at, at), polar(way, at, at, to), polar(way, at, to, to), polar(way, to, to, to)]));
   }

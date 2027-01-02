@@ -639,30 +639,106 @@ export function slotStands(board, n) {
 
 const takeAway = (clock, board, id) => ({ t: "lrm", id: clock.next(), l: id, n: board.linksById.get(id).rm + 1 });
 
-/** b sounds together with a, from `at` ms after a starts; what line or place b had before goes. */
-export function withOps(clock, board, a, b, at, by) {
-  const host = board.withs().find((w) => w.b === a);
-  const songs = [a, b].every((id) => board.item(id)?.kind === "song" && !board.item(id).removed);
-  if (!songs || a === b || host) return { ops: [], atoms: [] };
+/**
+ * Lines changed in one go (one undo): `now` are those between cards as they stand while it goes on. Cards that sound together are one thing in the order:
+ * their `heap` is the one they sound with.
+ */
+function relining(clock, board, by) {
   clock.atLeast(board.maxN);
+  const view = board.view();
   const ops = [];
   const atoms = [];
-  for (const l of [...board.links().filter((l) => l.a === b || l.b === b), ...board.withs().filter((w) => w.b === b || w.a === b)]) {
+  let now = view.links.map(({ id, a, b }) => ({ id, a, b }));
+  let laid = view.withs.map((w) => ({ ...w }));
+  const gone = (l) => {
+    now = now.filter((x) => x.id !== l.id);
+    laid = laid.filter((x) => x.id !== l.id);
+    const k = ops.findIndex((op) => op.id === l.id);
+    if (k >= 0) return void (ops.splice(k, 1), atoms.splice(k, 1)); // made in this very go
     ops.push(takeAway(clock, board, l.id));
     atoms.push({ k: "ldel", link: l.id });
+  };
+  const add = (op) => (ops.push(op), atoms.push({ k: "ladd", link: op.id }), op.id);
+  const it = {
+    there: (...ids) => ids.every((id) => board.item(id) && !board.item(id).removed),
+    gone,
+    into: (id) => now.find((l) => l.b === id),
+    join: (a, b) => void now.push({ id: add({ t: "link", id: clock.next(), a, b, by }), a, b }),
+    joined: (a, b) => now.find((l) => l.a === a && l.b === b),
+    lain: (id) => laid.find((w) => w.b === id),
+    under: (id) => laid.filter((w) => w.a === id),
+    lay: (a, b, at, color = null) => void laid.push({ id: add({ t: "with", id: clock.next(), a, b, at: Math.max(0, Math.min(MAX_AT, Math.round(at))), by, ...(color ? { c: color } : {}) }), a, b, at, color }),
+    heap: (id) => it.lain(id)?.a ?? id,
+    /** It comes out of its line by itself, and the way closes behind it. */
+    lift: (id) => {
+      const into = it.into(id);
+      const out = now.filter((l) => l.a === id);
+      const before = into?.a ?? out[0]?.b;
+      for (const l of into ? [into, ...out] : out) gone(l);
+      for (const l of out) if (l.b !== before) it.join(before, l.b);
+    },
+    made: () => ({ ops, atoms, id: ops.at(-1)?.id }),
+  };
+  return it;
+}
+const NOTHING = { ops: [], atoms: [] };
+
+/** b sounds together with a, from `at` ms after a starts. It leaves the place it had in the order; what sounded with it comes along. */
+export function withOps(clock, board, a, b, at, by) {
+  if (a === b || ![a, b].every((id) => board.item(id)?.kind === "song" && !board.item(id).removed)) return NOTHING;
+  const it = relining(clock, board, by);
+  const host = it.heap(a);
+  const from = (it.lain(a)?.at || 0) + at;
+  const had = it.lain(b);
+  if (host === b || (had?.a === host && had.at === from)) return NOTHING; // (they do already)
+  const along = it.under(b);
+  for (const w of had ? [had, ...along] : along) it.gone(w);
+  it.lift(b);
+  it.lay(host, b, from);
+  for (const w of along) it.lay(host, w.b, from + w.at, w.color);
+  return { ...it.made(), id: it.lain(b).id };
+}
+
+/**
+ * A line drawn from a to b: b plays after a. What is drawn last holds (the owner, 2 January, where a card that followed another already was refused: "지금 사용성
+ * 문제가 장난아니야.. 뭐 순서라든지"): the line there was into b goes; and where b itself led to a, b alone comes out of there and the way closes behind it. So the
+ * path one draws over cards is the path it takes. A card may lead to several: the later line plays after the earlier one's whole line.
+ */
+export function joinOps(clock, board, a, b, by) {
+  const it = relining(clock, board, by);
+  if (a === b || !it.there(a, b)) return NOTHING;
+  const [p, q] = [it.heap(a), it.heap(b)];
+  const into = it.into(q);
+  if (p === q) {
+    // They sounded together: in turn from now on. The one that lay under comes out, after the other or before it.
+    it.gone(it.lain(b) || it.lain(a));
+    if (b === q && into) { it.gone(into); it.join(into.a, a); }
+    it.join(b === q ? a : p, b);
+    return it.made();
   }
-  // The order goes on past it: what came before now leads to what came after.
-  const into = board.links().find((l) => l.b === b);
-  const out = board.links().find((l) => l.a === b);
-  if (into && out) {
-    const op = { t: "link", id: clock.next(), a: into.a, b: out.b, by };
-    ops.push(op);
-    atoms.push({ k: "ladd", link: op.id });
+  if (it.joined(p, q)) return NOTHING;
+  let back = it.into(p); // (the lines from p back to where its own line begins)
+  while (back && back.a !== q) back = it.into(back.a);
+  if (into) it.gone(into);
+  if (back) {
+    it.gone(back);
+    if (into) it.join(into.a, back.b);
   }
-  const op = { t: "with", id: clock.next(), a, b, at: Math.max(0, Math.min(MAX_AT, Math.round(at))), by };
-  ops.push(op);
-  atoms.push({ k: "ladd", link: op.id });
-  return { ops, atoms, id: op.id };
+  it.join(p, q);
+  return it.made();
+}
+
+/** Card x put down on the way from a to b: it comes between them, by itself; its old place closes. */
+export function betweenOps(clock, board, x, a, b, by) {
+  const it = relining(clock, board, by);
+  if (x === a || x === b || !it.there(x, a, b)) return NOTHING;
+  if (it.lain(x)) it.gone(it.lain(x));
+  it.lift(x);
+  const was = it.into(b);
+  if (was) it.gone(was);
+  it.join(a, x);
+  it.join(x, b);
+  return it.made();
 }
 
 /** The colour of a line (null: its own again). */

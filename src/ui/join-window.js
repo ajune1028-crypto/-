@@ -13,6 +13,7 @@ import { memberColor, PALETTE } from "../core/paint.js";
 import { wearColor } from "./playing.js";
 import { lengthText } from "../core/voice-shape.js";
 import { voiceView } from "./voice-view.js";
+import { bead, wearBead, fillBead } from "./bead.js";
 
 const HOLD_MS = 260;
 const SNAP_PX = 14;
@@ -185,13 +186,16 @@ export function openJoinWindow(root, ctx) {
     row.forEach((p, i) => {
       const c = ctx.numberColor(i + 1);
       bits.push(h("i", { class: "join-run", style: { left: X(p.from) + "px", width: (p.to - p.from) * px + "px", background: c } }));
-      bits.push(h("b", { class: "join-n" + (light(c) ? " dark" : ""), style: { left: X(p.from) + "px", background: c }, text: String(i + 1) }));
+      // (The same bead as on its card and on the way that goes on from it; its sand rises as the recording is heard.)
+      const n = bead(i + 1, { cls: "join-n", data: { id: p.card.id }, style: { left: X(p.from) + "px" } });
+      wearBead(n, { hex: c, dark: ctx.theme() === "dark" });
+      bits.push(n);
     });
     for (const w of withs) {
       const [a, b] = [at.get(w.a), at.get(w.b)];
       if (!a || !b || b.row === 0) continue;
       const x = X(b.from) + Math.min(0.9 * rem, ((b.to - b.from) * px) / 2);
-      bits.push(h("i", { class: "join-down", data: { b: w.b }, style: { left: x + "px", top: topOf(0) + CARD - 2 + "px", height: topOf(b.row) - topOf(0) - CARD + 6 + "px", background: w.color || ctx.colorOf(b.card) } }));
+      bits.push(h("i", { class: "join-down", data: { b: w.b }, style: { left: x + "px", top: topOf(0) + CARD - 2 + "px", height: topOf(b.row) - topOf(0) - CARD + 6 + "px", background: w.color || ctx.numberColor(row.indexOf(a) + 1) } })); // (the turn both have)
     }
     lines.replaceChildren(...bits);
   }
@@ -535,6 +539,10 @@ export function openJoinWindow(root, ctx) {
       if (on || el.heardOn) el.querySelector(".rec-wave")?.heard?.(p ? lit.get(el.dataset.id) / Math.max(1, cardLength(p.card)) : 0);
       el.heardOn = on;
     }
+    for (const n of lines.querySelectorAll(".join-n")) {
+      const p = at === null ? null : shown.find((x) => x.card.id === n.dataset.id);
+      fillBead(n, p ? (at - p.from) / Math.max(1, p.to - p.from) : 0);
+    }
     const x = (at ?? line) * px + 0.75 * rem;
     playline.hidden = !shown.length;
     playline.style.translate = `${x}px 0`;
@@ -557,8 +565,3 @@ export function openJoinWindow(root, ctx) {
   paint();
   return { close, paint, tick, el: panel };
 }
-
-const light = (hex) => {
-  const n = parseInt(hex.slice(1), 16);
-  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 165;
-};

@@ -87,6 +87,7 @@ const ICONS = {
   // lines of words, 전체 not like a join): things of every kind; a hand on the paper; two points tied by a line.
   every: '<rect x="4" y="4" width="6.8" height="6.8" rx="1.9"/><circle cx="16.6" cy="7.4" r="3.4"/><circle cx="7.4" cy="16.6" r="3.4"/><rect x="13.2" y="13.2" width="6.8" height="6.8" rx="1.9"/>',
   hand: '<path d="M17.4 11.1V6.6a1.8 1.8 0 0 0-3.6 0M13.8 10.2V4.8a1.8 1.8 0 0 0-3.6 0v1.8M10.2 10.65V6.6a1.8 1.8 0 0 0-3.6 0v7.2"/><path d="M17.4 8.4a1.8 1.8 0 1 1 3.6 0v5.4a7.2 7.2 0 0 1-7.2 7.2H12c-2.52 0-4.05-.77-5.39-2.11l-3.24-3.24a1.8 1.8 0 0 1 2.55-2.54l1.58 1.59"/>',
+  together: '<circle cx="5.9" cy="17.4" r="2.6"/><circle cx="18.1" cy="6.6" r="2.6"/><path d="M8.2 15.4l7.6-6.8" stroke-width="3.4"/>',
   tie: '<circle cx="5.9" cy="16.6" r="2.6"/><circle cx="18.1" cy="7.4" r="2.6"/><path d="M8.5 16.6c7.4 0-.4-9.2 7-9.2"/>',
   ordered: '<path d="M10.4 6.4h9.2M10.4 12h9.2M10.4 17.6h9.2"/><path d="M4.4 4.8h1.1v3.8M4.2 8.6h2.5" stroke-width="1.6"/><path d="M6.7 19.4H4.3c0-1.2 2.2-1.9 2.2-3 0-1-1.4-1.3-2.2-.6" stroke-width="1.6"/>',
   // The whiteboard's tools.
