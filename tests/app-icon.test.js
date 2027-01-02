@@ -35,13 +35,14 @@ function pixels(png, size) {
   return (x, y) => { const i = Math.floor(y * size) * (size * 3 + 1) + 1 + Math.floor(x * size) * 3; return [...raw.subarray(i, i + 3)]; };
 }
 
-test("the house is home's two halves: 일상's orange and 창작's blue meeting at one line, on white in 밝게 and graphite in 어둡게", () => {
+test("the house is home's two halves: 일상's orange and 창작's blue going softly into each other, on white in 밝게 and graphite in 어둡게", () => {
   for (const light of [false, true]) {
     const at = pixels(appIcon(192, "violet", light), 192);
     const warm = ([r, , b]) => r - b;
     assert.ok(warm(at(0.36, 0.68)) > 60, "its left half is orange");
     assert.ok(warm(at(0.64, 0.68)) < -40, "its right half is blue");
-    assert.ok(warm(at(0.49, 0.68)) > 60 && warm(at(0.51, 0.68)) < -40, "and they meet at a line");
+    let last = warm(at(0.36, 0.68));
+    for (let x = 0.38; x < 0.65; x += 0.02) { const now = warm(at(x, 0.68)); assert.ok(last - now < 45, "no line between them: " + x.toFixed(2)); last = now; }
     const corner = at(0.02, 0.02);
     assert.ok(light ? Math.min(...corner) > 235 : Math.max(...corner) < 60, "the ground is the look's own");
     const [r, g, b] = at(0.5, 0.45);

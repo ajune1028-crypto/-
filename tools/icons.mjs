@@ -1,7 +1,7 @@
 // The app's home-screen icon, drawn here as a PNG without any tools (for the manifest the share
 // sheet needs: src/sw.js, src/ui/share-in.js). Our house as home itself is (the owner, 2 January 2027: "저런 반 나눈 게",
-// and of the three drawn "3번으로 가자"): one half 일상's orange, the other 창작's blue, meeting at home's own line; the
-// light of each lies faintly on the ground beside it. Full bleed, so it is also a maskable icon: what matters sits inside
+// and of the three drawn "3번으로 가자"): one side 일상's orange, the other 창작's blue, one going softly into the other
+// (a line between them was too strong: "너무 선이 찐해서"); the light of each lies faintly on the ground beside it. Full bleed, so it is also a maskable icon: what matters sits inside
 // the middle 80% circle.
 
 import { deflateSync } from "node:zlib";
@@ -29,8 +29,8 @@ const hex = (s) => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), pa
 // 밝게 (the owner, 2 January: "밝은 모드로 했을때 저게 하얀색이 되게끔도"): all that is black in 어둡게 is white there, so the two
 // halves are as deep as white stands out on.
 const LOOKS = {
-  dark: { top: hex("#26262e"), low: hex("#131318"), daily: hex("#ffae76"), creative: hex("#aebdff"), shadow: [0, 0, 0], cast: 0.5, ground: "#16161b" },
-  light: { top: hex("#ffffff"), low: hex("#f1f2fa"), daily: hex("#ff9a55"), creative: hex("#8ea2ff"), shadow: hex("#3b3566"), cast: 0.34, ground: "#f7f8fc" },
+  dark: { top: hex("#26262e"), low: hex("#131318"), daily: hex("#ffae76"), between: [248, 186, 205], creative: hex("#aebdff"), shadow: [0, 0, 0], cast: 0.5, ground: "#16161b" },
+  light: { top: hex("#ffffff"), low: hex("#f1f2fa"), daily: hex("#ff9a55"), between: [243, 150, 186], creative: hex("#8ea2ff"), shadow: hex("#3b3566"), cast: 0.34, ground: "#f7f8fc" },
 };
 
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -119,7 +119,8 @@ function draw(size, look) {
       const i = y * n + x;
       const X = (x + 0.5) / n;
       const Y = (y + 0.5) / n;
-      const half = X < 0.5 ? look.daily : look.creative;
+      const t = ease(0.3, 0.7, X); // (by way of a colour of dusk, so the middle is not grey)
+      const half = mix(mix(look.daily, look.between, t), mix(look.between, look.creative, t), t);
       const glow = 1 - ease(0.1, 1, Math.hypot((X - 0.5) / 0.6, (Y - 0.55) / 0.72));
       let c = over(mix(look.top, look.low, Y), half, glow * 0.3);
       c = over(c, look.shadow, shade[Math.max(0, y - fall) * n + x] * look.cast * (1 - house[i]));
