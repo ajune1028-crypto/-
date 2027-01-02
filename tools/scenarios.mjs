@@ -17254,7 +17254,7 @@ const sandOn = (page, sel) => page.eval(`(() => { const el = document.querySelec
 
 // "내가 몇 번을 얘기하니… 이거 직사각형이랑 큰 직사각형이랑 이거랑 뭐 이렇게 좀 작은 거랑 이거랑 다르다고"; its seconds: "화이트보드애서는 초단위나 그런거를 볼 수가 없잖아";
 // "음악만들기 거기에는 굳이 필요없잖아" (there is a ruler over it).
-scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song room, on the board and on home, as images in the one picture; its seconds on the floor of its glass, whatever bears a label", async ({ open, fixtures }) => {
+scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song room, on the board and on home, as images in the one picture; its seconds hang from its label a little way over the sand, none of them in the label", async ({ open, fixtures }) => {
   const page = await open({ width: 390, height: 844, mobile: true });
   await createSongRoom(page, { room: "모래 노래" });
   await importSound(page, fixtures.doremi);
@@ -17263,10 +17263,10 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   const clip = await sandOn(page, ".clip[data-id]");
   assert.ok(clip.pieces > 0 && clip.laid === clip.pieces && clip.canvases === 0 && clip.pics >= clip.laid, "the song room's: " + JSON.stringify(clip));
   assert.ok(await page.eval(`!!document.querySelector(".clip[data-id] .glass")`), "behind its glass");
-  // The owner, 1 January: "여기 노래방에서도 … 초같은거도 넣자"; 2 January: "눈금 같은건 아래로 가게하자" (they had stood on the label's edge for a day).
-  const marked = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, r = (e) => e.getBoundingClientRect(); return { seconds: b.seconds, edge: b.edge, wall: parseFloat(getComputedStyle(v).getPropertyValue("--wall")), left: r(v.lineIn).left - r(v).left, right: r(v).right - r(v.lineIn).right, others: document.querySelectorAll(".voice-ruler").length, edge0: +(r(v.querySelector(".glass")).top - r(v.closest(".clip, .card")).top).toFixed(2) }; })()`);
+  // The owner, 1 January: "여기 노래방에서도 … 초같은거도 넣자"; 2 January: "위에서 그 영역을 침범해보라는거", "여기서 조금만 더 나오고 빨간 저기 위에 부분은 좀 없고".
+  const marked = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, r = (e) => e.getBoundingClientRect(); return { hang: b.hang, seconds: b.seconds, edge: b.edge, wall: parseFloat(getComputedStyle(v).getPropertyValue("--wall")), left: r(v.lineIn).left - r(v).left, right: r(v).right - r(v.lineIn).right, others: document.querySelectorAll(".voice-ruler").length, edge0: +(r(v.querySelector(".glass")).top - r(v.closest(".clip, .card")).top).toFixed(2) }; })()`);
   const onClip = await marked(".clip[data-id] .voice");
-  assert.ok(onClip.seconds[0] === 1 && onClip.others === 0 && onClip.left < 0.5 && onClip.right < 0.5 && onClip.edge >= onClip.wall, "in a song room a second lies where the line of time has it, and none under its walls: " + JSON.stringify(onClip));
+  assert.ok(onClip.hang && onClip.seconds[0] === 1 && onClip.others === 0 && onClip.left < 0.5 && onClip.right < 0.5 && onClip.edge >= onClip.wall, "in a song room a second lies where the line of time has it, and none under its walls: " + JSON.stringify(onClip));
   // (The glass is as large as its rectangle: half a px less, and a pale line stood over its rim.)
   assert.ok(Math.abs(onClip.edge0) < 0.15, "its glass begins where the rectangle begins: " + onClip.edge0);
   await click(page, "#back");
@@ -17279,7 +17279,7 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   const card = await sandOn(page, ".card.song");
   assert.ok(card.pieces > 0 && card.laid === card.pieces && card.canvases === 0, "the board's: " + JSON.stringify(card));
   const onCard = await marked(".card.song .voice");
-  assert.ok(onCard.seconds[0] === 1 && onCard.others === 0 && Math.abs(onCard.left - onCard.wall) < 0.6 && Math.abs(onCard.right - onCard.wall) < 0.6, "on the board its time runs from wall to wall: " + JSON.stringify(onCard));
+  assert.ok(onCard.hang && onCard.seconds[0] === 1 && onCard.others === 0 && Math.abs(onCard.left - onCard.wall) < 0.6 && Math.abs(onCard.right - onCard.wall) < 0.6, "on the board its time runs from wall to wall: " + JSON.stringify(onCard));
   assert.ok(Math.abs(onCard.edge0) < 0.15, "and its glass where the card begins: " + onCard.edge0);
 });
 

@@ -358,12 +358,12 @@ const larger = (h) => Math.max(1, Math.min(1.7, h / 44));
 /**
  * The seconds on the glass (the owner, 1 January: "진짜 안에 유리병에 담긴… 그 눈금 같은 하얀… 진짜 그런 시계 등등"): little white dots along its floor, and
  * where a second is, its number, as on a clock ("저거 큰 약간의 선을 걍.. 숫자로 대체할게"; before, a line stood there and its number beside it). In a small
- * glass its numbers only ("특정 작아지면. 이제.. 초만"). In every glass, with a label or without one (they stood on the label's edge for a day, and large ones
- * had long lines hanging from them: 2 January, "저런 선이 너무 길어져", "눈금 같은건 아래로 가게하자"). seconds, dots: core/voice-shape.js secondsOn, dotsOn; end:
+ * glass its numbers only ("특정 작아지면. 이제.. 초만"). hang: where the glass bears a label they hang from its lower edge, a little way down over the sand, and
+ * nothing of them is in the label (2 January: "위에서 그 영역을 침범해보라는거", "여기서 조금만 더 나오고 빨간 저기 위에 부분은 좀 없고"; lines that grew with it were "너무 길어져"). seconds, dots: core/voice-shape.js secondsOn, dotsOn; end:
  * { said, at }, how long it is, at its right end; x(at): where a second is, in dots of the canvas; h: how tall its sand stands on the screen (px); fine: dots to one of those px; wall: how thick the glass is there. How far a number reaches
  * to either side of its second.
  */
-export function drawMarks(pen, { seconds, dots = [], end: last = null, x, H, h, fine: dpx, wall = 2, hex, dark, say = markText }) {
+export function drawMarks(pen, { seconds, dots = [], end: last = null, x, H, h, fine: dpx, wall = 2, hang = false, hex, dark, say = markText }) {
   if (h < NUMBERED) return 0;
   const { h: hue, grey, gold, full } = paintOf(hex, dark);
   const small = h < DOTTED;
@@ -394,12 +394,13 @@ export function drawMarks(pen, { seconds, dots = [], end: last = null, x, H, h, 
       const tall = (half ? 3.4 : 2.3) * fine;
       pen.fillStyle = ink(half ? 0.86 : 0.7);
       pen.beginPath();
-      pen.roundRect(mid - 0.5 * fine, foot - tall, fine, tall, fine / 2);
+      pen.roundRect(mid - 0.5 * fine, hang ? 0 : foot - tall, fine, tall, hang ? [0, 0, fine / 2, fine / 2] : fine / 2);
       pen.fill();
     }
   }
   pen.fillStyle = ink(small ? 0.92 : 0.98);
-  for (const { mid, said } of shown) pen.fillText(said, mid, foot - 0.3 * fine);
+  // (Hung, a number's top is as near the edge as on the floor its foot is.)
+  for (const { mid, said } of shown) pen.fillText(said, mid, hang ? (small ? 6.2 : 7.6) * fine : foot - 0.3 * fine);
   pen.restore();
   return Math.max(0, ...shown.map((w) => w.half));
 }
@@ -411,8 +412,8 @@ export const cornerRoom = (round, up = 2) => (round > up ? round - Math.sqrt(rou
 
 const stamps = new Map();
 /** One mark by itself as dots, drawn once for each look: the number `said`, or (said "") a dot, tall or not. */
-function stampOf(said, half, { H, h, fine, wall, hex, dark }) {
-  const key = [said, half ? 1 : 0, H, Math.round(h * 2), fine, wall.toFixed(1), hex, dark ? 1 : 0].join(" ");
+function stampOf(said, half, { H, h, fine, wall, hang, hex, dark }) {
+  const key = [said, half ? 1 : 0, hang ? 1 : 0, H, Math.round(h * 2), fine, wall.toFixed(1), hex, dark ? 1 : 0].join(" ");
   const had = stamps.get(key);
   if (had) return had;
   const canvas = document.createElement("canvas");
@@ -420,9 +421,10 @@ function stampOf(said, half, { H, h, fine, wall, hex, dark }) {
   canvas.height = H;
   const pen = canvas.getContext("2d", FLAT);
   const mid = canvas.width / 2;
-  const reach = drawMarks(pen, { seconds: said ? [0] : [], dots: said ? [] : [[0, half]], x: () => mid, H, h, fine, wall, hex, dark, say: () => said });
-  const top = Math.max(0, Math.floor(H - 16 * fine * larger(h)));
-  const made = { W: canvas.width, H: H - top, top, mid, reach, dots: new Uint32Array(pen.getImageData(0, top, canvas.width, H - top).data.buffer) };
+  const reach = drawMarks(pen, { seconds: said ? [0] : [], dots: said ? [] : [[0, half]], x: () => mid, H, h, fine, wall, hang, hex, dark, say: () => said });
+  const rows = Math.min(H, Math.ceil(16 * fine * larger(h)));
+  const top = hang ? 0 : H - rows;
+  const made = { W: canvas.width, H: rows, top, mid, reach, dots: new Uint32Array(pen.getImageData(0, top, canvas.width, rows).data.buffer) };
   if (stamps.size > 400) stamps.clear();
   stamps.set(key, made);
   return made;

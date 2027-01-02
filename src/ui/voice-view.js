@@ -171,13 +171,15 @@ class Voice {
     // (Very large, its grains may be a little coarser than the screen's dots: nobody can tell, and there are four times fewer.)
     const fine = Math.max(1, Math.min(high > 110 ? 2 : 3, window.devicePixelRatio || 1));
     const cols = Math.max(1, Math.round(inner * k * fine));
-    const key = [cols, Math.round(high * fine), hex, dark ? 1 : 0, this.bytes.length, this.from, this.to, wall.toFixed(1), Math.round(round * k)].join(" ");
+    const key = [cols, Math.round(high * fine), hex, dark ? 1 : 0, this.bytes.length, this.from, this.to, wall.toFixed(1), Math.round(round * k), size.over > 0 ? 1 : 0].join(" ");
     clearTimeout(this.rest);
     const had = this.next || this.box;
     if (had?.key === key) return;
+    // Under a label its seconds hang from the label's edge; in a glass without one they stand on its floor.
+    const hang = size.over > 0;
     // (At its floor the corners are round: nothing is written there. Where time runs on past its walls, nor under those.)
-    const edge = ((inner < size.w ? 0 : wall) + cornerRoom(Math.max(1, round - wall), 3 / k)) * k + 1;
-    const geo = { key, cols, fine, high, hex, dark, k, roof: size.roof * k, floor: wall * k, bed: wall * k + FLOOR, px: inner * k, edge };
+    const edge = ((inner < size.w ? 0 : wall) + (hang ? 2.5 / k : cornerRoom(Math.max(1, round - wall), 3 / k))) * k + 1;
+    const geo = { key, cols, fine, high, hang, hex, dark, k, roof: size.roof * k, floor: wall * k, bed: wall * k + FLOOR, px: inner * k, edge };
     // (Another colour is worn at once: the same dunes stand there in it, plain, and the sand comes over them.)
     const other = !!had && (had.hex !== hex || had.dark !== dark);
     if (!had || now || other) this.begin(geo, other);
@@ -265,7 +267,7 @@ class Voice {
     box.seconds ||= secondsOn(sec, box.px, font, box.edge);
     box.dots ||= isSmall(box.high) ? [] : dotsOn(sec, box.px, font, box.edge);
     const end = endFits(sec, box.px, font, box.edge) ? { said: endText(sec), at: box.cols - box.edge * box.fine - piece.a } : null;
-    markDots(dune, { seconds: box.seconds, dots: box.dots, end, x: (t) => (t / sec) * box.cols - piece.a, h: box.high, fine: box.fine, wall: box.floor + 0.5, hex: box.hex, dark: box.dark });
+    markDots(dune, { seconds: box.seconds, dots: box.dots, end, x: (t) => (t / sec) * box.cols - piece.a, h: box.high, fine: box.fine, wall: box.floor + 0.5, hang: box.hang, hex: box.hex, dark: box.dark });
   }
 
   /** The new sand takes the place of the old once all of it that is seen is laid. */
