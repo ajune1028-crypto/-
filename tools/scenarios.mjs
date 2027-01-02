@@ -19077,7 +19077,7 @@ scenario("점선의 숫자: between songs nobody joined the dots are what they w
   assert.deepEqual(dots, ["4px", "0px, 11px", "0.72"]);
   await page.shot(out("way-numbers.png"));
   // The second and the third are joined: the same way, a line now, with the number it had; the others keep theirs.
-  await page.eval(`(async () => { const s = window.__app.session, b = s.doc("board"), { linkOps } = await import("/src/core/board.js"); const ids = b.items().map((i) => i.id); s.commit("board", linkOps(s.clock, b, ids[1], ids[2], s.memberId).ops); return 1; })()`);
+  await page.eval(`(() => { const s = window.__app.session, ids = s.doc("board").items().map((i) => i.id); s.commit("board", [{ t: "link", id: s.clock.next(), a: ids[1], b: ids[2], by: s.memberId }]); return 1; })()`);
   await page.waitFor(`document.querySelectorAll(".board-lines .badge").length === 1`);
   assert.deepEqual(await page.eval(`[[...document.querySelectorAll(".way-n")].map((t) => t.textContent), document.querySelector(".board-lines .badge text").textContent]`), [["1", "3"], "2"]);
   // From afar.
@@ -19104,9 +19104,9 @@ scenario("녹음의 길이는 늘 보인다: however narrow a card or a clip is,
     const cards = await page.eval(`[...document.querySelectorAll(".card.song")].map((c) => { const r = (e) => e.getBoundingClientRect(), len = c.querySelector(".card-len"), box = r(c), l = r(len), play = r(c.querySelector(".rec-play")), v = c.querySelector(".voice"), b = v.voice.box, order = c.querySelector(".card-order");
       const sec = (v.voice.to - v.voice.from) / v.voice.speed / 1000;
       return { w: c.offsetWidth, said: len.textContent, inside: l.width > 8 && l.left >= box.left && l.right <= box.right - 2 && l.top >= box.top && l.bottom < r(v).top + 1, clear: l.left >= (order?.offsetWidth ? r(order).right : play.right) || l.top >= play.bottom - 4,
-        down: b.down.length, up: b.up, off: Math.max(0, ...b.up.map((s) => Math.abs(b.mid(s) / b.fine - (s / sec) * b.px))), ticks: b.up.every((s) => b.dots.some(([d, tall]) => d === s && tall === 2)) }; })`);
+        down: b.down.length, up: b.up, off: b.up.map((s, i) => Math.abs(b.mid(s) / b.fine - (s / sec) * b.px) - (i === b.up.length - 1 ? (s < 60 ? String(s).length : 4) * 0.33 * b.over + b.edge : 0.5)), ticks: b.up.every((s) => b.dots.some(([d, tall]) => d === s && tall === 2)) }; })`);
     for (const c of cards) assert.ok(c.inside && c.clear && /^\d+\.\d초$|^\d+:\d\d$/.test(c.said), `${width}: ${JSON.stringify(c)}`);
-    for (const c of cards.filter((c) => c.w >= 100)) assert.ok(c.down === 0 && c.ticks && c.off < (c.w === 168 ? 18 : 4), `${width}, its numbers: ${JSON.stringify(c)}`);
+    for (const c of cards.filter((c) => c.w >= 100)) assert.ok(c.down === 0 && c.ticks && c.off.every((d) => d <= 0), `${width}, its numbers, each over its tick (the last one's under some part of it, where the wall is that near): ${JSON.stringify(c)}`);
     assert.deepEqual([cards[0].up, cards[6].up.at(-1)], [[1, 2], 14], "numbers, the last whole second among them");
     await page.shot(out(`lengths-${width}.png`));
   }
