@@ -19180,10 +19180,16 @@ scenario("모래가 길을 따라: as songs play one after another the sand goes
     const ids = b.items().map((i) => i.id); s.commit("board", [{ t: "link", id: s.clock.next(), a: ids[1], b: ids[2], by: s.memberId }]); return 1; })()`);
   await click(page, "#mode-song");
   await page.waitFor(`document.querySelectorAll(".board-beads .bead").length === 2`, 3000);
+  // How far the line that grows has come (from corner to corner of what is drawn), and how many colours lie on it: its own, and the paler one of the grains that run along it.
+  await page.eval(`(() => { const small = document.createElement("canvas"); window.__flow = () => { const c = document.querySelector(".board-flow"); if (c.hidden || !c.width) return { run: 0, grains: false };
+    const w = 120, tall = Math.max(1, Math.round((w * c.height) / c.width)); Object.assign(small, { width: w, height: tall }); const pen = small.getContext("2d", { willReadFrequently: true }); pen.drawImage(c, 0, 0, w, tall);
+    const d = pen.getImageData(0, 0, w, tall).data; let [l, r, t, b] = [w, -1, tall, -1]; const kinds = new Set();
+    for (let y = 0; y < tall; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (d[i + 3] < 60) continue; [l, r, t, b] = [Math.min(l, x), Math.max(r, x), Math.min(t, y), Math.max(b, y)]; if (d[i + 3] > 200) kinds.add([d[i] >> 4, d[i + 1] >> 4, d[i + 2] >> 4].join()); }
+    return { run: r < 0 ? 0 : Math.hypot(r - l, b - t) * (parseFloat(c.style.width) / w), grains: kinds.size > 2 }; }; return 1; })()`);
   // What lies there now: each way's line, whether it is dotted, and its bead's sand.
-  const look = () => page.eval(`({ ways: [...document.querySelectorAll(".board-lines > g:first-child path")].map((p) => p.getAttribute("class")), sand: [...document.querySelectorAll(".board-beads .bead")].sort((a, b) => a.textContent - b.textContent).map((g) => Number(g.style.getPropertyValue("--fill") || 0)), run: document.querySelector(".board-lines > g:last-child path")?.getTotalLength() ?? 0, grains: document.querySelectorAll(".board-lines circle").length, on: [...document.querySelectorAll(".card.song")].findIndex((c) => c.classList.contains("playing")) })`);
+  const look = () => page.eval(`({ ways: [...document.querySelectorAll(".board-lines path")].map((p) => p.getAttribute("class")), sand: [...document.querySelectorAll(".board-beads .bead")].sort((a, b) => a.textContent - b.textContent).map((g) => Number(g.style.getPropertyValue("--fill") || 0)), ...window.__flow(), on: [...document.querySelectorAll(".card.song")].findIndex((c) => c.classList.contains("playing")) })`);
   const rest = await look();
-  assert.deepEqual(rest, { ways: ["next", ""], sand: [0, 0], run: 0, grains: 0, on: -1 }, JSON.stringify(rest));
+  assert.deepEqual(rest, { ways: ["next", ""], sand: [0, 0], run: 0, grains: false, on: -1 }, JSON.stringify(rest));
   // One by itself: nothing comes after it.
   await page.eval(`document.querySelector(".card.song .rec-play").click(), 1`);
   await page.waitFor(`document.querySelector(".card.song.playing")`, 5000);
@@ -19196,26 +19202,26 @@ scenario("모래가 길을 따라: as songs play one after another the sand goes
   await frames(page);
   assert.equal(await own(), 0);
   // All of them, looked at every frame.
-  await page.eval(`(() => { window.__seen = []; const long = (() => { const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); return (d) => { p.setAttribute("d", d); return p.getTotalLength(); }; })();
-    const note = () => { const run = document.querySelector(".board-lines > g:last-child path"), cards = [...document.querySelectorAll(".card.song")], on = cards.findIndex((c) => c.classList.contains("playing"));
-      if (run && on >= 0) { const line = cards[on].querySelector(".rec-line, .playline, .play-line"); window.__seen.push({ on, run: long(run.getAttribute("d")), sand: [...document.querySelectorAll(".board-beads .bead")].sort((a, b) => a.textContent - b.textContent).map((g) => Number(g.style.getPropertyValue("--fill") || 0)), ways: [...document.querySelectorAll(".board-lines > g:first-child path")].map((p) => p.getAttribute("class")), grains: document.querySelectorAll(".board-lines circle").length, same: cards[on].querySelector(".card-order").style.getPropertyValue("--fill") === ([...document.querySelectorAll(".board-beads .bead")].find((g) => g.textContent === String(on + 1))?.style.getPropertyValue("--fill") ?? "") }); }
+  await page.eval(`(() => { window.__seen = [];
+    const note = () => { const cards = [...document.querySelectorAll(".card.song")], on = cards.findIndex((c) => c.classList.contains("playing"));
+      if (!document.querySelector(".board-flow").hidden && on >= 0) { window.__seen.push({ on, ...window.__flow(), sand: [...document.querySelectorAll(".board-beads .bead")].sort((a, b) => a.textContent - b.textContent).map((g) => Number(g.style.getPropertyValue("--fill") || 0)), ways: [...document.querySelectorAll(".board-lines path")].map((p) => p.getAttribute("class")), same: cards[on].querySelector(".card-order").style.getPropertyValue("--fill") === ([...document.querySelectorAll(".board-beads .bead")].find((g) => g.textContent === String(on + 1))?.style.getPropertyValue("--fill") ?? "") }); }
       window.__noting = requestAnimationFrame(note); }; note(); return 1; })()`);
   await click(page, "#board-play");
   await page.waitFor(`document.querySelectorAll(".card.song")[1].classList.contains("playing")`, 9000);
   await pause(1300);
   const seen = await page.eval(`window.__seen`);
   const [one, two] = [0, 1].map((k) => seen.filter((v) => v.on === k));
-  assert.ok(one.length > 20 && one[0].run < 60 && one.every((v, i) => !i || v.run >= one[i - 1].run - 0.5), "it goes on: " + one.map((v) => Math.round(v.run)));
+  assert.ok(one.length > 20 && one[0].run < 60 && one.every((v, i) => !i || v.run >= one[i - 1].run - 16), "it goes on: " + one.map((v) => Math.round(v.run)));
   const all = one.at(-1).run;
   assert.ok(all > 180 && one[Math.round(one.length / 2)].run > all * 0.35 && one[Math.round(one.length / 2)].run < all * 0.65, "as fast as the song is heard");
   assert.ok(one[0].sand[0] < 0.1 && one.at(-1).sand[0] > 0.9 && Math.abs(one[Math.round(one.length / 2)].sand[0] - 0.5) < 0.15, "the bead fills as the song is heard: " + [...new Set(one.map((v) => v.sand[0]))]);
-  assert.ok(one.every((v) => v.ways[0] === "next" && v.grains === 10));
+  assert.ok(one.every((v) => v.ways[0] === "next") && one.filter((v) => v.grains).length > one.length * 0.7, "the grains run on it");
   assert.ok(two.at(-1).ways[0] === "went" && two[0].run < 60 && two.at(-1).sand[0] === 1 && two.at(-1).sand[1] > 0.2, "the way behind it is a line now, its bead full");
   // The card's own bead is the same as that of the way on from it.
   assert.ok(two.every((v) => v.same), "the card's bead fills with it");
   await click(page, "#board-play");
   await page.eval(`(cancelAnimationFrame(window.__noting), 1)`);
-  await page.waitFor(`document.querySelectorAll(".board-lines circle").length === 0`, 3000);
+  await page.waitFor(`document.querySelector(".board-flow").hidden`, 3000);
   assert.deepEqual({ ...(await look()), on: -1 }, rest, "stopped: dots again");
 });
 

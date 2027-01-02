@@ -57,6 +57,6 @@ test("the sand goes along it evenly: after half its length one is halfway, and i
   assert.deepEqual([along.at(0), along.at(along.long), along.at(-5), along.at(1e6)], [0, 1, 0, 1]);
   assert.ok(Math.abs(along.at(along.long / 2) - 0.5) < 0.01 && Math.abs(along.to(0.5) - along.long / 2) < 1);
   for (const s of [40, 200, 433, 600]) assert.ok(Math.abs(along.to(along.at(s)) - s) < 0.01, "there and back: " + s);
-  const [[a, , , d]] = strokes(wayUntil(way, along.at(200)));
+  const [[a, , , d]] = strokes(wayPath(wayUntil(way, along.at(200))));
   assert.ok(near(a, way[0]) && near(d, wayAt(way, along.at(200)), 0.1));
 });

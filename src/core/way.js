@@ -35,8 +35,8 @@ export function wayBetween(a, b) {
 export const wayAt = (way, t) => polar(way, t, t, t);
 /** All of it, as a path's `d`. */
 export const wayPath = ([a, b, c, d]) => `M${say(a)} C${say(b)} ${say(c)} ${say(d)}`;
-/** Its part from the beginning as far as t. */
-export const wayUntil = (way, t) => wayPath([way[0], polar(way, 0, 0, t), polar(way, 0, t, t), polar(way, t, t, t)]);
+/** Its part from the beginning as far as t (again the four points of a curve). */
+export const wayUntil = (way, t) => [way[0], polar(way, 0, 0, t), polar(way, 0, t, t), polar(way, t, t, t)];
 /** The straight line between two boxes ([left, top, right, bottom]): along the line between their middles, from the rim of the one to the rim of the other. */
 export function straightBetween(a, b) {
   const [p, q] = [a, b].map(([l, t, r, e]) => [(l + r) / 2, (t + e) / 2, (r - l) / 2, (e - t) / 2]);

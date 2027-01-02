@@ -19,8 +19,9 @@ const SIZE = 30 * FINE;
 const LOOSE = 0.5;
 const TALL = 1.6;
 
+const url = (canvas) => `url(${canvas.toDataURL()})`;
 let made = false;
-/** The two pictures, for all beads there are and will be. */
+/** The two pictures of its sand, for all beads there are and will be. */
 function makeSand() {
   if (made) return;
   made = true;
@@ -60,7 +61,6 @@ function makeSand() {
     }
   }
   dot.putImageData(lit, 0, 0);
-  const url = (c) => `url(${c.toDataURL()})`;
   document.head.append(h("style", { id: "bead-sand", text: `.bead.sandy > i { background-image: ${url(grains)}, var(--bead-sand); -webkit-mask-image: ${url(edge)}; mask-image: ${url(edge)}; }` }));
 }
 
@@ -94,10 +94,11 @@ export function wearBead(el, { n, hex, dark }) {
 }
 /** How much of its recording has been heard: 0 (no sand) to 1. */
 export function fillBead(el, much) {
-  const to = Math.round(Math.min(1, Math.max(0, much)) * 64) / 64;
+  const to = Math.round(Math.min(1, Math.max(0, much)) * 40) / 40;
   if ((el.fill || 0) === to) return;
   if (to) makeSand();
   el.fill = to;
   el.classList.toggle("sandy", to > 0);
+  el.classList.toggle("filling", to > 0 && to < 1);
   el.style.setProperty("--fill", String(to));
 }

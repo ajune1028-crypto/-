@@ -141,7 +141,8 @@ export function mountBoardRoom(body, app, session, frame) {
   body.classList.add("board-body");
   const lines = document.createElementNS(SVG, "svg");
   lines.setAttribute("class", "board-lines");
-  const [linesStill, linesFlow] = [0, 1].map(() => lines.appendChild(document.createElementNS(SVG, "g")));
+  // Over them, in a small picture of its own (it is drawn again at every moment, and the rest of the board is not): the one the sand runs along.
+  const flowing = h("canvas", { class: "board-flow", hidden: true, "aria-hidden": "true" });
   // What stands on them, over the cards: their beads.
   const beadsOver = h("div", { class: "board-beads", onpointerdown: (e) => {
     const line = mode === "link" && !readOnly() && e.target.closest(".badge")?.dataset.link;
@@ -155,7 +156,7 @@ export function mountBoardRoom(body, app, session, frame) {
   const loopGroup = document.createElementNS(SVG, "g");
   loops.append(loopGroup);
   // The cards, the lines and the loops are painted on one picture that moves as a whole (ui/plane.js).
-  const things = h("div", { class: "board-things" }, loops, lines, beadsOver);
+  const things = h("div", { class: "board-things" }, loops, lines, flowing, beadsOver);
   const content = h("div", { class: "board-content", id: "board-content" });
   const plane = new Plane(content, things, { rested: () => voicesRescaled(things), moved: voicesMoved, laid: () => layOver() });
   const surface = h("div", { class: "board", id: "board" }, content);
@@ -744,8 +745,12 @@ export function mountBoardRoom(body, app, session, frame) {
   /** That of a card, or of the one it sounds with. */
   const heardOf = (id) => heard.get(id) ?? heard.get(board.withs().find((w) => w.b === id)?.a) ?? 0;
   /** As it plays, sand in the beads of what sounds: on the card, and on the way that goes on from it. */
+  let sandy = [];
   function fillBeads() {
-    for (const el of things.querySelectorAll(".card-order")) fillBead(el, heardOf(el.closest(".card").dataset.id));
+    const now = [...heard.keys()].flatMap((id) => [cardEl(id)?.querySelector(".card-order"), ...board.withs().filter((w) => w.a === id && !heard.has(w.b)).map((w) => cardEl(w.b)?.querySelector(".card-order"))]).filter(Boolean);
+    for (const el of sandy) if (!now.includes(el)) fillBead(el, 0);
+    for (const el of now) fillBead(el, heardOf(el.closest(".card").dataset.id));
+    sandy = now;
     for (const k of beadSpots) fillBead(k.el, k.of ? heardOf(k.of) : 0);
   }
   let beadSpots = []; // the beads on the ways as drawn last: { a, b (between which two cards), x, y, size, of: the card whose sand runs through it, el }
@@ -842,7 +847,7 @@ export function mountBoardRoom(body, app, session, frame) {
       lines.setAttribute("viewBox", box.join(" "));
       Object.assign(lines.style, { left: box[0] + "px", top: box[1] + "px", width: box[2] + "px", height: box[3] + "px" });
     }
-    linesStill.innerHTML = html;
+    lines.innerHTML = html;
     lines.classList.toggle("flowing", !!flow);
   }
 
@@ -3928,28 +3933,46 @@ export function mountBoardRoom(body, app, session, frame) {
   /** The line as far as the sand has come, and the grains that run along it to its front and a little over that. */
   function runSand() {
     const on = flow && wayTo.get(flow.to);
-    if (!on) { if (linesFlow.firstChild) linesFlow.replaceChildren(); return; }
+    if (!on) {
+      if (!flowing.hidden) { flowing.hidden = true; flowing.width = 0; }
+      return;
+    }
     const { way, along, color, size } = on;
-    if (!linesFlow.firstChild) {
-      linesFlow.append(document.createElementNS(SVG, "path"), ...Array.from({ length: still.matches ? 0 : GRAINS }, () => document.createElementNS(SVG, "circle")));
-      linesFlow.firstChild.setAttribute("class", "went");
+    const room = Math.max(24, size);
+    const [l, t] = [0, 1].map((k) => Math.round(Math.min(...way.map((p) => p[k])) - room));
+    const [w, tall] = [0, 1].map((k) => Math.round(Math.max(...way.map((p) => p[k])) + room - [l, t][k]));
+    const fine = Math.min(3, zoom * (devicePixelRatio || 1), Math.sqrt(3e6 / (w * tall)));
+    const box = [l, t, w, tall, fine.toFixed(2)].join();
+    if (flowing.hidden || flowing.dataset.box !== box) {
+      flowing.dataset.box = box;
+      flowing.hidden = false;
+      Object.assign(flowing, { width: Math.ceil(w * fine), height: Math.ceil(tall * fine) });
+      Object.assign(flowing.style, { left: l + "px", top: t + "px", width: w + "px", height: tall + "px" });
     }
-    const [line, ...grains] = linesFlow.children;
+    const pen = flowing.getContext("2d");
+    pen.setTransform(fine, 0, 0, fine, -l * fine, -t * fine);
+    pen.clearRect(l, t, w, tall);
     const s = flow.p * along.long;
-    line.setAttribute("d", wayUntil(way, along.at(s)));
-    if (line.getAttribute("stroke") !== color) {
-      line.setAttribute("stroke", color);
-      grains.forEach((el, i) => { el.setAttribute("fill", i % 3 ? grainColour(color, currentTheme() === "dark") : color); el.setAttribute("r", (size * (0.045 + 0.018 * ((i * 7) % 3))).toFixed(1)); });
-    }
+    const [a, b, c, d] = wayUntil(way, along.at(s));
+    Object.assign(pen, { strokeStyle: color, lineWidth: Math.max(4.6, 2.6 / zoom), lineCap: "round" });
+    pen.beginPath();
+    pen.moveTo(...a);
+    pen.bezierCurveTo(...b, ...c, ...d);
+    pen.stroke();
+    if (still.matches) return;
+    const pale = grainColour(color, currentTheme() === "dark");
     const now = performance.now() / 1000;
     const [back, over] = [Math.min(s, size * 2.6), Math.min(along.long - s, size * 0.55)];
-    grains.forEach((el, i) => {
-      const q = (now * 0.75 + i / grains.length) % 1;
+    for (let i = 0; i < GRAINS; i++) {
+      const q = (now * 0.75 + i / GRAINS) % 1;
       const [x, y] = wayAt(way, along.at(s - back + q * (back + over)));
-      el.setAttribute("cx", (x + Math.sin(i * 2.4) * size * 0.075).toFixed(1));
-      el.setAttribute("cy", (y + Math.cos(i * 1.7) * size * 0.075).toFixed(1));
-      el.setAttribute("opacity", (Math.sin(Math.PI * q) ** 0.6).toFixed(2));
-    });
+      pen.globalAlpha = Math.sin(Math.PI * q) ** 0.6;
+      pen.fillStyle = i % 3 ? pale : color;
+      pen.beginPath();
+      pen.arc(x + Math.sin(i * 2.4) * size * 0.075, y + Math.cos(i * 1.7) * size * 0.075, size * (0.045 + 0.018 * ((i * 7) % 3)), 0, Math.PI * 2);
+      pen.fill();
+    }
+    pen.globalAlpha = 1;
   }
 
   /** Goes along with what sounds, card after card. */
