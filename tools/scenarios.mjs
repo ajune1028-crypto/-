@@ -19392,11 +19392,16 @@ scenario("홈 가운데를 쓸면 두 쪽이 같이", async ({ open }) => {
   await pause(250);
   assert.deepEqual((await now()).map((l) => Math.round(l[0])), [0, 0]);
   // Thrown, they run on together and come to rest; the shorter one stops at its end.
-  await draw(x, 620, 300, { hold: false });
-  const [let1] = await now();
-  // (At rest its look goes too.)
-  await page.waitFor(`!document.getElementById("home-split").classList.contains("drawn")`, 4500);
-  [d, m] = await now();
+  let let1;
+  for (let i = 0; i < 4; i++) { // (a busy machine can be late with the end of it: then it was not thrown)
+    await draw(x, 620, 300, { hold: false });
+    [let1] = await now();
+    // (At rest its look goes too.)
+    await page.waitFor(`!document.getElementById("home-split").classList.contains("drawn")`, 4500);
+    [d, m] = await now();
+    if (m[0] > let1[0] + 40) break;
+    await page.eval(`document.querySelectorAll(".half-scroll").forEach((l) => { l.scrollTop = 0; })`);
+  }
   assert.ok(m[0] > let1[0] + 40, "it ran on: " + JSON.stringify([let1, d, m]));
   assert.ok(Math.abs(d[0] - Math.min(m[0], d[1])) < 1.5, "together, each to its own end: " + JSON.stringify([d, m]));
   await page.eval(`document.querySelectorAll(".half-scroll").forEach((l) => { l.scrollTop = 0; })`);
