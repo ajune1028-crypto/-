@@ -1043,7 +1043,8 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .band-btn { display: grid; place-items: center; width: 1.85rem; height: var(--band); color: color-mix(in srgb, var(--ink) 74%, transparent); } .band-btn svg { width: 0.86rem; height: 0.86rem; stroke-width: 2.2; } .band-btn:active { scale: 0.88; }
 .plate-write { width: 100%; min-width: 0; height: 1.9rem; margin-left: -0.45rem; padding: 0 0.45rem; border: 0; border-radius: 0.6rem; outline: none; background: color-mix(in srgb, var(--accent-ink) 9%, transparent); box-shadow: inset 0 -1.5px 0 var(--accent-ink); color: inherit; font: inherit; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.026em; -webkit-user-select: text; user-select: text; }
 .band-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.band-faces { flex: none; display: inline-flex; }
+.band-faces { flex: none; display: inline-flex; align-items: center; height: var(--band); margin: 0 -0.3rem; padding: 0 0.3rem; } .band-faces:active { scale: 0.9; }
+.band-faces .plate-seat { width: 0.92rem; height: 0.92rem; margin-left: 0.16rem; border-width: 1.2px; } .band-faces .plate-seat svg { width: 0.5rem; height: 0.5rem; }
 .band-faces .face { --face: 0.92rem; }
 .band-faces .face + .face { margin-left: -0.2rem; }
 .room.plate-folded > .plate { --up: calc(var(--band) - 0.55rem - var(--plate-h)); }
@@ -1482,7 +1483,8 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .find-flash { position: absolute; z-index: 3; border-radius: 0.3rem; background: color-mix(in srgb, var(--accent) 28%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; animation: find-flash 1.8s var(--ease) forwards; }
 @keyframes find-flash { 0% { opacity: 0; transform: scale(1.12); } 15% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; } }
 /* A song card's own ▶ (one tap plays just that card). */
-.card-play { width: 2rem; height: 2rem; margin: -0.35rem 0.05rem -0.35rem -0.3rem; }
+/* (So large that a number of its seconds has room under it, on the label's edge: with 1 in the sand and 2 over it a ruler was two.) */
+.card-play { width: 1.8rem; height: 1.8rem; margin: -0.35rem 0.05rem -0.15rem -0.2rem; }
 .card-play svg { width: 0.95rem; height: 0.95rem; }
 
 /* ---- a recording's rectangle (playing.js), the same in the song room and on the whiteboard ---------------- */
@@ -1521,6 +1523,11 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .voice-in { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 /* (Its time runs from wall to wall: voice-view.js betweenWalls.) */
 .voice[data-in] > .voice-in { left: var(--wall, 0px); right: var(--wall, 0px); border-radius: 0; }
+/* The numbers of its seconds, on the lower edge of its label; --strip: how much room there is for them there, in rem. */
+.voice-ruler { position: absolute; left: 0; right: 0; top: 0; height: 0; pointer-events: none; visibility: hidden; }
+.voice[data-in] > .voice-ruler { left: var(--wall, 0px); right: var(--wall, 0px); }
+.voice-ruler.on { visibility: visible; }
+.voice-ruler > * { position: absolute; }
 .voice-lay, .voice-lay b { position: absolute; inset: 0; }
 .voice-lay i { position: absolute; top: 0; bottom: 0; background-repeat: no-repeat; }
 .voice-lay.on i:not(.laid) { background-image: var(--plain); }
@@ -1660,7 +1667,6 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .clip-head .rec-play { width: 1.35rem; height: 1.35rem; pointer-events: auto; }
 .clip-head .rec-play svg { width: 0.72rem; height: 0.72rem; }
 .clip-head .rec-len { margin-left: auto; color: var(--muted); font-size: 0.64rem; font-weight: 700; }
-.clip-head.short .rec-len { display: none; }
 .clip.playing .rec-len, .clip.reading .rec-len { display: inline; color: color-mix(in srgb, var(--play) 72%, var(--ink)); font-weight: 800; }
 .clip.playing .clip-head.short :is(.clip-name, .speed-badge, .rec-sending), .clip.reading .clip-head.short :is(.clip-name, .speed-badge, .rec-sending) { display: none; }
 .clip-head .rec-sending { margin-left: auto; }
@@ -1668,8 +1674,8 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 /* How much of its original the room has taken: a thin line along its foot. */
 .clip-up { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 0 3px 3px 0; background: var(--c); transition: width 0.4s var(--ease); }
 /* (Under its words is room for its seconds; a low one is all a little smaller, so that its sand has room as well.) */
-.wave { position: absolute; inset: 2.1rem 0 0; }
-.lanes.low .wave { inset: 1.56rem 0 0; }
+.wave { --strip: 0.55; position: absolute; inset: 2.44rem 0 0; }
+.lanes.low .wave { --strip: 0.5; inset: 1.98rem 0 0; }
 .lanes.low .clip-head { left: 2.75rem; height: 1.5rem; padding-top: 0.36rem; padding-left: 0.36rem; }
 .lanes.low .clip-head .rec-play { width: 1.14rem; height: 1.14rem; }
 .notes { position: absolute; inset: 1.62rem 0.1rem 0.25rem; pointer-events: none; }
@@ -2037,10 +2043,13 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* One picture the graphics card holds and moves by itself (ui/plane.js). */
 .plane-sheet { transform: translateZ(0); } .plane-sheet.moving { will-change: transform; }
 .board-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.board-lines path { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+/* (--far: how many px of the board one px of the screen is. Far away a line, whose width shrank with the board, was a hair one could not see.) */
+.board-lines path { fill: none; stroke-width: max(3.5px, calc(1.9px * var(--far, 1))); stroke-linecap: round; }
 /* Not joined, and yet the next to play: a dotted way. */
-.board-lines path.next { stroke-width: 4; stroke-dasharray: 0 11; opacity: 0.72; }
+.board-lines path.next { stroke-width: max(4px, calc(2.3px * var(--far, 1))); stroke-dasharray: 0px max(11px, calc(6.4px * var(--far, 1))); opacity: 0.72; }
 .board-lines .badge { pointer-events: auto; cursor: pointer; }
+/* (A little of the board's own paper about it, as a place has its name on a map: it is read over what is drawn there.) */
+.board-lines .way-n { text-anchor: middle; font-family: var(--font); font-weight: 800; stroke: color-mix(in srgb, var(--paper) 72%, transparent); stroke-width: 0.26em; stroke-linejoin: round; paint-order: stroke; }
 .board-lines .badge text { fill: #fff; font: 800 13px var(--font); }
 /* 올가미: a soft dotted line under the cards, in my colour as light (the loop's own, once chosen). Bright in its
    own mode, quiet in the others; what can be done with it stands with the tools, never on the board. */
@@ -2132,17 +2141,32 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* (Playing, a card and a clip look as they do at rest: the owner, 1 January, "변형을 뒤에 있는것만 해달라고 했잖아", "저렇게 테두리 빛나고 그런건 좀 우선
    지금은 다운시키자". Its ■, the line where one is and its time say that it plays, and the sand behind: voice-desert.js.) */
 .card-text { white-space: pre-wrap; font-size: 0.85rem; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
-.card-head { display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 800; }
+/* (A little higher than halfway: under it, on the label's edge, its seconds have their numbers, those under the ▶ too.) */
+.card-head { position: relative; top: -0.22rem; display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 800; }
 .card-order { display: grid; place-items: center; min-width: 1.3rem; height: 1.3rem; padding: 0 0.25rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.66rem; }
 .card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-len { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* A short song card (its width is its length) keeps one tidy line: ▶ and its number; the name and
-   length come back as soon as there is room (container query on the card's own width). */
+/* A short song card (its width is its length) keeps one tidy line: ▶, its number and, always, how long it is; the name comes back as
+   soon as there is room (container query on the card's own width). The owner, 2 January, of one whose length had been left out: "원래 여기
+   녹음은 몇초인거를 알려주는게 빠지는건 에바고". Narrower still, they stand closer, and then the number goes before the length does. */
 .card.song { container-type: inline-size; }
 @container (max-width: 10.5rem) {
-  .card-head .card-name, .card-head .card-len { display: none; }
-  .card.playing .card-len, .card.reading .card-len { display: inline; }
+  .card-head .card-name { display: none; }
+  .card-head .card-len { margin-left: auto; }
   .card.playing .rec-sending, .card.reading .rec-sending { display: none; }
+}
+@container (max-width: 6.2rem) {
+  .card-head { gap: clamp(0.12rem, 5.6cqi, 0.35rem); }
+  .card-head .card-play { width: clamp(1.45rem, 30cqi, 1.8rem); height: clamp(1.45rem, 30cqi, 1.8rem); margin-block: -0.3rem -0.1rem; }
+  .card-head .card-order { min-width: clamp(0.92rem, 21cqi, 1.3rem); height: clamp(0.92rem, 21cqi, 1.3rem); padding: 0; font-size: clamp(0.54rem, 11cqi, 0.66rem); }
+  .card-head .card-len { font-size: clamp(0.58rem, 12cqi, 0.75rem); letter-spacing: -0.02em; }
+}
+@container (max-width: 7.4rem) { .card-head.more .card-order { display: none; } }
+@container (max-width: 4.1rem) { .card-head .card-order { display: none; } }
+/* (No wider than its ▶: how long it is stands where its seconds' numbers would, and they have no room.) */
+@container (max-width: 3.05rem) {
+  .card-head .card-len { position: absolute; right: -0.35rem; bottom: -0.42rem; margin: 0; line-height: 1; }
+  .card-wave-box .voice-ruler { display: none; }
 }
 .card-notes { position: relative; height: 3.4rem; margin-top: 0.35rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--c) 8%, transparent); }
 /* A chosen song card shows its seconds (a light tick each), and where it was tapped again: a line with its time. */
@@ -2181,7 +2205,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card.song { padding-top: 0.55rem; }
 .card.song > .card-head { position: relative; z-index: 2; height: 2rem; }
 .card.song > .card-head .card-play { margin: 0 0.05rem 0 -0.1rem; }
-.card-wave-box { position: relative; height: 3.5rem; margin: 0.28rem -0.65rem -0.55rem; }
+.card-wave-box { --strip: 0.72; position: relative; height: 3.5rem; margin: 0.28rem -0.65rem -0.55rem; }
 .card-wave-box .card-cursor { bottom: 0; }
 .voice .card-line { top: 0; bottom: 0; }
 .voice-in > canvas.voice-marks { z-index: 3; }
@@ -2537,7 +2561,7 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
 .join-len { flex: none; margin-left: auto; color: var(--muted); font-size: 0.66rem; font-weight: 700; }
 .join-card.slim :is(.join-len, .speed-badge) { display: none; }
 .join-card.slim .join-card-head { padding-inline: 0.44rem; }
-.join-wave { position: relative; flex: 1; min-height: 0; margin-top: 0.1rem; }
+.join-wave { --strip: 0.55; position: relative; flex: 1; min-height: 0; margin-top: 0.5rem; }
 .join-spot { position: absolute; left: 0; top: 0; box-sizing: border-box; height: var(--join-card, 4rem); border: 2px dashed color-mix(in srgb, var(--accent-ink) 55%, transparent); border-radius: 0.8rem; background: color-mix(in srgb, var(--tint) 10%, transparent); transition: translate 0.18s var(--ease); }
 .join-below { position: sticky; left: 0.75rem; top: 0; display: grid; place-items: center; box-sizing: border-box; width: min(calc(100vw - 1.5rem), 24rem); height: 3.4rem; margin: 0; border: 1.5px dashed color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 0.8rem; color: var(--muted); font-size: 0.78rem; font-weight: 600; pointer-events: none; transition: border-color 0.2s, color 0.2s; }
 .join-below.near { border-color: color-mix(in srgb, var(--accent-ink) 50%, transparent); color: var(--accent-ink); }
@@ -2575,7 +2599,7 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
 .join-slot-more { display: flex; align-items: center; gap: 0.35rem; min-height: 2.6rem; padding: 0 0.85rem; color: var(--accent-ink); font-size: 0.8rem; font-weight: 700; }
 .join-slot-more svg { width: 1rem; height: 1rem; }
 /* On the board too: what sounds together is joined by a straight line. */
-.board-lines path.with { stroke-width: 7; }
+.board-lines path.with { stroke-width: max(7px, calc(3.6px * var(--far, 1))); }
 .board-lines .badge path { stroke-linecap: round; }
 
 /* 노래 방 올가미: while it is on, one finger draws (nothing scrolls or moves); clips gathered glow. */
@@ -3175,6 +3199,9 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
   background-image: radial-gradient(circle at 50% 50%, var(--bloom-c) 0 calc(var(--bloom-r) * 0.72), color-mix(in srgb, var(--bloom-c) 45%, var(--bloom-from)) var(--bloom-r), var(--bloom-from) calc(var(--bloom-r) * 1.3 + 1px)) !important;
   background-position: 0 0 !important; background-size: 100% 100% !important; background-repeat: no-repeat !important;
   -webkit-background-clip: text !important; background-clip: text !important; -webkit-text-fill-color: transparent;
+  /* (Letters drawn as a ground lie under their own shadow: words that stand on the board with a dark halo went black for as long as it
+     bloomed. The owner, 1 January, of a mode taken off: "저렇게 검정 색깔이 나오는 그런 게 아닌데".) */
+  text-shadow: none !important;
   animation: bloom-spread 0.85s cubic-bezier(0.4, 0, 0.2, 1) both; }
 /* The letters stay crisp: in 밝게 a halo round dark letters only blurs them (a 흑백 glass made the word a grey
    smudge), so the colour alone blooms there. In 어둡게, where light shows as light, my colour comes a little
@@ -4407,7 +4434,7 @@ canvas.fill-preview { position: absolute; z-index: 0; pointer-events: none; }
 :root[data-theme="dark"] .set-grid { --leaf: color-mix(in srgb, var(--ink) 6%, transparent); --lie: color-mix(in srgb, var(--ink) 16%, transparent); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .set-grid { --leaf: color-mix(in srgb, var(--ink) 6%, transparent); --lie: color-mix(in srgb, var(--ink) 16%, transparent); } }
 .set-tile { position: relative; box-sizing: border-box; min-width: 0; grid-column: 1 / -1; padding: 0.7rem 0.8rem; border: 0; border-radius: 1.1rem; color: var(--ink); background: var(--leaf); text-align: left; font: inherit; transition: scale 0.16s var(--ease), opacity 0.36s var(--ease), translate 0.36s var(--ease); }
-.set-tile.w2 { grid-column: span 2; }
+.set-tile.w2 { grid-column: span 2; } .help + .set-grid { margin-top: 0.7rem; }
 .set-name { display: block; color: var(--muted); font-size: 0.74rem; font-weight: 600; letter-spacing: -0.015em; } .set-tile > .set-name { margin-bottom: 0.45rem; }
 .set-tile svg { stroke-width: 1.7; }
 button.set-tile { cursor: pointer; } button.set-tile:active { scale: 0.98; }
@@ -4486,7 +4513,9 @@ button.set-tile { cursor: pointer; } button.set-tile:active { scale: 0.98; }
 .ground-turn i { position: absolute; display: block; } .ground-turn .was, .ground-turn i > i { inset: 0; }
 .ground-turn .round { overflow: hidden; border-radius: 50%; will-change: transform; } .ground-turn .is { will-change: transform; }
 .ground-turn :is(canvas, img) { position: absolute; will-change: transform; } .ground-turn .sands { left: 0; top: 0; width: 0; height: 0; }
-.ground-turn.of-sky { z-index: 0; inset: 0 0 auto; height: var(--sky-tall, 0px); } .ground-turn.of-sky :is(.was, .is) { background: linear-gradient(to bottom, transparent, var(--turn) 1.1rem); }
+.ground-turn.of-sky { z-index: 0; inset: 0 0 auto; height: var(--sky-tall, 0px); }
+.ground-turn.of-sky .turn-head { inset: 0 0 auto; height: var(--head); background: linear-gradient(to bottom, transparent, var(--turn)); } .ground-turn.of-sky :is(.turn-rest, .turn-below) { inset: var(--head) 0 0; } .ground-turn.of-sky .turn-rest { background: var(--turn); } .ground-turn .turn-below { overflow: hidden; }
+.sky.turning > .sky-row { background: none; } .ground-turn.of-sheet { inset: 0 0 auto; } .panel.turning { isolation: isolate; background: none !important; }
 .light-hit { position: fixed; z-index: 999; width: 26rem; height: 26rem; margin: -13rem 0 0 -13rem; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, color-mix(in oklab, var(--light) 34%, transparent), color-mix(in oklab, var(--light-2) 26%, transparent) 38%, rgb(255 255 255 / 0.34) 60%, transparent 70%); }
 .tint-back { width: 1.5rem; height: 1.5rem; flex: none; margin-block: -0.2rem; } .tint-back[hidden] { display: none; } .tint-back svg { width: 0.9rem; height: 0.9rem; }
 /* What is on: its sign in my colour. */

@@ -279,7 +279,7 @@ export function roomSettings({ app, roomId, session, screen, here, copy, isLocal
       mountAfterTitle(people, peopleView(toInvite));
       main.append(...[firsts, driveRow(app, roomId),
         h("div", { class: "section" },
-          h("button", { class: "btn quiet", id: "leave", type: "button", text: "방 나가기", onclick: () => { close(); forgetRoom(app.store, roomId); app.go(""); } }),
+          h("button", { class: "btn quiet", id: "leave", type: "button", text: "방 나가기", onclick: () => { close(); forgetRoom(app.store, roomId); app.keptRooms?.drop(roomId); app.go(""); } }),
           h("p", { class: "help", style: { marginTop: "0.5rem" }, text: "내 목록에서만 빠져요. 방과 글은 그대로 남아요." }))].filter(Boolean));
       const pages = [main, people, asking, page("me", "이 방의 나", ...meIn.view), editing, page("room", isOwner ? "방 이름 · 배경" : "배경", h("div", { class: "form" }, roomName.row, !isOwner && h("p", { class: "help", id: "name-host", text: "방 이름은 방장만 바꿀 수 있어요." })), backgroundSection()),
         own && page("kind", screen().settingsName || "이 방만의 설정", own),

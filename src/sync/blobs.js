@@ -6,6 +6,8 @@
 // A recording's own sound reaches friends through the room (ui/share-take.js);
 // this store is only what this device keeps.
 
+import { DeviceDb, within } from "./device-db.js";
+
 const STORE = "files";
 // What the device keeps too is held in the page's memory only this far (32 MB): a page that held every
 // recording it ever read grew until the phone stood still.
@@ -19,51 +21,12 @@ export function newBlobId() {
 
 const weighs = ({ data }) => data.byteLength ?? data.size ?? 0;
 
-/** The promise's answer, or `fallback` once `ms` have passed without one. */
-function within(promise, ms, fallback) {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(fallback), ms);
-    promise.then(
-      (v) => { clearTimeout(timer); resolve(v); },
-      () => { clearTimeout(timer); resolve(fallback); },
-    );
-  });
-}
-
-export class BlobStore {
-  /**
-   * waitMs: how long to wait for the browser's database before going on without it. Some app
-   * views (sandboxed frames) never answer at all, neither yes nor no, and whatever waited on them
-   * stopped with them (the whiteboard's ▶ never played).
-   */
+export class BlobStore extends DeviceDb {
   constructor(name = "hamkke-files", { waitMs = 2500, off = false, most = MOST_BYTES } = {}) {
-    this.name = name;
-    this.waitMs = waitMs;
-    this.off = off;
+    super(name, [STORE], { waitMs, off });
     this.most = most;
     this.memory = new Map(); // id → record; the one used longest ago first
     this.saved = new Set(); // of those, the ones the device has taken as well: they may leave the memory
-    this.opening = null;
-  }
-
-  db() {
-    if (this.off) return Promise.resolve(null);
-    if (!this.opening) {
-      const open = new Promise((resolve) => {
-        try {
-          const req = indexedDB.open(this.name, 1);
-          req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => resolve(null);
-          req.onblocked = () => resolve(null);
-        } catch {
-          resolve(null);
-        }
-      });
-      // Not answered in time: this page keeps its files in memory from now on.
-      this.opening = within(open, this.waitMs, null);
-    }
-    return this.opening;
   }
 
   /** True when what is kept here outlasts this page (the device's database answers). */
@@ -77,56 +40,29 @@ export class BlobStore {
     const whole = bytes instanceof ArrayBuffer || (globalThis.Blob && bytes instanceof Blob);
     const record = { type, data: whole ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
     this.remember(id, record, false);
-    const db = await this.db();
-    if (!db) return false;
-    return within(new Promise((resolve) => {
-      try {
-        const tx = db.transaction(STORE, "readwrite");
-        tx.objectStore(STORE).put(record, id);
-        tx.oncomplete = () => {
-          if (this.memory.get(id) === record) this.saved.add(id);
-          this.letGo();
-          resolve(true);
-        };
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
-      } catch {
-        resolve(false);
-      }
-    }), this.waitMs, false);
+    const taken = await this.change((files) => files().put(record, id));
+    if (taken) {
+      if (this.memory.get(id) === record) this.saved.add(id);
+      this.letGo();
+    }
+    return taken;
   }
 
   /** Lets a file go, from the memory and from the device. */
   async delete(id) {
     this.memory.delete(id);
     this.saved.delete(id);
-    const db = await this.db();
-    if (!db) return;
-    await within(new Promise((resolve) => {
-      try {
-        const tx = db.transaction(STORE, "readwrite");
-        tx.objectStore(STORE).delete(id);
-        tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
-      } catch {
-        resolve();
-      }
-    }), this.waitMs, null);
+    await this.change((files) => files().delete(id));
   }
 
   /** Whether a file is kept here, told without reading it (a long take is tens of megabytes). */
   async has(id) {
     if (this.memory.has(id)) return true;
-    const db = await this.db();
-    if (!db) return false;
-    return within(new Promise((resolve) => {
-      try {
-        const req = db.transaction(STORE, "readonly").objectStore(STORE).count(id);
-        req.onsuccess = () => resolve(req.result > 0);
-        req.onerror = () => resolve(false);
-      } catch {
-        resolve(false);
-      }
-    }), this.waitMs, false);
+    return this.ask("readonly", (files, done, lost) => {
+      const req = files().count(id);
+      req.onsuccess = () => done(req.result > 0);
+      req.onerror = lost;
+    }, false);
   }
 
   /**
@@ -138,18 +74,14 @@ export class BlobStore {
     if (known) return this.remember(id, known, this.saved.has(id));
     const db = openMs < this.waitMs ? await within(this.db(), openMs, null) : await this.db();
     if (!db) return null;
-    return within(new Promise((resolve) => {
-      try {
-        const req = db.transaction(STORE, "readonly").objectStore(STORE).get(id);
-        req.onsuccess = () => {
-          if (req.result) this.remember(id, req.result, true);
-          resolve(req.result || null);
-        };
-        req.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      }
-    }), this.waitMs, null);
+    return this.ask("readonly", (files, done, lost) => {
+      const req = files().get(id);
+      req.onsuccess = () => {
+        if (req.result) this.remember(id, req.result, true);
+        done(req.result || null);
+      };
+      req.onerror = lost;
+    }, null, db);
   }
 
   /** Held in memory as the one used last; `saved` when the device has it too. */

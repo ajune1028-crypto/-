@@ -4485,6 +4485,7 @@ scenario("whiteboard 원본: a song card's menu says how it sounds and turns it 
   await page.waitFor(`${q("#card-sound")}?.textContent === "둘 다" && !!document.querySelector(".card.song .card-wave.under") && !!document.querySelector(".card.song .card-notes")`);
   await click(page, "#card-sound");
   await page.waitFor(`${q("#card-sound")}?.textContent === "원본" && !!document.querySelector(".card.song .card-wave-box") && !document.querySelector(".card.song .card-notes")`);
+  await page.waitFor(`document.querySelectorAll(".card.song .card-wave-box .voice-lay i").length > 0`, 3000); // (laid a frame after its box stands)
   const wave = await page.eval(`(() => { const w = document.querySelector(".card.song .card-wave-box"); const r = w.getBoundingClientRect(); return { w: r.width, h: r.height, sand: w.querySelectorAll(".voice-lay i").length }; })()`);
   assert.ok(wave.w > 40 && wave.h > 10 && wave.sand > 0, "the recording's own shape across the card: " + JSON.stringify(wave));
   assert.equal(await page.eval(`window.__app.store.get("settings", {}).songMode`), "original", "and it sounds as recorded");
@@ -10443,6 +10444,8 @@ scenario("song 벤토: held, the side panel's tiles shake to be arranged - '−'
 // connection stays until it has all gone, and the friend's clip says how much has come, kindly.
 import { decodeWav as decodeWavFile, encodeWav as encodeWavFile } from "../src/audio/wav.js";
 import { writeFileSync } from "node:fs";
+import { Clock, Sheet } from "../src/core/crdt.js";
+import { spliceOps } from "../src/core/edit.js";
 scenario("song 원본 to a friend: the maker leaves the room right after putting a long take in, and the friend still gets all of the voice; while it comes the clip says how much, never '아직 오지 않았어요'", async ({ open, fixtures }) => {
   // A take of about half a minute: several parts, so leaving at once would have cut it.
   const short = decodeWavFile(new Uint8Array(readFileSync(fixtures.doremi)));
@@ -15987,6 +15990,62 @@ scenario("제목: pressed twice the name is written in place, for my friend too;
   await page.waitFor(q(".scrim"));
 });
 
+// The owner, 1 January, of the title pushed up: the ＋ beside the face did not come along ("그것도 안 올라오고"); pressed, it hopped and said below how it is done
+// ("한번 아래로 튕 튕긴 다음에 다시 오는데 그게 조금 많이 이상하거든… 나오는 메시지까지 있어 아래에").
+scenario("제목, 작아진 것: alone in a room the small title has my face and its ＋, and ＋ asks a friend in; pressed or held, the title comes out, without a hop and without a word", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 735, mobile: true, dev: "small" });
+  await createRoom(page, { room: "바다", name: "가람" });
+  const up = async () => {
+    await page.waitFor(`!document.querySelector(".plate-folded") && !document.getElementById("plate-title").getAnimations().length`, 3000);
+    const [x, y] = await page.eval(`(() => { const r = document.getElementById("room-title").getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`);
+    await page.touch("start", [[x, y]]);
+    await pause(520);
+    for (let i = 1; i <= 6; i++) { await page.touch("move", [[x, y - i * 6]]); await pause(16); }
+    await page.touch("end");
+    await page.waitFor(q(".plate-folded"));
+    await pause(500);
+  };
+  const at = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await up();
+  await page.shot(out("title-small.png"));
+  const seen = await page.eval(`(() => { const f = document.querySelector(".band-faces"), s = f.querySelector(".plate-seat"), b = s?.getBoundingClientRect(), g = document.getElementById("plate-title").getBoundingClientRect(); return { faces: f.querySelectorAll(".face").length, seat: !!b && b.width > 10 && b.top >= 0 && b.bottom <= g.bottom + 0.5 }; })()`);
+  assert.deepEqual(seen, { faces: 1, seat: true }, "my face and the free seat, in sight");
+  await page.tap(...(await at(".band-faces .plate-seat")));
+  await page.waitFor(q("#invite-link"));
+  await click(page, ".scrim .sheet-close");
+  await page.waitFor(`!document.querySelector(".scrim")`);
+  assert.ok(await page.eval(q(".plate-folded")), "it stays small meanwhile");
+  // Pressed on its name.
+  await page.tap(...(await at(".band-name")));
+  await page.waitFor(`!document.querySelector(".plate-folded")`, 1500);
+  assert.equal(await page.eval(`!!document.querySelector(".toast")`), false, "nothing has to be said");
+  // Held and let go.
+  await up();
+  const [x, y] = await at(".band-name");
+  await page.touch("start", [[x, y]]);
+  await pause(560);
+  await page.touch("end");
+  await page.waitFor(`!document.querySelector(".plate-folded")`, 1500);
+});
+
+// The owner, 2 January, with a photo of a song room whose tools had home's words on them: "문장같은게 떳는데 홈화면에. 이렇게 그뒤에까지. 같이. 가거든.. 문제야".
+scenario("알림은 그 화면의 것: what home says at its top is gone in the room one goes into, and its place at home is whole when one is back", async ({ open }) => {
+  const page = await open({ width: 384, height: 735, mobile: true, dev: "said" });
+  await createRoom(page, { room: "바다", name: "가람" });
+  await click(page, "#back");
+  await page.waitFor(q(".room-cell [data-star]"));
+  await pause(400);
+  await click(page, ".room-cell [data-star]");
+  await page.waitFor(`document.querySelector(".toast.at-top")?.textContent.includes("별표")`);
+  assert.ok(await page.eval(`document.getElementById("app").classList.contains("sky-saying")`));
+  await click(page, ".room-cell .room-row");
+  await page.waitFor(q("#room-title"));
+  assert.deepEqual(await page.eval(`[document.querySelectorAll(".toast").length, document.getElementById("app").classList.contains("sky-saying"), document.querySelectorAll(".sky-said").length]`), [0, false, 0], "nothing of home's in the room");
+  await click(page, "#back");
+  await page.waitFor(q(".room-cell .room-row"));
+  assert.equal(await page.eval(`document.querySelectorAll(".toast").length`), 0);
+});
+
 // The owner, 27 December: "어떤프로젝트로서 어떤 단어가 있는 그런곳과 찾아서 한곳으로 모은다던가".
 scenario("비서에서 찾아 모으기: a word finds the notes, recordings and rooms that hold it and shows where; all are chosen, one is left out, and they are gathered in a house of that name; one 되돌리기 takes it down; again it takes only what is new", async ({ open, out }) => {
   const page = await open({ width: 390, height: 844, mobile: true });
@@ -17274,7 +17333,7 @@ const sandOn = (page, sel) => page.eval(`(() => { const el = document.querySelec
 
 // "내가 몇 번을 얘기하니… 이거 직사각형이랑 큰 직사각형이랑 이거랑 뭐 이렇게 좀 작은 거랑 이거랑 다르다고"; its seconds: "화이트보드애서는 초단위나 그런거를 볼 수가 없잖아";
 // "음악만들기 거기에는 굳이 필요없잖아" (there is a ruler over it).
-scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song room, on the board and on home, as images in the one picture; its seconds hang from its label a little way over the sand, none of them in the label", async ({ open, fixtures }) => {
+scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song room, on the board and on home, as images in the one picture; the numbers of its seconds stand on its label's lower edge and the ticks hang from it, and from afar the numbers go down among them", async ({ open, fixtures }) => {
   const page = await open({ width: 390, height: 844, mobile: true });
   await createSongRoom(page, { room: "모래 노래" });
   await importSound(page, fixtures.doremi);
@@ -17283,12 +17342,20 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   const clip = await sandOn(page, ".clip[data-id]");
   assert.ok(clip.pieces > 0 && clip.laid === clip.pieces && clip.canvases === 0 && clip.pics >= clip.laid, "the song room's: " + JSON.stringify(clip));
   assert.ok(await page.eval(`!!document.querySelector(".clip[data-id] .glass")`), "behind its glass");
-  // The owner, 1 January: "여기 노래방에서도 … 초같은거도 넣자"; 2 January: "위에서 그 영역을 침범해보라는거", "여기서 조금만 더 나오고 빨간 저기 위에 부분은 좀 없고".
-  const marked = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, r = (e) => e.getBoundingClientRect(); return { hang: b.hang, seconds: b.seconds, edge: b.edge, wall: parseFloat(getComputedStyle(v).getPropertyValue("--wall")), left: r(v.lineIn).left - r(v).left, right: r(v).right - r(v.lineIn).right, others: document.querySelectorAll(".voice-ruler").length, edge0: +(r(v.querySelector(".glass")).top - r(v.closest(".clip, .card")).top).toFixed(2) }; })()`);
+  // The owner, 1 January: "여기 노래방에서도 … 초같은거도 넣자"; 2 January: of the ticks "위에서 그 영역을 침범해보라는거", "여기서 조금만 더 나오고"; of the numbers
+  // "숫자는 위로 나오게", and "멀리서 봤을때 … 숫자가 잠시 아래 가고 … 그건 좋은데 그건 빠꾸지말고".
+  /** What is written over its edge (px of the screen, and where along it there is ink), and how far down the ticks reach under it at a place without one. */
+  const written = (sel) => page.eval(`(async () => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, top = v.getBoundingClientRect().top, sec = (v.voice.to - v.voice.from) / v.voice.speed / 1000; const ink = new Set(); let high = 0, low = 0, foot = -99;
+    for (const pic of b.ruler?.children || []) { const r = pic.getBoundingClientRect(), c = document.createElement("canvas"); c.width = pic.naturalWidth || pic.width; c.height = pic.naturalHeight || pic.height; const p = c.getContext("2d"); p.drawImage(pic, 0, 0); const d = p.getImageData(0, 0, c.width, c.height).data;
+      high = Math.min(high, r.top - top); low = Math.max(low, r.bottom - top); for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 90) { ink.add(Math.round(((r.left - v.lineIn.getBoundingClientRect().left + (x / c.width) * r.width) / b.px) * sec * 10)); foot = Math.max(foot, r.top + ((y + 1) / c.height) * r.height - top); } }
+    return { over: b.over, hang: b.hang, high, low, foot, at: [...ink].sort((a, z) => a - z), shown: !!b.ruler?.classList.contains("on") }; })()`);
+  const marked = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, r = (e) => e.getBoundingClientRect(); return { hang: b.hang, seconds: b.seconds, edge: b.edge, wall: parseFloat(getComputedStyle(v).getPropertyValue("--wall")), left: r(v.lineIn).left - r(v).left, right: r(v).right - r(v.lineIn).right, edge0: +(r(v.querySelector(".glass")).top - r(v.closest(".clip, .card")).top).toFixed(2) }; })()`);
   const onClip = await marked(".clip[data-id] .voice");
-  assert.ok(onClip.hang && onClip.seconds[0] === 1 && onClip.others === 0 && onClip.left < 0.5 && onClip.right < 0.5 && onClip.edge >= onClip.wall, "in a song room a second lies where the line of time has it, and none under its walls: " + JSON.stringify(onClip));
+  assert.ok(onClip.hang && onClip.seconds[0] === 1 && onClip.left < 0.5 && onClip.right < 0.5 && onClip.edge >= onClip.wall, "in a song room a second lies where the line of time has it, and none under its walls: " + JSON.stringify(onClip));
   // (The glass is as large as its rectangle: half a px less, and a pale line stood over its rim.)
   assert.ok(Math.abs(onClip.edge0) < 0.15, "its glass begins where the rectangle begins: " + onClip.edge0);
+  const over = (w, where) => { assert.ok(w.shown && w.over > 6 && w.high < -5 && w.foot < 0.3 && w.foot > -4, where + " the numbers stand on the label's edge, over the sand: " + JSON.stringify(w)); assert.ok(w.at.some((t) => Math.abs(t - 10) <= 1) && ![13, 14, 15, 16, 17].some((t) => w.at.includes(t)), where + " the numbers, and nothing between them: " + w.at); };
+  over(await written(".clip[data-id] .voice"), "in the song room");
   await click(page, "#back");
   await page.waitFor(`document.querySelector(".pv-clip .pv-sand.laid")`, 8000);
   await createBoard(page, { room: "모래 보드" });
@@ -17299,8 +17366,14 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   const card = await sandOn(page, ".card.song");
   assert.ok(card.pieces > 0 && card.laid === card.pieces && card.canvases === 0, "the board's: " + JSON.stringify(card));
   const onCard = await marked(".card.song .voice");
-  assert.ok(onCard.hang && onCard.seconds[0] === 1 && onCard.others === 0 && Math.abs(onCard.left - onCard.wall) < 0.6 && Math.abs(onCard.right - onCard.wall) < 0.6, "on the board its time runs from wall to wall: " + JSON.stringify(onCard));
+  assert.ok(onCard.hang && onCard.seconds[0] === 1 && Math.abs(onCard.left - onCard.wall) < 0.6 && Math.abs(onCard.right - onCard.wall) < 0.6, "on the board its time runs from wall to wall: " + JSON.stringify(onCard));
   assert.ok(Math.abs(onCard.edge0) < 0.15, "and its glass where the card begins: " + onCard.edge0);
+  over(await written(".card.song .voice"), "on the board");
+  await click(page, "#mode-all");
+  await page.pinch([[40, 500], [350, 500]], [[120, 500], [270, 500]]);
+  await page.waitFor(`(() => { const b = document.querySelector(".card.song .voice").voice.box; return b.k < 0.56 && b.pieces.every((p) => !p.seen || p.pic); })()`, 6000);
+  const far = await written(".card.song .voice");
+  assert.ok(far.over === 0 && far.hang && !far.at.length, "from afar there is no room for them there: they are under the edge, among the ticks: " + JSON.stringify(far));
 });
 
 // "원래대로 그건 있고 변하는거는 뒤에 그런것 들이라고", "그 부분만 좀 찐해지는거지.. 왜냐 다시 모였으니까 딱!!", "다시 했던건 천천히 다시 돌아오고", "안재생할때는 안움직이고".
@@ -18687,7 +18760,7 @@ scenario("판의 그림은 지도처럼: each piece is seen as soon as it is mad
 
 // The owner, 2 January: "테두리는 시간과 크기 그런걸 영향 받으면 안된다고", "분명 끝엔 마지막 시간 그것도 뜨게하는당", "직사각형 녹음 내가 막 재생하고싶은곳에 눌러도". Sand, seconds, the line
 // that runs, a press and 분할 each had their own idea of where a moment lies; the walls hid the first and the last of it.
-scenario("녹음의 시간은 벽에서 벽까지: on the board a press just inside the left wall is the beginning and just inside the right one the end, the position line stands where the finger was and never on a wall, 분할 there cuts there, and the line that runs goes the same way, at any size; how long it is stands at its end", async ({ open }) => {
+scenario("녹음의 시간은 벽에서 벽까지: on the board a press just inside the left wall is the beginning and just inside the right one the end, the position line stands where the finger was and never on a wall, 분할 there cuts there, and the line that runs goes the same way, at any size; its last whole second is marked", async ({ open }) => {
   const page = await open({ width: 1000, height: 760, mobile: true, scale: 2, dev: "walls" });
   await createBoard(page);
   await page.eval(`(() => { const s = window.__app.session, peaks = (sec) => btoa(String.fromCharCode(...Array.from({ length: Math.round(sec * 25) }, (_, i) => 60 + Math.round(120 * Math.abs(Math.sin(i / 11)))))); s.commit("board", [{ t: "item", id: s.clock.next(), kind: "song", x: 60, y: 120, by: s.memberId, at: Date.now(), data: { dur: 7300, notes: [], peaks: peaks(7.3), name: "일곱 초" } }]); return 1; })()`);
@@ -18708,8 +18781,7 @@ scenario("녹음의 시간은 벽에서 벽까지: on the board a press just ins
       assert.ok(now.line !== null && Math.abs(now.line - x) < 1.6, `at ${zoom}: the line is where the finger was (${now.line} for ${x})`);
       assert.ok(Math.abs(parseFloat(now.said) - parseFloat(said)) <= 0.11, `at ${zoom}, ${share}: ${now.said}`);
     }
-    // Its last number before the end leaves the end's own words their room.
-    assert.ok(box.end <= 6, "how long it is is said at its end, once: " + box.end);
+    assert.equal(box.end, 7, "its last whole second is one of its numbers");
   }
   // The line that runs lies in the same place as its sand, whatever it is asked to show.
   const ran = await page.eval(`(async () => { const { showPlaying, endPlaying, timeAt } = await import("/src/ui/playing.js"); const c = document.querySelector(".card.song"), v = c.querySelector(".voice"), i = v.lineIn.getBoundingClientRect(); const out = []; for (const p of [0, 0.25, 1]) { showPlaying(c, { at: p * 7300, of: 7300 }); const l = c.querySelector(".card-line").getBoundingClientRect(); const mid = l.left + l.width / 2; out.push([mid - (i.left + p * i.width), timeAt(c, mid) - p]); } endPlaying(c); return out; })()`).catch(() => null);
@@ -18771,5 +18843,292 @@ scenario("발치에서는 아무것도 겹치지 않는다: a notice, 올가미'
     await clear("words chosen");
     const copy = await page.eval(`!!${q("#sel-copy")}`);
     if (copy) { await click(page, "#sel-copy"); await clear("words copied"); }
+  }
+});
+
+// The owner, 2 January, on a board with two long recordings, in 올가미: "재생이 안됌. 버그야", "올가미 문제는 또 왜 안고친거야?", "직사각형 녹음 된 거라든지 사진
+// 이라던지 뭐 여러 가지 것들과 그냥 조금만 다도 그게 인식". A loop round the ends of both had only one of them; a drag inside it drew another, tiny one; ▶ did nothing
+// there; and that tiny one, which held no song, kept 재생 in 노래 from playing.
+scenario("올가미, 조금만 닿아도: whatever the loop touches is in it, a drag anywhere inside moves it all, a card's ▶ plays there too, and a loop that holds no song keeps nothing from playing", async ({ open, fixtures }) => {
+  const page = await open({ width: 820, height: 900, mobile: true, dev: "touch" });
+  await createBoard(page, { room: "닿는 올가미" });
+  for (const n of [1, 2]) {
+    await page.setFiles("#board-file", [fixtures.doremi]);
+    await page.waitFor(`document.querySelectorAll(".card.song .voice-lay").length === ${n}`, 12000);
+  }
+  await pause(400);
+  const boxes = () => page.eval(`[...document.querySelectorAll(".card.song")].map((c) => { const r = c.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }).sort((a, b) => a[0] - b[0] || a[1] - b[1])`);
+  const loops = () => page.eval(`window.__app.session.doc("board").lassos().map((l) => l.id)`);
+  const draw = async (pts) => { await page.touch("start", [pts[0]]); for (const p of pts.slice(1)) await page.touch("move", [p]); await page.touch("end"); await pause(350); };
+  await click(page, "#mode-lasso");
+  const [a, b] = await boxes();
+  // Round the last 20 px of the one and the first 20 of the other (or, one under the other, the edges between them).
+  const beside = b[0] >= a[2] - 2;
+  const box = beside ? [a[2] - 20, Math.min(a[1], b[1]) - 14, b[0] + 20, Math.max(a[3], b[3]) + 60] : [a[0] - 30, a[3] - 14, Math.max(a[2], b[2]) + 60, b[1] + 14];
+  const ring = ([x0, y0, x1, y1]) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0 + 6]].flatMap(([x, y], i, all) => { const [p, q] = all[Math.min(i + 1, all.length - 1)]; return Array.from({ length: 6 }, (_, k) => [x + ((p - x) * k) / 6, y + ((q - y) * k) / 6]); });
+  await draw(ring(box));
+  const one = await loops();
+  assert.equal(one.length, 1);
+  assert.match(await text(page, "#loop-bar"), /곡 2/, "both recordings, though only their edges were touched");
+  // Anywhere inside the loop, where nothing lies.
+  const at = beside ? [(box[0] + box[2]) / 2, box[3] - 12] : [box[2] - 12, (box[1] + box[3]) / 2];
+  await draw([at, [at[0] + 8, at[1] + 10], [at[0] + 20, at[1] + 30], [at[0] + 30, at[1] + 50], [at[0] + 30, at[1] + 50]]);
+  const now = await boxes();
+  assert.ok(now.every(([x, y], i) => Math.abs(x - [a, b][i][0] - 30) < 3 && Math.abs(y - [a, b][i][1] - 50) < 3), "both went with the finger: " + JSON.stringify([a, b, now]));
+  assert.deepEqual(await loops(), one, "and no other loop was drawn");
+  const play = async (what) => { const [x, y] = await page.eval(`(() => { const r = document.querySelector(".card.song .rec-play").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); await page.tap(x, y); await page.waitFor(`document.querySelector(".card.song.playing")`, 4000).catch(() => assert.fail(what)); await page.tap(x, y); await page.waitFor(`!document.querySelector(".card.song.playing")`, 2000); };
+  await play("▶ of a card, in 올가미");
+  // One that holds nothing at all, left behind.
+  await draw(ring([700, 700, 780, 760]));
+  const two = await loops();
+  assert.ok(two.length === 1 && two[0] !== one[0], "one loop at a time");
+  await play("▶ of a card outside the loop");
+  await click(page, "#mode-song");
+  await click(page, "#board-play");
+  await page.waitFor(`document.querySelector(".card.song.playing")`, 4000);
+  assert.ok(!(await page.eval(`document.querySelector(".board-content, .board")?.classList.contains("focus") || !!document.querySelector(".focus")`)), "and nothing is dimmed for it");
+});
+
+// The song room's own 올가미: the same touch, and its ▶ (the owner, 27 December: "이거 터치가 안돼").
+scenario("올가미, 노래 방: ▶ of a clip plays while 올가미 is on, and a clip is gathered by a touch", async ({ open, fixtures }) => {
+  const page = await open({ width: 820, height: 900, mobile: true, dev: "touch2" });
+  await createSongRoom(page, { room: "닿는 노래" });
+  await importSound(page, fixtures.doremi);
+  await page.waitFor(`document.querySelector(".clip[data-id] .voice-lay")`, 10000);
+  await pause(300);
+  await click(page, "#song-lasso");
+  const clip = () => page.eval(`(() => { const c = document.querySelector(".clip[data-id]").getBoundingClientRect(), p = document.querySelector(".clip[data-id] .rec-play").getBoundingClientRect(); return { c: [c.left, c.top, c.right, c.bottom], p: [p.left + p.width / 2, p.top + p.height / 2] }; })()`);
+  const { c, p } = await clip();
+  await page.tap(p[0], p[1]);
+  await page.waitFor(`document.querySelector(".clip[data-id].playing")`, 4000);
+  await page.tap(p[0], p[1]);
+  await page.waitFor(`!document.querySelector(".clip[data-id].playing")`, 2000);
+  const [x, y] = [c[2] - 8, c[3] - 10];
+  await page.touch("start", [[x, y]]);
+  for (const q of [[x + 60, y], [x + 60, y + 70], [x, y + 70], [x, y + 8]]) await page.touch("move", [q]);
+  await page.touch("end");
+  await pause(300);
+  assert.equal(await page.eval(`document.querySelectorAll(".clip[data-id].grouped").length`), 1, "its last corner was enough");
+});
+
+// The owner, 2 January: "이미 있던방에 막 안돼고", "아까 전까지만 해도 재생 버튼 눌러도 재생이 안 됐는데 갑자기 또 된 거고". The cards of a room stand there before its files are open.
+scenario("이미 있던 방에서 재생: ▶ pressed before the room's files are open waits for them and then plays; pressed twice it is not called off", async ({ open, fixtures, dist }) => {
+  if (dist) return; // (it holds the files back by the sources themselves)
+  const a = await open({ width: 820, height: 900, dev: "held1" });
+  const id = await createBoard(a, { room: "이미 있던 방" });
+  await a.setFiles("#board-file", [fixtures.doremi]);
+  await a.waitFor(`document.querySelector(".card.song .voice-lay")`, 12000);
+  await a.waitFor(`window.__app.session.doc("files").puts?.size > 0 || window.__app.session.doc("files").named?.(window.__app.session.doc("board").items()[0].data.blob)`, 9000);
+  const b = await open({ width: 820, height: 900, dev: "held2" });
+  await b.waitFor(q("#home"));
+  await b.eval(`(async () => { const { RoomSession, Session } = await import("/src/sync/session.js"); const of = (RoomSession || Session).prototype; const load = of.load; window.__late = 1800; of.load = function (id) { return id === "files" ? new Promise((r) => setTimeout(r, window.__late)).then(() => load.call(this, id)) : load.call(this, id); }; return 1; })()`);
+  const enter = async () => { await b.eval(`(() => { location.hash = "#r-${id}"; return 1; })()`); };
+  await enter();
+  await joinNew(b, { name: "나래" });
+  await b.waitFor(`document.querySelector(".card.song .rec-play")`, 6000);
+  const press = async (sel) => { const [x, y] = await b.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); await b.tap(x, y); };
+  await press(".card.song .rec-play");
+  await b.waitFor(`document.querySelector(".card.song.reading")`, 900);
+  await press(".card.song .rec-play");
+  await b.waitFor(`document.querySelector(".card.song.playing .card-line")`, 6000);
+  const line = () => b.eval(`parseFloat(document.querySelector(".card.song .card-line")?.style.left || "-1")`);
+  const from = await line(); await pause(300);
+  assert.ok((await line()) > from, "and it goes on");
+  await press(".card.song .rec-play");
+  await b.waitFor(`!document.querySelector(".card.song.playing")`, 3000);
+});
+
+// The owner, 1 January, with a photo of 노래 taken off on a dark whiteboard, its word black as it was chosen: "저렇게 검정 색깔이 나오는 그런 게 아닌데 왜 저렇게 됐고".
+scenario("떼어 낸 모드를 골라도 글자는 내 색: a mode that stands by itself on a dark board keeps light letters all through the bloom of my colour", async ({ open }) => {
+  const a = await open({ width: 384, height: 686, mobile: true, dpr: 2, dev: "letters" });
+  await createBoard(a);
+  await a.eval(`(() => { const e = document.documentElement; e.dataset.theme = "dark"; return 1; })()`);
+  await pause(300);
+  const mid = (sel) => a.eval(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const from = await mid("#mode-song"), to = [350, 420];
+  await a.touch("start", [from]);
+  await pause(560);
+  for (let i = 1; i <= 10; i++) { await a.touch("move", [[from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10]]); await pause(16); }
+  await pause(60);
+  await a.touch("end");
+  await a.waitFor(`document.querySelector(".board-glass.floating #mode-song .seg-name")`);
+  await a.tap(...(await mid("#mode-move")));
+  await pause(1100);
+  // The brightest thing inside the word's own box, as it is seen.
+  const bright = async () => {
+    const img = await a.pixels();
+    const [x0, y0, x1, y1] = await a.eval(`(() => { const r = document.querySelector("#mode-song .seg-name").getBoundingClientRect(); const k = ${img.width} / innerWidth; return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * k)); })()`);
+    let most = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * img.width + x) * 4; most = Math.max(most, (img.data[i] + img.data[i + 1] + img.data[i + 2]) / 3); }
+    return Math.round(most);
+  };
+  assert.ok((await bright()) > 190, "light letters at rest");
+  await a.tap(...(await mid("#mode-song")));
+  await a.waitFor(`document.querySelector("#mode-song .seg-name.bloom")`, 600);
+  await a.eval(`(() => { for (const x of document.querySelector("#mode-song .seg-name").getAnimations()) { x.pause(); x.currentTime = 300; } return 1; })()`);
+  const while_ = await bright();
+  assert.ok(while_ > 170, "light letters while my colour spreads through them: " + while_);
+});
+
+// The owner, 1 and 2 January: of a room, "방에서 색깔을 바꿀때에는 홈화면처럼 색깔이 안바뀌는 문제가 있어", "이걸 홈화면 설정에도 똑같이 그걸 해달라니까? 똑같은걸 가져다가";
+// of home, with the strip under 일상·창작 circled: "밝기 모드 조절하는데 저기 위에… 나오는 형상이 있거든. 진짜 본질적으로 코드 수정".
+scenario("색이 번질 때: a room's 화면 is home's own tiles and its sheet turns as home's window does, with sand on the front; and no pale strip stands at a window's head while light becomes dark", async ({ open }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, dpr: 2, dev: "turns" });
+  await createSongRoom(page, { room: "번지는 방" });
+  await click(page, "#room-settings");
+  await page.waitFor(q("#set-screen"));
+  await pause(350);
+  await click(page, "#set-screen");
+  await page.waitFor(q("#accents"));
+  await pause(450);
+  const tiles = () => page.eval(`[...document.querySelectorAll(".set-tile")].filter((t) => t.offsetParent && t.querySelector("#accents, [data-text-size], [data-theme-choice], .set-lamp")).map((t) => [...t.classList].filter((c) => c !== "asleep").join(" ") + ": " + t.textContent.replace(/\\s+/g, ""))`);
+  const here = await tiles();
+  assert.equal(here.length, 4, JSON.stringify(here));
+  // Everything is held when the front has come half its way.
+  const press = async (sel, at) => {
+    await page.eval(`(() => { window.__held = null; let n = 0; const look = () => { const r = document.querySelector(".light-run"), t = r?.getAnimations()[0]?.currentTime ?? 0; if (t > ${at}) { for (const x of document.getAnimations()) x.pause(); window.__held = t; return; } if (n++ < 500) requestAnimationFrame(look); }; requestAnimationFrame(look); return 1; })()`);
+    const [x, y] = await page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await page.tap(x, y);
+    await page.waitFor(`window.__held`, 4000);
+  };
+  const on = async () => { await page.eval(`(() => { for (const x of document.getAnimations()) x.play(); return 1; })()`); await page.waitFor(`!document.querySelector(".light-run, .ground-turn")`, 3000); await pause(300); };
+  await press('#accents .swatch:nth-of-type(7)', 200);
+  const turn = await page.eval(`(() => { const p = document.querySelector(".scrim > .panel"), t = p.querySelector(":scope > .ground-turn"); return { was: !!t?.querySelector(".was"), is: !!t?.querySelector(".round .is"), sand: t?.querySelectorAll(".sand").length || 0, bare: getComputedStyle(p).backgroundImage === "none" }; })()`);
+  assert.ok(turn.was && turn.is && turn.sand > 3 && turn.bare, "the sheet's paper is there as it was and as it is, sand between: " + JSON.stringify(turn));
+  await on();
+  assert.equal(await page.eval(`getComputedStyle(document.querySelector(".scrim > .panel")).backgroundImage !== "none"`), true, "its own paper again");
+  await click(page, ".scrim .sheet-close");
+  await page.waitFor(`!document.querySelector(".scrim")`);
+  await click(page, "#back");
+  await page.waitFor(q("#home-settings"));
+  await pause(400);
+  await click(page, "#home-settings");
+  await page.waitFor(q("#accents"));
+  await pause(900);
+  assert.deepEqual(await tiles(), here, "the same tiles, the same words");
+  // Light becomes dark: when the round has covered all, the strip at the head is what it will be.
+  await press('.set-light [data-value="dark"]', 560);
+  const strip = async () => {
+    const img = await page.pixels();
+    const [top, k] = await page.eval(`[document.querySelector(".sky").getBoundingClientRect().top, ${img.width} / innerWidth]`);
+    return [20, 150, 280].map((x) => Math.max(...[3, 6, 9, 12, 15].map((dy) => { const i = (Math.round((top + dy) * k) * img.width + Math.round(x * k)) * 4; return (img.data[i] + img.data[i + 1] + img.data[i + 2]) / 3; })));
+  };
+  const held = await strip();
+  await on();
+  const after = await strip();
+  assert.ok(held.every((v, i) => Math.abs(v - after[i]) < 10), "the strip while it turns and after: " + JSON.stringify([held, after].map((l) => l.map(Math.round))));
+});
+
+// The owner, 1 January, with a photo of "방을 여는 중이에요 / 아직 연결 중": "방을 들어가는 데 있어서 자꾸 렉이 걸리거나 잘 안 들어가지거나 조금 시간이 많이 지체되거나".
+scenario("이미 있던 방은 바로 열린다: on the trial, a room this device was in stands there at once however slow the way is, and what a friend wrote meanwhile comes into it", async ({ open }) => {
+  const page = await open({ width: 384, height: 700, mobile: true, init: SHARED_RUNTIME, dev: "kept" });
+  await createRoom(page, { room: "느린 길", name: "가람" });
+  await focusEnd(page);
+  await page.type("어제 쓴 글");
+  await pause(900);
+  const id = await page.eval(`location.hash.slice(3)`);
+  const day = await page.eval(`window.__app.session.days().at(-1)`);
+  await click(page, "#back");
+  await page.waitFor(q("#home"));
+  // What this device keeps of it is there a moment after one has left.
+  await page.waitFor(`window.__app.keptRooms.read(${JSON.stringify(id)}).then((p) => (p || []).length > 1)`, 4000);
+  const ops = spliceOps(new Sheet(), new Clock("friend"), { by: "m-friend", now: Date.now() }, [], 0, 0, "나래가 밤에 쓴 글", false).ops;
+  await page.eval(`(() => { const rt = window.__rt; rt.store.set("rooms/${id}/logs/s:${day}~friend~0", { d: "s:${day}", r: "friend", c: 0, ops: ${JSON.stringify(ops)} }); rt.hangReads = true; rt.snapshotDelayMs = 2500; window.__t0 = performance.now(); return 1; })()`);
+  await click(page, '.room-row[data-id="' + id + '"]');
+  const words = `[...document.querySelectorAll(".room-body .paper")].map((e) => e.textContent).join("")`;
+  await page.waitFor(`${words}.includes("어제 쓴 글")`, 1400);
+  const took = await page.eval(`Math.round(performance.now() - window.__t0)`);
+  assert.ok(took < 1600, "there at once, and not after the two and a half seconds of the way: " + took);
+  assert.equal(await page.eval(`window.__app.session.whole`), false);
+  assert.ok(!(await page.eval(words)).includes("나래가"), "what is new is still on its way");
+  await page.waitFor(`${words}.includes("나래가 밤에 쓴 글") && window.__app.session.whole`, 5000);
+  assert.ok((await page.eval(words)).includes("어제 쓴 글"));
+});
+
+// The owner, 1 January: "그리고 잇기가 안보이는 버그도 있다. 화이트보드방에서 잇기 그거가.그냥". From afar a line was a hair; and on a dark board the rainbow's last colour was black.
+// (Near by it looks as it always did: dots between what nobody joined, a line with its number between what one did. 2 January: "원래 점같은거 였자뇨아".)
+scenario("잇기 줄은 언제나 보인다: near by as it always was, from afar a line is still wide enough to be seen, and none is black on a dark board", async ({ open, fixtures }) => {
+  const page = await open({ width: 820, height: 620, mobile: true, dev: "lines" });
+  await createBoard(page, { room: "보이는 줄" });
+  await page.setFiles("#board-file", [fixtures.doremi]);
+  await page.waitFor(`document.querySelectorAll(".card.song .voice-lay").length === 1`, 12000);
+  const join = [];
+  const ids = await page.eval(`(() => { const s = window.__app.session, b = s.doc("board"), [a] = b.items(), w = document.querySelector(".card.song").offsetWidth;
+    for (let k = 0; k < 8; k++) s.commit("board", [{ t: "item", id: s.clock.next(), by: a.by, at: Date.now() + k, kind: "song", x: 0, y: 0, data: a.data }]);
+    b.items().forEach((it, i) => s.commit("board", [{ t: "iset", id: s.clock.next(), i: it.id, f: { x: (i % 5) * (w + (i < 5 ? 6 : 60)), y: Math.floor(i / 5) * 260 } }]));
+    return b.items().map((i) => i.id); })()`);
+  await click(page, "#mode-link");
+  await pause(400);
+  for (const id of ids) {
+    const [x, y] = await page.eval(`(() => { const r = document.querySelector('.card[data-id="${id}"]').getBoundingClientRect(); return [r.left + r.width * 0.5, r.bottom - 14]; })()`);
+    if (x < 810 && y < 540) { await page.tap(x, y); join.push(id); await pause(120); }
+  }
+  assert.ok(join.length >= 6, "joined by pressing one after another: " + join.length);
+  assert.equal(await page.eval(`getComputedStyle(document.querySelector(".board-lines path")).strokeWidth`), "3.5px", "near by, the line it always was");
+  for (let k = 0; k < 2; k++) { await page.pinch([[210, 330], [610, 330]], [[330, 330], [490, 330]]); await pause(80); }
+  await pause(700);
+  const far = await page.eval(`(() => { const p = document.querySelector(".board-lines path"), s = document.querySelector(".board-things").getBoundingClientRect(); const zoom = document.querySelector(".card.song").getBoundingClientRect().width / document.querySelector(".card.song").offsetWidth; return { zoom, wide: parseFloat(getComputedStyle(p).strokeWidth) * zoom }; })()`);
+  assert.ok(far.zoom < 0.3 && far.wide > 1.6, "on the screen: " + JSON.stringify(far));
+  await page.eval(`(() => { document.documentElement.dataset.theme = "dark"; return 1; })()`);
+  const inks = await page.eval(`(async () => { const { applyTheme } = await import("/src/ui/theme.js").catch(() => ({})); applyTheme?.("dark"); await new Promise((r) => setTimeout(r, 400)); return [...document.querySelectorAll(".board-lines path")].map((p) => p.getAttribute("stroke")); })()`);
+  assert.ok(!inks.includes("#2b2b30"), "no black line: " + inks);
+});
+
+// The owner (2 January, five rings on the dotted ways between six songs): "이런곳에 숫자같은거 넣자… 1, 2, 3, 4 막 그런 게 없으면 안 될 것 같아", and when they saw
+// joined lines in a picture of mine: "난 점은 그대로고 거기다가 숫자같은거만 해달라고 했다". The dots are as they were; a number stands among them at the middle.
+scenario("점선의 숫자: between songs nobody joined the dots are what they were and a number stands among them, clear of the cards, even where two cards are close; joined ways are in the same count; from afar it can still be read, and a press goes through it", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 1180, height: 820, mobile: true });
+  await createBoard(page, { room: "차례" });
+  await page.setFiles("#board-file", [fixtures.doremi]);
+  await page.waitFor(`document.querySelectorAll(".card.song .voice-lay").length === 1`, 12000);
+  await page.eval(`(() => { const s = window.__app.session, b = s.doc("board"), [a] = b.items();
+    for (let k = 0; k < 3; k++) s.commit("board", [{ t: "item", id: s.clock.next(), by: a.by, at: Date.now() + k, kind: "song", x: 0, y: 0, data: a.data }]);
+    // The third and the fourth 19 px apart, one over the other.
+    const tall = document.querySelector(".card.song").offsetHeight, at = [[0, 0, 260], [330, 330, 300], [620, tall + 19, 300], [700, 0, 260]];
+    b.items().forEach((it, i) => s.commit("board", [{ t: "iset", id: s.clock.next(), i: it.id, f: { x: at[i][0], y: at[i][1], w: at[i][2] } }])); return 1; })()`);
+  await click(page, "#mode-song");
+  await page.waitFor(`document.querySelectorAll(".way-n").length === 3`, 3000);
+  const look = () => page.eval(`(() => { const cards = [...document.querySelectorAll(".card.song")].map((c) => c.getBoundingClientRect());
+    return [...document.querySelectorAll(".way-n")].map((t) => { const r = t.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return { n: t.textContent, tall: parseFloat(getComputedStyle(t).fontSize) * (cards[0].width / document.querySelector(".card.song").offsetWidth), clear: !cards.some((c) => x + 3 > c.left && x - 3 < c.right && y + 4 > c.top && y - 4 < c.bottom), hit: document.elementFromPoint(x, y)?.closest(".way-n, .board-lines") ? 1 : 0 }; }); })()`);
+  const near = await look();
+  assert.deepEqual(near.map((w) => [w.n, w.clear, w.hit]), [["1", true, 0], ["2", true, 0], ["3", true, 0]], JSON.stringify(near));
+  // The dots themselves: as wide, as far apart and as light as before there was a number.
+  const dots = await page.eval(`(() => { const c = getComputedStyle(document.querySelector(".board-lines path.next")); return [c.strokeWidth, c.strokeDasharray, c.opacity]; })()`);
+  assert.deepEqual(dots, ["4px", "0px, 11px", "0.72"]);
+  await page.shot(out("way-numbers.png"));
+  // The second and the third are joined: the same way, a line now, with the number it had; the others keep theirs.
+  await page.eval(`(() => { const s = window.__app.session, ids = s.doc("board").items().map((i) => i.id); s.commit("board", [{ t: "link", id: s.clock.next(), a: ids[1], b: ids[2], by: s.memberId }]); return 1; })()`);
+  await page.waitFor(`document.querySelectorAll(".board-lines .badge").length === 1`);
+  assert.deepEqual(await page.eval(`[[...document.querySelectorAll(".way-n")].map((t) => t.textContent), document.querySelector(".board-lines .badge text").textContent]`), [["1", "3"], "2"]);
+  // From afar.
+  for (let i = 0; i < 4; i++) await page.wheel(300, 300, 160);
+  await pause(500);
+  const far = await look();
+  assert.ok(far[0].tall > 12 && far[0].clear && (await page.eval(`(() => { const r = document.querySelector(".card.song"); return r.getBoundingClientRect().width / r.offsetWidth; })()`)) < 0.6, JSON.stringify(far));
+  // Another mode is not about the order: no dots and no numbers there.
+  await click(page, "#mode-all");
+  await page.waitFor(`!document.querySelector(".way-n") && !document.querySelector(".board-lines path.next")`);
+});
+
+// The owner (2 January, of a narrow card that wore 8 and a "2초" at the end of its ruler): "원래 여기 녹음은 몇초인거를 알려주는게 빠지는건 에바고", "내가 무슨 아래에 무슨 초까지
+// 나타내니. 그리고 2초는 딱 2초가 아니고 그 몇 초, 몇 점 몇 초인지를 안 알려주는 건데, 거기서 또 애초에 2가 어디에 2가 붙은 건지도 1도 모르겠고".
+scenario("녹음의 길이는 늘 보인다: however narrow a card or a clip is, how long it is to the tenth stands at the upper right inside it; on the ruler there are numbers only, all on one line, each over the tick of its own second", async ({ open, out }) => {
+  for (const [width, height] of [[390, 800], [1180, 820]]) {
+    const page = await open({ width, height, mobile: true });
+    await createBoard(page, { room: "길이" });
+    await page.eval(`(() => { const s = window.__app.session, c = s.clock, by = s.memberId;
+      const put = (x, y, w, dur, f = {}) => { const id = c.next(); s.commit("board", [{ t: "item", id, kind: "song", x, y, by, at: Date.now(), data: { dur, notes: [], peaks: btoa(String.fromCharCode(...Array.from({ length: Math.round(dur / 40) }, (_, i) => 60 + (i * 7) % 120))), name: "흥얼" } }]); s.commit("board", [{ t: "iset", id: c.next(), i: id, f: { w, ...f } }]); };
+      put(10, 20, 148, 2400); put(190, 20, 120, 2400); put(10, 190, 100, 2400); put(130, 190, 60, 2400); put(210, 190, 168, 178300); put(10, 360, 130, 14500, { speed: 2 }); put(160, 360, 220, 14500); return 1; })()`);
+    await page.waitFor(`document.querySelectorAll(".card.song").length === 7 && [...document.querySelectorAll(".card.song .voice")].every((v) => v.voice?.box?.pieces.some((p) => p.pic))`, 9000);
+    await pause(400);
+    const cards = await page.eval(`[...document.querySelectorAll(".card.song")].map((c) => { const r = (e) => e.getBoundingClientRect(), len = c.querySelector(".card-len"), box = r(c), l = r(len), play = r(c.querySelector(".rec-play")), v = c.querySelector(".voice"), b = v.voice.box, order = c.querySelector(".card-order");
+      const sec = (v.voice.to - v.voice.from) / v.voice.speed / 1000;
+      return { w: c.offsetWidth, said: len.textContent, inside: l.width > 8 && l.left >= box.left && l.right <= box.right - 2 && l.top >= box.top && l.bottom < r(v).top + 1, clear: l.left >= (order?.offsetWidth ? r(order).right : play.right) || l.top >= play.bottom - 4,
+        down: b.down.length, up: b.up, off: b.up.map((s, i) => Math.abs(b.mid(s) / b.fine - (s / sec) * b.px) - (i === b.up.length - 1 ? (s < 60 ? String(s).length : 4) * 0.33 * b.over + b.edge : 0.5)), ticks: b.up.every((s) => b.dots.some(([d, tall]) => d === s && tall === 2)) }; })`);
+    for (const c of cards) assert.ok(c.inside && c.clear && /^\d+\.\d초$|^\d+:\d\d$/.test(c.said), `${width}: ${JSON.stringify(c)}`);
+    for (const c of cards.filter((c) => c.w >= 100)) assert.ok(c.down === 0 && c.ticks && c.off.every((d) => d <= 0), `${width}, its numbers, each over its tick (the last one's under some part of it, where the wall is that near): ${JSON.stringify(c)}`);
+    assert.deepEqual([cards[0].up, cards[6].up.at(-1)], [[1, 2], 14], "numbers, the last whole second among them");
+    await page.shot(out(`lengths-${width}.png`));
   }
 });

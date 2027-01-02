@@ -11,6 +11,7 @@ import { showRoom } from "./ui/room-shell.js";
 import { showNote } from "./ui/note-room.js";
 import { readRoomRoute, roomLink } from "./core/room.js";
 import { BlobStore } from "./sync/blobs.js";
+import { KeptRooms } from "./sync/kept-rooms.js";
 import { startMyPlace } from "./sync/me-place.js";
 import { placeOf, normalizeCode } from "./core/me.js";
 import { showGate } from "./ui/gate.js";
@@ -28,7 +29,7 @@ import { sealedTransport } from "./sync/sealed.js";
 import { keyFromText } from "./core/lock.js";
 import { offerShareIn, takeShared } from "./ui/share-in.js";
 import { openReference } from "./ui/reference.js";
-import { toast, flashHint } from "./ui/dom.js";
+import { toast, flashHint, leaveNotices } from "./ui/dom.js";
 import { watchKeyboard } from "./ui/keyboard.js";
 import { keepLiveTakes } from "./audio/recorder.js";
 import { liveTakes } from "./audio/live-take.js";
@@ -89,7 +90,7 @@ async function chooseTransport(app, patience, testing, params) {
     // Test devices (?dev=…) share one browser, so for them the local rooms are shared.
     return { transport: app.local(), limited: !testing };
   }
-  const transport = await ClaudeTransport.connect(runtime, { callTimeoutMs: patience, log: app.trace });
+  const transport = await ClaudeTransport.connect(runtime, { callTimeoutMs: patience, kept: app.keptRooms, log: app.trace });
   return transport ? { transport, limited: false } : { transport: app.local(), limited: true };
 }
 
@@ -124,6 +125,8 @@ export function boot(root) {
     // Recordings kept on this device. Test devices get their own.
     // ?blobs=none plays a view whose device store never answers (the Claude app's page), for the scenarios.
     blobs: new BlobStore(dev ? `hamkke-files-${dev}-${ns}` : "hamkke-files", { off: params.get("blobs") === "none" }),
+    // What this device knows of its rooms: they open with it at once (sync/kept-rooms.js).
+    keptRooms: new KeptRooms(dev ? `hamkke-rooms-${dev}-${ns}` : "hamkke-rooms", { off: params.get("blobs") === "none" }),
     base, account: null, arrival: null, // the linked 구글 계정 (sync/google.js), and what came of linking it just now (sync/arrival.js)
     transport: null, limited: false, connecting: true, session: null, handoff: null, fresh: null, booted: false,
     // 나의 고유 코드 is handed over on the first open; test devices (?dev) skip it unless ?welcome=1.
@@ -336,13 +339,19 @@ export function boot(root) {
   }).catch((err) => console.warn(err));
 
   let leave = null;
+  let shown = null; // where one is: the gate, home, a room or a note
   function render() {
+    const to = readRoomRoute(route);
+    const note = /^n-([a-z0-9]{12})$/.exec(route);
+    const outside = !app.inside() && !(to && (store.get("guestRoom", null) === to.room || app.guestRooms().some((r) => r.id === to.room)));
+    const place = outside ? "gate" : note ? route : to ? "room " + to.room : "home";
     // (The last stroke before leaving a room goes now, not when the app is next looked at.)
     if (leave) setTimeout(() => app.sendOn?.(), 600);
     leave?.();
-    const to = readRoomRoute(route);
-    const note = /^n-([a-z0-9]{12})$/.exec(route);
-    if (!app.inside() && !(to && (store.get("guestRoom", null) === to.room || app.guestRooms().some((r) => r.id === to.room)))) {
+    // (The same place made anew - its address was tidied - keeps what was just said in it.)
+    if (leave && place !== shown) leaveNotices(app.root);
+    shown = place;
+    if (outside) {
       return void (leave = showGate(app, { room: to?.room || null, onGuest: () => asGuest(to.room) }));
     }
     if (note) return void (leave = showNote(app, note[1]));

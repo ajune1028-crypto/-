@@ -28,7 +28,7 @@ import { glide, boxesOf } from "./glide.js";
 import { createEdge, outlinePoints, shapeAt } from "./tile-edge.js";
 import { formOf, morphRoom } from "./room-morph.js";
 import { carryMarble } from "./carry.js";
-import { pillarOf, openSkySheet, skySay, holdLine } from "./sky.js";
+import { pillarOf, openSkySheet, skySay, endSaying, holdLine } from "./sky.js";
 import { dipLine } from "./dip-line.js";
 import { openRoomKnob, openAllPill, linesTo, openRoomBar, openTopBar } from "./room-bar.js";
 import { roomKeyFrom, keyText, validRoomPassword } from "../core/lock.js";
@@ -1926,7 +1926,7 @@ export function showHome(app) {
         room.local && h("p", { class: "info-note", id: "room-local", text: "이 방은 이 기기에서만 열려요. 친구는 링크로 들어올 수 없어요." }) || "",
         page,
         story,
-        h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { const out = forgetRoom(app.store, room.id); close(); draw(); sayOf(room, "목록에서 뺐어요. 방은 그대로 있어요", 4000, out && { label: "되돌리기", run: () => { bringBackRoom(app.store, out); draw(); } }); } }));
+        h("button", { class: "info-forget", type: "button", id: "room-forget", text: "목록에서 빼기", onclick: () => { const out = forgetRoom(app.store, room.id); app.keptRooms?.drop(room.id); close(); draw(); sayOf(room, "목록에서 뺐어요. 방은 그대로 있어요", 4000, out && { label: "되돌리기", run: () => { bringBackRoom(app.store, out); draw(); } }); } }));
       paintPage();
       // Its story: when it was made, who has been in, what was made together (ui/room-story.js).
       roomHistory(app, room).then((hist) => {
@@ -2556,7 +2556,6 @@ export function showHome(app) {
         redraw: draw,
         codeSection: myCodeSection(app, root, (title, build) => sheet(title, build), { onChange: codeChanged }),
         enter: enterByCode,
-        chimeOn: () => chime(app),
         pages: { face: (onChange) => profilesPage({ app, onChange }), gestures: gesturesPage, mine: () => myThingsPage(app) },
       }), { drawn });
   }
@@ -2661,6 +2660,7 @@ export function showHome(app) {
     closeSheet?.();
     // (And nothing stays in its place at the top.)
     placeToasts(null);
+    endSaying(root);
     root.removeEventListener("pointerdown", notePress, { capture: true });
     root.removeEventListener("pointerdown", handDown, { capture: true });
     for (const k of ["pointerup", "pointercancel"]) window.removeEventListener(k, handUp, true);

@@ -2,9 +2,9 @@
 
 import { softPhoto } from "./photo.js";
 import { fromBase64 } from "../core/b64.js";
-import { h, iconButton, mount, segmented, toggle, toast, formBox } from "./dom.js";
-import { myOwnColor, TEXT_SIZES } from "./theme.js";
-import { lookChanger, colourSwatches, tintRow } from "./look-parts.js";
+import { h, iconButton, mount, toast, formBox } from "./dom.js";
+import { myOwnColor } from "./theme.js";
+import { lookChanger, lookTiles } from "./look-parts.js";
 import { showJoin } from "./join.js";
 import { drawCheck } from "./motion.js";
 import { shareDone } from "./share-take.js";
@@ -24,28 +24,10 @@ import { hintOnce } from "./gestures.js";
 import { alikeColors, beginColor } from "../core/paint.js";
 import { memberOps } from "../core/room.js";
 
-/**
- * The look and feel rows. `aboveSize` is a row of the caller's own put right above 글자 크기 (home's 방 보기,
- * the owner, 10 December: "방 보기모드그거 바꾸는거를 글자크기 위에다가").
- */
-export function displaySettings(app, { part = "all", aboveSize = null } = {}) {
-  const settings = getSettings(app.store);
-  const change = lookChanger(app);
-  // In parts (home: the look first, the rest one step in, the owner: "설정을 더 간편하고 좋게"); a room shows it all.
-  const look = part === "all" || part === "look";
-  const feel = part === "all" || part === "feel";
-  return h("div", { class: "form" },
-    look && h("div", { class: "row" }, h("span", { class: "label", text: "화면 밝기" }),
-      segmented([["system", "기기 설정"], ["light", "밝게"], ["dark", "어둡게"]], settings.theme, (v) => change("theme", v), "themeChoice")),
-    look && h("div", { class: "row" }, h("span", { class: "label" }, "글라스 색", h("span", { class: "label-note", text: " (밝게·어둡게 모두 같은 색)" })), colourSwatches(app, change)),
-    feel && h("div", { class: "row" }, h("span", { class: "label", text: "색 세기 (줄이면 밝게는 흰색, 어둡게는 검정이 늘어요)" }),
-      tintRow(app, change)),
-    look && aboveSize,
-    look && h("div", { class: "row" }, h("span", { class: "label", text: "글자 크기" }),
-      segmented(TEXT_SIZES.map(([v, name]) => [String(v), name, "text-" + String(v).replace(".", "-")]), String(settings.textScale || 1), (v) => change("textScale", Number(v)), "textSize")),
-    part === "all" && toggle("set-reference", "비서 (나만 보는 메모·녹음, 내 방들 잇기)", settings.reference, (on) => change("reference", on)),
-    feel && toggle("set-sounds", "효과음 (색이 섞일 때 띠리링)", settings.soundEffects !== false, (on) => change("soundEffects", on)),
-    feel && toggle("set-haptics", "진동 (들 때·놓을 때 짧게)", settings.haptics !== false, (on) => change("haptics", on)));
+/** 화면: how the whole app looks and feels, the very tiles of home's 설정 (ui/look-parts.js). */
+function lookPage(app) {
+  const { colour, letters, light, lamps } = lookTiles(app, lookChanger(app));
+  return h("div", { class: "set-grid" }, colour, letters, light, lamps);
 }
 
 /** How this view is connected, and what happened on the way. Shown on home and in a room. */
@@ -247,11 +229,12 @@ export function showRoom(app, roomId, invite = null) {
     document.documentElement.classList.add("in-room");
     offs.push(() => document.documentElement.classList.remove("in-room"));
     // 비서, with what this room can take from it; a room's ＋ 넣기 opens it too, on the tab it asks for.
-    const reference = getSettings(app.store).reference ? (tab = null) => openReference(app, { insert: screen.insertText || null, insertSound: screen.insertSound || null, takes: screen.takes || null, put: screen.put || null, roomId, tab: typeof tab === "string" ? tab : null }) : null;
+    const openIt = (tab = null) => openReference(app, { insert: screen.insertText || null, insertSound: screen.insertSound || null, takes: screen.takes || null, put: screen.put || null, roomId, tab: typeof tab === "string" ? tab : null });
+    const reference = getSettings(app.store).reference ? openIt : null;
     // 문패: who and where, and the room's own small tools under it (ui/room-plate.js).
     const settings = roomSettings({
       app, roomId, copy, isLocal, session: () => session, screen: () => screen, here: () => plate.here(),
-      display: () => displaySettings(app), diag: () => diagnostics(app, session), wearProfile,
+      display: () => lookPage(app), diag: () => diagnostics(app, session), wearProfile,
     });
     offs.push(() => settings.close());
     const plate = roomPlate({
@@ -259,7 +242,7 @@ export function showRoom(app, roomId, invite = null) {
       calls: {
         rename: (name) => session.commit("room", [{ t: "meta", id: session.clock.next(), k: "name", v: name }]),
         home: () => app.go(""), invite: settings.invite, people: () => settings.open("people"), me: () => settings.open("me"), settings: () => settings.open(),
-        reference,
+        reference: openIt,
       },
     });
     const { top, drawTitle, drawPeople, drawStatus } = plate;
@@ -291,7 +274,7 @@ export function showRoom(app, roomId, invite = null) {
       session.on("status", () => { drawStatus(); drawBanner(); }),
       session.on("sent", drawBanner),
       session.on("unknown", () => { notices.unknown = true; drawBanner(); }),
-      app.events.on("settings", drawPeople),
+      app.events.on("settings", () => { plate.drawTools(); drawPeople(); }),
     );
     // The kind's own screen goes into the body. A kind this version does not know says so.
     const info = kindInfo(kind);

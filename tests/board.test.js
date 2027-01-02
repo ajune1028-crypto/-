@@ -48,7 +48,8 @@ test("잇기 lines set the order; each line has its number and a rainbow colour 
   // The chain a→b→c starts further right than d, so d plays first, then the chain.
   assert.deepEqual(playOrder(board).map((s) => s.id), [d.id, a.id, b.id, c.id]);
   const lines = board.links();
-  assert.deepEqual(lines.map((l) => [l.n, l.color]), [[1, ORDER_COLORS[0]], [2, ORDER_COLORS[1]]]);
+  // (Their numbers are the songs' own: d plays first, so the way from it to a is 1, though nobody joined them.)
+  assert.deepEqual(lines.map((l) => [l.n, l.color]), [[2, ORDER_COLORS[1]], [3, ORDER_COLORS[2]]]);
   assert.deepEqual(ORDER_COLORS.length, 8, "빨주노초파남보검");
 });
 
@@ -812,4 +813,76 @@ test("an order kept in a slot is an order, lines or none: the cards moved about 
   commit(useSlotOps(clock, board, 1, "m1"));
   assert.deepEqual(playOrder(board).map((i) => i.id), [a.id, b.id, c.id]);
   assert.deepEqual(pairs(), all);
+});
+
+test("a loop takes whatever its line so much as touches, and holds it while it lies there; what comes by later is not taken by a touch", async () => {
+  const { itemsInLoop, lassoOps, lassoOrder, redrawLassoOps, moveLassoOps, loopMeets, cornersOf, strokesInLoop } = await import("../src/core/board.js");
+  const loop = [100, 0, 300, 0, 300, 100, 100, 100];
+  assert.ok(loopMeets(loop, cornersOf([290, 20, 900, 80])), "just its beginning");
+  assert.ok(loopMeets(loop, cornersOf([0, 40, 900, 60])), "right through it, no corner of it inside");
+  assert.ok(loopMeets(loop, cornersOf([0, -50, 900, 200])), "it lies on it altogether");
+  assert.ok(!loopMeets(loop, cornersOf([0, -50, 900, 200]), { on: false }), "(said otherwise of a photo it is drawn on)");
+  assert.ok(!loopMeets(loop, cornersOf([301, 20, 900, 80])), "beside it");
+  assert.ok(loopMeets(loop, cornersOf([305, 20, 405, 80], 45)) && !loopMeets(loop, cornersOf([305, 20, 405, 80])), "a turned one where it really is");
+
+  const board = new BoardDoc();
+  const clock = new Clock("t");
+  const put = (made) => { for (const op of made.ops) board.apply(op); return made; };
+  const song = (x, y) => put(addItemOps(clock, board, { kind: "song", x, y, w: 960, data: { dur: 180000, notes: [], peaks: "AAAA", name: "긴 노래" }, by: "a" })).ops[0].id;
+  const [up, low] = [song(-288, -746), song(-64, -335)];
+  // Round the right parts of both, as on the owner's own board: the middle of the lower one only.
+  const pts = [356, -812, 836, -812, 836, -168, 356, -168];
+  const made = put(lassoOps(clock, board, pts, "a", () => [up, low]));
+  assert.deepEqual(itemsInLoop(board, made.id).map((i) => i.id).sort(), [up, low].sort());
+  assert.equal(lassoOrder(board, made.id).length, 2, "and its ▶ plays both");
+  const plain = put(lassoOps(clock, board, pts, "a"));
+  assert.deepEqual(itemsInLoop(board, plain.id).map((i) => i.id), [low], "a loop from before has what it had");
+  put(moveLassoOps(clock, board, made.id, 50, 0));
+  assert.equal(itemsInLoop(board, made.id).length, 2);
+  const again = put(redrawLassoOps(clock, board, made.id, pts, "a"));
+  assert.equal(itemsInLoop(board, again.id).length, 2, "drawn again it is the same bundle");
+  put(setItemOps(clock, board, up, { x: -2000 }));
+  assert.deepEqual(itemsInLoop(board, again.id).map((i) => i.id), [low], "drawn away from it by itself, it is out");
+  const by = song(800, -500);
+  assert.ok(!itemsInLoop(board, again.id).some((i) => i.id === by), "one put down at its edge later is not taken");
+  // A friend's app from before knows nothing of it, and a broken one is set aside.
+  const other = new BoardDoc();
+  other.apply({ t: "lasso", id: "1@zz", pts, by: "a", also: "no" });
+  assert.equal(other.lassos().length, 0);
+
+  const unit = 100 / 16;
+  const line = (id, from, to, b) => ({ id, b, pts: [[from, 50], [(from + to) / 2, 50], [to, 50]].flatMap(([x, y]) => [x * unit, y * unit, 50]) });
+  const strokes = [line("in", 150, 250), line("touch", 280, 900), line("through", -500, 1500), line("out", 320, 500), line("rub", 280, 900, "erase")];
+  assert.deepEqual(strokesInLoop(strokes, loop, unit), ["in"]);
+  assert.deepEqual(strokesInLoop(strokes, loop, unit, true), ["in", "touch", "through"], "what was rubbed out stays where it is");
+  assert.deepEqual(strokesInLoop(strokes, loop, unit, ["touch"]), ["in", "touch"]);
+});
+
+test("the ways between songs are one count, joined or not: the way out of the song that wears 2 is way 2", () => {
+  const { board, clock, commit, song, note } = setup();
+  const [a, b, c, d] = [song(0), song(300), song(600), song(900)];
+  const ways = () => board.ways().map((w) => [w.a, w.b, w.n, !!w.id]);
+  assert.deepEqual(ways(), [[a.id, b.id, 1, false], [b.id, c.id, 2, false], [c.id, d.id, 3, false]]);
+  // Joined: the same way, by a line now, with the number and the colour it had.
+  commit(linkOps(clock, board, b.id, c.id, "m1"));
+  assert.deepEqual(ways(), [[a.id, b.id, 1, false], [b.id, c.id, 2, true], [c.id, d.id, 3, false]]);
+  assert.deepEqual(board.links().map((l) => [l.n, l.color]), [[2, ORDER_COLORS[1]]]);
+  // Another order: the count goes along it (c is not played twice, and nothing dotted leads to a card a line leads to).
+  commit(linkOps(clock, board, d.id, a.id, "m1"));
+  assert.deepEqual(ways(), [[b.id, c.id, 1, true], [c.id, d.id, 2, false], [d.id, a.id, 3, true]]);
+  // Notes joined among themselves are not in the songs' order, and count for themselves.
+  const [m, n, o] = [note(-900), note(-600), note(-300)];
+  commit(linkOps(clock, board, m.id, n.id, "m1"));
+  commit(linkOps(clock, board, n.id, o.id, "m1"));
+  assert.deepEqual(ways(), [[m.id, n.id, 1, true], [n.id, o.id, 2, true], [b.id, c.id, 1, true], [c.id, d.id, 2, false], [d.id, a.id, 3, true]]);
+});
+
+test("a song that sounds with another has no way of its own; alone on a board a song has none", async () => {
+  const { withOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const a = song(0);
+  assert.deepEqual(board.ways(), []);
+  const [b, c] = [song(300), song(600)];
+  commit(withOps(clock, board, a.id, b.id, 0, "m1"));
+  assert.deepEqual(board.ways().map((w) => [w.a, w.b, w.n]), [[a.id, c.id, 1]]);
 });

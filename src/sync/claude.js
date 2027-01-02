@@ -89,7 +89,7 @@ export class ClaudeTransport {
    * Only the store is waited for. The live channel joins whenever it answers,
    * so a view where it never does is not held up.
    */
-  static async connect(claude, { timeoutMs = 10000, coalesceMs = 250, firstSnapshotMs = 10000, callTimeoutMs = 8000, retryMs = 300, log = () => {} } = {}) {
+  static async connect(claude, { timeoutMs = 10000, coalesceMs = 250, firstSnapshotMs = 10000, callTimeoutMs = 8000, retryMs = 300, kept = null, log = () => {} } = {}) {
     const started = Date.now();
     const took = () => Date.now() - started + " ms";
     const use = (name) => {
@@ -105,7 +105,7 @@ export class ClaudeTransport {
     const db = await use("db");
     log((db ? "db ok " : "db none ") + took());
     if (!db) return null;
-    const transport = new ClaudeTransport(db, null, { coalesceMs, firstSnapshotMs, callTimeoutMs, retryMs, log });
+    const transport = new ClaudeTransport(db, null, { coalesceMs, firstSnapshotMs, callTimeoutMs, retryMs, kept, log });
     transport.person = personAnswer;
     transport.shelfAnswer = shelfAnswer.then((assets) => (assets ? shelfOf(assets) : null));
     liveAnswer.then((live) => {
@@ -115,7 +115,7 @@ export class ClaudeTransport {
     return transport;
   }
 
-  constructor(db, live, { coalesceMs, firstSnapshotMs, callTimeoutMs = 8000, retryMs = 300, log = () => {} }) {
+  constructor(db, live, { coalesceMs, firstSnapshotMs, callTimeoutMs = 8000, retryMs = 300, kept = null, log = () => {} }) {
     this.db = db;
     this.live = live;
     this.person = null; // a promise of the page's `user` answer
@@ -124,6 +124,7 @@ export class ClaudeTransport {
     this.firstSnapshotMs = firstSnapshotMs;
     this.callTimeoutMs = callTimeoutMs;
     this.retryMs = retryMs;
+    this.kept = kept; // what this device knows of its rooms (sync/kept-rooms.js), if it keeps any
     this.log = log;
     this.channels = new Set();
     this.lastError = null;
@@ -218,14 +219,26 @@ export class ClaudeTransport {
       .filter((r) => r && typeof r.id === "string" && typeof r.name === "string" && typeof r.kind === "string");
   }
 
-  /** quiet: only to read what is there. Its live channel is not joined: nothing is waited for, and nobody there sees me come. */
+  /**
+   * quiet: only to read what is there. Its live channel is not joined: nothing is waited for, and nobody there sees me come.
+   * Whether there is such a room, its record and the live channel are asked for at the same time, and the last is not waited for: one after another they
+   * took a room three ways there and back before anything of it was seen. Where this device knows the room, that alone opens it.
+   */
   async openRoom(id, { quiet = false } = {}) {
-    const snap = await this.call("open", () => this.db.doc("rooms/" + id).get());
-    if (!snap.exists) return null;
     const channel = new ClaudeChannel(this, id, quiet);
     this.channels.add(channel);
-    await channel.start();
-    return channel;
+    const there = this.call("open", () => this.db.doc("rooms/" + id).get()).then((snap) => snap.exists);
+    there.catch(() => {});
+    channel.start();
+    try {
+      const known = quiet || !this.kept ? null : this.kept.read(id).then((pieces) => channel.remember(pieces), () => false);
+      if (await (known ? Promise.race([there, known.then((had) => had || there)]) : there)) return channel;
+    } catch (err) {
+      channel.close();
+      throw err;
+    }
+    channel.close();
+    return null;
   }
 
   info() {
@@ -265,9 +278,13 @@ class ClaudeChannel {
     this.first = new Promise((resolve) => {
       this.gotFirst = resolve;
     });
+    this.whole = false; // all there is of the room has come, and not only what this device kept of it
+    this.fresh = new Set(); // pieces this device has not kept yet as they are now
+    this.keepTimer = null;
+    this.lateTimer = null;
   }
 
-  async start() {
+  start() {
     this.offs.push(
       this.logs.onSnapshot(
         (snap) => this.onSnapshot(snap),
@@ -277,7 +294,39 @@ class ClaudeChannel {
         },
       ),
     );
-    await this.joinLive();
+    void this.joinLive();
+  }
+
+  /** What this device kept of the room, before anything has come from there: true when that opens it. */
+  remember(pieces) {
+    if (!pieces?.length || this.firstDone || this.closed) return false;
+    for (const [id, data] of pieces) {
+      if (!data || typeof data.d !== "string" || !Array.isArray(data.ops)) continue;
+      this.chunks.set(id, data);
+      this.delivered.set(id, data.ops.length);
+    }
+    this.firstDone = true;
+    this.gotFirst(true);
+    // (Nothing comes from there for a long time: the room stands here, and says that it is not connected.)
+    this.lateTimer = setTimeout(() => {
+      this.transport.lastError = "store did not answer";
+      this.setStatus("offline");
+    }, this.transport.firstSnapshotMs);
+    return true;
+  }
+
+  /** It is kept here as it is now, a little after it has changed. */
+  keepSoon(ms = 1500) {
+    if (!this.transport.kept || !this.whole || !this.fresh.size || this.keepTimer) return;
+    this.keepTimer = setTimeout(() => this.keep(), ms);
+  }
+  keep() {
+    clearTimeout(this.keepTimer);
+    this.keepTimer = null;
+    if (!this.transport.kept || !this.whole || !this.fresh.size) return;
+    const pieces = [...this.fresh].map((id) => [id, this.chunks.get(id)]).filter(([, data]) => data);
+    this.fresh.clear();
+    this.transport.kept.write(this.room, pieces).catch(() => {});
   }
 
   /** Joins this room's live channel once the view has one. Safe to call again. */
@@ -313,7 +362,8 @@ class ClaudeChannel {
 
   onSnapshot(snap) {
     const first = !this.firstDone;
-    const docs = !first && typeof snap.docChanges === "function"
+    // (The first that comes from there tells of everything, also where the room was opened with what was kept here.)
+    const docs = this.whole && typeof snap.docChanges === "function"
       ? snap.docChanges().filter((change) => change.type !== "removed").map((change) => change.doc)
       : snap.docs;
     for (const doc of docs) {
@@ -322,6 +372,7 @@ class ClaudeChannel {
       this.chunks.set(doc.id, data);
       const had = this.delivered.get(doc.id) || 0;
       if (data.ops.length <= had) continue;
+      this.fresh.add(doc.id);
       this.delivered.set(doc.id, data.ops.length);
       // History is read with load(); my own chunks I already have.
       if (first || data.r === this.replica) continue;
@@ -331,6 +382,21 @@ class ClaudeChannel {
       this.firstDone = true;
       this.gotFirst(true);
     }
+    if (!this.whole) {
+      this.whole = true;
+      if (this.lateTimer) {
+        clearTimeout(this.lateTimer);
+        this.lateTimer = null;
+        if (this.connected) this.setStatus("online");
+      }
+      this.events.emit("whole");
+    }
+    this.keepSoon();
+  }
+
+  /** Once all there is of the room has come, where it was opened with what this device had of it. */
+  onWhole(fn) {
+    return this.events.on("whole", fn);
   }
 
   async ready() {
@@ -520,8 +586,10 @@ class ClaudeChannel {
 
   close() {
     if (this.closed) return;
+    if (!this.quiet) this.keep();
     this.closed = true;
     clearTimeout(this.offlineTimer);
+    clearTimeout(this.lateTimer);
     for (const writer of this.writers.values()) clearTimeout(writer.timer);
     for (const off of this.offs) off?.();
     if (this.named) Promise.resolve(this.named.leave()).catch(() => {});

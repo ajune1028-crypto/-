@@ -24,7 +24,7 @@ import { Plane } from "./plane.js";
 import { voiceView, voicesRescaled, voicesMoved } from "./voice-view.js";
 import { openNoteEditor } from "./note-editor.js";
 import { timeText, wavePath, arrivalLine, NO_ORIGINAL, PUT_AGAIN, SOON } from "./song-view.js";
-import { sayInside, wearColor, playButton as cardPlay, lengthLabel, sayBeside, showPlaying, showReading, endPlaying, onItsTime, timeAt, placeIn, FIRST_MS, START_WAIT_MS, ALONE_WAIT_MS } from "./playing.js";
+import { sayInside, wearColor, playButton as cardPlay, lengthLabel, sayBeside, showPlaying, showReading, endPlaying, onItsTime, timeAt, placeIn, FIRST_MS, ALONE_WAIT_MS } from "./playing.js";
 import { lengthText } from "../core/voice-shape.js";
 import { Originals } from "./originals.js";
 import { SPEEDS } from "./song-room.js";
@@ -44,8 +44,9 @@ import {
   addItemOps, setItemOps, removeItemOps, linkOps, unlinkOps, invertBoardOps, playOrder, cardsSong,
   cardFromClip, clipFromCard, cardFromSound, songCardData, splitCardOps, saveSlotOps, useSlotOps, songWidth, keepOf, keptFields, slotStands, layCards, withOps,
   lassoOps, moveLassoOps, removeLassoOps, lassoOrder, orderColor, MAX_PHOTO_CHARS, photoTall, stackOps, itemsInLoop, insideLoop,
-  tintLassoOps, redrawLassoOps, rowLayout, boxLoop, strokesInLoop, loopTakes, ORDER_COLORS, PASTEL_COLORS, photoFramed, foundCardNotesOps,
+  tintLassoOps, redrawLassoOps, rowLayout, boxLoop, strokesInLoop, loopTakes, loopMeets, cornersOf, cardBox, ORDER_COLORS, PASTEL_COLORS, photoFramed, foundCardNotesOps,
 } from "../core/board.js";
+import { wayBetween, wayAt, wayPath, standOn, partedAt } from "../core/way.js";
 import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps, pullStrokesOps, drawingAt, strokeBox, boxAround, widthOf as lineWidth, GROWN_MAX } from "../core/ink.js";
 import { sizeFrame, twoNow } from "./size-frame.js";
 import { InkLayer, inkColor, penFrom, drawInkTools, watchPick, pickingNow } from "./ink.js";
@@ -634,7 +635,7 @@ export function mountBoardRoom(body, app, session, frame) {
     }
     const d = item.data;
     return [
-      h("div", { class: "card-head" },
+      h("div", { class: "card-head" + ((item.speed || 1) !== 1 || item.muted ? " more" : "") },
         // One tap plays just this card (again stops it); the card's menu has the rest. (A finger presses it
         // through the card's own gestures; this is the keyboard's way.)
         el?.querySelector(".rec-play") || (() => { const b = cardPlay("card-play"); b.addEventListener("click", (e) => { if (e.detail === 0) playCard(item.id); }); return b; })(),
@@ -705,6 +706,10 @@ export function mountBoardRoom(body, app, session, frame) {
     });
   }
 
+  /** A line's colour as it can be seen on this board: the rainbow's black is white on a dark one. */
+  const onBoard = (color) => (currentTheme() === "dark" && contrast(color, "#16161a") < 1.7 ? "#e8e8ee" : color);
+  /** How large (px of the board) the number on a dotted way is: as large on the screen as it takes to read it, however far the board is; 0 from so far that cards are specks. */
+  const wayNumber = () => (zoom < 0.12 ? 0 : Math.max(18, 13 / zoom));
   /** Order lines between cards; `moving` ({ id: { x, y } }) holds where cards being dragged stand now. */
   function drawLines(moving = null) {
     const items = new Map(board.items().map((i) => [i.id, moving?.[i.id] ? { ...i, ...moving[i.id] } : i]));
@@ -713,59 +718,43 @@ export function mountBoardRoom(body, app, session, frame) {
     const own = settings().lineColor;
     const parts = [];
     let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    /** The way from one card to the next: { d, its middle }, or null. */
-    const way = (from, to) => {
-      const a = items.get(from);
-      const b = items.get(to);
-      const ea = content.querySelector(`.card[data-id="${from}"]`);
-      const eb = content.querySelector(`.card[data-id="${to}"]`);
-      if (!a || !b || !ea || !eb) return null;
-      // From the side of one card that faces the other: right to left when they stand side by side,
-      // bottom to top when one stands under the other.
-      const [aw, ah, bw, bh] = [widthOf(a), ea.offsetHeight, widthOf(b), eb.offsetHeight];
-      const [acx, acy, bcx, bcy] = [a.x * sx + aw / 2, a.y + ah / 2, b.x * sx + bw / 2, b.y + bh / 2];
-      const across = Math.max(0, Math.abs(bcx - acx) - (aw + bw) / 2);
-      const down = Math.max(0, Math.abs(bcy - acy) - (ah + bh) / 2);
-      let x1, y1, x2, y2, d;
-      if (down > across) {
-        const s1 = Math.sign(bcy - acy) || 1;
-        [x1, y1, x2, y2] = [acx, acy + (s1 * ah) / 2, bcx, bcy - (s1 * bh) / 2];
-        const bend = Math.max(30, Math.abs(y2 - y1) / 2) * s1;
-        d = `M${x1} ${y1} C${x1} ${y1 + bend} ${x2} ${y2 - bend} ${x2} ${y2}`;
-      } else {
-        const s1 = Math.sign(bcx - acx) || 1;
-        [x1, y1, x2, y2] = [acx + (s1 * aw) / 2, acy, bcx - (s1 * bw) / 2, bcy];
-        const bend = Math.max(40, Math.abs(x2 - x1) / 2) * s1;
-        d = `M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`;
-      }
+    // Where the cards wear numbers, the way from each to the next is seen with them: songs nobody joined play from the left, by a dotted line,
+    // in the two modes that are about that (the owner, 1 January, of numbers 1 to 5 with nothing between: "잇기가 안보이는 버그도 있다").
+    const ways = board.ways().filter((w) => w.id || mode === "link" || mode === "song");
+    const cards = ways.length ? new Map([...things.querySelectorAll(".card[data-id]")].map((el) => [el.dataset.id, el])) : null;
+    const boxOf = (i, el) => [i.x * sx, i.y, i.x * sx + widthOf(i), i.y + el.offsetHeight];
+    const boxes = ways.some((w) => !w.id) ? [...items.values()].filter((i) => cards.has(i.id)).map((i) => boxOf(i, cards.get(i.id))) : null;
+    const size = wayNumber();
+    for (const { a, b, n, id } of ways) {
+      if (!items.has(a) || !items.has(b) || !cards.has(a) || !cards.has(b)) continue;
+      const way = wayBetween(boxOf(items.get(a), cards.get(a)), boxOf(items.get(b), cards.get(b)));
+      const [[x1, y1], , , [x2, y2]] = way;
       left = Math.min(left, x1, x2);
       right = Math.max(right, x1, x2);
       top = Math.min(top, y1, y2);
       bottom = Math.max(bottom, y1, y2);
-      return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
-    };
-    // Where the cards wear numbers, the way from each to the next is seen with them: songs nobody joined play from the left, by a dotted line,
-    // in the two modes that are about that (the owner, 1 January, of numbers 1 to 5 with nothing between: "잇기가 안보이는 버그도 있다").
-    if (mode === "link" || mode === "song") {
-      const under = new Set(board.withs().map((w) => w.b));
-      const row = playOrder(board).map((i) => i.id).filter((id) => !under.has(id));
-      const joined = new Set(board.links().map((l) => l.a + ">" + l.b));
-      const led = new Set(board.links().map((l) => l.b));
-      for (let k = 1; k < row.length; k++) {
-        // (A branch comes back to where it left: its own line says so.)
-        if (joined.has(row[k - 1] + ">" + row[k]) || led.has(row[k])) continue;
-        const to = way(row[k - 1], row[k]);
-        if (to) parts.push(`<path class="next" d="${to.d}" stroke="${orderColor(k, style, mine, own)}" />`);
+      const color = onBoard(orderColor(n, style, mine, own));
+      if (id) {
+        const ink = contrast(color, "#ffffff") >= contrast(color, "#1d2433") ? "#ffffff" : "#1d2433";
+        parts.push(`<path d="${wayPath(way)}" stroke="${color}" />`);
+        parts.push(`<g class="badge" data-link="${id}" transform="translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})"><circle r="13" fill="${color}" /><text text-anchor="middle" dy="4.5" style="fill:${ink}">${n}</text></g>`);
+        continue;
       }
-    }
-    for (const l of board.links()) {
-      const to = way(l.a, l.b);
-      if (!to) continue;
-      const { d, mx, my } = to;
-      const color = orderColor(l.n, style, mine, own);
-      const ink = contrast(color, "#ffffff") >= contrast(color, "#1d2433") ? "#ffffff" : "#1d2433";
-      parts.push(`<path d="${d}" stroke="${color}" />`);
-      parts.push(`<g class="badge" data-link="${l.id}" transform="translate(${mx} ${my})"><circle r="13" fill="${color}" /><text text-anchor="middle" dy="4.5" style="fill:${ink}">${l.n}</text></g>`);
+      // A dotted one has its number among the dots, as a recording has its seconds among its own: in the same letters, in the way's colour as it is read on this
+      // paper, and clear of the cards (the owner, 2 January: "난 점은 그대로고 거기다가 숫자같은거만 해달라고 했다").
+      // (At its middle, a little smaller where two cards leave it no more room there; along it only when they cover the middle whole.)
+      const half = (font) => [0.31 * font * String(n).length, 0.37 * font];
+      let font = size;
+      let t = null;
+      for (const off of size ? [0.06, 0.44] : []) for (const less of [1, 0.8, 0.64]) {
+        if (t != null) break;
+        font = size * less;
+        t = standOn(way, half(font).map((v) => v + 0.09 * font), boxes, off);
+      }
+      if (t == null) { parts.push(`<path class="next" d="${wayPath(way)}" stroke="${color}" />`); continue; }
+      const [x, y] = wayAt(way, t);
+      parts.push(`<path class="next" d="${partedAt(way, t, half(font).map((v) => v + 0.3 * font), Math.max(11, 6.4 / zoom))}" stroke="${color}" />`);
+      parts.push(`<text class="way-n" x="${x.toFixed(1)}" y="${(y + 0.36 * font).toFixed(1)}" style="font-size:${font.toFixed(1)}px;fill:${personColor({ hex: color }, currentTheme())}">${n}</text>`);
     }
     // What sounds together: a straight line, thicker, in its own colour ("곡선 말고 직선, 조금 더 굵고, 색상 변경").
     for (const w of board.withs()) {
@@ -1069,6 +1058,12 @@ export function mountBoardRoom(body, app, session, frame) {
   };
   /** What lies over the cards, laid for the zoom they are painted at now. */
   function layOver() {
+    // (However far the board is, its lines are as wide on the screen as it takes to see them: theme.css.)
+    const far = String(Math.round(1000 / zoom) / 1000);
+    if (lines.style.getPropertyValue("--far") !== far) {
+      lines.style.setProperty("--far", far);
+      if (mode === "link" || mode === "song") drawLines();
+    }
     placeFrame();
     if (friendFrames.size) standFriends();
   }
@@ -1445,7 +1440,7 @@ export function mountBoardRoom(body, app, session, frame) {
   function linesIn(loop) {
     const ink = session.doc(INK_DOC);
     const key = [loop.id, loop.pts[0], loop.pts[1], ink.version].join("|");
-    if (linesHeld?.key !== key) linesHeld = { key, ids: strokesInLoop(ink.strokes(), loop.pts, INK_UNIT) };
+    if (linesHeld?.key !== key) linesHeld = { key, ids: strokesInLoop(ink.strokes(), loop.pts, INK_UNIT, loop.also) };
     return linesHeld.ids;
   }
   let linesHeld = null;
@@ -2357,16 +2352,24 @@ export function mountBoardRoom(body, app, session, frame) {
   // once (2 January: "선택 거기 네모를 스크롤 같은걸 하면 바로 위치 바꿀 수 있게해주고"): the square is what is in
   // hand, the dashed line what was drawn. A tap still chooses a card; a second finger zooms and draws nothing.
   /** The loop in hand, when a finger comes down in the square round what it holds. */
-  const squareAt = (x, y) => { const loop = lassoing() && !readOnly() ? theLoop() : null; return loop && sizer.around(x, y, 0) ? loop : null; };
+  // (In the square round what it holds, or anywhere in the loop itself: a finger there began another, tiny one - the owner, 2 January: "올가미 문제는 또 왜 안고친거야?")
+  const squareAt = (x, y) => {
+    const loop = lassoing() && !readOnly() ? theLoop() : null;
+    if (!loop) return null;
+    const p = toBoard(x, y);
+    const held = loopHolds(loop.id);
+    return sizer.around(x, y, 0) || ((held.cards.length || held.strokes.length) && insideLoop(loop.pts, p.x, p.y)) ? loop : null;
+  };
   surface.addEventListener("pointerdown", (e) => {
     if (sizer.el.contains(e.target)) return;
     if (!lassoing() || fingers.pinching || e.button > 0 || e.target.closest(".loop-bar")) return;
     e.stopPropagation();
-    if (readOnly()) return;
+    if (readOnly() && !e.target.closest(".rec-play")) return;
     const held = squareAt(e.clientX, e.clientY);
     if (held) return void takeSquare(e, held);
     const pid = e.pointerId;
     const onCard = e.target.closest(".card")?.dataset.id || null;
+    const onPlay = !!e.target.closest(".rec-play");
     const p = toBoard(e.clientX, e.clientY);
     const loop = { pts: [p.x, p.y], last: [e.clientX, e.clientY], start: [e.clientX, e.clientY], length: 0, moved: false, second: null, done: false };
     const live = document.createElementNS(SVG, "path");
@@ -2387,7 +2390,7 @@ export function mountBoardRoom(body, app, session, frame) {
       finish();
       if (!loop.moved) return;
       const before = board.lassos().map((l) => l.id);
-      const made = lassoOps(session.clock, board, loop.pts, session.memberId);
+      const made = lassoOps(session.clock, board, loop.pts, session.memberId, (pts) => [...touchedBy(pts), ...linesTouched(pts)]);
       if (!made.ops.length) return void toast(root, "조금 더 크게 둘러 주세요");
       // One 올가미 at a time (the owner: "올가미 툴은 하나만"): the new one takes the old one's place.
       const gone = before.map((lid) => removeLassoOps(session.clock, board, lid));
@@ -2458,10 +2461,10 @@ export function mountBoardRoom(body, app, session, frame) {
       if (!loop.moved) {
         loop.done = true;
         finish();
-        selected = onCard;
-        return void draw();
+        return void tapIn(onCard, onPlay);
       }
-      close();
+      if (!readOnly()) close();
+      else finish();
     };
     const cancel = (ev) => {
       if (ev && ev.pointerId !== undefined && !mine(ev) && ev.pointerId !== loop.second?.id) return;
@@ -2479,9 +2482,17 @@ export function mountBoardRoom(body, app, session, frame) {
     surface.addEventListener("contextmenu", rightClick);
   }, true);
 
+  /** A tap in 올가미: on a ▶ it plays, as in every mode (it did nothing there: the owner, 2 January, "재생이 안됌"); on a card that card is chosen. */
+  function tapIn(id, play) {
+    if (play && id) return void playCard(id);
+    selected = id;
+    draw();
+  }
+
   /** What a loop holds goes with the finger in the square round it; a tap there is a tap, as anywhere. */
   function takeSquare(e, loop) {
     const onCard = e.target.closest(".card")?.dataset.id || null;
+    const onPlay = !!e.target.closest(".rec-play");
     let taken = null;
     surface.setPointerCapture?.(e.pointerId);
     const mine = (ev) => ev.pointerId === e.pointerId;
@@ -2500,7 +2511,7 @@ export function mountBoardRoom(body, app, session, frame) {
     const up = (ev) => {
       if (!mine(ev)) return;
       over();
-      if (!taken) { selected = onCard; return void draw(); }
+      if (!taken) return void tapIn(onCard, onPlay);
       if (giveDrop(root, () => copyLasso(loopHolds(loop.id), { quiet: true }))) return void taken.cancel();
       taken.drop();
     };
@@ -2521,13 +2532,31 @@ export function mountBoardRoom(body, app, session, frame) {
     draw();
   }
 
-  /** While a loop is nearly closed, the cards its line goes round light up with it (null: none). */
-  function previewHold(pts) {
-    for (const el of content.querySelectorAll(".card")) {
-      const [x, y, w, tall] = [el.offsetLeft / sx, el.offsetTop, el.offsetWidth / sx, el.offsetHeight];
-      const inside = !!pts && (el.classList.contains("photo") ? loopTakes(pts, [x, y, x + w, y + tall]) : insideLoop(pts, x + w / 2, y + tall / 2));
-      el.classList.toggle("lasso-glow", inside);
+  /**
+   * The cards a loop drawn so takes: each one that its line goes round or only touches ("그냥 조금만 닿아도 그게 인식"). A photo it lies on altogether is the
+   * ground of what is drawn there, and is taken only where the loop has a good part of it.
+   */
+  function touchedBy(pts) {
+    const ids = [];
+    for (const el of content.querySelectorAll(".card[data-id]")) {
+      const item = board.item(el.dataset.id);
+      if (!item || item.removed) continue;
+      const box = item.kind === "song" || item.kind === "photo" ? [item.x, item.y, item.x + item.w, item.y + el.offsetHeight] : cardBox(item);
+      if (loopMeets(pts, cornersOf(box, turnOf(item)), { on: item.kind !== "photo" || loopTakes(pts, box) })) ids.push(item.id);
     }
+    return ids;
+  }
+  /** The drawn lines it touches and has not the middle of. */
+  function linesTouched(pts) {
+    const strokes = session.doc(INK_DOC).strokes();
+    const had = new Set(strokesInLoop(strokes, pts, INK_UNIT));
+    return strokesInLoop(strokes, pts, INK_UNIT, true).filter((id) => !had.has(id));
+  }
+
+  /** While a loop is nearly closed, the cards it is about to take light up with it (null: none). */
+  function previewHold(pts) {
+    const ids = new Set(pts ? touchedBy(pts) : []);
+    for (const el of content.querySelectorAll(".card")) el.classList.toggle("lasso-glow", ids.has(el.dataset.id));
   }
 
   /**
@@ -3378,7 +3407,7 @@ export function mountBoardRoom(body, app, session, frame) {
       board, clock: session.clock, me: session.memberId, can: !readOnly(), theme: currentTheme,
       colorOf: (card) => (card.tint != null ? memberColor(card.tint, currentTheme()) : colorOf(card.by)),
       nameOf: (card) => cardTitle(card.data),
-      numberColor: (n) => orderColor(n, settings().lineColors || "rainbow", colorOf(session.memberId), settings().lineColor),
+      numberColor: (n) => onBoard(orderColor(n, settings().lineColors || "rainbow", colorOf(session.memberId), settings().lineColor)),
       act: (made) => apply(made),
       keep: (ops) => { if (ops.length) session.commit("board", ops); draw(); },
       step: (dir) => step(dir),
@@ -3657,27 +3686,28 @@ export function mountBoardRoom(body, app, session, frame) {
     stopPlaying();
     quietFilms();
     const mine = ++turn;
-    const ctx = await audioContext();
-    if (mine !== turn || !alive) return;
-    if (!ctx) return void toast(root, "이 브라우저는 소리를 낼 수 없어요");
     const list = layCards(cards, withs).map((p) => ({ id: p.card.id, ...p }));
     const rest = list.filter((x) => x.to > from && !x.card.muted);
+    // The press is seen at once, however long the speaker and the recording take: nothing to be seen for a second or two was "재생이 안됌" to whoever pressed.
+    const reading = () => { if (mine !== turn || !alive || starting) return; starting = { id: rest[0]?.id ?? list[0].id, solo: one, loop }; draw(); };
+    const seen = setTimeout(reading, 80);
+    const ctx = await audioContext();
+    clearTimeout(seen);
+    if (mine !== turn || !alive) return;
+    if (!ctx) { stopPlaying(); return void toast(root, "이 브라우저는 소리를 낼 수 없어요"); }
     // Nothing of it can be heard here: it says why, and pretends to play nothing.
     const silent = (x) => !settings().piano && originals.missing(x.card.data.blob);
-    if (rest.length && rest.every(silent)) return void sayWhy(rest[0].card);
+    if (rest.length && rest.every(silent)) { stopPlaying(); return void sayWhy(rest[0].card); }
     const keys = rest.map((x) => recorded(x.card));
     const first = rest.filter((x) => x.from < from + FIRST_MS).map((x) => recorded(x.card));
     originals.ahead(keys);
-    const wait = originals.soon(first, one ? ALONE_WAIT_MS : START_WAIT_MS);
+    // (All of them too begin with the first one's sound: they went on without it after a second and a half, and nothing was heard.)
+    const wait = originals.soon(first, ALONE_WAIT_MS);
     const quick = await Promise.race([wait, new Promise((resolve) => setTimeout(resolve, 60, null))]);
-    let missing = quick;
-    if (!quick && mine === turn) {
-      starting = { id: rest[0]?.id ?? list[0].id, solo: one, loop };
-      draw();
-      missing = await wait;
-      if (mine === turn) starting = null;
-    }
+    if (!quick) reading();
+    const missing = quick || await wait;
     if (mine !== turn || !alive) return;
+    starting = null;
     if (one && missing.length && !settings().piano) {
       draw();
       return void sayWhy(cards[0]);
@@ -3704,6 +3734,14 @@ export function mountBoardRoom(body, app, session, frame) {
     draw();
   }
 
+  /** What is likely to be pressed first is read before it is pressed: the first in playing order and those in sight, three of them, one after another. */
+  function readInSight() {
+    if (!alive || player?.playing || starting) return;
+    const seen = [...content.querySelectorAll(".card.song[data-id]")].filter((el) => { const r = el.getBoundingClientRect(); return r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; }).map((el) => board.item(el.dataset.id));
+    const keys = [playOrder(board)[0], ...seen].map((card) => card && recorded(card)).filter(Boolean);
+    originals.ahead([...new Set(keys)].slice(0, 3));
+  }
+
   /** Said inside the card itself (or, too small to read, in a notice above the tools). */
   function sayWhy(card) {
     const el = content.querySelector(`.card[data-id="${card.id}"]`);
@@ -3715,7 +3753,7 @@ export function mountBoardRoom(body, app, session, frame) {
   function whyNot(card) {
     if (card.data.blob && originals.kept(card.data.blob)) return "녹음을 읽지 못했어요. 잠시 뒤에 다시 눌러 주세요";
     const p = roomFiles?.namedProgress(card.data.blob) || 0;
-    return p > 0 && p < 1 ? SOON : NO_ORIGINAL;
+    return !originals.open || (p > 0 && p < 1) ? SOON : NO_ORIGINAL;
   }
 
   /** It plays (or is about to play) by itself. */
@@ -3810,11 +3848,16 @@ export function mountBoardRoom(body, app, session, frame) {
     tick();
   }
 
+  /** Pressed again while it is still being read: it goes on (calling it off left whoever pressed twice with nothing), and the phone has one more press to give its sound to. */
+  const pressAgain = () => void audioContext();
+
   /** ▶ in the toolbar: every song card in order. */
   async function togglePlay() {
-    if ((player?.playing && !solo) || (starting && !starting.solo)) return stopPlaying();
+    if (starting && !starting.solo) return pressAgain();
+    if (player?.playing && !solo) return stopPlaying();
     // In 노래 with a loop in hand, 전체 재생 is that part.
-    if (mode === "song" && focusLoop && !focusOff && board.lassos().some((l) => l.id === focusLoop)) return void playLasso(focusLoop);
+    // (One that holds no song is none for this: 재생 then only said so, and played nothing.)
+    if (mode === "song" && focusLoop && !focusOff && lassoOrder(board, focusLoop).length) return void playLasso(focusLoop);
     const order = playOrder(board);
     if (!order.length) return void toast(root, "재생할 노래 카드가 없어요");
     await playThese(order);
@@ -3823,6 +3866,7 @@ export function mountBoardRoom(body, app, session, frame) {
   /** ▶ of one card (on it, or in its menu): just that card. Again stops it. */
   async function playCard(id) {
     if (films.has(id)) return void films.get(id).toggle();
+    if (starting?.solo === id) return pressAgain();
     if (playsAlone(id)) return void stopPlaying();
     const card = board.item(id);
     if (!card || card.kind !== "song") return;
@@ -3837,7 +3881,7 @@ export function mountBoardRoom(body, app, session, frame) {
   function drawLoopMarks() {
     const all = board.lassos();
     if (focusLoop && !all.some((l) => l.id === focusLoop)) focusLoop = null;
-    const focusing = mode === "song" && !!focusLoop && !focusOff;
+    const focusing = mode === "song" && !!focusLoop && !focusOff && lassoOrder(board, focusLoop).length > 0;
     const inFocus = focusing ? new Set(itemsInLoop(board, focusLoop).map((c) => c.id)) : null;
     content.classList.toggle("focus", focusing);
     for (const el of content.querySelectorAll(".card")) el.classList.toggle("in-focus", !!inFocus?.has(el.dataset.id));
@@ -3900,7 +3944,8 @@ export function mountBoardRoom(body, app, session, frame) {
 
   /** A loop's ▶: only the song cards inside, in their order (lines first, then from the left). Again stops. */
   async function playLasso(id) {
-    if ((soloLasso === id && player?.playing) || starting?.loop === id) return void stopPlaying();
+    if (starting?.loop === id) return pressAgain();
+    if (soloLasso === id && player?.playing) return void stopPlaying();
     const order = lassoOrder(board, id);
     if (!order.length) return void toast(root, "올가미 안에 노래 카드가 없어요");
     await playThese(order, { loop: id });
@@ -3923,6 +3968,7 @@ export function mountBoardRoom(body, app, session, frame) {
     }),
     onThemeChange(draw),
     session.on("sent", () => { if (originals.going.size) drawSoon(); }),
+    session.on("whole", () => { if (!roomFiles) return; shareMine(); findSoon(0); wantPhotos(); draw(); }),
   ];
   session.load("board").then(() => {
     draw();
@@ -3939,6 +3985,7 @@ export function mountBoardRoom(body, app, session, frame) {
     findSoon(0);
     wantPhotos();
     draw();
+    setTimeout(readInSight, 500);
   });
   session.load(INK_DOC).then(() => inkSoon());
   buildModes();

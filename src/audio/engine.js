@@ -28,8 +28,11 @@ let shared = null;
  * the clock went, so ▶ did nothing at times, and then it did again (the owner, 2 January: "되다가 안 돼 지금. 뭐 나갔다 들어왔다던가").
  */
 let doubt = false;
-const WAKE_MS = 1500; // some app views never answer a wake: no longer than this
-const CLOCK_MS = 240; // a clock that has not gone on after this stands still
+let dead = false; // none went at the last press: the next one begins with another
+const SPARE_MS = 200; // a clock that has not gone on after this may have stopped for good: another is opened beside it (while the press still counts)
+const WAIT_MS = 2600; // and no longer than this is any of them waited for
+const LATER_MS = 900; // one that the phone had taken is used again only when the new one has not begun by then (its clock may go and nothing be heard)
+const older = new Map(); // contexts that may still come round → from when they count; the first whose clock goes is used, the others are let go
 
 function make() {
   const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
@@ -41,18 +44,18 @@ function make() {
 }
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.hidden && shared) doubt = true; });
 
-/** Another one in its place, and the old one let go (only so many may be open). Where none can be made the one there is stays. */
-function anew() {
+/** Another one in its place. The one before is not shut yet: it may only have been slow. Where none can be made the one there is stays. */
+function beside(later = 0) {
   const next = make();
   if (!next) return;
-  const was = shared;
+  if (shared) older.set(shared, performance.now() + later);
   shared = next;
-  doubt = false;
-  was?.close?.()?.catch?.(() => { /* it is shut already */ });
+  doubt = dead = false;
 }
+const shut = (ctx) => ctx.close?.()?.catch?.(() => { /* it is shut already */ });
 
-/** Asks a context that sleeps to go on. */
-async function rouse(ctx) {
+/** Asks a context that sleeps to go on. All of it is done within the press itself: nothing is waited for before. */
+function rouse(ctx) {
   if (ctx.state !== "suspended" && ctx.state !== "interrupted") return;
   // Some phone app views begin making sound only once a sound has started inside the tap itself
   // (resume alone is not enough there): a silent sample, started before anything is awaited.
@@ -65,21 +68,45 @@ async function rouse(ctx) {
     // Nothing to wake with: resume below still tries.
   }
   try {
-    await Promise.race([ctx.resume(), new Promise((resolve) => setTimeout(resolve, WAKE_MS))]);
+    ctx.resume()?.catch?.(() => { /* refused outside a tap; the next tap tries again */ });
   } catch {
-    // Some browsers refuse outside a tap; the next tap tries again.
+    // (As above.)
   }
 }
 
-/** Whether its clock goes. (One timer: what a phone allows a press it still allows when that one ends, but not one begun within another.) */
-function goes(ctx) {
-  if (ctx.state === "closed") return Promise.resolve(false);
-  const from = ctx.currentTime;
-  return new Promise((answer) => {
-    let over = false;
-    const say = (yes) => { over = true; answer(yes); };
-    setTimeout(() => { if (!over) say(ctx.currentTime > from); }, CLOCK_MS);
-    const look = () => { if (over) return; if (ctx.currentTime > from) say(true); else setTimeout(look, 8); };
+/**
+ * Resolves to the one whose clock goes: the newest, or one before it that has come round after all. Nothing that is only slow is thrown away for another
+ * (a speaker by Bluetooth may take longer than a moment to begin; what was opened in its stead, no longer within a press, never began either), and two
+ * presses one after the other do not take it from each other. null: none goes.
+ */
+function going() {
+  const began = performance.now();
+  const from = new Map();
+  return new Promise((done) => {
+    const answer = (ctx) => {
+      clearTimeout(spare);
+      for (const other of older.keys()) shut(other);
+      older.clear();
+      done(ctx);
+    };
+    const look = () => {
+      for (const ctx of [shared, ...older.keys()]) {
+        if (ctx.state === "closed") { older.delete(ctx); continue; }
+        if (performance.now() < (older.get(ctx) || 0)) continue;
+        if (!from.has(ctx)) from.set(ctx, ctx.currentTime);
+        if (ctx.state === "suspended" || ctx.currentTime <= from.get(ctx)) continue;
+        if (ctx !== shared) { older.delete(ctx); older.set(shared, 0); shared = ctx; }
+        return answer(ctx);
+      }
+      if (performance.now() - began > WAIT_MS) return answer(null);
+      setTimeout(look, 12);
+    };
+    // (A timer of its own, begun in the press: what a phone allows a press it still allows when that one ends, but not one begun within another.)
+    const spare = setTimeout(() => {
+      if (older.size || !(shared.state === "running" || isApple())) return;
+      beside();
+      rouse(shared);
+    }, SPARE_MS);
     look();
   });
 }
@@ -93,16 +120,13 @@ export async function audioContext({ wake = true } = {}) {
   shared ||= make();
   if (!shared || !wake) return shared;
   soundFor(recordingNow ? "recording" : "playing");
-  // (Not while the mic is on: the take runs on this one.)
-  if (recordingNow) return rouse(shared).then(() => shared);
-  if (doubt && isApple()) anew(); // (before anything is awaited: a phone gives sound only to what begins in the press)
+  // (Before anything is awaited: a phone gives sound only to what begins in the press. Not while the mic is on: the take runs on this one.)
+  if (((doubt && isApple()) || dead) && !recordingNow) beside(LATER_MS);
   doubt = false;
-  await rouse(shared);
-  if (!(await goes(shared)) && (shared.state === "running" || isApple())) {
-    anew();
-    await rouse(shared);
-    doubt = !(await goes(shared)); // (then the next press begins with another)
-  }
+  rouse(shared);
+  for (const ctx of older.keys()) rouse(ctx);
+  if (recordingNow) return shared;
+  dead = !(await going());
   return shared;
 }
 
@@ -155,7 +179,8 @@ export function soundFor(kind) {
 /** For tests: use this context instead of making one. */
 export function useAudioContext(ctx) {
   shared = ctx;
-  doubt = false;
+  older.clear();
+  doubt = dead = false;
 }
 
 /**

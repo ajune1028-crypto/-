@@ -106,7 +106,8 @@ function holdLook() {
 }
 
 /** The things on the screen, large ones and what is in them each for itself: [el, how far it is from there]. */
-function things(x, y) {
+function things(x, y, lying) {
+  const grounds = new Set(lying.map((g) => g.into));
   const found = [];
   const [W, H] = [innerWidth, innerHeight];
   const walk = (of) => {
@@ -116,7 +117,7 @@ function things(x, y) {
       const bare = r.width < 1 || r.height < 1;
       if (!bare && (r.bottom < 0 || r.right < 0 || r.top > H || r.left > W)) continue;
       const size = bare ? Infinity : r.width * r.height;
-      if (size < W * H * 0.45) {
+      if (size < W * H * 0.45 && !grounds.has(el)) {
         // (To its near side and a little into it: something wide does not wait for its middle.)
         const near = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
         const middle = Math.hypot((r.left + r.right) / 2 - x, (r.top + r.bottom) / 2 - y);
@@ -129,7 +130,11 @@ function things(x, y) {
   return found;
 }
 
-/** What lies under it all: each { into, read(): how it is painted now, edge(that): the one colour nearest to it, line(): of a window, how far down it is }. */
+/**
+ * What lies under it all, every paper large enough to be seen turning: each { into, box(): where, read(): how it is painted now, edge(that): the one
+ * colour nearest to it, line(): of a window, how far down it is }. In a room too (the owner, 1 and 2 January, of choosing a colour there: "홈화면처럼 색깔이
+ * 안바뀌는 문제가 있어", "똑같은걸 가져다가"): the room's 설정 lies on a sheet, which was none of these, so its paper was changed at once and only a ring went over.
+ */
 function grounds() {
   const found = [];
   const app = document.getElementById("app");
@@ -142,11 +147,27 @@ function grounds() {
   for (const s of document.querySelectorAll(".sky")) {
     const [back, paper] = [s.querySelector(".sky-back"), s.querySelector(".sky-paper")];
     // (Its paper begins softly, behind a mask: nothing that moves is put in there. It is painted the same before it.)
-    if (paper) found.push({ into: s, kind: " of-sky", after: back, read: () => ({ "--turn": getComputedStyle(paper).backgroundColor }), edge: (is) => is["--turn"], line: () => s.querySelector(".sky-move").getBoundingClientRect().bottom });
+    if (paper) found.push({ into: s, kind: " of-sky", after: back, read: () => ({ turn: getComputedStyle(paper).backgroundColor }), edge: (is) => is.turn, line: () => s.querySelector(".sky-move").getBoundingClientRect().bottom });
+  }
+  for (const p of document.querySelectorAll(".scrim:not(.sky-sheet, .closing) > .panel")) {
+    const [own, dark] = [getComputedStyle(p), getComputedStyle(p.parentElement)];
+    found.push({ into: p, kind: " of-sheet", read: () => ({ image: own.backgroundImage, color: own.backgroundColor, under: [getComputedStyle(app).backgroundColor, dark.backgroundColor] }),
+      edge: (is) => { const all = is.image.match(/(?:rgba?|color|oklch|oklab)\([^()]*\)/g) || [is.color]; return `color-mix(in srgb, ${all[0]}, ${all.at(-1)})`; },
+      box: () => { const r = p.getBoundingClientRect(); return new DOMRect(r.left + p.clientLeft, r.top + p.clientTop, p.clientWidth, p.clientHeight); },
+      line: () => p.getBoundingClientRect().bottom });
   }
   return found;
 }
-const painted = (cls, { image, opacity, ...style }) => h("i", { class: cls, style }, image ? h("i", { style: { backgroundImage: image, opacity } }) : null);
+/**
+ * One of them painted, as it was or (`now`) as it is. What one sees a little through has, as it is now, all that is under it there as well: else what was
+ * shone through the new one for as long as it turned. (A window begins softly at its head: there the new one alone is there, the old one goes as the
+ * front passes, `.turn-head`. Before, light became dark with a pale strip across the top: the owner, 1 January, "저기 위에… 나오는 형상이 있거든".)
+ */
+function painted(cls, { turn, image, opacity, under, color, ...style }, now) {
+  if (turn) return h("i", { class: cls, style: { "--turn": turn } }, h("i", { class: "turn-head" }), h("i", { class: "turn-rest" }));
+  return h("i", { class: cls, style }, now && under?.map((c) => h("i", { style: { backgroundColor: c } })), image || color ? h("i", { style: { backgroundImage: image, backgroundColor: color || "", opacity: opacity ?? "" } }) : null);
+}
+const HEAD = 1.1; // rem: as .sky-row begins (theme.css)
 
 /** Two of them run into each other there: light goes out from it, of both. */
 function meet({ x, y }, one, other) {
@@ -170,8 +191,9 @@ export function spreadFrom(el, apply, light) {
   // As it is now: all of this is read before anything is changed.
   const lying = grounds();
   const were = going.length ? [] : lying.map((g) => g.read());
-  const boxes = lying.map((g) => g.into.getBoundingClientRect());
-  const on = things(x, y);
+  const boxes = lying.map((g) => g.box?.() || g.into.getBoundingClientRect());
+  const head = Math.round(HEAD * (parseFloat(getComputedStyle(root).fontSize) || 16));
+  const on = things(x, y, lying);
   const theme = root.dataset.theme;
   const ink = getComputedStyle(document.body).color;
   const before = going.at(-1);
@@ -199,14 +221,25 @@ export function spreadFrom(el, apply, light) {
   lying.forEach((g, i) => {
     const r = boxes[i];
     const [px, py] = [x - r.left, y - r.top];
-    let turn = g.into.querySelector(":scope > .ground-turn");
+    let turn = g.into.querySelector(":scope > .ground-turn:not(.gone)");
     if (!turn) {
-      turn = h("div", { class: "ground-turn" + g.kind, "aria-hidden": "true" }, were[i] && painted("was", were[i]));
+      turn = h("div", { class: "ground-turn" + g.kind, "aria-hidden": "true", style: { "--head": head + "px" } }, were[i] && painted("was", were[i]));
+      // (A sheet may be scrolled: the turn lies where its paper is seen.)
+      if (g.box) Object.assign(turn.style, { top: g.into.scrollTop + "px", height: r.height + "px" });
       if (g.after) g.after.after(turn);
       else g.into.prepend(turn);
+      // (Its own paper is not painted meanwhile: it is there already, as it was and as it is.)
+      g.into.classList.add("turning");
+    }
+    // What is at its head already goes as the front passes there, from its nearest place to its farthest.
+    if (g.after) {
+      const near = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.top - head));
+      const far = Math.max(...[r.left, r.right].flatMap((a) => [r.top, r.top + head].map((b) => Math.hypot(a - x, b - y))));
+      const [from, to] = [near, far].map((d) => Math.min(1, reachedAt(w, d) / ms));
+      for (const old of turn.querySelectorAll(".turn-head")) old.animate([{ opacity: 1 }, { opacity: 1, offset: from }, { opacity: 0, offset: to }, { opacity: 0 }], { duration: ms, fill: "both" });
     }
     const out = { left: px - w.end + "px", top: py - w.end + "px", width: 2 * w.end + "px", height: 2 * w.end + "px" };
-    const inner = painted("is", are[i]);
+    const inner = painted("is", are[i], true);
     Object.assign(inner.style, { left: w.end - px + "px", top: w.end - py + "px", width: r.width + "px", height: r.height + "px", transformOrigin: `${px}px ${py}px` });
     const round = h("i", { class: "round", style: out }, inner);
     const ring = edgeOf(edges[i]);
@@ -218,11 +251,14 @@ export function spreadFrom(el, apply, light) {
     for (const lid of lids) open = open.flatMap((o) => [{ ...o, bottom: Math.min(o.bottom, lid.top) }, { ...o, top: Math.max(o.top, lid.bottom) }]);
     open = open.filter((o) => o.bottom - o.top > 2 && o.right - o.left > 2).map((o) => ({ left: o.left - r.left, right: o.right - r.left, top: o.top - r.top, bottom: o.bottom - r.top }));
     const over = h("i", { class: "sands" }, sand({ x: px, y: py, open, ride, ms, many: g.kind ? 15 : 24 }));
-    turn.append(round, ring, over);
+    // (The ring is as thick as the paper: at a window's soft head it would be a strip of its own.)
+    const rest = g.after ? h("i", { class: "turn-below" }, ring) : ring;
+    if (g.after) ring.style.top = parseFloat(out.top) - head + "px";
+    turn.append(round, rest, over);
     grow(round);
     grow(ring, 1 / RIM);
     inner.animate(steps.map((s) => ({ transform: `scale(${(1 / s.size).toFixed(5)})`, offset: s.offset })), { duration: ms, fill: "both" });
-    w.turns.push({ turn, layers: [round, ring, over] });
+    w.turns.push({ turn, into: g.into, soft: !!g.box, layers: [round, rest, over] });
   });
   // The things turn as it comes to them.
   const bands = new Map();
@@ -259,10 +295,16 @@ export function spreadFrom(el, apply, light) {
       o.timers.forEach(clearTimeout);
       o.done();
       o.light.remove();
-      for (const { layers } of o.turns) if (o !== w || going.at(-1) === w) for (const l of layers) l.remove();
+      for (const { layers, soft } of o.turns) if (o !== w || (going.at(-1) === w && !soft)) for (const l of layers) l.remove();
     }
     if (going.at(-1) === w) {
-      for (const { turn } of w.turns) turn.remove();
+      for (const { turn, into, soft } of w.turns) {
+        into.classList.remove("turning");
+        // (What is really under a sheet is not quite what was painted for it: the one gives way to the other.)
+        turn.classList.add("gone");
+        if (soft) turn.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "both" }).finished.then(() => turn.remove(), () => turn.remove());
+        else turn.remove();
+      }
       for (const t of document.querySelectorAll(".turns")) t.classList.remove("turns");
     }
     else for (const { layers } of w.turns) for (const l of layers.slice(1)) l.remove();

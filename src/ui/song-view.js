@@ -18,7 +18,7 @@ import { fromBase64, PEAKS_PER_SECOND } from "../audio/peaks.js";
 import { voiceView, voiceGrowing } from "./voice-view.js";
 import { beatMs } from "../core/beat.js";
 import { clipSpan, EDGE_SLIVER_MS } from "../core/song.js";
-import { loopTakes } from "../core/board.js";
+import { loopMeets, cornersOf } from "../core/board.js";
 
 const LONG_PRESS_MS = 380;
 const SLOP_PX = 8;
@@ -397,10 +397,11 @@ export class Timeline {
       rems >= 2.3 && playButton("", el),
       clip.muted && iconSvg("muted"),
       clip.locked && iconSvg("lock"),
-      named?.title && rems >= 5 && h("span", { class: "clip-name", text: named.kind && named.kind !== "녹음" ? `${named.title} · ${named.kind}` : named.title }),
+      // (How long it is stands there as soon as it has room beside ▶, and its name only where both have: the owner, 2 January, "원래 여기 녹음은 몇초인거를 알려주는게 빠지는건 에바고".)
+      named?.title && rems >= 6.6 && h("span", { class: "clip-name", text: named.kind && named.kind !== "녹음" ? `${named.title} · ${named.kind}` : named.title }),
       speed !== 1 && rems >= 3.6 && h("b", { class: "speed-badge", text: speed + "×" }),
       // On a short clip the time gone by stands in its name's place while it plays (.short).
-      rems >= 4.4 && lengthLabel(span));
+      rems >= 3.9 && lengthLabel(span));
   }
 
   clipInside(clip, source, model, notes, el = null) {
@@ -723,8 +724,16 @@ export class Timeline {
       const clips = [...this.clipEls].map(([id, entry]) => [id, seen(entry.el)]);
       // A touch, not a loop: the clip under it.
       const far = Math.max(...pts.map((v, i) => Math.abs(v - pts[i % 2])));
-      if (far <= SLOP_PX) return void this.on.lassoTap?.(clips.find(([, [x0, y0, x1, y1]]) => pts[0] >= x0 && pts[0] <= x1 && pts[1] >= y0 && pts[1] <= y1)?.[0] ?? null);
-      this.on.lasso?.(clips.filter(([, box]) => loopTakes(pts, box)).map(([id]) => id));
+      if (far <= SLOP_PX) {
+        const id = clips.find(([, [x0, y0, x1, y1]]) => pts[0] >= x0 && pts[0] <= x1 && pts[1] >= y0 && pts[1] <= y1)?.[0] ?? null;
+        // (Its ▶ plays, as in every mode.)
+        const b = this.clipEls.get(id)?.el.querySelector(".rec-play")?.getBoundingClientRect();
+        const [x, y] = [pts[0] + lanes.left, pts[1] + lanes.top];
+        if (b?.width && x > b.left - 6 && x < b.right + 6 && y > b.top - 6 && y < b.bottom + 6) return void this.on.play?.(id);
+        return void this.on.lassoTap?.(id);
+      }
+      // (Whatever its line so much as touches: core/board.js loopMeets.)
+      this.on.lasso?.(clips.filter(([, box]) => box[2] - box[0] > 1 && box[3] - box[1] > 1 && loopMeets(pts, cornersOf(box))).map(([id]) => id));
     };
     this.el.addEventListener("pointerup", end);
     this.el.addEventListener("pointercancel", (e) => { if (loop && e.pointerId === loop.id) { loop = null; this.loopPath.removeAttribute("d"); } });

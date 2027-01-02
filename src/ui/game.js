@@ -41,9 +41,7 @@ export function mountGames(app, session) {
   let sketch = null; // 그려서 맞히기's (ui/sketch.js)
   const seenAsks = new Set(); // asks that were already there when the room opened
   const dismissed = new Set(); // games put away here (닫기, 다음에): not opened again on this screen
-  const button = gamesOn(app.store)
-    ? h("button", { class: "icon-btn game-btn", id: "room-game", type: "button", "aria-label": "미니게임 (친구와 잠깐)", onclick: () => openMenu() }, icon("game"))
-    : null;
+  const button = h("button", { class: "icon-btn game-btn", id: "room-game", type: "button", hidden: !gamesOn(app.store), "aria-label": "미니게임 (친구와 잠깐)", onclick: () => openMenu() }, icon("game"));
 
   const nameOf = (m) => session.room.member(m)?.name || "친구";
   const colorOf = (m) => {
@@ -296,6 +294,7 @@ export function mountGames(app, session) {
 
   return {
     button,
+    drawButton() { button.hidden = !gamesOn(app.store); },
     /** The games, over `anchor`: what was pressed to get here. */
     open: openMenu,
     close() {

@@ -408,3 +408,60 @@ test("the sound taken away while it plays (a call, another app): the player says
   assert.equal(ended, 0, "it did not come to its end");
   assert.ok(Math.abs(w.player.position - was) < 1, "where it was is kept");
 });
+
+// The owner, 2 January: "재생이 안됌. 버그야". A speaker that only takes its time was thrown away for another one, which, opened after the press, never began.
+function speakers(t, plans) {
+  const made = [];
+  class Ctx {
+    constructor() { Object.assign(this, { plan: plans[made.length] || {}, state: "suspended", sampleRate: 48000, destination: {}, began: 0, woken: 0 }); made.push(this); }
+    get currentTime() { if (this.state !== "running" || !this.began) return this.at || 0; const gone = performance.now() - this.began - (this.plan.after || 0); return this.plan.dead || gone < 0 ? this.at || 0 : gone / 1000 + 0.001; }
+    addEventListener() {}
+    createBufferSource() { return { connect() {}, start() {} }; }
+    createBuffer() { return {}; }
+    resume() { this.woken++; if (this.plan.never) return new Promise(() => {}); this.state = "running"; this.began ||= performance.now(); return Promise.resolve(); }
+    close() { this.state = "closed"; return Promise.resolve(); }
+  }
+  const was = globalThis.AudioContext;
+  globalThis.AudioContext = Ctx;
+  t.after(() => { globalThis.AudioContext = was; });
+  return made;
+}
+
+test("a speaker that is slow to begin is waited for, not thrown away for another", async (t) => {
+  const { audioContext, useAudioContext } = await import("../src/audio/engine.js");
+  const made = speakers(t, [{ after: 700 }, { dead: true }, { dead: true }]);
+  useAudioContext(null);
+  const ctx = await audioContext();
+  assert.equal(made.indexOf(ctx), 0, "the one that was only slow");
+  assert.ok(ctx.state === "running" && ctx.currentTime > 0);
+  assert.ok(made.slice(1).every((c) => c.state === "closed"), "what was opened beside it is shut again");
+  const began = performance.now();
+  assert.equal(await audioContext(), ctx, "and it is the one from then on");
+  assert.ok(performance.now() - began < 60, "at once");
+  assert.equal(made.length, 2);
+});
+
+test("one whose clock stands still is left for another; pressed twice, both presses get the one that goes, and neither shuts it", async (t) => {
+  const { audioContext, useAudioContext } = await import("../src/audio/engine.js");
+  const made = speakers(t, [{ dead: true }, { after: 120 }]);
+  useAudioContext(null);
+  const first = audioContext();
+  await new Promise((r) => setTimeout(r, 90));
+  const again = audioContext();
+  const [a, b] = await Promise.all([first, again]);
+  assert.ok(a === b && a === made[1], "the same one");
+  assert.ok(a.state === "running" && a.currentTime > 0);
+  assert.equal(made[0].state, "closed");
+});
+
+test("none goes: the press is not held for ever, and the next one begins with another", async (t) => {
+  const { audioContext, useAudioContext } = await import("../src/audio/engine.js");
+  const made = speakers(t, [{ dead: true }, { dead: true }, {}]);
+  useAudioContext(null);
+  const began = performance.now();
+  await audioContext();
+  assert.ok(performance.now() - began < 3200);
+  const ctx = await audioContext();
+  assert.ok(ctx.currentTime > 0 && ctx === made.at(-1), "it goes");
+  assert.ok(made.slice(0, -1).every((c) => c.state === "closed"));
+});
