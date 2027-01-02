@@ -36,7 +36,7 @@ export class PaperPics {
     this.full = new Map(); // a full picture's name → its address here, or "reading"
     this.held = null; // the photo I have hold of
     this.cutting = false; // whether what is seen of it is being chosen
-    this.frame = sizeFrame({ id: "pic-size", begin: () => this.take(), straight: () => this.upright(), per: () => this.zoom(), two: () => !this.cutting, calm: () => { if (this.drag?.by) { giveOff(); this.drag = null; this.render(); } } });
+    this.frame = sizeFrame({ id: "pic-size", begin: () => this.take(), straight: () => this.upright(), tapped: (x, y) => this.tapFilm(this.held, x, y), per: () => this.zoom(), two: () => !this.cutting, calm: () => { if (this.drag?.by) { giveOff(); this.drag = null; this.render(); } } });
     this.tools = h("div", { class: "pic-tools", hidden: true });
     this.over.append(this.frame.el, this.tools);
     this.away = (e) => { if (this.held && ![this.els.get(this.held)?.grip, this.frame.el, this.tools].some((el) => el?.contains(e.target))) this.hold(null); };
@@ -449,11 +449,17 @@ export class PaperPics {
     const was = this.rect(pic);
     this.put(pic.id, was, { ...was, turn: 0 });
   }
+  /** A tap on a film that runs, or at its ▶, is the film's: it does not take it in hand. */
+  tapFilm(id, x, y) {
+    if (!this.els.get(id)?.view?.tapped(x, y)) return false;
+    this.tapped = null;
+    return true;
+  }
   grip(id, video = null) {
     const el = h("div", { class: "pic-grip", role: "button", tabindex: "0", "aria-label": video ? "영상" : "사진", data: { id, twice: "" } });
     // (Two taps: 자르기, as on the whiteboard. The first takes it in hand.)
     el.addEventListener("click", (e) => {
-      if (this.held === id) return;
+      if (this.held === id || this.tapFilm(id, e.clientX, e.clientY)) return;
       this.hold(id);
       this.tapped = { id, t: e.timeStamp, x: e.clientX, y: e.clientY };
     });
@@ -495,6 +501,7 @@ export class PaperPics {
       if (e.type !== "pointerup") giveOff();
       else if (giveDrop(this.app.root, () => this.copy(this.ink().pic(id)))) return void this.render();
       if (d.moved && e.type === "pointerup") return this.put(id, d.was, d.now);
+      if (e.type === "pointerup" && !this.cutting && this.tapFilm(id, e.clientX, e.clientY)) return void this.render();
       const was = this.tapped;
       const again = e.type === "pointerup" && was?.id === id && e.timeStamp - was.t < 400 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 40;
       this.tapped = again || e.type !== "pointerup" ? null : { id, t: e.timeStamp, x: e.clientX, y: e.clientY };

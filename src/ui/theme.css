@@ -2105,7 +2105,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 @keyframes film-up { from { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .film-line.up i { animation: none; } }
 .film-box.paper-pic { position: absolute; border-radius: 0.5rem; } .film-box.paper-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.pic-grip .film-foot { pointer-events: none; z-index: 1; } .pic-grip .film-foot.clear .rec-play, .card .film-foot.clear .rec-play { pointer-events: none; }
+.pic-grip .film-foot { pointer-events: none; z-index: 1; } .pic-grip .film-foot .rec-play::after { inset: -0.8rem -3.2rem -1.15rem -1rem; } .pic-grip .film-foot.clear .rec-play, .card .film-foot.clear .rec-play { pointer-events: none; }
 .pc-photo { position: relative; } .pc-film { position: absolute; left: 50%; bottom: 0.4rem; translate: -50% 0; display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgb(14 18 28 / 0.5); color: #fff; font-size: 0.66rem; font-weight: 700; } .pc-film svg { width: 0.62rem; height: 0.62rem; }
 .pic-tools.many .pic-tool { flex-direction: column; gap: 0.1rem; min-width: 3.1rem; padding: 0.3rem 0.35rem; font-size: 0.68rem; }
 .film-box.reveal-img { width: fit-content; } .film-box.reveal-img img { display: block; width: auto; height: auto; max-width: min(86vw, 30rem); max-height: 62vh; }

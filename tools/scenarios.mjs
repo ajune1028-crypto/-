@@ -17646,6 +17646,13 @@ scenario("영상, on a paper and in words: laid on the page it plays there, move
   assert.match(await text(page, ".reveal-who"), /숨겨 둔 영상/);
   const shape = await page.eval(`(() => { const r = document.querySelector("#photo-reveal .film-box").getBoundingClientRect(); return [r.width, r.height, r.left, innerWidth - r.right]; })()`);
   assert.ok(Math.abs(shape[0] / shape[1] - 360 / 640) < 0.05 && shape[2] > 0 && shape[3] > 0, "upright, whole on the screen: " + shape);
+  // A tap on it stops it, and another goes on.
+  const seen = `(() => { const v = document.querySelector("#photo-reveal video"); return v ? !v.paused : null; })()`;
+  const mid = [shape[2] + shape[0] / 2, await page.eval(`(() => { const r = document.querySelector("#photo-reveal .film-box").getBoundingClientRect(); return r.top + r.height / 2; })()`)];
+  await page.tap(...mid);
+  await page.waitFor(`${seen} === false`, 2000);
+  await page.tap(...mid);
+  await page.waitFor(`${seen} === true`, 2000);
 });
 
 scenario("영상, the app closed before it went up: it is on this device, and goes to the room the next time the app is open anywhere", async ({ open, fixtures }) => {
@@ -19157,4 +19164,60 @@ scenario("녹음의 길이는 늘 보인다: however narrow a card or a clip is,
     assert.deepEqual([cards[0].up, cards[6].up.at(-1)], [[1, 2], 14], "numbers, the last whole second among them");
     await page.shot(out(`lengths-${width}.png`));
   }
+});
+
+// The owner, 2 January: "재생 눌렀는데 자꾸 막 텍스트로 간다던가 막 크기 조절로 간다던가". A tap on a film that runs stops it, wherever on it;
+// near its ▶ it plays; only else is it taken into hand. Nothing of it goes into the words under it.
+for (const kind of ["board", "paper"]) scenario("영상, 재생과 멈춤 (" + kind + "): a finger near its ▶ plays it, one anywhere on it while it runs stops it, in hand or not, also where a corner is pulled; no size frame and no keyboard come of it; stopped, a tap beside the ▶ takes it in hand", async ({ open, fixtures }) => {
+  if (!fixtures.film) return;
+  const page = await open({ width: 384, height: 686, mobile: true, dev: "stop-" + kind });
+  await (kind === "board" ? createBoard(page, { room: "영상 판" }) : createRoom(page, { room: "영상 글" }));
+  await page.setFiles(kind === "board" ? "#board-photo-file" : "#photo-file", [fixtures.film]);
+  await page.waitFor(q(".film-foot .rec-play"), 15000);
+  await pause(600);
+  const now = () => page.eval(`(() => { const v = document.querySelector("video.film-seen"); return { runs: !!v && !v.paused && !v.ended, open: !!v, framed: [...document.querySelectorAll(".size-frame")].some((f) => !f.hidden), typing: document.activeElement?.tagName === "TEXTAREA" }; })()`);
+  const at = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height, r.left, r.top]; })()`);
+  await page.eval(`(() => { const loop = () => { const v = document.querySelector("video.film-seen"); if (v) v.loop = true; requestAnimationFrame(loop); }; loop(); return 1; })()`);
+  const tap = async (x, y) => { await page.tap(x, y); await pause(450); return now(); };
+  const clear = () => page.waitFor(`!!document.querySelector(".film-foot.clear")`, 4000);
+  const mark = async () => (await at(".film-foot .rec-play")).slice(0, 2);
+  // Put in, it is in my hand. Its ▶ plays; the same place, its foot gone, stops it.
+  assert.equal((await now()).framed, true);
+  let [x, y] = await mark();
+  assert.equal((await tap(x, y)).runs, true, "▶ plays it");
+  await clear();
+  assert.equal((await tap(x, y)).runs, false, "the same place again stops it");
+  // By a finger that misses a little: beside it, on its length, over it.
+  for (const [dx, dy] of [[-22, 0], [38, 2], [6, -17], [0, 17]]) {
+    [x, y] = await mark();
+    assert.equal((await tap(x + dx, y + dy)).runs, true, `near ▶ (${dx}, ${dy}) it plays`);
+    await clear();
+    assert.equal((await tap(x + dx, y + dy)).runs, false, `and there (${dx}, ${dy}) it stops`);
+  }
+  // Anywhere on it while it runs: the middle, and where a corner is pulled from.
+  const [mx, my, w, tall, left, top] = await at(".film-box");
+  for (const [px, py] of [[mx, my], [left + w - 8, top + 8]]) {
+    [x, y] = await mark();
+    await tap(x, y);
+    await clear();
+    assert.equal((await tap(px, py)).runs, false, "stopped from " + [px - left, py - top].map(Math.round));
+  }
+  // Out of my hand.
+  await tap(360, 560);
+  assert.equal((await now()).framed, false, "let go");
+  await page.eval(`document.activeElement?.blur()`);
+  await pause(300);
+  for (let i = 0; i < 2; i++) {
+    [x, y] = await mark();
+    let s = await tap(x, y + (i ? 16 : 0));
+    assert.deepEqual([s.runs, s.framed, s.typing], [true, false, false], "plays, and nothing else");
+    await clear();
+    s = await tap(i ? mx : x, i ? my : y);
+    assert.deepEqual([s.runs, s.framed, s.typing], [false, false, false], "stops, and nothing else");
+    assert.equal(s.open, true, "where it was");
+  }
+  // Stopped, its picture takes it in hand as ever.
+  await pause(450);
+  assert.equal((await tap(mx, top + 20)).framed, true, "in hand");
+  assert.equal(await page.eval(`!!document.querySelector(".cutting")`), false);
 });

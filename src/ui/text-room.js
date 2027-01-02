@@ -1106,7 +1106,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
    * into the word, else back up. A tap beside it or Escape does the same. It stays in the words, to be
    * seen again. Returns shut().
    */
-  function revealBox(id, label, from, children, onShut = () => {}, spark = null) {
+  function revealBox(id, label, from, children, onShut = () => {}, spark = null, onTap = () => {}) {
     for (const old of document.querySelectorAll(".reveal")) old.remove();
     const still = reducedMotion();
     let gone = false;
@@ -1147,7 +1147,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
     box.addEventListener("pointerdown", (e) => {
       if (gone || grab || e.target.closest?.("button, a, label, input")) return;
       const el = hero();
-      grab = { id: e.pointerId, x: e.clientX, y: e.clientY, onDark: e.target === box, moved: false, el, track: [[e.timeStamp, e.clientY]] };
+      grab = { id: e.pointerId, x: e.clientX, y: e.clientY, onDark: e.target === box, on: e.target, moved: false, el, track: [[e.timeStamp, e.clientY]] };
       try { box.setPointerCapture(e.pointerId); } catch { /* fine */ }
     });
     box.addEventListener("pointermove", (e) => {
@@ -1169,6 +1169,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
       grab = null;
       if (!g.moved) {
         if (g.onDark) shut();
+        else if (e.type === "pointerup") onTap(g.on);
         return;
       }
       const [t0, y0] = g.track[0];
@@ -1326,7 +1327,7 @@ export function mountTextRoom(body, app, session, frame = {}) {
       film ? film.el : picture,
       h("p", { class: "reveal-who", text: hiddenBy(att, first, what) }),
       downHint(),
-    ], () => film && film.rest(), sparkOf(first.by));
+    ], () => film && film.rest(), sparkOf(first.by), (on) => film && film.el.contains(on) && film.toggle());
     if (!film) return;
     film.play.addEventListener("click", () => film.toggle());
     film.toggle();
