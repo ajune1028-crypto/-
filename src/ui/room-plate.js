@@ -25,6 +25,8 @@ import { buzz, pop as popSound } from "./chime.js";
 import { glide } from "./glide.js";
 import { faceOf } from "./face.js";
 import { bloomLabel } from "./motion.js";
+import { gamesOn } from "./game.js";
+import { getSettings } from "../identity.js";
 
 const FACES = 3;
 const HOLD_MS = 420;
@@ -64,7 +66,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     iconButton("room-settings", "more", calls.people ? "방 설정" : "종이", calls.settings));
   // What is left in sight of the title once it is pushed up: its name and who is here, small.
   // At its ends the title's own buttons, small (26 December, of what was left: "원래 있던 아이콘들 저기 작게 잘 아주 예쁘게 이렇게 넣어줘").
-  const band = h("div", { class: "plate-band", id: "plate-band", role: "button", tabindex: "-1", "aria-label": "방 제목 다시 보기 (꾹 눌러 아래로)" });
+  const band = h("div", { class: "plate-band", id: "plate-band", role: "button", tabindex: "-1", "aria-label": "방 제목 다시 보기" });
   const piece = h("div", { class: "plate-title", id: "plate-title" }, bar, band);
   const top = h("div", { class: "room-top", id: "room-top" });
   const el = h("header", { class: "plate", id: "room-plate" }, h("div", { class: "plate-slot" }, piece), top);
@@ -79,6 +81,15 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
       if (size === "1" ? title.scrollWidth <= title.clientWidth + 1 : title.scrollHeight <= title.clientHeight + 1) return;
     }
   };
+  /** 비서 and 미니게임 stand on the title for as long as they are on (설정): turned off or on, they go and come at once. */
+  const drawTools = () => {
+    const on = getSettings(app.store);
+    const tools = [[games?.button, gamesOn(app.store)], [bar.querySelector("#room-reference"), !!on.reference]];
+    if (!tools.some(([b, is]) => b && b.hidden === is)) return;
+    for (const [b, is] of tools) if (b) b.hidden = !is;
+    fit();
+    drawBand();
+  };
   const drawTitle = () => {
     title.textContent = nameOf ? nameOf() : session.room.meta("name") || "방";
     fit();
@@ -87,7 +98,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
   function drawBand() {
     const small = (b) => h("button", { class: "band-btn", type: "button", tabindex: "-1", "aria-label": b.getAttribute("aria-label") || b.title, data: { for: b.id }, onclick: (e) => { e.stopPropagation(); b.click(); } }, b.querySelector("svg")?.cloneNode(true));
     const [out, ...rest] = [...bar.querySelectorAll(":scope > button")].filter((b) => b !== people && !b.hidden && b.querySelector("svg"));
-    mount(band, h("span", { class: "band-end" }, out && small(out)), h("span", { class: "band-mid" }, h("span", { class: "band-name", text: title.textContent }), h("span", { class: "band-faces" }, here().slice(0, FACES).map((p) => faceOf(p.member)))), h("span", { class: "band-end" }, rest.map(small)));
+    mount(band, h("span", { class: "band-end" }, out && small(out)), h("span", { class: "band-mid" }, h("span", { class: "band-name", text: title.textContent }), h("button", { class: "band-faces", type: "button", tabindex: "-1", "aria-label": people.getAttribute("aria-label"), data: { for: "people" }, onclick: (e) => { e.stopPropagation(); pressPeople(); } }, here().slice(0, FACES).map((p) => faceOf(p.member)), !!calls.people && alone() && h("span", { class: "plate-seat" }, icon("plus")))), h("span", { class: "band-end" }, rest.map(small)));
   }
   // Pressed twice, the name is written where it stands ("제목 칸을 2번 뚝뚝 누르면은 제목을 바꿀 수 있는 거가 나오고").
   let writing = null;
@@ -180,7 +191,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     fillPop();
     document.body.append(pop);
     // Under the plate's right end, growing out of the faces.
-    const r = people.getBoundingClientRect();
+    const r = ((folded && band.querySelector(".band-faces")) || people).getBoundingClientRect();
     const edge = innerWidth - el.getBoundingClientRect().right;
     pop.style.top = Math.max(r.bottom, piece.getBoundingClientRect().bottom) + 10 + "px";
     pop.style.right = Math.max(8, edge) + "px";
@@ -189,7 +200,7 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
     setTimeout(() => pop && window.addEventListener("pointerdown", away, true), 0);
   }
   const away = (e) => {
-    if (!pop || pop.contains(e.target) || people.contains(e.target)) return;
+    if (!pop || pop.contains(e.target) || e.target.closest?.("#people, .band-faces")) return;
     closePop();
     swallowPress(e);
   };
@@ -325,7 +336,8 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
   const lift = (e) => {
     if (!hold || e.pointerId !== hold.id) return;
     const { on, far } = hold;
-    const stays = on && far && e.type === "pointerup";
+    // (What is left of it, held, comes out whether it is drawn down or only let go: there is nothing else one could want of it.)
+    const stays = on && (far || folded) && e.type === "pointerup";
     letGo();
     if (on) swallowPress(e);
     if (stays) fold(!folded);
@@ -333,16 +345,13 @@ export function roomPlate({ app, session, memberId, calls, games = null, kind = 
   window.addEventListener("pointermove", move, { capture: true, passive: false });
   for (const k of ["pointerup", "pointercancel"]) window.addEventListener(k, lift, true);
   piece.addEventListener("contextmenu", (e) => { if (!e.target.closest("button") || folded) e.preventDefault(); });
-  // A plain tap on what is left of it only says how; a keyboard's Enter has no finger to hold it with.
+  // Pressed, however, it comes out. (It used to hop and say below how it is done: the owner, 1 January, "한번 아래로 튕 튕긴 다음에 다시 오는데 그게 조금 많이
+  // 이상하거든… 나오는 메시지까지". What has to be explained was the wrong thing to do.)
   band.addEventListener("keydown", (e) => { if (e.target === band && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); fold(false); } });
-  band.addEventListener("click", (e) => {
-    if (e.detail === 0) return void fold(false);
-    band.animate?.([{ translate: "0 0" }, { translate: "0 5px" }, { translate: "0 0" }], { duration: 260, easing: "ease-out" });
-    toast(app.root, "꾹 눌러 아래로 내리면 제목이 나와요", 1900);
-  });
+  band.addEventListener("click", () => fold(false));
 
   return {
-    save, el, top, here, drawTitle, drawPeople, drawStatus, fold, open,
+    save, el, top, here, drawTitle, drawTools, drawPeople, drawStatus, fold, open,
     close() {
       closePop();
       letGo();

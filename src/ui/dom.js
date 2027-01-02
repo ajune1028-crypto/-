@@ -691,6 +691,15 @@ export function toast(root, text, ms = 2600, action = null, about = null) {
   standOverFoot(root, el);
 }
 
+/**
+ * One goes to another screen: what was said on this one stays with it (the owner, 2 January: home's "별표! 맨 위에 둘게요" stood on in the room, on its tools:
+ * "이렇게 그뒤에까지. 같이. 가거든.. 문제야"). Whatever is said on the way out is said after this.
+ */
+export function leaveNotices(root) {
+  clearTimeout(toastTimer);
+  for (const el of root.querySelectorAll(".toast")) el.remove();
+}
+
 /** A screen with a place of its own for notices (home: its top, ui/sky.js) puts them there: place(root, el, ms, about) → done. */
 let toastPlace = null;
 export function placeToasts(place) {

@@ -28,7 +28,7 @@ import { sealedTransport } from "./sync/sealed.js";
 import { keyFromText } from "./core/lock.js";
 import { offerShareIn, takeShared } from "./ui/share-in.js";
 import { openReference } from "./ui/reference.js";
-import { toast, flashHint } from "./ui/dom.js";
+import { toast, flashHint, leaveNotices } from "./ui/dom.js";
 import { watchKeyboard } from "./ui/keyboard.js";
 import { keepLiveTakes } from "./audio/recorder.js";
 import { liveTakes } from "./audio/live-take.js";
@@ -338,6 +338,7 @@ export function boot(root) {
     // (The last stroke before leaving a room goes now, not when the app is next looked at.)
     if (leave) setTimeout(() => app.sendOn?.(), 600);
     leave?.();
+    if (leave) leaveNotices(app.root);
     const to = readRoomRoute(route);
     const note = /^n-([a-z0-9]{12})$/.exec(route);
     if (!app.inside() && !(to && (store.get("guestRoom", null) === to.room || app.guestRooms().some((r) => r.id === to.room)))) {

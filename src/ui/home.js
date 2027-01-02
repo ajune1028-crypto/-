@@ -28,7 +28,7 @@ import { glide, boxesOf } from "./glide.js";
 import { createEdge, outlinePoints, shapeAt } from "./tile-edge.js";
 import { formOf, morphRoom } from "./room-morph.js";
 import { carryMarble } from "./carry.js";
-import { pillarOf, openSkySheet, skySay, holdLine } from "./sky.js";
+import { pillarOf, openSkySheet, skySay, endSaying, holdLine } from "./sky.js";
 import { dipLine } from "./dip-line.js";
 import { openRoomKnob, openAllPill, linesTo, openRoomBar, openTopBar } from "./room-bar.js";
 import { roomKeyFrom, keyText, validRoomPassword } from "../core/lock.js";
@@ -2554,7 +2554,6 @@ export function showHome(app) {
         redraw: draw,
         codeSection: myCodeSection(app, root, (title, build) => sheet(title, build), { onChange: codeChanged }),
         enter: enterByCode,
-        chimeOn: () => chime(app),
         pages: { face: (onChange) => profilesPage({ app, onChange }), gestures: gesturesPage, mine: () => myThingsPage(app) },
       }), { drawn });
   }
@@ -2655,6 +2654,7 @@ export function showHome(app) {
     closeSheet?.();
     // (And nothing stays in its place at the top.)
     placeToasts(null);
+    endSaying(root);
     root.removeEventListener("pointerdown", notePress, { capture: true });
     root.removeEventListener("pointerdown", handDown, { capture: true });
     for (const k of ["pointerup", "pointercancel"]) window.removeEventListener(k, handUp, true);

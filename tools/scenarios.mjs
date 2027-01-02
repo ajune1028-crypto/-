@@ -15968,6 +15968,62 @@ scenario("제목: pressed twice the name is written in place, for my friend too;
   await page.waitFor(q(".scrim"));
 });
 
+// The owner, 1 January, of the title pushed up: the ＋ beside the face did not come along ("그것도 안 올라오고"); pressed, it hopped and said below how it is done
+// ("한번 아래로 튕 튕긴 다음에 다시 오는데 그게 조금 많이 이상하거든… 나오는 메시지까지 있어 아래에").
+scenario("제목, 작아진 것: alone in a room the small title has my face and its ＋, and ＋ asks a friend in; pressed or held, the title comes out, without a hop and without a word", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 735, mobile: true, dev: "small" });
+  await createRoom(page, { room: "바다", name: "가람" });
+  const up = async () => {
+    await page.waitFor(`!document.querySelector(".plate-folded") && !document.getElementById("plate-title").getAnimations().length`, 3000);
+    const [x, y] = await page.eval(`(() => { const r = document.getElementById("room-title").getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`);
+    await page.touch("start", [[x, y]]);
+    await pause(520);
+    for (let i = 1; i <= 6; i++) { await page.touch("move", [[x, y - i * 6]]); await pause(16); }
+    await page.touch("end");
+    await page.waitFor(q(".plate-folded"));
+    await pause(500);
+  };
+  const at = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await up();
+  await page.shot(out("title-small.png"));
+  const seen = await page.eval(`(() => { const f = document.querySelector(".band-faces"), s = f.querySelector(".plate-seat"), b = s?.getBoundingClientRect(), g = document.getElementById("plate-title").getBoundingClientRect(); return { faces: f.querySelectorAll(".face").length, seat: !!b && b.width > 10 && b.top >= 0 && b.bottom <= g.bottom + 0.5 }; })()`);
+  assert.deepEqual(seen, { faces: 1, seat: true }, "my face and the free seat, in sight");
+  await page.tap(...(await at(".band-faces .plate-seat")));
+  await page.waitFor(q("#invite-link"));
+  await click(page, ".scrim .sheet-close");
+  await page.waitFor(`!document.querySelector(".scrim")`);
+  assert.ok(await page.eval(q(".plate-folded")), "it stays small meanwhile");
+  // Pressed on its name.
+  await page.tap(...(await at(".band-name")));
+  await page.waitFor(`!document.querySelector(".plate-folded")`, 1500);
+  assert.equal(await page.eval(`!!document.querySelector(".toast")`), false, "nothing has to be said");
+  // Held and let go.
+  await up();
+  const [x, y] = await at(".band-name");
+  await page.touch("start", [[x, y]]);
+  await pause(560);
+  await page.touch("end");
+  await page.waitFor(`!document.querySelector(".plate-folded")`, 1500);
+});
+
+// The owner, 2 January, with a photo of a song room whose tools had home's words on them: "문장같은게 떳는데 홈화면에. 이렇게 그뒤에까지. 같이. 가거든.. 문제야".
+scenario("알림은 그 화면의 것: what home says at its top is gone in the room one goes into, and its place at home is whole when one is back", async ({ open }) => {
+  const page = await open({ width: 384, height: 735, mobile: true, dev: "said" });
+  await createRoom(page, { room: "바다", name: "가람" });
+  await click(page, "#back");
+  await page.waitFor(q(".room-cell [data-star]"));
+  await pause(400);
+  await click(page, ".room-cell [data-star]");
+  await page.waitFor(`document.querySelector(".toast.at-top")?.textContent.includes("별표")`);
+  assert.ok(await page.eval(`document.getElementById("app").classList.contains("sky-saying")`));
+  await click(page, ".room-cell .room-row");
+  await page.waitFor(q("#room-title"));
+  assert.deepEqual(await page.eval(`[document.querySelectorAll(".toast").length, document.getElementById("app").classList.contains("sky-saying"), document.querySelectorAll(".sky-said").length]`), [0, false, 0], "nothing of home's in the room");
+  await click(page, "#back");
+  await page.waitFor(q(".room-cell .room-row"));
+  assert.equal(await page.eval(`document.querySelectorAll(".toast").length`), 0);
+});
+
 // The owner, 27 December: "어떤프로젝트로서 어떤 단어가 있는 그런곳과 찾아서 한곳으로 모은다던가".
 scenario("비서에서 찾아 모으기: a word finds the notes, recordings and rooms that hold it and shows where; all are chosen, one is left out, and they are gathered in a house of that name; one 되돌리기 takes it down; again it takes only what is new", async ({ open, out }) => {
   const page = await open({ width: 390, height: 844, mobile: true });
@@ -18858,4 +18914,85 @@ scenario("이미 있던 방에서 재생: ▶ pressed before the room's files ar
   assert.ok((await line()) > from, "and it goes on");
   await press(".card.song .rec-play");
   await b.waitFor(`!document.querySelector(".card.song.playing")`, 3000);
+});
+
+// The owner, 1 January, with a photo of 노래 taken off on a dark whiteboard, its word black as it was chosen: "저렇게 검정 색깔이 나오는 그런 게 아닌데 왜 저렇게 됐고".
+scenario("떼어 낸 모드를 골라도 글자는 내 색: a mode that stands by itself on a dark board keeps light letters all through the bloom of my colour", async ({ open }) => {
+  const a = await open({ width: 384, height: 686, mobile: true, dpr: 2, dev: "letters" });
+  await createBoard(a);
+  await a.eval(`(() => { const e = document.documentElement; e.dataset.theme = "dark"; return 1; })()`);
+  await pause(300);
+  const mid = (sel) => a.eval(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const from = await mid("#mode-song"), to = [350, 420];
+  await a.touch("start", [from]);
+  await pause(560);
+  for (let i = 1; i <= 10; i++) { await a.touch("move", [[from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10]]); await pause(16); }
+  await pause(60);
+  await a.touch("end");
+  await a.waitFor(`document.querySelector(".board-glass.floating #mode-song .seg-name")`);
+  await a.tap(...(await mid("#mode-move")));
+  await pause(1100);
+  // The brightest thing inside the word's own box, as it is seen.
+  const bright = async () => {
+    const img = await a.pixels();
+    const [x0, y0, x1, y1] = await a.eval(`(() => { const r = document.querySelector("#mode-song .seg-name").getBoundingClientRect(); const k = ${img.width} / innerWidth; return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * k)); })()`);
+    let most = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * img.width + x) * 4; most = Math.max(most, (img.data[i] + img.data[i + 1] + img.data[i + 2]) / 3); }
+    return Math.round(most);
+  };
+  assert.ok((await bright()) > 190, "light letters at rest");
+  await a.tap(...(await mid("#mode-song")));
+  await a.waitFor(`document.querySelector("#mode-song .seg-name.bloom")`, 600);
+  await a.eval(`(() => { for (const x of document.querySelector("#mode-song .seg-name").getAnimations()) { x.pause(); x.currentTime = 300; } return 1; })()`);
+  const while_ = await bright();
+  assert.ok(while_ > 170, "light letters while my colour spreads through them: " + while_);
+});
+
+// The owner, 1 and 2 January: of a room, "방에서 색깔을 바꿀때에는 홈화면처럼 색깔이 안바뀌는 문제가 있어", "이걸 홈화면 설정에도 똑같이 그걸 해달라니까? 똑같은걸 가져다가";
+// of home, with the strip under 일상·창작 circled: "밝기 모드 조절하는데 저기 위에… 나오는 형상이 있거든. 진짜 본질적으로 코드 수정".
+scenario("색이 번질 때: a room's 화면 is home's own tiles and its sheet turns as home's window does, with sand on the front; and no pale strip stands at a window's head while light becomes dark", async ({ open }) => {
+  const page = await open({ width: 384, height: 686, mobile: true, dpr: 2, dev: "turns" });
+  await createSongRoom(page, { room: "번지는 방" });
+  await click(page, "#room-settings");
+  await page.waitFor(q("#set-screen"));
+  await pause(350);
+  await click(page, "#set-screen");
+  await page.waitFor(q("#accents"));
+  await pause(450);
+  const tiles = () => page.eval(`[...document.querySelectorAll(".set-tile")].filter((t) => t.offsetParent && t.querySelector("#accents, [data-text-size], [data-theme-choice], .set-lamp")).map((t) => [...t.classList].filter((c) => c !== "asleep").join(" ") + ": " + t.textContent.replace(/\\s+/g, ""))`);
+  const here = await tiles();
+  assert.equal(here.length, 4, JSON.stringify(here));
+  // Everything is held when the front has come half its way.
+  const press = async (sel, at) => {
+    await page.eval(`(() => { window.__held = null; let n = 0; const look = () => { const r = document.querySelector(".light-run"), t = r?.getAnimations()[0]?.currentTime ?? 0; if (t > ${at}) { for (const x of document.getAnimations()) x.pause(); window.__held = t; return; } if (n++ < 500) requestAnimationFrame(look); }; requestAnimationFrame(look); return 1; })()`);
+    const [x, y] = await page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await page.tap(x, y);
+    await page.waitFor(`window.__held`, 4000);
+  };
+  const on = async () => { await page.eval(`(() => { for (const x of document.getAnimations()) x.play(); return 1; })()`); await page.waitFor(`!document.querySelector(".light-run, .ground-turn")`, 3000); await pause(300); };
+  await press('#accents .swatch:nth-of-type(7)', 200);
+  const turn = await page.eval(`(() => { const p = document.querySelector(".scrim > .panel"), t = p.querySelector(":scope > .ground-turn"); return { was: !!t?.querySelector(".was"), is: !!t?.querySelector(".round .is"), sand: t?.querySelectorAll(".sand").length || 0, bare: getComputedStyle(p).backgroundImage === "none" }; })()`);
+  assert.ok(turn.was && turn.is && turn.sand > 3 && turn.bare, "the sheet's paper is there as it was and as it is, sand between: " + JSON.stringify(turn));
+  await on();
+  assert.equal(await page.eval(`getComputedStyle(document.querySelector(".scrim > .panel")).backgroundImage !== "none"`), true, "its own paper again");
+  await click(page, ".scrim .sheet-close");
+  await page.waitFor(`!document.querySelector(".scrim")`);
+  await click(page, "#back");
+  await page.waitFor(q("#home-settings"));
+  await pause(400);
+  await click(page, "#home-settings");
+  await page.waitFor(q("#accents"));
+  await pause(900);
+  assert.deepEqual(await tiles(), here, "the same tiles, the same words");
+  // Light becomes dark: when the round has covered all, the strip at the head is what it will be.
+  await press('.set-light [data-value="dark"]', 560);
+  const strip = async () => {
+    const img = await page.pixels();
+    const [top, k] = await page.eval(`[document.querySelector(".sky").getBoundingClientRect().top, ${img.width} / innerWidth]`);
+    return [20, 150, 280].map((x) => Math.max(...[3, 6, 9, 12, 15].map((dy) => { const i = (Math.round((top + dy) * k) * img.width + Math.round(x * k)) * 4; return (img.data[i] + img.data[i + 1] + img.data[i + 2]) / 3; })));
+  };
+  const held = await strip();
+  await on();
+  const after = await strip();
+  assert.ok(held.every((v, i) => Math.abs(v - after[i]) < 10), "the strip while it turns and after: " + JSON.stringify([held, after].map((l) => l.map(Math.round))));
 });

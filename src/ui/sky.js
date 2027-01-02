@@ -590,6 +590,12 @@ export function holdLine(el, who, { down = false, feel = null } = {}) {
 }
 
 let saying = 0;
+/** Home is left while a notice stands at its top: the row it took is given back. */
+export function endSaying(root) {
+  clearTimeout(saying);
+  root.classList.remove("sky-saying");
+  for (const n of document.querySelectorAll(".sky.sky-said")) n.remove();
+}
 
 /**
  * A notice on home is said by the half it is about, in the row under its name: the name lights up once in my colour, the

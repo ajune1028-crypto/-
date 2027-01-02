@@ -1,11 +1,11 @@
 // What the look of the app is chosen with, wherever it is chosen (설정 on home, ui/home-settings.js; a room's own,
 // ui/room-shell.js): my glass colour and how strongly it is laid on.
 
-import { h, icon } from "./dom.js";
+import { h, icon, segmented } from "./dom.js";
 import { getSettings, setSetting } from "../identity.js";
-import { applyTheme, applyAccent, applyTextScale, applyTintAmount, tintAmount, ACCENTS } from "./theme.js";
+import { applyTheme, applyAccent, applyTextScale, applyTintAmount, tintAmount, ACCENTS, TEXT_SIZES } from "./theme.js";
 import { spreadFrom, readySpread, readyFor } from "./spread.js";
-import { chime, ready } from "./chime.js";
+import { buzz, chime, ready } from "./chime.js";
 import { openColorWheel } from "./color-wheel.js";
 
 /** Returns change(key, value): kept, and seen at once everywhere. */
@@ -212,4 +212,52 @@ export function tintRow(app, change, { name = "", back = "원래대로", over = 
   show(amount);
   if (over) return [h("div", { class: "set-line" }, h("span", { class: "set-name", text: name }), undo, text), over, slider];
   return h("div", { class: "tint-amount-row" }, slider, text, undo);
+}
+
+/** The same as a control where a drop runs from one to the next (ui/dom.js), its words with a mark of their own. */
+export function marked(seg, draw) {
+  for (const b of seg.querySelectorAll("button")) {
+    const name = b.textContent;
+    b.setAttribute("aria-label", name);
+    b.replaceChildren(...draw(b.dataset.value, name));
+  }
+  return seg;
+}
+export const tile = (cls, name, ...inside) => h("div", { class: "set-tile " + cls }, name && h("span", { class: "set-name", text: name }), ...inside.flat());
+
+/** Something that is on or off: its sign in my colour while it is on. */
+function lamp(id, mark, name, on, onChange) {
+  const input = h("input", { id, type: "checkbox", checked: on, "aria-label": name });
+  const el = h("label", { class: "set-lamp" + (on ? " lit" : ""), for: id }, input, h("span", { class: "lamp-mark" }, icon(mark)), h("span", { class: "lamp-name", text: name }));
+  input.addEventListener("change", () => {
+    el.classList.toggle("lit", input.checked);
+    onChange(input.checked);
+  });
+  return el;
+}
+
+/**
+ * How the whole app looks and feels: { colour, letters, light, lamps }, each a tile where it is seen as it is now and changed where it is seen. One and the
+ * same on home and in every room (the owner, 2 January, of a room's 화면: "이걸 홈화면 설정에도 똑같이 그걸 해달라니까? 똑같은걸 가져다가"): a room had
+ * a list of its own, in words with switches. redraw(): what stands behind them, as it looks now.
+ */
+export function lookTiles(app, change, { redraw = () => {} } = {}) {
+  const settings = getSettings(app.store);
+  // My colour, which the whole house wears: a finger along the row tries them on.
+  const colour = tile("w4 set-colour", null, tintRow(app, change, { name: "글라스 색", back: "", over: colourSwatches(app, change) }));
+
+  const letters = tile("w2 set-letters", "글자",
+    marked(segmented(TEXT_SIZES.map(([v, name]) => [String(v), name, "text-" + String(v).replace(".", "-")]), String(settings.textScale || 1), (v) => change("textScale", Number(v)), "textSize"),
+      (v) => [h("span", { class: "seg-name", style: { fontSize: (0.72 + (Number(v) - 0.9) * 1.4).toFixed(2) + "rem" }, text: "가" })]));
+  const light = tile("w2 set-light", "밝기",
+    marked(segmented([["light", "밝게"], ["dark", "어둡게"], ["system", "기기 따라"]], settings.theme, (v) => wearTheme(app, change, light.querySelector(`[data-value="${v}"]`), v), "themeChoice"),
+      (v) => [h("span", { class: "seg-name" }, icon(v === "light" ? "sun" : v === "dark" ? "moon" : "halfSun"))]));
+
+  // What is awake.
+  const lamps = tile("w4 set-lamps", null,
+    lamp("set-sounds", "sound", "효과음", settings.soundEffects !== false, (on) => { change("soundEffects", on); if (on) chime(app); }),
+    lamp("set-haptics", "shake", "진동", settings.haptics !== false, (on) => { change("haptics", on); if (on) buzz(app, 30); }),
+    lamp("set-reference", "book", "비서", settings.reference !== false, (on) => { change("reference", on); redraw(); }),
+    lamp("games-on", "game", "미니게임", settings.games !== false, (on) => change("games", on)));
+  return { colour, letters, light, lamps };
 }

@@ -1043,7 +1043,8 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 .band-btn { display: grid; place-items: center; width: 1.85rem; height: var(--band); color: color-mix(in srgb, var(--ink) 74%, transparent); } .band-btn svg { width: 0.86rem; height: 0.86rem; stroke-width: 2.2; } .band-btn:active { scale: 0.88; }
 .plate-write { width: 100%; min-width: 0; height: 1.9rem; margin-left: -0.45rem; padding: 0 0.45rem; border: 0; border-radius: 0.6rem; outline: none; background: color-mix(in srgb, var(--accent-ink) 9%, transparent); box-shadow: inset 0 -1.5px 0 var(--accent-ink); color: inherit; font: inherit; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.026em; -webkit-user-select: text; user-select: text; }
 .band-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.band-faces { flex: none; display: inline-flex; }
+.band-faces { flex: none; display: inline-flex; align-items: center; height: var(--band); margin: 0 -0.3rem; padding: 0 0.3rem; } .band-faces:active { scale: 0.9; }
+.band-faces .plate-seat { width: 0.92rem; height: 0.92rem; margin-left: 0.16rem; border-width: 1.2px; } .band-faces .plate-seat svg { width: 0.5rem; height: 0.5rem; }
 .band-faces .face { --face: 0.92rem; }
 .band-faces .face + .face { margin-left: -0.2rem; }
 .room.plate-folded > .plate { --up: calc(var(--band) - 0.55rem - var(--plate-h)); }
@@ -3180,6 +3181,9 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
   background-image: radial-gradient(circle at 50% 50%, var(--bloom-c) 0 calc(var(--bloom-r) * 0.72), color-mix(in srgb, var(--bloom-c) 45%, var(--bloom-from)) var(--bloom-r), var(--bloom-from) calc(var(--bloom-r) * 1.3 + 1px)) !important;
   background-position: 0 0 !important; background-size: 100% 100% !important; background-repeat: no-repeat !important;
   -webkit-background-clip: text !important; background-clip: text !important; -webkit-text-fill-color: transparent;
+  /* (Letters drawn as a ground lie under their own shadow: words that stand on the board with a dark halo went black for as long as it
+     bloomed. The owner, 1 January, of a mode taken off: "저렇게 검정 색깔이 나오는 그런 게 아닌데".) */
+  text-shadow: none !important;
   animation: bloom-spread 0.85s cubic-bezier(0.4, 0, 0.2, 1) both; }
 /* The letters stay crisp: in 밝게 a halo round dark letters only blurs them (a 흑백 glass made the word a grey
    smudge), so the colour alone blooms there. In 어둡게, where light shows as light, my colour comes a little
@@ -4412,7 +4416,7 @@ canvas.fill-preview { position: absolute; z-index: 0; pointer-events: none; }
 :root[data-theme="dark"] .set-grid { --leaf: color-mix(in srgb, var(--ink) 6%, transparent); --lie: color-mix(in srgb, var(--ink) 16%, transparent); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .set-grid { --leaf: color-mix(in srgb, var(--ink) 6%, transparent); --lie: color-mix(in srgb, var(--ink) 16%, transparent); } }
 .set-tile { position: relative; box-sizing: border-box; min-width: 0; grid-column: 1 / -1; padding: 0.7rem 0.8rem; border: 0; border-radius: 1.1rem; color: var(--ink); background: var(--leaf); text-align: left; font: inherit; transition: scale 0.16s var(--ease), opacity 0.36s var(--ease), translate 0.36s var(--ease); }
-.set-tile.w2 { grid-column: span 2; }
+.set-tile.w2 { grid-column: span 2; } .help + .set-grid { margin-top: 0.7rem; }
 .set-name { display: block; color: var(--muted); font-size: 0.74rem; font-weight: 600; letter-spacing: -0.015em; } .set-tile > .set-name { margin-bottom: 0.45rem; }
 .set-tile svg { stroke-width: 1.7; }
 button.set-tile { cursor: pointer; } button.set-tile:active { scale: 0.98; }
@@ -4490,7 +4494,9 @@ button.set-tile { cursor: pointer; } button.set-tile:active { scale: 0.98; }
 .ground-turn i { position: absolute; display: block; } .ground-turn .was, .ground-turn i > i { inset: 0; }
 .ground-turn .round { overflow: hidden; border-radius: 50%; will-change: transform; } .ground-turn .is { will-change: transform; }
 .ground-turn :is(canvas, img) { position: absolute; will-change: transform; } .ground-turn .sands { left: 0; top: 0; width: 0; height: 0; }
-.ground-turn.of-sky { z-index: 0; inset: 0 0 auto; height: var(--sky-tall, 0px); } .ground-turn.of-sky :is(.was, .is) { background: linear-gradient(to bottom, transparent, var(--turn) 1.1rem); }
+.ground-turn.of-sky { z-index: 0; inset: 0 0 auto; height: var(--sky-tall, 0px); }
+.ground-turn.of-sky .turn-head { inset: 0 0 auto; height: var(--head); background: linear-gradient(to bottom, transparent, var(--turn)); } .ground-turn.of-sky :is(.turn-rest, .turn-below) { inset: var(--head) 0 0; } .ground-turn.of-sky .turn-rest { background: var(--turn); } .ground-turn .turn-below { overflow: hidden; }
+.sky.turning > .sky-row { background: none; } .ground-turn.of-sheet { inset: 0 0 auto; } .panel.turning { isolation: isolate; background: none !important; }
 .light-hit { position: fixed; z-index: 999; width: 26rem; height: 26rem; margin: -13rem 0 0 -13rem; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, color-mix(in oklab, var(--light) 34%, transparent), color-mix(in oklab, var(--light-2) 26%, transparent) 38%, rgb(255 255 255 / 0.34) 60%, transparent 70%); }
 .tint-back { width: 1.5rem; height: 1.5rem; flex: none; margin-block: -0.2rem; } .tint-back[hidden] { display: none; } .tint-back svg { width: 0.9rem; height: 0.9rem; }
 /* What is on: its sign in my colour. */

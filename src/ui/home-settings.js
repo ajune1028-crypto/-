@@ -10,8 +10,7 @@
 import { h, icon, segmented, formBox } from "./dom.js";
 import { settingsPages } from "./settings-pages.js";
 import { getSettings, setSetting } from "../identity.js";
-import { TEXT_SIZES } from "./theme.js";
-import { lookChanger, colourSwatches, tintRow, wearTheme } from "./look-parts.js";
+import { lookChanger, lookTiles, tile, marked } from "./look-parts.js";
 import { houseShape } from "./house.js";
 import { smoke } from "./put-away.js";
 import { faceOf } from "./face.js";
@@ -19,40 +18,17 @@ import { profiles, mainProfile } from "../profiles.js";
 import { asPerson } from "./profile-picker.js";
 import { mySafety, safetyWords } from "./my-things.js";
 import { overallOf } from "../core/home-look.js";
-import { buzz } from "./chime.js";
 
 /** What the rooms lie as, one line each: rows, cards, a board of pieces. */
 const VIEW_SIGNS = { list: "asList", cards: "asCards", board: "asBoard" };
 const LOOKS = [["none", "끄기"], ["some", "조금"], ["mid", "보통"], ["lots", "많이"]];
 
-/** The same as a control where a drop runs from one to the next (ui/dom.js), its words with a mark of their own. */
-function marked(seg, draw) {
-  for (const b of seg.querySelectorAll("button")) {
-    const name = b.textContent;
-    b.setAttribute("aria-label", name);
-    b.replaceChildren(...draw(b.dataset.value, name));
-  }
-  return seg;
-}
-const tile = (cls, name, ...inside) => h("div", { class: "set-tile " + cls }, name && h("span", { class: "set-name", text: name }), ...inside.flat());
-
-/** Something that is on or off: its sign in my colour while it is on. */
-function lamp(id, mark, name, on, onChange) {
-  const input = h("input", { id, type: "checkbox", checked: on, "aria-label": name });
-  const el = h("label", { class: "set-lamp" + (on ? " lit" : ""), for: id }, input, h("span", { class: "lamp-mark" }, icon(mark)), h("span", { class: "lamp-name", text: name }));
-  input.addEventListener("change", () => {
-    el.classList.toggle("lit", input.checked);
-    onChange(input.checked);
-  });
-  return el;
-}
-
 /**
  * Fills `panel` (the open window's). redraw(): home behind it, as it looks now; codeSection: 나의 고유 코드 opened up; enter(text):
  * into a room by its code or link → what went wrong, or null; pages: the ones a step in ({ face, gestures, mine } each an element
- * or (go) => element); chimeOn(): the sound it makes. Returns { wake: the things there are, in their order }.
+ * or (go) => element). Returns { wake: the things there are, in their order }.
  */
-export function homeSettings(app, panel, { redraw, codeSection, enter, pages, chimeOn = () => {} }) {
+export function homeSettings(app, panel, { redraw, codeSection, enter, pages }) {
   const now = () => getSettings(app.store);
   const change = lookChanger(app);
   const { main, go, page } = settingsPages(panel, "설정");
@@ -92,8 +68,8 @@ export function homeSettings(app, panel, { redraw, codeSection, enter, pages, ch
   paintMine();
   const watch = setInterval(() => (mine.isConnected ? paintMine() : clearInterval(watch)), 900);
 
-  // My colour, which the whole house wears: a finger along the row tries them on.
-  const colour = tile("w4 set-colour", null, tintRow(app, change, { name: "글라스 색", back: "", over: colourSwatches(app, change) }));
+  // What the whole app looks and feels like, as in every room.
+  const { colour, letters, light, lamps } = lookTiles(app, change, { redraw });
 
   // How my home looks. 방 보기 comes above 글자 크기 (the owner, 10 December), and what goes with it is under it.
   const looks = h("div", { class: "set-line" }, h("span", { class: "set-name", text: "미리보기" }),
@@ -105,19 +81,6 @@ export function homeSettings(app, panel, { redraw, codeSection, enter, pages, ch
       redraw();
       looks.hidden = v === "list";
     }, "roomView"), (v, name) => [icon(VIEW_SIGNS[v]), h("span", { class: "seg-name", text: name })])), looks);
-  const letters = tile("w2 set-letters", "글자",
-    marked(segmented(TEXT_SIZES.map(([v, name]) => [String(v), name, "text-" + String(v).replace(".", "-")]), String(settings.textScale || 1), (v) => change("textScale", Number(v)), "textSize"),
-      (v) => [h("span", { class: "seg-name", style: { fontSize: (0.72 + (Number(v) - 0.9) * 1.4).toFixed(2) + "rem" }, text: "가" })]));
-  const light = tile("w2 set-light", "밝기",
-    marked(segmented([["light", "밝게"], ["dark", "어둡게"], ["system", "기기 따라"]], settings.theme, (v) => wearTheme(app, change, light.querySelector(`[data-value="${v}"]`), v), "themeChoice"),
-      (v) => [h("span", { class: "seg-name" }, icon(v === "light" ? "sun" : v === "dark" ? "moon" : "halfSun"))]));
-
-  // What is awake.
-  const lamps = tile("w4 set-lamps", null,
-    lamp("set-sounds", "sound", "효과음", settings.soundEffects !== false, (on) => { change("soundEffects", on); if (on) chimeOn(); }),
-    lamp("set-haptics", "shake", "진동", settings.haptics !== false, (on) => { change("haptics", on); if (on) buzz(app, 30); }),
-    lamp("set-reference", "book", "비서", settings.reference !== false, (on) => { setSetting(app.store, "reference", on); app.events.emit("settings"); redraw(); }),
-    lamp("games-on", "game", "미니게임", settings.games !== false, (on) => setSetting(app.store, "games", on)));
 
   // The way to a friend's room.
   const field = h("input", { class: "set-field", id: "code", type: "text", maxLength: 200, autocapitalize: "off", autocomplete: "off", spellcheck: "false", placeholder: "친구에게 받은 코드나 링크", "aria-label": "방 코드" });
