@@ -136,13 +136,17 @@ export function mountBoardRoom(body, app, session, frame) {
   body.classList.add("board-body");
   const lines = document.createElementNS(SVG, "svg");
   lines.setAttribute("class", "board-lines");
+  // Their numbers, by themselves: in 잇기 they lie over the cards (the owner, 1 January: "잇기가 안보이는 버그도 있다"): of two cards side by side the line is a
+  // few px long, and the number on it was half under both.
+  const marks = document.createElementNS(SVG, "svg");
+  marks.setAttribute("class", "board-lines board-marks");
   // 올가미 loops lie under the cards (the cards inside stay tappable).
   const loops = document.createElementNS(SVG, "svg");
   loops.setAttribute("class", "board-loops");
   const loopGroup = document.createElementNS(SVG, "g");
   loops.append(loopGroup);
   // The cards, the lines and the loops are painted on one picture that moves as a whole (ui/plane.js).
-  const things = h("div", { class: "board-things" }, loops, lines);
+  const things = h("div", { class: "board-things" }, loops, lines, marks);
   const content = h("div", { class: "board-content", id: "board-content" });
   const plane = new Plane(content, things, { rested: () => voicesRescaled(things), moved: voicesMoved, laid: () => layOver() });
   const surface = h("div", { class: "board", id: "board" }, content);
@@ -475,6 +479,7 @@ export function mountBoardRoom(body, app, session, frame) {
     drawLoopMarks();
     drawLassos();
     surface.classList.toggle("lassoing", lassoing());
+    things.classList.toggle("linking", mode === "link");
     drawRail();
     if (selected && board.item(selected)?.kind === "song") lastSong = selected;
     placeMenu(true);
@@ -705,6 +710,8 @@ export function mountBoardRoom(body, app, session, frame) {
     });
   }
 
+  /** A line's colour as it can be seen on this board: the rainbow's black is white on a dark one. */
+  const onBoard = (color) => (currentTheme() === "dark" && contrast(color, "#16161a") < 1.7 ? "#e8e8ee" : color);
   /** Order lines between cards; `moving` ({ id: { x, y } }) holds where cards being dragged stand now. */
   function drawLines(moving = null) {
     const items = new Map(board.items().map((i) => [i.id, moving?.[i.id] ? { ...i, ...moving[i.id] } : i]));
@@ -712,6 +719,7 @@ export function mountBoardRoom(body, app, session, frame) {
     const mine = colorOf(session.memberId);
     const own = settings().lineColor;
     const parts = [];
+    const numbers = [];
     let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
     /** The way from one card to the next: { d, its middle }, or null. */
     const way = (from, to) => {
@@ -755,17 +763,17 @@ export function mountBoardRoom(body, app, session, frame) {
         // (A branch comes back to where it left: its own line says so.)
         if (joined.has(row[k - 1] + ">" + row[k]) || led.has(row[k])) continue;
         const to = way(row[k - 1], row[k]);
-        if (to) parts.push(`<path class="next" d="${to.d}" stroke="${orderColor(k, style, mine, own)}" />`);
+        if (to) parts.push(`<path class="next" d="${to.d}" stroke="${onBoard(orderColor(k, style, mine, own))}" />`);
       }
     }
     for (const l of board.links()) {
       const to = way(l.a, l.b);
       if (!to) continue;
       const { d, mx, my } = to;
-      const color = orderColor(l.n, style, mine, own);
+      const color = onBoard(orderColor(l.n, style, mine, own));
       const ink = contrast(color, "#ffffff") >= contrast(color, "#1d2433") ? "#ffffff" : "#1d2433";
       parts.push(`<path d="${d}" stroke="${color}" />`);
-      parts.push(`<g class="badge" data-link="${l.id}" transform="translate(${mx} ${my})"><circle r="13" fill="${color}" /><text text-anchor="middle" dy="4.5" style="fill:${ink}">${l.n}</text></g>`);
+      numbers.push(`<g class="badge" data-link="${l.id}" transform="translate(${mx} ${my})"><circle r="13" fill="${color}" /><text text-anchor="middle" dy="4.5" style="fill:${ink}">${l.n}</text></g>`);
     }
     // What sounds together: a straight line, thicker, in its own colour ("곡선 말고 직선, 조금 더 굵고, 색상 변경").
     for (const w of board.withs()) {
@@ -784,9 +792,9 @@ export function mountBoardRoom(body, app, session, frame) {
       const color = w.color || (b.tint != null ? memberColor(b.tint, currentTheme()) : colorOf(b.by));
       const ink = contrast(color, "#ffffff") >= contrast(color, "#1d2433") ? "#ffffff" : "#1d2433";
       parts.push(`<path class="with" d="M${x1} ${y1} L${x2} ${y2}" stroke="${color}" />`);
-      parts.push(`<g class="badge" data-link="${w.id}" transform="translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})"><circle r="12" fill="${color}" /><path d="M-5 0H5M0 -5V5" stroke="${ink}" stroke-width="2.6" /></g>`);
+      numbers.push(`<g class="badge" data-link="${w.id}" transform="translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})"><circle r="12" fill="${color}" /><path d="M-5 0H5M0 -5V5" stroke="${ink}" stroke-width="2.6" /></g>`);
     }
-    const html = parts.join("");
+    const html = parts.join("") + numbers.join("");
     if (lines.dataset.html === html) return;
     lines.dataset.html = html;
     // The picture's own box goes round its lines (they bend no further out than they are apart). As a box of one dot whose
@@ -795,11 +803,14 @@ export function mountBoardRoom(body, app, session, frame) {
     if (parts.length) {
       const room = 60 + Math.max(right - left, bottom - top) / 2;
       const box = [left - room, top - room, right - left + 2 * room, bottom - top + 2 * room].map(Math.round);
-      lines.setAttribute("viewBox", box.join(" "));
-      Object.assign(lines.style, { left: box[0] + "px", top: box[1] + "px", width: box[2] + "px", height: box[3] + "px" });
+      for (const el of [lines, marks]) {
+        el.setAttribute("viewBox", box.join(" "));
+        Object.assign(el.style, { left: box[0] + "px", top: box[1] + "px", width: box[2] + "px", height: box[3] + "px" });
+      }
     }
-    lines.innerHTML = html;
-    for (const g of lines.querySelectorAll(".badge")) {
+    lines.innerHTML = parts.join("");
+    marks.innerHTML = numbers.join("");
+    for (const g of marks.querySelectorAll(".badge")) {
       g.addEventListener("pointerdown", (e) => {
         if (mode !== "link" || readOnly()) return;
         e.stopPropagation();
@@ -1069,6 +1080,9 @@ export function mountBoardRoom(body, app, session, frame) {
   };
   /** What lies over the cards, laid for the zoom they are painted at now. */
   function layOver() {
+    // (However far the board is, its lines are as wide on the screen as it takes to see them: theme.css.)
+    const far = String(Math.round(1000 / zoom) / 1000);
+    for (const el of [lines, marks]) if (el.style.getPropertyValue("--far") !== far) el.style.setProperty("--far", far);
     placeFrame();
     if (friendFrames.size) standFriends();
   }
@@ -3412,7 +3426,7 @@ export function mountBoardRoom(body, app, session, frame) {
       board, clock: session.clock, me: session.memberId, can: !readOnly(), theme: currentTheme,
       colorOf: (card) => (card.tint != null ? memberColor(card.tint, currentTheme()) : colorOf(card.by)),
       nameOf: (card) => cardTitle(card.data),
-      numberColor: (n) => orderColor(n, settings().lineColors || "rainbow", colorOf(session.memberId), settings().lineColor),
+      numberColor: (n) => onBoard(orderColor(n, settings().lineColors || "rainbow", colorOf(session.memberId), settings().lineColor)),
       act: (made) => apply(made),
       keep: (ops) => { if (ops.length) session.commit("board", ops); draw(); },
       step: (dir) => step(dir),

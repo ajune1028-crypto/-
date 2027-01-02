@@ -19024,3 +19024,33 @@ scenario("이미 있던 방은 바로 열린다: on the trial, a room this devic
   await page.waitFor(`${words}.includes("나래가 밤에 쓴 글") && window.__app.session.whole`, 5000);
   assert.ok((await page.eval(words)).includes("어제 쓴 글"));
 });
+
+// The owner, 1 January: "그리고 잇기가 안보이는 버그도 있다. 화이트보드방에서 잇기 그거가.그냥". Of cards side by side the number lay under both; from afar a line was a hair; and on a
+// dark board the rainbow's last colour was black.
+scenario("잇기 줄은 언제나 보인다: its number lies over two cards that stand side by side, from afar a line is still wide enough to be seen, and none is black on a dark board", async ({ open, fixtures }) => {
+  const page = await open({ width: 820, height: 620, mobile: true, dev: "lines" });
+  await createBoard(page, { room: "보이는 줄" });
+  await page.setFiles("#board-file", [fixtures.doremi]);
+  await page.waitFor(`document.querySelectorAll(".card.song .voice-lay").length === 1`, 12000);
+  const join = [];
+  const ids = await page.eval(`(() => { const s = window.__app.session, b = s.doc("board"), [a] = b.items(), w = document.querySelector(".card.song").offsetWidth;
+    for (let k = 0; k < 8; k++) s.commit("board", [{ t: "item", id: s.clock.next(), by: a.by, at: Date.now() + k, kind: "song", x: 0, y: 0, data: a.data }]);
+    b.items().forEach((it, i) => s.commit("board", [{ t: "iset", id: s.clock.next(), i: it.id, f: { x: (i % 5) * (w + (i < 5 ? 6 : 60)), y: Math.floor(i / 5) * 260 } }]));
+    return b.items().map((i) => i.id); })()`);
+  await click(page, "#mode-link");
+  await pause(400);
+  for (const id of ids) {
+    const [x, y] = await page.eval(`(() => { const r = document.querySelector('.card[data-id="${id}"]').getBoundingClientRect(); return [r.left + r.width * 0.5, r.bottom - 14]; })()`);
+    if (x < 810 && y < 540) { await page.tap(x, y); join.push(id); await pause(120); }
+  }
+  assert.ok(join.length >= 6, "joined by pressing one after another: " + join.length);
+  const top = await page.eval(`(() => { const g = document.querySelector(".badge circle").getBoundingClientRect(); const hit = document.elementFromPoint(g.left + g.width / 2, g.top + g.height / 2); return !!hit?.closest(".badge"); })()`);
+  assert.ok(top, "the first number, between two cards 6 px apart, is over them");
+  for (let k = 0; k < 2; k++) { await page.pinch([[210, 330], [610, 330]], [[330, 330], [490, 330]]); await pause(80); }
+  await pause(700);
+  const far = await page.eval(`(() => { const p = document.querySelector(".board-lines path"), s = document.querySelector(".board-things").getBoundingClientRect(); const zoom = document.querySelector(".card.song").getBoundingClientRect().width / document.querySelector(".card.song").offsetWidth; return { zoom, wide: parseFloat(getComputedStyle(p).strokeWidth) * zoom }; })()`);
+  assert.ok(far.zoom < 0.3 && far.wide > 1.6, "on the screen: " + JSON.stringify(far));
+  await page.eval(`(() => { document.documentElement.dataset.theme = "dark"; return 1; })()`);
+  const inks = await page.eval(`(async () => { const { applyTheme } = await import("/src/ui/theme.js").catch(() => ({})); applyTheme?.("dark"); await new Promise((r) => setTimeout(r, 400)); return [...document.querySelectorAll(".board-lines path")].map((p) => p.getAttribute("stroke")); })()`);
+  assert.ok(!inks.includes("#2b2b30"), "no black line: " + inks);
+});

@@ -2043,9 +2043,11 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* One picture the graphics card holds and moves by itself (ui/plane.js). */
 .plane-sheet { transform: translateZ(0); } .plane-sheet.moving { will-change: transform; }
 .board-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.board-lines path { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+/* (--far: how many px of the board one px of the screen is. Far away a line, whose width shrank with the board, was a hair one could not see.) */
+.board-lines path { fill: none; stroke-width: max(3.5px, calc(1.9px * var(--far, 1))); stroke-linecap: round; }
 /* Not joined, and yet the next to play: a dotted way. */
-.board-lines path.next { stroke-width: 4; stroke-dasharray: 0 11; opacity: 0.72; }
+.board-lines path.next { stroke-width: max(4px, calc(2.3px * var(--far, 1))); stroke-dasharray: 0px max(11px, calc(6.4px * var(--far, 1))); opacity: 0.72; }
+.board-things.linking > .board-marks { z-index: 100000; } .board-marks .badge > * { scale: clamp(1, 0.52 * var(--far, 1), 2.4); }
 .board-lines .badge { pointer-events: auto; cursor: pointer; }
 .board-lines .badge text { fill: #fff; font: 800 13px var(--font); }
 /* 올가미: a soft dotted line under the cards, in my colour as light (the loop's own, once chosen). Bright in its
@@ -2581,7 +2583,7 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
 .join-slot-more { display: flex; align-items: center; gap: 0.35rem; min-height: 2.6rem; padding: 0 0.85rem; color: var(--accent-ink); font-size: 0.8rem; font-weight: 700; }
 .join-slot-more svg { width: 1rem; height: 1rem; }
 /* On the board too: what sounds together is joined by a straight line. */
-.board-lines path.with { stroke-width: 7; }
+.board-lines path.with { stroke-width: max(7px, calc(3.6px * var(--far, 1))); }
 .board-lines .badge path { stroke-linecap: round; }
 
 /* 노래 방 올가미: while it is on, one finger draws (nothing scrolls or moves); clips gathered glow. */
