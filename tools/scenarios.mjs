@@ -4485,6 +4485,7 @@ scenario("whiteboard 원본: a song card's menu says how it sounds and turns it 
   await page.waitFor(`${q("#card-sound")}?.textContent === "둘 다" && !!document.querySelector(".card.song .card-wave.under") && !!document.querySelector(".card.song .card-notes")`);
   await click(page, "#card-sound");
   await page.waitFor(`${q("#card-sound")}?.textContent === "원본" && !!document.querySelector(".card.song .card-wave-box") && !document.querySelector(".card.song .card-notes")`);
+  await page.waitFor(`document.querySelectorAll(".card.song .card-wave-box .voice-lay i").length > 0`, 3000); // (laid a frame after its box stands)
   const wave = await page.eval(`(() => { const w = document.querySelector(".card.song .card-wave-box"); const r = w.getBoundingClientRect(); return { w: r.width, h: r.height, sand: w.querySelectorAll(".voice-lay i").length }; })()`);
   assert.ok(wave.w > 40 && wave.h > 10 && wave.sand > 0, "the recording's own shape across the card: " + JSON.stringify(wave));
   assert.equal(await page.eval(`window.__app.store.get("settings", {}).songMode`), "original", "and it sounds as recorded");
@@ -18830,4 +18831,31 @@ scenario("올가미, 노래 방: ▶ of a clip plays while 올가미 is on, and 
   await page.touch("end");
   await pause(300);
   assert.equal(await page.eval(`document.querySelectorAll(".clip[data-id].grouped").length`), 1, "its last corner was enough");
+});
+
+// The owner, 2 January: "이미 있던방에 막 안돼고", "아까 전까지만 해도 재생 버튼 눌러도 재생이 안 됐는데 갑자기 또 된 거고". The cards of a room stand there before its files are open.
+scenario("이미 있던 방에서 재생: ▶ pressed before the room's files are open waits for them and then plays; pressed twice it is not called off", async ({ open, fixtures, dist }) => {
+  if (dist) return; // (it holds the files back by the sources themselves)
+  const a = await open({ width: 820, height: 900, dev: "held1" });
+  const id = await createBoard(a, { room: "이미 있던 방" });
+  await a.setFiles("#board-file", [fixtures.doremi]);
+  await a.waitFor(`document.querySelector(".card.song .voice-lay")`, 12000);
+  await a.waitFor(`window.__app.session.doc("files").puts?.size > 0 || window.__app.session.doc("files").named?.(window.__app.session.doc("board").items()[0].data.blob)`, 9000);
+  const b = await open({ width: 820, height: 900, dev: "held2" });
+  await b.waitFor(q("#home"));
+  await b.eval(`(async () => { const { RoomSession, Session } = await import("/src/sync/session.js"); const of = (RoomSession || Session).prototype; const load = of.load; window.__late = 1800; of.load = function (id) { return id === "files" ? new Promise((r) => setTimeout(r, window.__late)).then(() => load.call(this, id)) : load.call(this, id); }; return 1; })()`);
+  const enter = async () => { await b.eval(`(() => { location.hash = "#r-${id}"; return 1; })()`); };
+  await enter();
+  await joinNew(b, { name: "나래" });
+  await b.waitFor(`document.querySelector(".card.song .rec-play")`, 6000);
+  const press = async (sel) => { const [x, y] = await b.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); await b.tap(x, y); };
+  await press(".card.song .rec-play");
+  await b.waitFor(`document.querySelector(".card.song.reading")`, 900);
+  await press(".card.song .rec-play");
+  await b.waitFor(`document.querySelector(".card.song.playing .card-line")`, 6000);
+  const line = () => b.eval(`parseFloat(document.querySelector(".card.song .card-line")?.style.left || "-1")`);
+  const from = await line(); await pause(300);
+  assert.ok((await line()) > from, "and it goes on");
+  await press(".card.song .rec-play");
+  await b.waitFor(`!document.querySelector(".card.song.playing")`, 3000);
 });

@@ -14,6 +14,7 @@ import { openRoom } from "../sync/open-room.js";
 
 // How many of my other rooms are looked through for originals that are nowhere here, the latest first.
 const ROOMS_SEARCHED = 16;
+const OPEN_WAIT_MS = 30000; // a room's files are not waited for longer than this
 
 export class Originals {
   /**
@@ -21,8 +22,9 @@ export class Originals {
    * changed(key) → one is found here, has come into hand, or was looked for in vain
    * session: what this device (or my place) has and the room lacks is sent to it
    */
-  constructor({ app, session = null, files = () => null, changed = () => {}, context = () => audioContext({ wake: false }), ...shelf }) {
-    Object.assign(this, { app, session, files, changed, context });
+  constructor({ app, session = null, files = null, changed = () => {}, context = () => audioContext({ wake: false }), ...shelf }) {
+    Object.assign(this, { app, session, files: files || (() => null), changed, context });
+    this.expects = !!files; // a room's files, which open a little after the room itself
     this.known = new Map(); // key → whether this device keeps it; null until its store has answered
     this.closed = false;
     this.going = new Set(); // on their way to the room from here
@@ -149,7 +151,14 @@ export class Originals {
 
   async read(key) {
     const ctx = await this.context();
-    const sound = ctx && (await takeSound(this.app, this.files(), key, ctx));
+    let sound = ctx && (await takeSound(this.app, this.files(), key, ctx));
+    // A room just come into shows its cards before its files are open. Pressed then, ▶ said there was no recording, and a moment later it played (the
+    // owner, 2 January: "재생이 안 됐는데 갑자기 또 된 거고", "이미 있던방에 막 안돼고"): it is looked for again as soon as they are.
+    if (ctx && !sound && this.expects && !this.files()) {
+      const until = Date.now() + OPEN_WAIT_MS;
+      while (!this.files() && !this.closed && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+      sound = this.closed ? null : await takeSound(this.app, this.files(), key, ctx);
+    }
     return sound ? bufferFromSamples(ctx, sound.samples, sound.rate) : null;
   }
 

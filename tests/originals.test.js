@@ -187,3 +187,27 @@ test("what is brought from another room of mine brings its original with it; wha
   assert.equal(p.kept("tune"), true);
   assert.deepEqual([p.lost.has("tune"), p.lost.has("nowhere-at-all")], [false, true]);
 });
+
+// The owner, 2 January: "재생 눌러도 안돼고… 되다가 안 돼", "아까 전까지만 해도 재생 버튼 눌러도 재생이 안 됐는데 갑자기 또 된 거고", "이미 있던방에 막 안돼고". A room's cards
+// stand there before its files are open; a ▶ pressed in between was told at once that there is no recording.
+test("asked for before the room's files are open, a recording is waited for, and is in hand once they are", async () => {
+  const files = roomWith({ a: 1 });
+  let open = null;
+  const o = new Originals({ app: { blobs: storeOf() }, files: () => open, context: async () => new FakeAudioContext() });
+  setTimeout(() => { open = files; }, 150);
+  const began = Date.now();
+  assert.deepEqual(await o.soon(["a"], 3000), [], "none is missing");
+  assert.ok(Date.now() - began >= 140 && Date.now() - began < 1500);
+  assert.ok(o.ask("a"), "and it can be played");
+  assert.deepEqual(await o.soon(["b"], 3000), ["b"], "with the files open, what is not among them is known to be nowhere at once");
+  o.close();
+});
+
+test("the files of a room that do not open hold nobody for longer than whoever asks will wait", async () => {
+  const o = new Originals({ app: { blobs: storeOf() }, files: () => null, context: async () => new FakeAudioContext() });
+  const began = Date.now();
+  assert.deepEqual(await o.soon(["a"], 200), ["a"]);
+  assert.ok(Date.now() - began < 400);
+  assert.equal(o.missing("a"), false, "and it is not called missing");
+  o.close();
+});

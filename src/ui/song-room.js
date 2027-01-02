@@ -14,7 +14,7 @@ import { linePieces } from "./line-pieces.js";
 import { h, icon, iconButton, setIcon, setChildren, segmented, toggle, openSheet, toast, closeOnOutside, mount } from "./dom.js";
 import { pianoChoice } from "./piano-choice.js";
 import { currentTheme, onThemeChange } from "./theme.js";
-import { Timeline, timeText, arrivalLine, NO_ORIGINAL, PUT_AGAIN } from "./song-view.js";
+import { Timeline, timeText, arrivalLine, NO_ORIGINAL, SOON, PUT_AGAIN } from "./song-view.js";
 import { openNoteEditor } from "./note-editor.js";
 import { UndoStack } from "../core/undo.js";
 import { josa } from "../core/josa.js";
@@ -665,6 +665,7 @@ export function mountSongRoom(body, app, session, frame) {
   /** Why a recording is not heard: still on its way, or nowhere. */
   function whyNot(srcId) {
     const src = song.source(srcId);
+    if (src?.blob && !roomFiles) return SOON;
     return src?.blob && originals.kept(src.blob) ? "녹음을 읽지 못했어요. 잠시 뒤에 다시 눌러 주세요" : arrivalLine(arrivalOf(srcId) || { p: 0, none: true }, false) || NO_ORIGINAL;
   }
 
