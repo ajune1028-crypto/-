@@ -66,7 +66,7 @@ function levelSand() {
  *     cut(x, y, dx, dy): a side or corner (-1, 0, 1 each way) of a photo's part pulled by pixels of its own upright,
  *     along(clientX, clientY, again) → [x, y]: the layer went along under a finger at its edge (again(): it went on), drop(), cancel() }
  *     (ax, ay: 0 or 1, the corner that stays).
- * straight(): the bead that turns it was tapped twice. per(): how many px of the screen one of its layer's is. two(): whether two
+ * straight(): the bead that turns it was tapped twice. tapped(x, y): a corner or side was only tapped (what lies under it may want that). per(): how many px of the screen one of its layer's is. two(): whether two
  * fingers may take it now (else they are the room's: it zooms); calm(): they are about to, so what one finger had begun goes back.
  * Returns { el, stand(box | null, { corners, side, turn, turns, part, room, round }), pulling, around(x, y) }: box { x, y, w, h } upright,
  * on the layer it lies on, in pixels there; turn: degrees about its middle; turns: it may be turned; part: it is a photo whose seen
@@ -74,7 +74,7 @@ function levelSand() {
  * line goes round it a little way off, at the same roundness, so the thing's own rim is seen whole (laid right on a photo's round
  * rim it covered its sides and left a gap at each corner: the owner, 2 January, "테두리봤지? 개엉망이야,, 원래대로 해라", "테두리가 짤렸잖아").
  */
-export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per = () => 1, two = () => true, calm = () => {} }) {
+export function sizeFrame({ id = "size-frame", begin, straight = () => {}, tapped: onTap = () => {}, per = () => 1, two = () => true, calm = () => {} }) {
   watchTwo();
   const corner = (at) => h("span", { class: "pic-corner " + at, role: "slider", tabindex: "-1", "aria-label": "크기 (끌어서)", data: { at } });
   const side = h("span", { class: "size-side", role: "slider", tabindex: "-1", "aria-label": "너비 (끌어서)", data: { at: "e" } });
@@ -140,7 +140,8 @@ export function sizeFrame({ id = "size-frame", begin, straight = () => {}, per =
       stop();
       if (ev?.type === "pointerup" && mine.moved) return void held.drop();
       held.cancel();
-      if (ev?.type !== "pointerup" || at !== "turn") return;
+      if (ev?.type === "pointerup" && at !== "turn") return void onTap(ev.clientX, ev.clientY);
+      if (ev?.type !== "pointerup") return;
       if (ev.timeStamp - tapped < TAPS_MS) straight();
       tapped = ev.timeStamp;
     };

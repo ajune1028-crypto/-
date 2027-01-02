@@ -1095,7 +1095,7 @@ export function mountBoardRoom(body, app, session, frame) {
     return box;
   }
   // (By two fingers: not where it covers most of what one sees, nor in a board stretched sideways, nor in 자르기. They zoom the board.)
-  const sizer = sizeFrame({ begin: (at) => { plane.settle(); return cutter ? takeForCut() : takeForSize(at); }, straight: () => straighten(), per: () => plane.per, two: () => !cutter && sx === 1 && !coversView() });
+  const sizer = sizeFrame({ begin: (at) => { plane.settle(); return cutter ? takeForCut() : takeForSize(at); }, straight: () => straighten(), tapped: (x, y) => tapFilm(selected, x, y), per: () => plane.per, two: () => !cutter && sx === 1 && !coversView() });
   plane.over.append(sizer.el);
   surface.append(plane.over);
   /** What is in hand as one thing that may stand turned: a card by itself (not a recording: its length across is its time). */
@@ -2204,6 +2204,7 @@ export function mountBoardRoom(body, app, session, frame) {
         stop();
         // A swipe over the board is no tap; a card held and let go where it was is chosen.
         if (start.panning) return;
+        if (!start.moved && !start.lifted && !linking && !sliding && !picked?.adding && tapFilm(id, ev.clientX, ev.clientY)) return;
         const again = !start.moved && twice(id, ev);
         if (sliding) return void (start.moved ? sliding.drop() : (sliding.cancel(), again && endCut()));
         // Let go on 비서's icon: it gets a copy, and what was held goes back where it was.
@@ -2527,7 +2528,7 @@ export function mountBoardRoom(body, app, session, frame) {
       if (!loop.moved) {
         loop.done = true;
         finish();
-        return void tapIn(onCard, onPlay);
+        return void tapIn(onCard, onPlay, ev);
       }
       if (!readOnly()) close();
       else finish();
@@ -2549,7 +2550,8 @@ export function mountBoardRoom(body, app, session, frame) {
   }, true);
 
   /** A tap in 올가미: on a ▶ it plays, as in every mode (it did nothing there: the owner, 2 January, "재생이 안됌"); on a card that card is chosen. */
-  function tapIn(id, play) {
+  function tapIn(id, play, at) {
+    if (id && tapFilm(id, at.clientX, at.clientY)) return;
     if (play && id) return void playCard(id);
     selected = id;
     draw();
@@ -2577,7 +2579,7 @@ export function mountBoardRoom(body, app, session, frame) {
     const up = (ev) => {
       if (!mine(ev)) return;
       over();
-      if (!taken) return void tapIn(onCard, onPlay);
+      if (!taken) return void tapIn(onCard, onPlay, ev);
       if (giveDrop(root, () => copyLasso(loopHolds(loop.id), { quiet: true }))) return void taken.cancel();
       taken.drop();
     };
@@ -2968,6 +2970,13 @@ export function mountBoardRoom(body, app, session, frame) {
     view.doing(filmDoing(app, key));
     films.set(item.id, view);
     return view;
+  }
+  /** A tap on a film that runs, or at its ▶, is the film's: no card is taken in hand by it, and no 자르기 comes of two. */
+  function tapFilm(id, x, y) {
+    const r = films.get(id)?.el.getBoundingClientRect();
+    if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom || !films.get(id).tapped(x, y)) return false;
+    tap = null;
+    return true;
   }
   const cardOf = (id) => content.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
   const stopFilms = onFilms(app, (key) => {

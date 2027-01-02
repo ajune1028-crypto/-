@@ -1,12 +1,15 @@
 // A film in its place, in a card of the whiteboard or on a paper: its first picture with ▶ and its length at its foot, in the glass
 // a recording has them in. It plays where it lies, and nothing stands over the middle of it: while it runs its foot clears,
 // and a fine line along its foot says how far it is (drawn along with a finger, it goes there). 크게: over the whole screen.
+// A tap is the film's before it is the room's (the owner, 2 January: "재생 눌렀는데 자꾸 막 텍스트로 간다던가 막 크기 조절로 간다던가"):
+// whoever has the finger on it asks `tapped` first.
 
 import { h, icon } from "./dom.js";
 import { playButton, lengthLabel } from "./playing.js";
 import { lengthText } from "../core/voice-shape.js";
 
 const CLEAR_MS = 1600;
+const FINGER = 46; // px: what a finger needs to find ▶, however small it is drawn
 let playing = null; // one thing sounds at a time
 
 /** Whatever film plays is held (something else is about to sound). */
@@ -15,7 +18,7 @@ export const quietFilms = (but = null) => { if (playing && playing !== but) play
 /**
  * picture: the <img> of its first picture; seconds; find(): where it plays from (a promise of an address, or null);
  * say(words): tells why it does not play; began(): it is about to sound; on: where ▶ and the line go, when not over the picture itself.
- * Returns { el, foot, line, toggle(), pause(), rest(), doing(state), playing, at }.
+ * Returns { el, foot, line, toggle(), tapped(x, y), pause(), rest(), doing(state), playing, at }.
  */
 export function filmView({ picture, seconds, find, say = () => {}, began = () => {}, at = 0, over = null }) {
   const play = playButton("card-play");
@@ -59,12 +62,26 @@ export function filmView({ picture, seconds, find, say = () => {}, began = () =>
     if (api.playing) clear = setTimeout(() => wear("clear", api.playing), CLEAR_MS);
   };
 
+  const atFoot = (x, y) => {
+    const f = foot.getBoundingClientRect();
+    const all = el.getBoundingClientRect();
+    const tall = Math.max(f.height, Math.min(FINGER, all.height * 0.6));
+    const wide = Math.max(f.width, Math.min(f.width + 24, all.width * 0.8));
+    return Math.abs(x - f.left - f.width / 2) <= wide / 2 && Math.abs(y - f.top - f.height / 2) <= tall / 2;
+  };
+
   const api = {
     el, foot, line, play,
     get playing() { return !!video && !video.paused; },
     get at() { return video ? video.currentTime : 0; },
     get open() { return !!video; },
     wake,
+    /** A finger tapped the screen there, on the film: running it stops, wherever it was touched; at its foot it plays. Whether that was what the tap was for. */
+    tapped(x, y) {
+      if (!api.playing && !atFoot(x, y)) return false;
+      api.toggle();
+      return true;
+    },
     async toggle() {
       if (api.playing) return api.pause();
       quietFilms(api);
@@ -127,22 +144,29 @@ export function filmView({ picture, seconds, find, say = () => {}, began = () =>
     e.stopPropagation();
     line.setPointerCapture?.(e.pointerId);
     const ran = api.playing;
-    video.pause();
+    const hid = foot.classList.contains("clear");
+    let drawn = false;
     const to = (ev) => {
       const r = line.getBoundingClientRect();
       if (video && r.width) video.currentTime = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * (long() - 0.05);
       show();
     };
     const done = (ev) => {
-      for (const t of ["pointermove", "pointerup", "pointercancel"]) line.removeEventListener(t, t === "pointermove" ? to : done);
+      for (const t of ["pointermove", "pointerup", "pointercancel"]) line.removeEventListener(t, t === "pointermove" ? pull : done);
+      // (A tap where nothing was to be seen is one on the film that runs; one just under ▶ means ▶.)
+      if (!drawn && ((hid && ran) || atFoot(ev.clientX, ev.clientY))) return void (ev.type === "pointerup" && api.toggle());
       if (ev.type === "pointerup") to(ev);
       if (ran) video?.play().catch(() => {});
       wake();
     };
-    line.addEventListener("pointermove", to);
+    const pull = (ev) => {
+      if (!drawn && Math.abs(ev.clientX - e.clientX) < 5) return;
+      if (!drawn) { drawn = true; video?.pause(); }
+      to(ev);
+    };
+    line.addEventListener("pointermove", pull);
     line.addEventListener("pointerup", done);
     line.addEventListener("pointercancel", done);
-    to(e);
   });
   show();
   return api;
@@ -184,7 +208,7 @@ export function filmWide({ root, src, w, h: tall, seconds, find, at = 0, save = 
     view.el.style.translate = "";
     if (t === "pointercancel") return;
     if (down > 90 || (still && !on)) close();
-    else if (still) view.playing && view.el.classList.contains("clear") ? view.wake() : view.toggle();
+    else if (still) view.toggle();
   });
   root.append(layer);
   view.toggle();
