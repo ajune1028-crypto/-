@@ -19412,3 +19412,52 @@ for (const kind of ["board", "paper"]) scenario("영상, 꾹 눌러 잠그기 ("
   await click(page, "#film-close");
   await page.waitFor(`!${q("#film-wide")}`, 2000);
 });
+
+// The owner, 2 January: "근데 1GB 짜리 영상을 하나 올리면 어떡해?" What cannot be made light enough is said once; the phone is not set to work at it
+// again each time the room or the app is opened.
+scenario("영상, too heavy to go: it plays on the phone it is on, says it did not go up, and is not worked at again when the room is opened anew", async ({ open, fixtures }) => {
+  if (!fixtures.film) return;
+  const page = await open({ width: 384, height: 686, mobile: true, init: fakeRuntime() });
+  await createBoard(page, { room: "너무 큰 영상" });
+  await page.eval(`window.__app.transport.shelfAnswer.then((s) => { s.most = 3000; return 1; })`);
+  await page.setFiles("#board-photo-file", [fixtures.film]);
+  const doing = `import("/src/ui/films.js").then((m) => m.filmDoing(window.__app, window.__app.session.doc("board").items()[0]?.data.video))`;
+  for (let i = 0; i < 60 && (await page.eval(`${doing}.then((d) => d?.what || "")`)) !== "stuck"; i++) await pause(250);
+  assert.match(await page.eval(`${doing}.then((d) => d?.why || "")`), /너무 커서/);
+  assert.deepEqual(await page.eval(`window.__app.store.get("sending", [])`), [], "nothing is left to be tried at every start");
+  // Left and opened again.
+  await page.eval(`(() => { window.__made = 0; const Was = VideoDecoder; window.VideoDecoder = class extends Was { constructor(...a) { super(...a); window.__made++; } }; window.__was = location.hash; location.hash = ""; return 1; })()`);
+  await page.waitFor(q(".home-wrap"), 4000);
+  await page.eval(`(() => { location.hash = window.__was; return 1; })()`);
+  await page.waitFor(q(".film-foot .rec-play"), 8000);
+  await pause(1500);
+  assert.equal(await page.eval(`window.__made`), 0, "it is not made light again");
+  assert.match(await page.eval(`${doing}.then((d) => d?.why || "")`), /너무 커서/, "and it still says so");
+  await click(page, ".film-foot .rec-play");
+  await page.waitFor(filmPlays, 6000);
+});
+
+scenario("영상, between two phones on the new address: it plays on my friend's phone, the very same film is kept there, and mine does not start with theirs", async ({ open, fixtures }) => {
+  if (!fixtures.film) return;
+  const view = { query: "server=" + encodeURIComponent(fixtures.server), width: 384, height: 686, mobile: true };
+  const a = await open({ dev: "a", ...view });
+  const id = await createBoard(a, { room: "같이 보는 영상" });
+  const b = await open({ dev: "b", hash: "r-" + id, ...view });
+  await joinNew(b, { name: "나래" });
+  await a.front();
+  await a.setFiles("#board-photo-file", [fixtures.film]);
+  await a.waitFor(q(".film-foot .rec-play"), 15000);
+  const key = await a.eval(`window.__app.session.doc("board").items()[0].data.video`);
+  await a.waitFor(`!window.__app.store.get("sending", []).length && !!window.__app.session.doc("files").puts.get(${JSON.stringify(key)})`, 15000);
+  assert.equal(fixtures.firebase.data().files[key].head.type, "video/mp4");
+  await b.front();
+  await b.waitFor(q(".film-foot .rec-play"), 8000);
+  await b.waitFor(`!!window.__app.session.doc("files")?.puts.get(${JSON.stringify(key)})`, 8000).catch(() => {});
+  await click(b, ".film-foot .rec-play");
+  await b.waitFor(filmPlays, 8000);
+  assert.equal(await b.eval(`document.querySelector("video.film-seen").videoWidth`), 640);
+  assert.equal(await a.eval(`!!document.querySelector("video.film-seen")`), false, "mine does not start with theirs");
+  await b.waitFor(`window.__app.blobs.has(${JSON.stringify(key)})`, 5000);
+  const same = `window.__app.blobs.get(${JSON.stringify(key)}).then((f) => new Blob([f.data]).arrayBuffer()).then((x) => crypto.subtle.digest("SHA-256", x)).then((x) => [...new Uint8Array(x)].join())`;
+  assert.equal(await b.eval(same), await a.eval(same), "the very same film");
+});

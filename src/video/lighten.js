@@ -26,6 +26,7 @@ function windowed(file) {
   };
 }
 
+const MOST_HEARD = 200e6;
 const TOO_LONG = "too long";
 const NOT_READ = "not read";
 
@@ -78,6 +79,8 @@ async function soundOf(file, audio) {
     for (let i = 0; i < audio.pts.length; i++) frames.push({ data: await read(audio.at[i], audio.size[i]), span: Math.round(audio.span[i] * audio.scale) });
     return { entry, scale: audio.scale, start: audio.start, frames };
   }
+  // (The whole file has to be in the memory for it: one of hundreds of megabytes would stop the page.)
+  if (file.size > MOST_HEARD) return null;
   try {
     const Ctx = globalThis.OfflineAudioContext;
     const got = await new Ctx(1, 1, 48000).decodeAudioData(await file.arrayBuffer());

@@ -13,7 +13,9 @@ import { holdFile, holdOpen, shareTake, takeFile, noteFilm, noteDone } from "./s
 
 const RAW = "raw:"; // on this device, before its key: the file as it was picked, until a light one is made of it
 const STANDS = "films"; // on this device: key → [its id on the shelf, type, size], so another room needs no second sending
+const NOT = "filmsNot"; // on this device: key → [how light it had to be, why it could not go]: it is not worked at again
 const ROAD_MOST = 7_000_000; // where there is no shelf it goes as a song does
+const TOO_BIG = "영상이 너무 커서 방에는 못 올라갔어요. 짧게 잘라 넣으면 돼요.";
 const REFUSED = new Set(["not_granted", "capability_disabled", "capability_removed", "unsupported_type"]); // the shelf is not for whoever is here
 
 const kept = new WeakMap();
@@ -151,16 +153,24 @@ async function send(app, session, key) {
   const shelf = alone ? null : await session.transport.shelfAnswer;
   const stands = shelf && app.store.get(STANDS, {})[key];
   if (stands) return void name(app, session, key, stands);
+  const most = shelf ? shelf.most : ROAD_MOST;
+  const [asked, why] = app.store.get(NOT, {})[key] || [];
+  if (why && most <= asked) return why;
+  const not = (words, at = most) => {
+    noteDone(app, session.roomId, key);
+    app.store.set(NOT, { ...app.store.get(NOT, {}), [key]: [at, words] });
+    return words;
+  };
   if (!alone) noteFilm(app, session.roomId, key);
-  const got = await light(app, key, shelf ? shelf.most : ROAD_MOST);
+  const got = await light(app, key, most);
   if (!got) return sure(); // not on this device: another one has it
-  if (got.wrong) return got.wrong === "too long" ? "영상이 길어서 방에는 못 올라갔어요" : "이 기기에서는 이 영상을 줄일 수 없어서 방에는 못 올라갔어요";
+  if (got.wrong) return not(got.wrong === "too long" ? TOO_BIG : "이 기기에서는 이 영상을 줄일 수 없어서 방에는 못 올라갔어요");
   if (alone) return null;
   tell(app, key, { what: "up", share: 0 });
   const id = shelf && (await shelf.put(got).catch((err) => { if (REFUSED.has(err?.code)) return null; throw err; }));
   if (!id) {
     const small = got.size <= ROAD_MOST ? got : await light(app, key, ROAD_MOST);
-    if (!small || small.wrong) return "영상이 길어서 방에는 못 올라갔어요";
+    if (!small || small.wrong) return not(TOO_BIG, ROAD_MOST);
     holdFile(key, { data: toBase64(new Uint8Array(await small.arrayBuffer())), type: small.type });
     noteDone(app, session.roomId, key);
     return void shareTake(app, session, key); // (it keeps its own notes)
