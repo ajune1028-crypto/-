@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Clock } from "../src/core/crdt.js";
 import { SongDoc, sourceOp, addClipOps, setClipOps } from "../src/core/song.js";
 import { BoardDoc, addItemOps, songCardData } from "../src/core/board.js";
-import { textPreview, songPreview, boardPreview, validPreview, waveDigits, nearBoard, nearCards, NEAR_GRID, lastDone } from "../src/core/preview.js";
+import { textPreview, songPreview, boardPreview, validPreview, waveDigits, nearBoard, nearCards, NEAR_GRID, lastDone, knowsLengths } from "../src/core/preview.js";
 import { toBase64 } from "../src/core/b64.js";
 
 test("a text room shows the last line written on the latest sheet that has words", () => {
@@ -311,4 +311,13 @@ test("what was last done on a board: the newest things on it that lie together, 
   const board = { items: () => items };
   const p = boardPreview(board, null, { last: at });
   assert.ok(p.at[0] > 80 && p.at[1] > 40 && validPreview(p), JSON.stringify(p.at));
+});
+
+test("what was kept before the recordings' lengths were is known by that", () => {
+  assert.equal(knowsLengths(null), true);
+  assert.equal(knowsLengths({ t: "text", lines: [] }), true);
+  assert.equal(knowsLengths({ t: "song", clips: [[0, 10, 0]], waves: [[1, "123", 0]] }), false);
+  assert.equal(knowsLengths({ t: "song", clips: [[0, 10, 0]], waves: [[1, "123", 0, 0]] }), true, "known, though it is nothing");
+  assert.equal(knowsLengths({ t: "board", cards: [[0, 0, 9, 9, "n"], [0, 0, 9, 9, "s"]], looks: [[1, "말", 2, 4], [1, "123", 0]] }), false);
+  assert.equal(knowsLengths({ t: "board", cards: [[0, 0, 9, 9, "s"]], looks: [[1, "123", 0, 2.4]] }), true);
 });

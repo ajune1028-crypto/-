@@ -116,6 +116,9 @@ export function songPreview(song, { toneOf = null } = {}) {
   return { t: "song", notes, clips, waves };
 }
 
+/** Whether what is kept of a room knows how long each of its recordings is (what was kept before 1 January does not). */
+export const knowsLengths = (p) => (p?.t === "song" ? !(p.waves || []).some((w) => w && w[3] === undefined) : p?.t === "board" ? !(p.cards || []).some((c, i) => c[4] === "s" && p.looks?.[i] && p.looks[i][3] === undefined) : true);
+
 /** How long it sounds, in seconds (its glass is marked off by them). */
 const tenths = (ms) => Math.round(ms / 100) / 10;
 /** How many bars a wave gets on so much of a card's width. */

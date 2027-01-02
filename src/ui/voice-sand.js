@@ -6,7 +6,7 @@
 // fine as the screen shows them, of a few clear shades of the singer's own colour, and never mud: yellow deepens to gold, not to olive.
 
 import { hexToOklch, oklchToHex, markTone } from "../core/paint.js";
-import { duneOf, fromDigits, markText, secondsOn, dotsOn, numberAt, lengthFits, lengthText } from "../core/voice-shape.js";
+import { duneOf, fromDigits, markText, secondsOn, dotsOn, numberAt, goIn, saysLength, lengthText } from "../core/voice-shape.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 
 /**
@@ -487,12 +487,6 @@ export function markDots({ dots, W, H }, { seconds, dots: between = [], x, mid: 
 
 /** A small ▶, its corners round. */
 export const GO = "M2.9 1.9 8 5 2.9 8.1Z";
-/** The ▶ of a glass `w` by `h` px: how large, and how far from its left end; size 0: no room for it. */
-export function goIn(w, h) {
-  // (Less than half of it, however short it is: the owner, 1 January, "이렇게 작은거에서는 세모가 안뜨는 버그".)
-  const size = Math.min(13, h * 0.58, w * 0.4);
-  return size >= 5 ? { size, at: Math.min(7, h * 0.26, w * 0.12) } : { size: 0, at: 0 };
-}
 
 const KEEP = 3e6; // px of laid sand kept, all together
 const SLICE = 6; // ms of one frame it may take
@@ -531,8 +525,8 @@ function picture(key, job) {
     const { sec, w, h, lead, fine, hex, dark } = job;
     const [skip, small, font, edge] = [Math.round(lead * fine), isSmall(h), floorFont(h), 3];
     // (So small that no tick has room: no numbers that belong to none, only how long it is, to the tenth.)
-    const end = small && lengthFits(sec, w - lead, font, edge) ? { said: lengthText(sec * 1000), at: c.width - edge * fine } : null;
-    if (sec) drawMarks(c.getContext("2d", FLAT), { seconds: small ? [] : secondsOn(sec, w - lead, font, edge), dots: small ? [] : dotsOn(sec, w - lead, font, edge), end, x: (at) => skip + (at / sec) * (c.width - skip), mid: (at) => skip + numberAt(at, sec, w - lead, font, edge) * fine, H: c.height, h, fine, wall: 1.25, hex, dark });
+    const end = small && saysLength(w, h, sec, goIn(w, h), font, edge) ? { said: lengthText(sec * 1000), at: c.width - edge * fine } : null;
+    if (sec) drawMarks(c.getContext("2d", FLAT), { seconds: small ? [] : secondsOn(sec, w - lead, font, edge), dots: small ? [] : dotsOn(sec, w - lead, font, edge), end, x: (at) => skip + (at / sec) * (c.width - skip), mid: (at) => skip + numberAt(at, sec, w - lead, font, edge) * fine, H: c.height, h: end ? Math.max(h, NUMBERED) : h, fine, wall: 1.25, hex, dark });
     keptPx += c.width * c.height;
     for (const [k, old] of kept) {
       if (keptPx <= KEEP) break;

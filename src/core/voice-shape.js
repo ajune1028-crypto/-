@@ -225,6 +225,26 @@ export function numberAt(s, sec, px, font = 9.6, edge = 0) {
 }
 /** Whether how long it is, by itself and to the tenth, has room in `px` of the screen (a glass too small for numbers and their ticks). */
 export const lengthFits = (sec, px, font = 9.6, edge = 0) => sec > 0 && px - 2 * edge >= wideOf(lengthText(sec * 1000), font) + 2;
+/** The ▶ of a glass `w` by `h` px: how large, and how far from its left end; size 0: no room for it. */
+export function goIn(w, h) {
+  // (Less than half of it, however short it is: the owner, 1 January, "이렇게 작은거에서는 세모가 안뜨는 버그".)
+  const size = Math.min(13, h * 0.58, w * 0.4);
+  return size >= 5 ? { size, at: Math.min(7, h * 0.26, w * 0.12) } : { size: 0, at: 0 };
+}
+/**
+ * Whether a glass `w` by `h` px, its ▶ `go` ({ size, at }) as ever, has room at its foot for how long it is: beside the ▶, and in under the slant of it. So a very short one does not say
+ * it, and one about 1.3 times as long does (the owner, 2 January: "엄청 짧은 길이에선 초 안 나오는 게 하는 선택은 좋았는데… 1.3배 정도 커지면 같이 초도 나오게끔", "원래거에서 초만 넣어").
+ */
+export function saysLength(w, h, sec, go, font, edge = 3) {
+  if (!(sec > 0)) return false;
+  const said = lengthText(sec * 1000);
+  const wide = wideOf(said, font) - (said.includes(".") ? 0.3 * font : 0);
+  if (wide > 0.55 * w) return false; // (however high it is: it would be all words)
+  // (The ▶ is a triangle, ui/voice-sand.js GO: this far under its middle, in tenths of it, are the tops of the words, and the further down the less of it there is.)
+  const down = (h / 2 - 2.2 - 0.72 * font) / (go.size / 10);
+  const from = !go.size || down > 3.8 ? edge : go.at + (go.size / 10) * Math.min(8.7, 9.5 - 1.65 * down) + 2;
+  return w - edge - wide >= from;
+}
 
 /** The dots between those seconds: [[where (s), whether it is half way]…]. */
 export function dotsOn(sec, px, font = 9.6, edge = 0) {

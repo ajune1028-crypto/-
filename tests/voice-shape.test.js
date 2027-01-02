@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { voiceTop, voiceHeights, duneOf, fromDigits, secondsOn, dotsOn, markText, numberAt, lengthFits } from "../src/core/voice-shape.js";
+import { voiceTop, voiceHeights, duneOf, fromDigits, secondsOn, dotsOn, markText, numberAt, lengthFits, saysLength, goIn } from "../src/core/voice-shape.js";
 
 /** A take: sung for so long, still for so long, … (ms), 25 peaks a second. */
 const take = (...parts) => Uint8Array.from(parts.flatMap(([ms, v]) => Array.from({ length: Math.round(ms / 40) }, (_, i) => Math.max(0, v - (i % 3) * 6))));
@@ -116,4 +116,23 @@ test("the loudest moment stands highest, and what is less loud lower by as much,
   const far = duneOf(bytes, 0, 8000, 100, { h: 22, fine: 1 });
   assert.equal(far.length, 100);
   assert.ok(Math.abs(far.indexOf(Math.max(...far)) - 15) <= 1);
+});
+
+// The owner (2 January, of home's small rooms): "저런 길이에서도 약간 초는 나오게 하고 저거 엄청 짧은 길이에선 초 안 나오는 게 하는 선택은 좋았는데… 1.3배 정도 커지면 같이 초도 나오게끔".
+test("how long it is stands on a small recording too; on a very short one not, until it is about 1.3 times as long", () => {
+  const on = (w, h, sec) => saysLength(w, h, sec, goIn(w, h), 6.9);
+  assert.equal(on(146, 19.5, 7.3), true);
+  assert.equal(on(48, 16.5, 14.5), true, "one that fills a one-square room");
+  assert.equal(on(47.5, 18, 14.5), true);
+  assert.equal(on(26, 19.5, 1.9), false, "the very short one");
+  assert.equal(on(26 * 1.15, 19.5, 1.9), false);
+  assert.equal(on(28.7, 26, 1.9), false, "…nor because its lane is a high one");
+  assert.equal(on(26 * 1.3, 19.5, 1.9), true, "1.3 times as long");
+  assert.equal(on(26 * 1.3, 19.5 * 1.3, 1.9), true, "1.3 times as large");
+  assert.equal(on(48, 16.5, 0), false, "its length is not known");
+  // Whatever said it before still does.
+  for (let w = 20; w < 200; w += 3) for (const h of [16.5, 19.5, 25]) for (const sec of [0.6, 7.3, 14.5, 75]) {
+    const go = goIn(w, h);
+    if (lengthFits(sec, w - (go.size && go.at + go.size), 6.9, 3)) assert.ok(saysLength(w, h, sec, go, 6.9), [w, h, sec].join());
+  }
 });
