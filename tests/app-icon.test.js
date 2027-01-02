@@ -56,3 +56,15 @@ test("our house in the round light of the first icon: 일상's orange on its lef
     assert.ok(b > r && r > g, "the window is my glass colour, whole over the line");
   }
 });
+
+// Chrome puts a changed icon on the home screen by itself only when under a tenth of its points differ; more, and it waits
+// in the app's menu to be agreed to (the owner, 2 January: "자동스레 바꾸면 그렇게 되고").
+test("another glass colour changes so little of the icon that the phone puts it on by itself", () => {
+  for (const light of [false, true]) {
+    const raw = (key) => { const png = appIcon(192, key, light); const at = png.indexOf("IDAT"); return inflateSync(png.subarray(at + 4, at + 4 + png.readUInt32BE(at - 4))); };
+    const [a, b] = [raw("violet"), raw("pink")];
+    let other = 0;
+    for (let y = 0; y < 192; y++) for (let x = 0; x < 192; x++) { const i = y * 577 + 1 + x * 3; if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) other++; }
+    assert.ok(other > 0 && other / 192 ** 2 < 0.08, "differs by " + other / 192 ** 2);
+  }
+});
