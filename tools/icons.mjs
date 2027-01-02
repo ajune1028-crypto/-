@@ -1,8 +1,9 @@
 // The app's home-screen icon, drawn here as a PNG without any tools (for the manifest the share
 // sheet needs: src/sw.js, src/ui/share-in.js). Our house as home itself is (the owner, 2 January 2027: "저런 반 나눈 게",
-// and of the three drawn "3번으로 가자"): one side 일상's orange, the other 창작's blue, one going softly into the other
-// (a line between them was too strong: "너무 선이 찐해서"); the light of each lies faintly on the ground beside it. Full bleed, so it is also a maskable icon: what matters sits inside
-// the middle 80% circle.
+// and of the three drawn "3번으로 가자"): 일상's orange from its upper right, 창작's blue at its lower left, one going
+// roundly into the other as in the light of the very first icon (a line was too strong: "너무 선이 찐해서"; upright it was
+// "너무 직선느낌이라서 이런거 비슷하게하자"). The light of each lies faintly on the ground beside it. Full bleed, so it is also
+// a maskable icon: what matters sits inside the middle 80% circle.
 
 import { deflateSync } from "node:zlib";
 import { ACCENTS, iconFile } from "../src/core/accents.js";
@@ -119,7 +120,7 @@ function draw(size, look) {
       const i = y * n + x;
       const X = (x + 0.5) / n;
       const Y = (y + 0.5) / n;
-      const t = ease(0.3, 0.7, X); // (by way of a colour of dusk, so the middle is not grey)
+      const t = ease(0.16, 0.74, Math.hypot(X - 0.8, Y - 0.2)); // (by way of a colour of dusk, so the middle is not grey)
       const half = mix(mix(look.daily, look.between, t), mix(look.between, look.creative, t), t);
       const glow = 1 - ease(0.1, 1, Math.hypot((X - 0.5) / 0.6, (Y - 0.55) / 0.72));
       let c = over(mix(look.top, look.low, Y), half, glow * 0.3);
