@@ -50,7 +50,7 @@ test("잇기 lines set the order; each line has its number and a rainbow colour 
   const lines = board.links();
   // (Their numbers are the songs' own: d plays first, so the way from it to a is 1, though nobody joined them.)
   assert.deepEqual(lines.map((l) => [l.n, l.color]), [[2, ORDER_COLORS[1]], [3, ORDER_COLORS[2]]]);
-  assert.deepEqual(ORDER_COLORS.length, 8, "빨주노초파남보검");
+  assert.deepEqual([ORDER_COLORS.length, ORDER_COLORS[7] === ORDER_COLORS[0]], [12, false], "빨주노초파남보, 그 사이의 색 넷, 검");
 });
 
 test("a line to a card already in a chain, or back to itself, is refused", () => {
@@ -266,7 +266,13 @@ test("photo cards: a small picture stands on the board, moves and goes like any 
   }
   // Order lines: 무지개 by default, 파스텔, or one colour of the person's own; then around again.
   assert.equal(orderColor(1, "rainbow"), ORDER_COLORS[0]);
-  assert.equal(orderColor(9, "rainbow"), ORDER_COLORS[0]);
+  // Twelve go round once, the last of them black; from the thirteenth on it begins again ("13부터는 그냥 다시 숫자만 하고.. 색깔 다시 반복").
+  for (const [style, list] of [["rainbow", ORDER_COLORS], ["pastel", PASTEL_COLORS]]) {
+    assert.equal(new Set(Array.from({ length: 12 }, (_, i) => orderColor(i + 1, style))).size, 12, "no two alike in one round");
+    for (let n = 13; n <= 30; n++) assert.equal(orderColor(n, style), list[(n - 1) % 12]);
+    assert.equal(orderColor(13, style), orderColor(1, style));
+  }
+  assert.equal(orderColor(12, "rainbow"), "#2b2b30");
   assert.equal(orderColor(2, "pastel"), PASTEL_COLORS[1]);
   assert.equal(orderColor(5, "mine", "#123456"), "#123456");
   // Or any colour from the wheel, the same for every line; without one yet, 무지개.
@@ -885,4 +891,122 @@ test("a song that sounds with another has no way of its own; alone on a board a 
   const [b, c] = [song(300), song(600)];
   commit(withOps(clock, board, a.id, b.id, 0, "m1"));
   assert.deepEqual(board.ways().map((w) => [w.a, w.b, w.n]), [[a.id, c.id, 1]]);
+});
+
+// ---- what is drawn last holds (the owner, 2 January: "지금 사용성 문제가 장난아니야.. 뭐 순서라든지") ----
+
+test("the path one draws over cards is the path it takes, whatever lines were there before", async () => {
+  const { joinOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const ids = [0, 100, 200, 300].map((x) => song(x).id);
+  const [a, b, c, d] = ids;
+  const name = (id) => "abcd"[ids.indexOf(id)];
+  const row = () => playOrder(board).map((i) => name(i.id)).join("");
+  const lines = () => board.links().map((l) => name(l.a) + name(l.b)).join(" ");
+  const draw = (path) => { const atoms = []; for (let i = 1; i < path.length; i++) atoms.push(...commit(joinOps(clock, board, path[i - 1], path[i], "m1")).atoms); return atoms; };
+  draw([a, b, c, d]);
+  assert.deepEqual([row(), lines()], ["abcd", "ab bc cd"]);
+  const was = draw([a, c, b, d]);
+  assert.deepEqual([row(), lines()], ["acbd", "ac cb bd"], "two in the middle changed about");
+  commit({ ops: invertBoardOps(board, clock, was, "undo") });
+  assert.deepEqual([row(), lines()], ["abcd", "ab bc cd"], "one step back is what it was");
+  draw([d, c, b, a]);
+  assert.deepEqual([row(), lines()], ["dcba", "dc cb ba"], "all the way round, by going back over them");
+  draw([c, d]);
+  // d stood at the very front; what came after it goes on without it, and it comes after c.
+  assert.deepEqual([row(), lines()], ["cbad", "cb ba cd"]);
+  assert.equal(joinOps(clock, board, c, d, "m1").ops.length, 0, "there already: nothing to do");
+  assert.equal(joinOps(clock, board, c, c, "m1").ops.length, 0);
+});
+
+test("a card that several follow keeps them: the later line plays after the earlier one's whole line; one taken out of the middle leaves no hole", async () => {
+  const { joinOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const ids = [0, 100, 200, 300, 400].map((x) => song(x).id);
+  const name = (id) => "abcde"[ids.indexOf(id)];
+  const lines = () => board.links().map((l) => name(l.a) + name(l.b)).sort().join(" ");
+  const row = () => playOrder(board).map((i) => name(i.id)).join("");
+  const join = (p, q) => commit(joinOps(clock, board, ids["abcde".indexOf(p)], ids["abcde".indexOf(q)], "m1"));
+  join("a", "b");
+  join("a", "c");
+  assert.deepEqual([row().slice(0, 3), lines()], ["abc", "ab ac"]);
+  // c, in front of which a stands, goes after d: only its own line changes.
+  join("d", "c");
+  assert.equal(lines(), "ab dc");
+  // e goes on from c; then d, the first of that line, is drawn after e: what came after it closes up.
+  join("c", "e");
+  join("e", "d");
+  assert.equal(lines(), "ab ce ed");
+  // From the middle: z → b → c → a, and a → b.
+  join("b", "c");
+  assert.equal(lines(), "ab bc ce ed");
+  join("e", "b");
+  assert.equal(lines(), "ac ce eb ed");
+  assert.equal(row(), "acedb", "and the later line out of e is the later one");
+});
+
+test("what sounds together is one thing in the order: a line to or from any of it is one to or from all; drawn between two of it they sound in turn", async () => {
+  const { joinOps, withOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const ids = [0, 100, 200, 300].map((x) => song(x).id);
+  const [a, b, c, d] = ids;
+  const name = (id) => "abcd"[ids.indexOf(id)];
+  const said = () => [board.links().map((l) => name(l.a) + name(l.b)).join(" "), board.withs().map((w) => name(w.a) + name(w.b)).join(" ")];
+  commit(withOps(clock, board, a, b, 0, "m1"));
+  commit(joinOps(clock, board, b, c, "m1"));
+  assert.deepEqual(said(), ["ac", "ab"], "after b is after both");
+  commit(joinOps(clock, board, d, b, "m1"));
+  assert.deepEqual(said(), ["da ac", "ab"], "before b is before both");
+  commit(joinOps(clock, board, a, b, "m1"));
+  assert.deepEqual(said(), ["da ac ab", ""], "a curve between the two: b after a now");
+  commit(withOps(clock, board, a, b, 0, "m1"));
+  commit(joinOps(clock, board, b, a, "m1"));
+  assert.deepEqual(said(), ["db ba ac", ""], "and the other way: b before a, in a's place");
+});
+
+test("a straight line from any card to any other: they sound together from the same moment, and what sounded with the one comes along", async () => {
+  const { withOps, joinOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const ids = [0, 100, 200, 300, 400].map((x) => song(x).id);
+  const [a, b, c, d, e] = ids;
+  const name = (id) => "abcde"[ids.indexOf(id)];
+  const said = () => [board.links().map((l) => name(l.a) + name(l.b)).join(" "), board.withs().map((w) => name(w.a) + name(w.b) + w.at).join(" ")];
+  commit(withOps(clock, board, a, b, 0, "m1"));
+  commit(withOps(clock, board, b, c, 0, "m1"));
+  assert.deepEqual(said(), ["", "ab0 ac0"], "drawn on from the one that lies under: with them both");
+  commit(withOps(clock, board, d, e, 120, "m1"));
+  commit(withOps(clock, board, a, d, 0, "m1"));
+  assert.deepEqual(said(), ["", "ab0 ac0 ad0 ae120"], "d brought what sounded with it");
+  assert.equal(withOps(clock, board, b, d, 0, "m1").ops.length, 0, "they do already");
+});
+
+test("taken out of a line for that, a card leaves no hole, several lines out of it too", async () => {
+  const { withOps, joinOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const ids = [0, 100, 200, 300, 400].map((x) => song(x).id);
+  const [a, b, c, d, e] = ids;
+  for (const [p, q] of [[a, b], [b, c], [b, d]]) commit(joinOps(clock, board, p, q, "m1"));
+  commit(withOps(clock, board, e, b, 0, "m1"));
+  assert.deepEqual(board.links().map((l) => [l.a, l.b]), [[a, c], [a, d]]);
+  assert.deepEqual(board.withs().map((w) => [w.a, w.b]), [[e, b]]);
+});
+
+test("put down on the way between two, a card comes between them, by itself; its old place closes", async () => {
+  const { betweenOps, joinOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const ids = [0, 100, 200, 300, 400].map((x) => song(x).id);
+  const [a, b, c, d, e] = ids;
+  const name = (id) => "abcde"[ids.indexOf(id)];
+  const lines = () => board.links().map((l) => name(l.a) + name(l.b)).join(" ");
+  const row = () => playOrder(board).map((i) => name(i.id)).join("");
+  // Nobody joined them yet: they play from the left, and the way from a to b is only dotted.
+  commit(betweenOps(clock, board, d, a, b, "m1"));
+  assert.deepEqual([row(), lines()], ["adbce", "ad db"]);
+  for (const [p, q] of [[b, c], [c, e]]) commit(joinOps(clock, board, p, q, "m1"));
+  assert.deepEqual([row(), lines()], ["adbce", "ad db bc ce"]);
+  const made = commit(betweenOps(clock, board, d, c, e, "m1"));
+  assert.deepEqual([row(), lines()], ["abcde", "ab bc cd de"], "from one place in the line to another");
+  commit({ ops: invertBoardOps(board, clock, made.atoms, "undo") });
+  assert.deepEqual([row(), lines()], ["adbce", "ad db bc ce"]);
+  for (const [x, p, q] of [[a, a, d], [d, a, d], [c, b, c]]) assert.equal(betweenOps(clock, board, x, p, q, "m1").ops.length, 0, "it is at that end already");
 });

@@ -2050,10 +2050,44 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .board-lines path { fill: none; stroke-width: max(3.5px, calc(1.9px * var(--far, 1))); stroke-linecap: round; }
 /* Not joined, and yet the next to play: a dotted way. */
 .board-lines path.next { stroke-width: max(4px, calc(2.3px * var(--far, 1))); stroke-dasharray: 0px max(11px, calc(6.4px * var(--far, 1))); opacity: 0.72; }
-.board-lines .badge { pointer-events: auto; cursor: pointer; }
-/* (A little of the board's own paper about it, as a place has its name on a map: it is read over what is drawn there.) */
-.board-lines .way-n { text-anchor: middle; font-family: var(--font); font-weight: 800; stroke: color-mix(in srgb, var(--paper) 72%, transparent); stroke-width: 0.26em; stroke-linejoin: round; paint-order: stroke; }
-.board-lines .badge text { fill: #fff; font: 800 13px var(--font); }
+.board-flow { position: absolute; will-change: transform; pointer-events: none; }
+/* Where the sand has been (songs played one after another) the dots are a line; what it has yet to come to is as it was, and a line somebody drew stands back a little. */
+.board-lines path.went { stroke-width: max(4.6px, calc(2.6px * var(--far, 1))); }
+.board-lines.flowing path:not(.went, .next, .with) { opacity: 0.45; }
+/* A bead (ui/bead.js): a small round glass with a number, its colour (--bc) shining through its foot; while its recording is heard sand comes into it, up to --fill of it.
+   One sand for all of them: its picture (the script's) is moved up behind the glass. --bi, --bw: its number's ink over the glass and over the sand, --br what lies round it there. */
+.bead { --s: 1.5rem; position: relative; display: inline-grid; flex: none; place-items: center; width: var(--s); height: var(--s); border-radius: 50%; overflow: hidden;
+  background: linear-gradient(to top, color-mix(in srgb, var(--bc) 62%, transparent), color-mix(in srgb, var(--bc) 24%, transparent) 46%, color-mix(in srgb, var(--bc) 12%, transparent) 90%), var(--bead-air);
+  --bead-sand: linear-gradient(to top, var(--bc), color-mix(in oklab, var(--bc) 84%, white)); --bead-air: rgb(255 255 255 / 0.96); --bead-line: color-mix(in srgb, var(--bc) 42%, transparent); --bead-wall: rgb(255 255 255 / 0.36); --bead-in: color-mix(in srgb, var(--bc) 24%, transparent);
+  --bead-top: rgb(255 255 255 / 0.6); --bead-foot: color-mix(in srgb, color-mix(in srgb, var(--bc) 70%, black) 34%, transparent);
+  color: var(--bi); font: 800 calc(var(--s) * 0.56)/1 var(--font); font-variant-numeric: tabular-nums; }
+:root[data-theme="dark"] .bead { --bead-air: rgb(16 18 22 / 0.94); --bead-line: color-mix(in srgb, color-mix(in srgb, var(--bc) 62%, white) 78%, transparent);
+  --bead-wall: color-mix(in srgb, color-mix(in srgb, var(--bc) 22%, white) 34%, transparent); --bead-in: rgb(0 0 0 / 0.3); --bead-top: rgb(255 255 255 / 0.2); --bead-foot: color-mix(in srgb, color-mix(in srgb, var(--bc) 62%, black) 30%, transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bead { --bead-air: rgb(16 18 22 / 0.94); --bead-line: color-mix(in srgb, color-mix(in srgb, var(--bc) 62%, white) 78%, transparent);
+  --bead-wall: color-mix(in srgb, color-mix(in srgb, var(--bc) 22%, white) 34%, transparent); --bead-in: rgb(0 0 0 / 0.3); --bead-top: rgb(255 255 255 / 0.2); --bead-foot: color-mix(in srgb, color-mix(in srgb, var(--bc) 62%, black) 30%, transparent); } }
+.bead.two { font-size: calc(var(--s) * 0.47); letter-spacing: -0.03em; }
+.bead > b { position: relative; z-index: 2; font-weight: inherit; }
+/* (Under the sand's surface its number is in the other ink; no grain eats into it.) */
+.bead > b::after { content: attr(data-n); position: absolute; inset: 0; display: none; color: var(--bw); text-shadow: 0 0 calc(var(--s) * 0.05) color-mix(in srgb, var(--br) 70%, transparent), 0 0 calc(var(--s) * 0.03) color-mix(in srgb, var(--br) 70%, transparent);
+  --at: calc((0.82 - 1.3 * var(--fill, 0)) * var(--s)); -webkit-mask-image: linear-gradient(transparent calc(var(--at) - 0.05 * var(--s)), #000 calc(var(--at) + 0.05 * var(--s))); mask-image: linear-gradient(transparent calc(var(--at) - 0.05 * var(--s)), #000 calc(var(--at) + 0.05 * var(--s))); }
+.bead.sandy > b::after { display: block; }
+.bead > i { position: absolute; inset: 0; display: none; background-size: 100% 100%;
+  -webkit-mask: no-repeat 0 calc((1 - 1.5 * var(--fill, 0)) * var(--s)) / 100% auto; mask: no-repeat 0 calc((1 - 1.5 * var(--fill, 0)) * var(--s)) / 100% auto; }
+.bead.sandy > i { display: block; }
+/* (While it fills it is a picture of its own, or all that lies round it on the board would be painted again with each grain.) */
+.bead.filling { will-change: transform; }
+/* Its glass: a wall as thick as a recording's, with a line on either side, lit from above and a little darker at its foot: neither a ball nor flat (the owner: "구는 아닌데 그렇다고
+   너무 편평한 그런건 아니게"). The same by day and in the dark ("나는 그 밝은 모드의 그거를 원하는데"). */
+.bead::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit;
+  box-shadow: inset 0 0 0 max(0.6px, calc(var(--s) * 0.02)) var(--bead-line), inset 0 0 0 calc(var(--s) * 0.07) var(--bead-wall), inset 0 0 0 calc(var(--s) * 0.07 + max(0.5px, var(--s) * 0.015)) var(--bead-in),
+    inset 0 calc(var(--s) * 0.07) calc(var(--s) * 0.1) var(--bead-top), inset 0 calc(var(--s) * -0.05) calc(var(--s) * 0.13) var(--bead-foot); }
+.bead.tiny > b { visibility: hidden; }
+/* Those of the ways lie over the cards' rims, and take a press only where that means something: in 잇기 one takes its line away. */
+.board-beads { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 99999; pointer-events: none; }
+.board-beads .bead { position: absolute; left: 0; top: 0; margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2); transition: scale 0.16s ease-out; }
+.board-things.linking .badge { pointer-events: auto; cursor: pointer; }
+/* (A card is about to go between the two it stands between: it opens for it.) */
+.board-beads .bead.open { scale: 1.4; }
 /* 올가미: a soft dotted line under the cards, in my colour as light (the loop's own, once chosen). Bright in its
    own mode, quiet in the others; what can be done with it stands with the tools, never on the board. */
 .board-loops { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
@@ -2065,8 +2099,9 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .board-loops path.drawing { fill: none; stroke: var(--clear); stroke-dasharray: none; stroke-width: 3; filter: drop-shadow(0 0 2px var(--clear)) drop-shadow(0 0 6px var(--clear)); }
 .board.lassoing, .board.lassoing .card { cursor: crosshair; }
 /* 잇기 by a line: the line as it is drawn, and the cards it has passed, numbered. */
-.board-loops path.chain-line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: none; }
-.card[data-chain]::after { content: attr(data-chain); position: absolute; top: -0.6rem; right: -0.6rem; display: grid; place-items: center; min-width: 1.5rem; height: 1.5rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.75rem; font-weight: 800; box-shadow: 0 2px 8px rgb(30 50 100 / 0.25); }
+.board-loops path.chain-line { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-dasharray: none; stroke-linecap: round; }
+.board-loops path.chain-line.with { stroke-width: 8; }
+.board-loops .chain-tip { fill: var(--accent); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 60%, transparent)); }
 .card[data-chain] { box-shadow: 0 0 0 3px var(--accent), 0 6px 18px rgb(30 50 100 / 0.2); }
 /* A picture card. The picture is the card's own size; its frame goes round it, outside (the owner, 11
    December: with the frame inside, putting it on or taking it off made the picture smaller or bigger): one fine line in
@@ -2146,7 +2181,6 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card-text { white-space: pre-wrap; font-size: 0.85rem; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 /* (A little higher than halfway: under it, on the label's edge, its seconds have their numbers, those under the ▶ too.) */
 .card-head { position: relative; top: -0.22rem; display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 800; }
-.card-order { display: grid; place-items: center; min-width: 1.3rem; height: 1.3rem; padding: 0 0.25rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.66rem; }
 .card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-len { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* A short song card (its width is its length) keeps one tidy line: ▶, its number and, always, how long it is; the name comes back as
@@ -2161,7 +2195,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 @container (max-width: 6.2rem) {
   .card-head { gap: clamp(0.12rem, 5.6cqi, 0.35rem); }
   .card-head .card-play { width: clamp(1.45rem, 30cqi, 1.8rem); height: clamp(1.45rem, 30cqi, 1.8rem); margin-block: -0.3rem -0.1rem; }
-  .card-head .card-order { min-width: clamp(0.92rem, 21cqi, 1.3rem); height: clamp(0.92rem, 21cqi, 1.3rem); padding: 0; font-size: clamp(0.54rem, 11cqi, 0.66rem); }
+  .card-head .card-order { --s: clamp(1rem, 24cqi, 1.5rem); }
   .card-head .card-len { font-size: clamp(0.58rem, 12cqi, 0.75rem); letter-spacing: -0.02em; }
 }
 @container (max-width: 7.4rem) { .card-head.more .card-order { display: none; } }
@@ -2176,7 +2210,7 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .card-notes.ticks { background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--sec) - 1px), color-mix(in srgb, var(--c) 30%, transparent) calc(var(--sec) - 1px) var(--sec)); }
 .card-cursor { position: absolute; top: -0.35rem; bottom: -0.35rem; z-index: 2; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); pointer-events: none; }
 .card-cursor-time { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 0.1rem; padding: 0.05rem 0.3rem; border-radius: 0.35rem; background: var(--ink); color: var(--paper); font: 800 0.62rem var(--font); white-space: nowrap; }
-.board-content.far .badge { pointer-events: none; }
+.board-content.far .board-things .badge { pointer-events: none; }
 .board-modes button { padding: 0 0.1rem; letter-spacing: -0.02em; }
 /* Words written in place on the board: over their own words, in their size and colour. */
 .board-typing { position: absolute; z-index: 3; margin: 0; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; transform-origin: 0 0; font-family: inherit; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; caret-color: var(--accent); }
@@ -2550,8 +2584,7 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
 .join-run { top: 2.65rem; height: 0.42rem; }
 .join-run:nth-child(1 of .join-run) { border-radius: 0.21rem 0 0 0.21rem; }
 .join-run:nth-last-child(1 of .join-run) { border-radius: 0 0.21rem 0.21rem 0; }
-.join-n { top: 2.17rem; display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 2px solid var(--paper); box-sizing: border-box; color: #fff; font-size: 0.68rem; font-weight: 800; }
-.join-n.dark { color: #1d2433; }
+.join-lines > .join-n { --s: 1.5rem; position: absolute; top: 2.11rem; }
 .join-down { width: 0.42rem; margin-left: -0.21rem; border-radius: 0.21rem; }
 .join-card { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; box-sizing: border-box; height: var(--join-card, 4rem); overflow: hidden; border-radius: 0.9rem; color: var(--ink); cursor: grab; transition: translate 0.26s cubic-bezier(0.22, 1.08, 0.36, 1), box-shadow 0.16s var(--ease), scale 0.16s var(--ease); }
 .join-window.zooming .join-card { transition: none; }

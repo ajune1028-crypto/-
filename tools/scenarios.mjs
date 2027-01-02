@@ -4429,7 +4429,7 @@ scenario("whiteboard: song clips arrive by 보내기 and by + 노래; 잇기 set
   await click(page, `.card[data-id="${ids[1]}"]`);
   await click(page, `.card[data-id="${ids[0]}"]`);
   await page.waitFor(`window.__app.session.doc("board").links().length === 1`);
-  const line = await page.eval(`(() => { const l = window.__app.session.doc("board").links()[0]; return [l.a, l.b, l.n, l.color, document.querySelector(".board-lines .badge text").textContent]; })()`);
+  const line = await page.eval(`(() => { const l = window.__app.session.doc("board").links()[0]; return [l.a, l.b, l.n, l.color, document.querySelector(".board-beads .badge").textContent]; })()`);
   assert.deepEqual(line, [ids[1], ids[0], 1, "#e5484d", "1"], "line 1 is 빨강");
   assert.deepEqual(await page.eval(`[...document.querySelectorAll(".card.song")].map((c) => [c.dataset.id, c.querySelector(".card-order").textContent]).sort((a, b) => a[1] - b[1]).map((x) => x[0])`), [ids[1], ids[0]]);
   await page.shot(out("board.png"));
@@ -4915,11 +4915,11 @@ scenario("whiteboard 잇기 branches: tap A then B, tap A again and C: two lines
   await page.waitFor(`${board}.links().length === 2`);
   assert.deepEqual(await page.eval(`${board}.links().map((l) => [l.a, l.b, l.n])`), [[ids[0], ids[1], 1], [ids[0], ids[2], 2]], "two lines out of A; the later one is 2");
   assert.deepEqual(await page.eval(`window.__app.session.doc("board").view().order.map((i) => i.id)`), [ids[0], ids[1], ids[2]]);
-  // C already follows A: a line from B into C is not made.
+  // C follows A already: tapped after B it follows B now (the owner, 2 January, of the order: "지금 사용성 문제가 장난아니야"; it used to be refused).
   await tapCard(ids[1]);
   await tapCard(ids[2]);
-  await frames(page);
-  assert.equal(await page.eval(`${board}.links().length`), 2);
+  await page.waitFor(`${board}.links().some((l) => l.a === ${JSON.stringify(ids[1])})`);
+  assert.deepEqual(await page.eval(`${board}.links().map((l) => [l.a, l.b])`), [[ids[0], ids[1]], [ids[1], ids[2]]]);
 });
 
 scenario("whiteboard 잇기: the order is saved in slot 1, the lines cleared, and slot 1 brings them back", async ({ open }) => {
@@ -5002,7 +5002,9 @@ scenario("whiteboard 잇기 by a line: a finger drawn from card to card chains t
   await page.waitFor(`!document.getElementById("line-colors-menu")`, 2000);
   await lineWay("pastel");
   await page.waitFor(`document.querySelector(".board-lines path").getAttribute("stroke") === "#f4a3a6" && !document.getElementById("line-colors-menu")`);
-  assert.equal(await page.eval(`document.querySelector(".board-lines .badge text").style.fill`), "rgb(29, 36, 51)", "dark numbers on pastel");
+  // (Numbers on pale sand are in the sand's own deep colour, never white on it.)
+  const pale = await page.eval(`(() => { const s = document.querySelector(".board-beads .badge").style; return [s.getPropertyValue("--bc"), s.getPropertyValue("--bw")]; })()`);
+  assert.ok(pale[0] === "#f4a3a6" && /14161c/.test(pale[1]), "dark on pale sand: " + pale);
   await lineWay("mine");
   await page.waitFor(`document.querySelector(".board-lines path").getAttribute("stroke") !== "#f4a3a6"`);
   assert.equal(new Set(await allStrokes()).size, 1, "one colour of my own");
@@ -5010,8 +5012,9 @@ scenario("whiteboard 잇기 by a line: a finger drawn from card to card chains t
   // 고른 색: the 그림 방's wheel; every line takes the colour as the ring turns.
   await lineWay("own");
   await page.waitFor(q("#color-wheel"), 2000);
-  const beside = await page.eval(`(() => { const w = document.getElementById("color-wheel").getBoundingClientRect(); const r = document.querySelector(".board-rail").getBoundingClientRect(); return w.right <= r.left && w.left >= 0; })()`);
-  assert.ok(beside, "the wheel stands beside the rail, covering none of its buttons");
+  await pause(400);
+  const covered = await page.eval(`(() => { const w = document.getElementById("color-wheel").getBoundingClientRect(); return [...document.querySelectorAll(".rail-btn")].filter((b) => { const r = b.getBoundingClientRect(); return r.width && r.left < w.right - 1 && r.right > w.left + 1 && r.top < w.bottom - 1 && r.bottom > w.top + 1; }).map((b) => b.id); })()`);
+  assert.deepEqual(covered, [], "the wheel stands by the tools, covering none of them");
   const disc = await page.eval(`(() => { const r = document.getElementById("cw-disc").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 }; })()`);
   const ringAt = (deg) => [disc.x + (disc.r - 11) * Math.sin((deg * Math.PI) / 180), disc.y - (disc.r - 11) * Math.cos((deg * Math.PI) / 180)];
   await page.press(...ringAt(150));
@@ -17240,7 +17243,7 @@ scenario("화이트보드 모드의 밝은 칸: the light under the chosen mode 
 scenario("잇기가 보인다: songs nobody joined show the way from each to the next in 잇기 and 노래, dotted; an order kept from 잇기 창 is joined on the board and comes back after the cards were moved about; 줄 지우기 says what it took and gives it back", async ({ open, fixtures, out }) => {
   const page = await open({ width: 390, height: 800 });
   const ids = await threeSongs(page, fixtures);
-  const ways = () => page.eval(`({ next: document.querySelectorAll(".board-lines path.next").length, joined: document.querySelectorAll(".board-lines .badge").length, n: [...document.querySelectorAll(".card.song .card-n, .card.song .order-n")].map((e) => e.textContent).join("") })`);
+  const ways = () => page.eval(`({ next: document.querySelectorAll(".board-lines path.next").length, joined: document.querySelectorAll(".board-beads .badge").length, n: [...document.querySelectorAll(".card.song .card-n, .card.song .order-n")].map((e) => e.textContent).join("") })`);
   await click(page, "#mode-all");
   assert.equal((await ways()).next, 0, "전체 is not about the order");
   await click(page, "#mode-song");
@@ -17259,7 +17262,7 @@ scenario("잇기가 보인다: songs nobody joined show the way from each to the
   assert.equal(await page.eval(`window.__app.session.doc("board").slots()[0].pairs.length`), 2, "the slot holds an order");
   await click(page, "#join-close");
   await page.waitFor(`!${q("#join-window")}`);
-  assert.deepEqual(await page.eval(`[document.querySelectorAll(".board-lines path.next").length, document.querySelectorAll(".board-lines .badge").length]`), [0, 2]);
+  assert.deepEqual(await page.eval(`[document.querySelectorAll(".board-lines path.next").length, document.querySelectorAll(".board-beads .badge").length]`), [0, 2]);
   // One press takes all its lines, says so, and one press gives them back.
   await click(page, "#unlink-all");
   await page.waitFor(`/이은 줄 2개를 지웠어요/.test(document.querySelector(".toast")?.textContent || "") && !window.__app.session.doc("board").links().length`);
@@ -19120,28 +19123,34 @@ scenario("점선의 숫자: between songs nobody joined the dots are what they w
     const tall = document.querySelector(".card.song").offsetHeight, at = [[0, 0, 260], [330, 330, 300], [620, tall + 19, 300], [700, 0, 260]];
     b.items().forEach((it, i) => s.commit("board", [{ t: "iset", id: s.clock.next(), i: it.id, f: { x: at[i][0], y: at[i][1], w: at[i][2] } }])); return 1; })()`);
   await click(page, "#mode-song");
-  await page.waitFor(`document.querySelectorAll(".way-n").length === 3`, 3000);
+  await page.waitFor(`document.querySelectorAll(".board-beads .bead").length === 3`, 3000);
   const look = () => page.eval(`(() => { const cards = [...document.querySelectorAll(".card.song")].map((c) => c.getBoundingClientRect());
-    return [...document.querySelectorAll(".way-n")].map((t) => { const r = t.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-      return { n: t.textContent, tall: parseFloat(getComputedStyle(t).fontSize) * (cards[0].width / document.querySelector(".card.song").offsetWidth), clear: !cards.some((c) => x + 3 > c.left && x - 3 < c.right && y + 4 > c.top && y - 4 < c.bottom), hit: document.elementFromPoint(x, y)?.closest(".way-n, .board-lines") ? 1 : 0 }; }); })()`);
+    return [...document.querySelectorAll(".board-beads .bead")].sort((a, b) => a.textContent - b.textContent).map((t) => { const r = t.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return { n: t.textContent, tall: getComputedStyle(t.querySelector("b")).visibility === "visible" ? r.height * 0.56 : 0, clear: !cards.some((c) => x + 3 > c.left && x - 3 < c.right && y + 4 > c.top && y - 4 < c.bottom), hit: document.elementFromPoint(x, y)?.closest(".board-beads, .board-lines") ? 1 : 0 }; }); })()`);
   const near = await look();
   assert.deepEqual(near.map((w) => [w.n, w.clear, w.hit]), [["1", true, 0], ["2", true, 0], ["3", true, 0]], JSON.stringify(near));
+  // Each in a bead of our glass in the way's own colour ("이런거에서 원같은것 도 있어야할것 같아 우리의 … 노래직사각형 느낌으로다가").
+  const beads = () => page.eval(`[...document.querySelectorAll(".board-beads .bead")].sort((a, b) => a.textContent - b.textContent).map((g) => [g.textContent, g.classList.contains("badge"), g.classList.contains("sandy"), g.style.getPropertyValue("--bc")])`);
+  assert.deepEqual(await beads(), [["1", false, false, "#e5484d"], ["2", false, false, "#f2802a"], ["3", false, false, "#e8b422"]]);
+  // The card the way goes on from wears the same one.
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll(".card.song .card-order")].map((g) => g.textContent + g.style.getPropertyValue("--bc")).sort().slice(0, 3)`), ["1#e5484d", "2#f2802a", "3#e8b422"]);
   // The dots themselves: as wide, as far apart and as light as before there was a number.
   const dots = await page.eval(`(() => { const c = getComputedStyle(document.querySelector(".board-lines path.next")); return [c.strokeWidth, c.strokeDasharray, c.opacity]; })()`);
   assert.deepEqual(dots, ["4px", "0px, 11px", "0.72"]);
   await page.shot(out("way-numbers.png"));
   // The second and the third are joined: the same way, a line now, with the number it had; the others keep theirs.
   await page.eval(`(() => { const s = window.__app.session, ids = s.doc("board").items().map((i) => i.id); s.commit("board", [{ t: "link", id: s.clock.next(), a: ids[1], b: ids[2], by: s.memberId }]); return 1; })()`);
-  await page.waitFor(`document.querySelectorAll(".board-lines .badge").length === 1`);
-  assert.deepEqual(await page.eval(`[[...document.querySelectorAll(".way-n")].map((t) => t.textContent), document.querySelector(".board-lines .badge text").textContent]`), [["1", "3"], "2"]);
+  await page.waitFor(`document.querySelectorAll(".board-beads .badge").length === 1`);
+  assert.deepEqual(await beads(), [["1", false, false, "#e5484d"], ["2", true, false, "#f2802a"], ["3", false, false, "#e8b422"]], "no sand in any while nothing is heard");
   // From afar.
-  for (let i = 0; i < 4; i++) await page.wheel(300, 300, 160);
+  const zoomNow = () => page.eval(`(() => { const r = document.querySelector(".card.song"); return r.getBoundingClientRect().width / r.offsetWidth; })()`);
+  for (let i = 0; i < 8 && (await zoomNow()) > 0.5; i++) { await page.wheel(300, 700, 130); await pause(60); }
   await pause(500);
   const far = await look();
-  assert.ok(far[0].tall > 12 && far[0].clear && (await page.eval(`(() => { const r = document.querySelector(".card.song"); return r.getBoundingClientRect().width / r.offsetWidth; })()`)) < 0.6, JSON.stringify(far));
+  assert.ok(far.length === 3 && far[0].tall > 11 && far[0].clear && (await zoomNow()) <= 0.5, JSON.stringify([await zoomNow(), far]));
   // Another mode is not about the order: no dots and no numbers there.
   await click(page, "#mode-all");
-  await page.waitFor(`!document.querySelector(".way-n") && !document.querySelector(".board-lines path.next")`);
+  await page.waitFor(`!document.querySelector(".way-bead") && !document.querySelector(".board-lines path.next")`);
 });
 
 // The owner (2 January, of a narrow card that wore 8 and a "2초" at the end of its ruler): "원래 여기 녹음은 몇초인거를 알려주는게 빠지는건 에바고", "내가 무슨 아래에 무슨 초까지
@@ -19220,4 +19229,132 @@ for (const kind of ["board", "paper"]) scenario("영상, 재생과 멈춤 (" + k
   await pause(450);
   assert.equal((await tap(mx, top + 20)).framed, true, "in hand");
   assert.equal(await page.eval(`!!document.querySelector(".cutting")`), false);
+});
+
+// "서로의 상호작용, 그런 거 다 잘 해서 애니메이션이라든지": how near the next song is, told by the bead on the way to it.
+scenario("모래가 길을 따라: as songs play one after another the sand goes on from the one that sounds to the next, as far along the way as that one has been heard; the dots it has passed are a line, and where it arrives the next one begins; the bead fills as it comes through; one song by itself fills its own bead and sets nothing going; stopped, all is as it was", async ({ open, fixtures }) => {
+  const page = await open({ width: 1180, height: 820, mobile: true });
+  await createBoard(page, { room: "구슬" });
+  await page.setFiles("#board-file", [fixtures.doremi]);
+  await page.waitFor(`document.querySelectorAll(".card.song .voice-lay").length === 1`, 12000);
+  await page.eval(`(() => { const s = window.__app.session, b = s.doc("board"), [a] = b.items();
+    for (let k = 0; k < 2; k++) s.commit("board", [{ t: "item", id: s.clock.next(), by: a.by, at: Date.now() + k, kind: "song", x: 0, y: 0, data: a.data }]);
+    const at = [[0, 0], [380, 240], [760, 0]]; b.items().forEach((it, i) => s.commit("board", [{ t: "iset", id: s.clock.next(), i: it.id, f: { x: at[i][0], y: at[i][1], w: 220 } }]));
+    const ids = b.items().map((i) => i.id); s.commit("board", [{ t: "link", id: s.clock.next(), a: ids[1], b: ids[2], by: s.memberId }]); return 1; })()`);
+  await click(page, "#mode-song");
+  await page.waitFor(`document.querySelectorAll(".board-beads .bead").length === 2`, 3000);
+  // How far the line that grows has come (from corner to corner of what is drawn), and how many colours lie on it: its own, and the paler one of the grains that run along it.
+  await page.eval(`(() => { const small = document.createElement("canvas"); window.__flow = () => { const c = document.querySelector(".board-flow"); if (c.hidden || !c.width) return { run: 0, grains: false };
+    const w = 120, tall = Math.max(1, Math.round((w * c.height) / c.width)); Object.assign(small, { width: w, height: tall }); const pen = small.getContext("2d", { willReadFrequently: true }); pen.drawImage(c, 0, 0, w, tall);
+    const d = pen.getImageData(0, 0, w, tall).data; let [l, r, t, b] = [w, -1, tall, -1]; const kinds = new Set();
+    for (let y = 0; y < tall; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (d[i + 3] < 60) continue; [l, r, t, b] = [Math.min(l, x), Math.max(r, x), Math.min(t, y), Math.max(b, y)]; if (d[i + 3] > 200) kinds.add([d[i] >> 4, d[i + 1] >> 4, d[i + 2] >> 4].join()); }
+    return { run: r < 0 ? 0 : Math.hypot(r - l, b - t) * (parseFloat(c.style.width) / w), grains: kinds.size > 2 }; }; return 1; })()`);
+  // What lies there now: each way's line, whether it is dotted, and its bead's sand.
+  const look = () => page.eval(`({ ways: [...document.querySelectorAll(".board-lines path")].map((p) => p.getAttribute("class")), sand: [...document.querySelectorAll(".board-beads .bead")].sort((a, b) => a.textContent - b.textContent).map((g) => Number(g.style.getPropertyValue("--fill") || 0)), ...window.__flow(), on: [...document.querySelectorAll(".card.song")].findIndex((c) => c.classList.contains("playing")) })`);
+  const rest = await look();
+  assert.deepEqual(rest, { ways: ["next", ""], sand: [0, 0], run: 0, grains: false, on: -1 }, JSON.stringify(rest));
+  // One by itself: nothing comes after it.
+  await page.eval(`document.querySelector(".card.song .rec-play").click(), 1`);
+  await page.waitFor(`document.querySelector(".card.song.playing")`, 5000);
+  await pause(700);
+  assert.deepEqual({ ...(await look()), on: -1 }, rest);
+  const own = () => page.eval(`Number(document.querySelector(".card.song .card-order").style.getPropertyValue("--fill") || 0)`);
+  assert.ok((await own()) > 0.1, "its own bead has sand in it while it is heard: " + (await own()));
+  await page.eval(`document.querySelector(".card.song.playing .rec-play").click(), 1`);
+  await page.waitFor(`!document.querySelector(".card.song.playing")`);
+  await frames(page);
+  assert.equal(await own(), 0);
+  // All of them, looked at every frame.
+  await page.eval(`(() => { window.__seen = [];
+    const note = () => { const cards = [...document.querySelectorAll(".card.song")], on = cards.findIndex((c) => c.classList.contains("playing"));
+      if (!document.querySelector(".board-flow").hidden && on >= 0) { window.__seen.push({ on, ...window.__flow(), sand: [...document.querySelectorAll(".board-beads .bead")].sort((a, b) => a.textContent - b.textContent).map((g) => Number(g.style.getPropertyValue("--fill") || 0)), ways: [...document.querySelectorAll(".board-lines path")].map((p) => p.getAttribute("class")), same: cards[on].querySelector(".card-order").style.getPropertyValue("--fill") === ([...document.querySelectorAll(".board-beads .bead")].find((g) => g.textContent === String(on + 1))?.style.getPropertyValue("--fill") ?? "") }); }
+      window.__noting = requestAnimationFrame(note); }; note(); return 1; })()`);
+  await click(page, "#board-play");
+  await page.waitFor(`document.querySelectorAll(".card.song")[1].classList.contains("playing")`, 9000);
+  await pause(1300);
+  const seen = await page.eval(`window.__seen`);
+  const [one, two] = [0, 1].map((k) => seen.filter((v) => v.on === k));
+  assert.ok(one.length > 20 && one[0].run < 60 && one.every((v, i) => !i || v.run >= one[i - 1].run - 16), "it goes on: " + one.map((v) => Math.round(v.run)));
+  const all = one.at(-1).run;
+  assert.ok(all > 180 && one[Math.round(one.length / 2)].run > all * 0.35 && one[Math.round(one.length / 2)].run < all * 0.65, "as fast as the song is heard");
+  assert.ok(one[0].sand[0] < 0.1 && one.at(-1).sand[0] > 0.9 && Math.abs(one[Math.round(one.length / 2)].sand[0] - 0.5) < 0.15, "the bead fills as the song is heard: " + [...new Set(one.map((v) => v.sand[0]))]);
+  assert.ok(one.every((v) => v.ways[0] === "next") && one.filter((v) => v.grains).length > one.length * 0.7, "the grains run on it");
+  assert.ok(two.at(-1).ways[0] === "went" && two[0].run < 60 && two.at(-1).sand[0] === 1 && two.at(-1).sand[1] > 0.2, "the way behind it is a line now, its bead full");
+  // The card's own bead is the same as that of the way on from it.
+  assert.ok(two.every((v) => v.same), "the card's bead fills with it");
+  await click(page, "#board-play");
+  await page.eval(`(cancelAnimationFrame(window.__noting), 1)`);
+  await page.waitFor(`document.querySelector(".board-flow").hidden`, 3000);
+  assert.deepEqual({ ...(await look()), on: -1 }, rest, "stopped: dots again");
+});
+
+scenario("잇기를 손으로: a line drawn to a card that follows another already takes it from there; let go on a bead the card goes between those two; 같이 draws a straight thick line and both sound at once; tapped in a new turn they have that turn; the chosen one tapped again is let go; each is one step back", async ({ open, fixtures }) => {
+  const page = await open({ width: 1180, height: 820, mobile: true });
+  await createBoard(page, { room: "손" });
+  await page.setFiles("#board-file", [fixtures.doremi]);
+  await page.waitFor(`document.querySelectorAll(".card.song .voice-lay").length === 1`, 12000);
+  await page.eval(`(() => { const s = window.__app.session, b = s.doc("board"), [a] = b.items();
+    for (let k = 0; k < 3; k++) s.commit("board", [{ t: "item", id: s.clock.next(), by: a.by, at: Date.now() + k, kind: "song", x: 0, y: 0, data: a.data }]);
+    const at = [[0, 0], [40, 300], [420, 260], [560, 0]]; b.items().forEach((it, i) => s.commit("board", [{ t: "iset", id: s.clock.next(), i: it.id, f: { x: at[i][0], y: at[i][1], w: 240 } }]));
+    window.__ids = b.items().map((i) => i.id); return 1; })()`);
+  await click(page, "#mode-link");
+  await page.waitFor(`document.querySelectorAll(".way-bead").length === 3`, 3000);
+  const said = () => page.eval(`(() => { const b = window.__app.session.doc("board"), n = (id) => "abcd"[window.__ids.indexOf(id)]; return [b.view().order.map((i) => n(i.id)).join(""), b.links().map((l) => n(l.a) + n(l.b)).sort().join(" "), b.withs().map((w) => n(w.a) + n(w.b)).join(" ")]; })()`);
+  const card = (k) => page.eval(`(() => { const r = document.querySelector('.card[data-id="' + window.__ids["abcd".indexOf("${k}")] + '"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.7]; })()`);
+  const beadAt = (n) => page.eval(`(() => { const g = [...document.querySelectorAll(".board-beads .bead")].find((g) => g.textContent === "${n}"), r = g.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const draw = async (...pts) => {
+    await page.touch("start", [pts[0]]);
+    for (let i = 1; i < pts.length; i++) for (let k = 1; k <= 8; k++) await page.touch("move", [[pts[i - 1][0] + ((pts[i][0] - pts[i - 1][0]) * k) / 8, pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * k) / 8]]);
+  };
+  // a, then b, then c, then d in one stroke.
+  await draw(await card("a"), await card("b"), await card("c"), await card("d"));
+  // What is being made is seen: three lines from card to card.
+  assert.equal(await page.eval(`(document.querySelector(".chain-line").getAttribute("d").match(/M/g) || []).length`), 3);
+  await page.touch("end");
+  await page.waitFor(`window.__app.session.doc("board").links().length === 3 && !document.querySelector(".chain-line, .chain-tip")`);
+  assert.deepEqual(await said(), ["abcd", "ab bc cd", ""]);
+  // d let go on the bead between a and b: it opens under the finger, and d goes there; c has nothing after it.
+  await draw(await card("d"), await beadAt(1));
+  await page.waitFor(`document.querySelector(".board-beads .open")?.textContent === "1"`, 2000);
+  await page.touch("end");
+  await page.waitFor(`window.__app.session.doc("board").links().length === 3 && !document.querySelector(".board-beads .open")`);
+  assert.deepEqual(await said(), ["adbc", "ad bc db", ""]);
+  await click(page, "#board-undo");
+  await frames(page);
+  assert.deepEqual(await said(), ["abcd", "ab bc cd", ""], "one step back");
+  // From a to c, which follows b: it follows a now.
+  await draw(await card("a"), await card("d"));
+  await page.touch("end");
+  await page.waitFor(`window.__app.session.doc("board").links().filter((l) => l.a === window.__ids[0]).length === 2`);
+  assert.deepEqual(await said(), ["abcd", "ab ad bc", ""]);
+  await click(page, "#board-undo");
+  // 같이: straight and thick, and both at once.
+  await click(page, "#tie-with");
+  await page.waitFor(`document.querySelector("#tie-with").getAttribute("aria-pressed") === "true"`);
+  await draw(await card("b"), await card("d"));
+  assert.ok(await page.eval(`document.querySelector(".chain-line.with")?.getAttribute("d").match(/^M[-\\d. ]+L[-\\d. ]+$/) != null`), "a straight one under the finger");
+  await page.touch("end");
+  await page.waitFor(`window.__app.session.doc("board").withs().length === 1`);
+  assert.deepEqual(await said(), ["abdc", "ab bc", "bd"]);
+  assert.deepEqual(await page.eval(`(() => { const [n, w] = ["path.with", "path:not(.with)"].map((q) => parseFloat(getComputedStyle(document.querySelector(".board-lines " + q)).strokeWidth)); return [n > w * 1.4, document.querySelector('.badge[data-way="' + window.__ids[1] + '>' + window.__ids[3] + '"]').textContent]; })()`), [true, ""], "and no sign on it (the owner: \"플러스는 또 뭐여\")");
+  // Both wear one turn, in one colour.
+  assert.deepEqual(await page.eval(`(() => { const t = (i) => document.querySelector('.card[data-id="' + window.__ids[i] + '"] .card-order'); return [t(1).textContent, t(3).textContent, t(1).style.getPropertyValue("--bc") === t(3).style.getPropertyValue("--bc")]; })()`), ["2", "2", true]);
+  await click(page, "#board-play");
+  await page.waitFor(`document.querySelectorAll(".card.song.playing").length === 2`, 9000);
+  await click(page, "#board-play");
+  await click(page, "#board-undo");
+  await frames(page);
+  assert.deepEqual(await said(), ["abcd", "ab bc cd", ""]);
+  // Tapped in turn: c, a, b, d.
+  await click(page, "#tie-next");
+  for (const k of ["c", "a", "b", "d"]) await page.tap(...(await card(k)));
+  await page.waitFor(`window.__app.session.doc("board").view().order[0].id === window.__ids[2]`);
+  assert.deepEqual(await said(), ["cabd", "ab bd ca", ""]);
+  // The chosen one again: let go, and the next tap begins anew.
+  await page.tap(...(await card("d")));
+  await frames(page);
+  assert.equal(await page.eval(`document.querySelectorAll(".card.link-from").length`), 0);
+  await page.tap(...(await card("a")));
+  await frames(page);
+  assert.deepEqual(await said(), ["cabd", "ab bd ca", ""]);
 });
