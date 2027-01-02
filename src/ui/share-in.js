@@ -4,7 +4,7 @@
 // keeps it, this file takes it). Inside Claude's trial page, or on a computer's local copy, nothing
 // here does anything.
 
-import { iconManifest } from "./theme.js";
+import { iconManifest, onThemeChange, wearIcon } from "./theme.js";
 
 const SHARED = "hamkke-share";
 
@@ -44,6 +44,7 @@ export function offerShareIn() {
       link.rel = "manifest";
       link.href = iconManifest();
       document.head.append(link);
+      onThemeChange(() => wearIcon()); // (the phone itself going from light to dark)
     }
     navigator.serviceWorker.register("sw.js").catch((err) => console.warn(err));
   } catch (err) {

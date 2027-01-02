@@ -13,6 +13,7 @@ export function applyTheme(choice) {
   else if (hostTheme) root.dataset.theme = hostTheme;
   else delete root.dataset.theme;
   repaintFloating();
+  wearIcon();
 }
 
 /**
@@ -169,11 +170,11 @@ function paintSky() {
   root.style.setProperty("--sky-light", fieldSky(skyTint, skyAmount));
 }
 
-/** The icon this page gives the home screen, when it is put there: in my glass colour (ui/share-in.js links it first). */
+/** The icon this page gives the home screen, when it is put there: in my glass colour, white in 밝게 (ui/share-in.js links it first). */
 let iconNow = "blue";
-export const iconManifest = () => manifestFile(iconNow);
-function wearIcon(hex) {
-  iconNow = iconKey(hex);
+export const iconManifest = () => manifestFile(iconNow, currentTheme() === "light");
+export function wearIcon(hex) {
+  if (hex !== undefined) iconNow = iconKey(hex);
   const link = document.querySelector('link[rel="manifest"]');
   if (link && link.getAttribute("href") !== iconManifest()) link.setAttribute("href", iconManifest());
 }

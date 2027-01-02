@@ -78,10 +78,10 @@ writeFileSync(outFile, html);
 // only where they can work, so the trial page never asks for them.
 if (!outArg) {
   const dir = dirname(outFile);
-  // (One for each glass colour: the page links the one in mine.)
-  for (const [key] of ACCENTS) {
-    writeFileSync(join(dir, manifestFile(key)), JSON.stringify(manifest(key), null, 2) + "\n");
-    for (const size of [192, 512]) writeFileSync(join(dir, iconFile(key, size)), appIcon(size, key));
+  // (One for each glass colour, in 어둡게 and in 밝게: the page links the one that is mine.)
+  for (const light of [false, true]) for (const [key] of ACCENTS) {
+    writeFileSync(join(dir, manifestFile(key, light)), JSON.stringify(manifest(key, light), null, 2) + "\n");
+    for (const size of [192, 512]) writeFileSync(join(dir, iconFile(key, size, light)), appIcon(size, key, light));
   }
   writeFileSync(join(dir, "sw.js"), readFileSync(join(root, "src/sw.js"), "utf8"));
 }

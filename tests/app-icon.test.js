@@ -16,12 +16,13 @@ test("every glass colour wears the icon of its name; one of one's own the neares
 test("each has a manifest naming its own pictures, and they differ; the blue one keeps the names there have always been", () => {
   assert.equal(manifestFile("blue"), "manifest.webmanifest");
   assert.equal(iconFile("blue", 512), "icon-512.png");
+  assert.equal(manifestFile("pink", true), "manifest-pink-light.webmanifest");
   const seen = new Set();
-  for (const [key] of ACCENTS) {
-    const m = manifest(key);
-    assert.deepEqual(m.icons.map((i) => i.src), [iconFile(key, 192), iconFile(key, 512), iconFile(key, 512)]);
+  for (const light of [false, true]) for (const [key] of ACCENTS) {
+    const m = manifest(key, light);
+    assert.deepEqual(m.icons.map((i) => i.src), [iconFile(key, 192, light), iconFile(key, 512, light), iconFile(key, 512, light)]);
     assert.equal(m.start_url, "./", "the same app, whatever its colour");
-    seen.add(appIcon(48, key).toString("base64"));
+    seen.add(appIcon(48, key, light).toString("base64"));
   }
-  assert.equal(seen.size, ACCENTS.length);
+  assert.equal(seen.size, ACCENTS.length * 2);
 });

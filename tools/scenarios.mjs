@@ -10613,11 +10613,15 @@ scenario("공유로 받기: a sound shared from the phone's recorder app (posted
   assert.ok(man.icons.some((i) => i.sizes === "512x512") && man.icons.some((i) => i.sizes === "192x192"), "icons for the home screen");
   assert.equal(await page.eval(`fetch("icon-512.png").then((r) => r.ok && r.headers.get("content-type"))`), "image/png");
   // In my glass colour, as soon as I choose it.
-  await page.eval(`window.__app.store.set("settings", { ...window.__app.store.get("settings", {}), accent: "#7a4ad8" })`);
+  await page.eval(`window.__app.store.set("settings", { ...window.__app.store.get("settings", {}), accent: "#7a4ad8", theme: "dark" })`);
   await page.eval(`location.reload()`).catch(() => {});
   await pause(600);
   await page.waitFor(`document.querySelector('link[rel="manifest"]')?.getAttribute("href") === "manifest-violet.webmanifest"`, 8000);
   assert.equal(await page.eval(`fetch("manifest-violet.webmanifest").then((r) => r.json()).then((m) => fetch(m.icons[1].src)).then((r) => r.ok && r.headers.get("content-type"))`), "image/png");
+  // And white in 밝게, whoever changes it.
+  await page.eval(`document.documentElement.dataset.theme = "light"`);
+  await page.waitFor(`document.querySelector('link[rel="manifest"]').getAttribute("href") === "manifest-violet-light.webmanifest"`, 4000);
+  assert.equal(await page.eval(`fetch("manifest-violet-light.webmanifest").then((r) => r.json()).then((m) => fetch(m.icons[1].src)).then((r) => r.ok && r.headers.get("content-type"))`), "image/png");
   await page.waitFor(`navigator.serviceWorker.ready.then((r) => !!r.active)`, 8000);
   try {
     // The share sheet's post, as Chrome on Android makes it for the app on the home screen.

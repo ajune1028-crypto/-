@@ -34,6 +34,7 @@ export function iconKey(accent) {
   return ACCENTS.filter(([key]) => key !== "clear").reduce((a, b) => (far(b) < far(a) ? b : a))[0];
 }
 
-/** The file that says which icon it is; the blue one has the name there has always been. */
-export const manifestFile = (key) => (key === "blue" ? "manifest.webmanifest" : `manifest-${key}.webmanifest`);
-export const iconFile = (key, size) => (key === "blue" ? `icon-${size}.png` : `icon-${key}-${size}.png`);
+/** The file that says which icon it is, for 어둡게 or 밝게; the blue one in 어둡게 has the name there has always been. */
+const named = (key, light) => (key === "blue" ? "" : "-" + key) + (light ? "-light" : "");
+export const manifestFile = (key, light = false) => `manifest${named(key, light)}.webmanifest`;
+export const iconFile = (key, size, light = false) => `icon${named(key, light)}-${size}.png`;
