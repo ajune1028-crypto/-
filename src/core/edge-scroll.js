@@ -30,3 +30,27 @@ export function edgeSpeed(y, { top, bottom }, { band = 72, max = 900, since = In
   const ease = since >= EDGE.easeMs ? 1 : EDGE.floor + (1 - EDGE.floor) * (Math.max(0, since) / EDGE.easeMs) ** 2;
   return Math.sign(push) * max * push * push * ease;
 }
+
+/** How long a finger must have been at rest before the list goes under it, and how far it may tremble meanwhile. */
+export const REST = { ms: 150, px: 5 };
+
+/**
+ * Whether a finger has come to rest: at(x, y, now) each time it is told, still(now) whether it has kept within a few px for
+ * that long. Moving on it is at rest no more.
+ */
+export function restWatch({ ms, px } = REST) {
+  let was = []; // [x, y, time] over the last while, the newest last
+  return {
+    at(x, y, now) {
+      was.push([x, y, now]);
+      // (Kept: what is in the last `ms`, and the one before it, where the finger was when they began.)
+      while (was.length > 2 && now - was[1][2] >= ms) was.shift();
+    },
+    still(now) {
+      if (!was.length || now - was[0][2] < ms) return false;
+      while (was.length > 1 && now - was[1][2] >= ms) was.shift();
+      const [x, y] = was[was.length - 1];
+      return was.every(([a, b]) => Math.hypot(a - x, b - y) <= px);
+    },
+  };
+}

@@ -31,8 +31,11 @@ const NS = "http://www.w3.org/2000/svg";
 let current = null;
 /** Puts away whatever planet is out (home is left; a held room went back). */
 export function closeHouseArc() {
-  current?.close();
+  current?.release();
 }
+
+/** The planet kept out for a house to be built on, or null. */
+export const keptHouseArc = () => (current?.kept() ? current : null);
 
 const PACE = 1.5; // how slowly it comes
 const STANDS = 560; // ms until its houses stand
@@ -46,7 +49,7 @@ const STANDS = 560; // ms until its houses stand
  * in it again; close() draws its lines in again. from: where on the screen's width the finger is: the line is pulled there.
  */
 export function openHouseArc({ houses, holds = new Set(), from = null, after = 0 }) {
-  current?.close();
+  current?.release();
   const w = innerWidth;
   const hgt = innerHeight;
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -210,7 +213,7 @@ export function openHouseArc({ houses, holds = new Set(), from = null, after = 0
   let coasting = false;
   let holdAt = null; // the held room's finger, when it is near an end
   // onClose: told once when it goes, however it goes (a house picked, a press elsewhere, put away).
-  const api = { el: box, choose, follow, pick, among, eaves, close, begin, stands: () => stands, zone, wait, doors, call, onSpin: null, onClose: null };
+  const api = { el: box, choose, follow, pick, among, eaves, close, begin, stands: () => stands, zone, wait, doors, call, keep, plot, release, kept: () => kept, onSpin: null, onClose: null };
   current = api;
   function frame(now, last) {
     const dt = Math.min(0.033, (now - last) / 1000);
@@ -339,8 +342,40 @@ export function openHouseArc({ houses, holds = new Set(), from = null, after = 0
     setTimeout(() => tile.classList.remove("open"), 260);
     tile.querySelector(".dock-body").animate([{ transform: "none" }, { transform: "scale(1.09, 0.86)", offset: 0.2 }, { transform: "translateY(-5px) scale(0.95, 1.07)", offset: 0.48 }, { transform: "scale(1.05, 0.95)", offset: 0.74 }, { transform: "none" }], { duration: 500, easing: "ease-out" });
   }
+  /**
+   * It stays whoever lets it go, until release(): a house is being built on it (ui/new-house.js). Nothing on it is pressed
+   * then, and its + comes to the middle.
+   */
+  let kept = false;
+  function keep() {
+    kept = true;
+    begin();
+    stopOutside?.();
+    stopOutside = null;
+    api.onClose = null;
+    holdAt = null;
+    wait(false);
+    unpick();
+    box.classList.add("building");
+    stop();
+    settle(turn + slotAngle(g, 0, turn));
+    return api;
+  }
+  function release() {
+    kept = false;
+    close();
+  }
+  /** The plot of + is this house from now on ({ name, color, icon }), as it is being chosen. Returns its tile. */
+  function plot(house) {
+    const { tile } = slots[0];
+    const was = tile.querySelector(".house-shape");
+    was.replaceWith(houseShape(house));
+    tile.querySelector(".dock-name").textContent = house.name.trim() || "새 집";
+    if (was.classList.contains("house-plan") && !reduced) tile.querySelector(".house-shape").animate([{ transform: "scaleY(0.1)", transformOrigin: "50% 100%" }, { transform: "scaleY(1.14)", transformOrigin: "50% 100%", offset: 0.55 }, { transform: "none", transformOrigin: "50% 100%" }], { duration: 360, easing: "ease-out" });
+    return tile;
+  }
   function close() {
-    if (closed) return;
+    if (closed || kept) return;
     closed = true;
     if (current === api) current = null;
     cancelAnimationFrame(spin);
@@ -552,6 +587,13 @@ export function openHouseArc({ houses, holds = new Set(), from = null, after = 0
         const id = tile.dataset.house;
         if (closed || box.classList.contains("taking")) return;
         // The room goes to it first, and is seen to go in; the planet stays for that.
+        if (id === "new") {
+          // A house is built for it here: the planet stays, whoever had it out is done with it.
+          const over = api.onClose;
+          keep();
+          over?.();
+          return void onPick(id);
+        }
         const way = bring?.(tile, id);
         if (!way) {
           close();

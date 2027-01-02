@@ -3,7 +3,8 @@
 import { startNote } from "../notes.js";
 import { callLines, callOrder } from "./string-line.js";
 import { h, icon, iconButton, mount, mountKeeping, inputRow, openSheet, formBox, toast, toggle, placeToasts } from "./dom.js";
-import { openHouseArc, closeHouseArc } from "./house-arc.js";
+import { openHouseArc, closeHouseArc, keptHouseArc } from "./house-arc.js";
+import { openNewHouse } from "./new-house.js";
 import { duplicateRoom, putIntoBoard, putRoomIntoSong, roomHistory, hiddenPhoto } from "./room-actions.js";
 import { diagnostics } from "./room-shell.js";
 import { homeSettings } from "./home-settings.js";
@@ -13,7 +14,7 @@ import { profilesPage, asPerson, comingAs, broughtBy } from "./profile-picker.js
 import { mainProfile, profiles } from "../profiles.js";
 import { rememberRoom, forgetRoom, bringBackRoom } from "../identity.js";
 import { boardLayout, boardRows, moveSpot, resizeSpot, pullEdges, pullIcon, pinchSpot, inLine, fitSpot, sizeChoices, paintOrder, overlaps, tileLook, keptSpots } from "../core/home-board.js";
-import { edgeSpeed } from "../core/edge-scroll.js";
+import { edgeSpeed, restWatch } from "../core/edge-scroll.js";
 import { RoomSession } from "../sync/session.js";
 import { newRoomId, newMemberId, makeVerifier, validPin, createRoomOps, readRoomRoute } from "../core/room.js";
 import { SIDES, kindsOf, sideOf, kindInfo } from "./kinds.js";
@@ -35,7 +36,7 @@ import { openRoomKnob, openAllPill, linesTo, openRoomBar, openTopBar } from "./r
 import { roomKeyFrom, keyText, validRoomPassword } from "../core/lock.js";
 import { sealedTransport } from "../sync/sealed.js";
 import { getSettings, setSetting } from "../identity.js";
-import { starred, toggleStar, houses, putInHouse, housesOf, putAt, takeOutOfHouse, roomPhotos } from "../houses.js";
+import { starred, toggleStar, houses, addHouse, putInHouse, housesOf, putAt, takeOutOfHouse, roomPhotos } from "../houses.js";
 import { openHomePanel, lastPanelEdge, rememberPanelEdge } from "./home-panel.js";
 import { houseShape, housePlan, houseColor } from "./house.js";
 import { roomHouses, seatRoomHouses, welcomeHouse } from "./room-houses.js";
@@ -538,9 +539,10 @@ export function showHome(app) {
         lift.run ||= (() => {
           const list = row.closest(".half-scroll");
           const foot = root.querySelector(".home-foot");
-          return list && runList(list, {
+          return list && runList(list, { rests: true,
             spanOf: () => {
-              if (!lift?.at || lift.over) return null;
+              // (Among the houses it is for them: the list stands still.)
+              if (!lift?.at || lift.over || lift.dock?.among(...lift.at)) return null;
               const r = list.getBoundingClientRect();
               const [px] = lift.at;
               if (px < r.left || px > r.right) return null;
@@ -549,7 +551,7 @@ export function showHome(app) {
             moved: () => { if (lift?.at) { overAt(...lift.at); boardAim(...lift.at); } },
           });
         })();
-        lift.run?.to(y);
+        lift.run?.to(y, x);
       }
       // Near either end of the planet, it turns to bring the houses further along.
       lift.dock?.follow(x, y);
@@ -655,6 +657,8 @@ export function showHome(app) {
     const drop = () => {
       const { over: target, moved, boardTo: to, board, dock, here, went } = lift;
       if (!moved) return void wait();
+      // (On the planet's + the planet stays: the house is built there.)
+      if (target?.classList.contains("dock-new")) dock?.keep();
       const carried = lift.ghost?.shown() ? lift.ghost.box() : null;
       if (target) {
         // In through the house's door.
@@ -1684,8 +1688,9 @@ export function showHome(app) {
   function putRoom(room, to, { onPlanet = false } = {}) {
     if (!to) return;
     if (to === "new") {
-      if (panelCtl?.isOpen()) return void panelCtl.show({ name: "build", room: room.id });
-      return void openPanel({ edge: "bottom", strength: 0.3, view: { name: "build", room: room.id } });
+      // (From a house of 햇살's own window it is built in that window.)
+      if (!onPlanet && panelCtl?.isOpen()) return void panelCtl.show({ name: "build", room: room.id });
+      return void buildHouse(room);
     }
     const house = houses(app.store).find((x) => x.id === to);
     if (!house) return;
@@ -1706,6 +1711,21 @@ export function showHome(app) {
     const cell = root.querySelector(`.room-cell[data-room="${CSS.escape(room.id)}"]`);
     if (cell) welcomeHouse(cell, to, app);
     sayHouse(room, house, "에 넣었어요", 4000, { label: "되돌리기", run: () => { takeOutOfHouse(app.store, room.id, to); again(); } });
+  }
+  /** A house is built for the room on the planet itself (the one kept out for it, or one that comes now), and the room goes in. */
+  function buildHouse(room) {
+    const planet = keptHouseArc() || houseArc(room).keep();
+    openNewHouse(app, { planet, room: { name: room.name, icon: kindInfo(room.kind)?.icon || "lines" }, onBuild: (draft, tile) => {
+      const made = addHouse(app.store, draft);
+      const cell = root.querySelector(`.room-cell[data-room="${CSS.escape(room.id)}"]`);
+      const way = cell && flyIn(room, cell, tile, made.id);
+      const done = () => {
+        planet.release();
+        if (alive) putRoom(room, made.id);
+      };
+      if (way) way.then(done);
+      else done();
+    } });
   }
   /** A room taken out of one house, with a way back (to its place among them). */
   function takeOut(room, house, after) {
@@ -2044,7 +2064,7 @@ export function showHome(app) {
             } },
             h("span", { class: "menu-house-shape" }, houseShape(x), inside.has(x.id) && h("span", { class: "house-count dock-in", "aria-hidden": "true" }, icon("check"))),
             h("span", { class: "menu-house-name", text: x.name }))),
-          h("button", { class: "menu-house", type: "button", id: "room-new-house", "aria-label": "새 집을 지어 넣기", onclick: () => { own(room); close(); openPanel({ edge: "bottom", strength: 0.3, view: { name: "build", room: room.id } }); } },
+          h("button", { class: "menu-house", type: "button", id: "room-new-house", "aria-label": "새 집을 지어 넣기", onclick: () => { own(room); close(); buildHouse(room); } },
             h("span", { class: "menu-house-shape" }, housePlan()), h("span", { class: "menu-house-name", text: "새 집" })));
         };
         paint();
@@ -2220,22 +2240,31 @@ export function showHome(app) {
   /**
    * A list runs on while a finger is held at its end (core/edge-scroll.js). spanOf() is what is seen of it now,
    * { top, bottom }, or null when it should stand still; moved() is told after each step (under a still finger
-   * lies another place by then). Returns { to(y), stop() }.
+   * lies another place by then). rests: only under a finger that has come to rest there (one on its way through, however
+   * slowly, does not move it: the owner, 2 January, "조금만 하면은 바로 아래로 조금 내려가가지고… 한 0.15초 정도 잠깐 이렇게 텀이
+   * 있게 하자"). Returns { to(y, x), stop() }.
    */
-  function runList(list, { spanOf, moved }) {
+  function runList(list, { spanOf, moved, rests = false }) {
+    const rest = rests ? restWatch() : null;
     let y = null;
     let since = 0;
     let last = 0;
-    let rest = 0;
+    let owed = 0;
     let raf = 0;
     const step = (now) => {
       raf = 0;
       const span = y == null ? null : spanOf();
       // (A finger only passing through the end does not move it: it runs once the finger has been there a moment.)
-      const held = since ? now - since - 140 : -140;
+      const wait = rests ? 0 : 140;
+      const held = since ? now - since - wait : -wait;
+      if (rest && span && edgeSpeed(y, span) && !rest.still(now)) {
+        since = last = owed = 0;
+        raf = requestAnimationFrame(step);
+        return;
+      }
       const v = span ? edgeSpeed(y, span, { since: Math.max(0, held) }) : 0;
       if (!v) {
-        since = last = rest = 0;
+        since = last = owed = 0;
         return;
       }
       since ||= now;
@@ -2243,18 +2272,19 @@ export function showHome(app) {
         raf = requestAnimationFrame(step);
         return;
       }
-      rest += (v * (last ? Math.min(50, now - last) : 16)) / 1000;
+      owed += (v * (last ? Math.min(50, now - last) : 16)) / 1000;
       last = now;
-      const px = Math.trunc(rest);
-      rest -= px;
+      const px = Math.trunc(owed);
+      owed -= px;
       const was = list.scrollTop;
       if (px) list.scrollTop += px;
       if (list.scrollTop !== was) moved();
       raf = requestAnimationFrame(step);
     };
     return {
-      to(at) {
+      to(at, x = 0) {
         y = at;
+        rest?.at(x, at, performance.now());
         raf ||= requestAnimationFrame(step);
       },
       stop() {

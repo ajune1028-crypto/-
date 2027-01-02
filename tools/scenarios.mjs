@@ -19551,3 +19551,107 @@ scenario("홈 가운데 줄은 화살표 끝에서, 큰 방의 끝은 작은 방
   assert.equal(big[1], "rgba(0, 0, 0, 0)", "no thick grey band: " + rims);
   assert.equal(big[2], 4, "the light line along its top, the line, the dark band, the thin line within: " + rims);
 });
+
+// The owner (2 January, three photos): "저 방을 아래로 내려서… 그 행성에 넣어야 되는데, 근데 자꾸 조금만 하면은 바로 아래로 조금
+// 내려가가지고… 한 0.15초 정도 잠깐 이렇게 텀이 있게 하자".
+scenario("행성에 넣으러 내려가는 길: a room carried down to a house, slowly and through the list's end, leaves the list where it was, also between two houses; at rest just above them the list goes", async ({ open }) => {
+  const page = await open({ width: 384, height: 750, mobile: true });
+  await homeWith(page, 14, { board: true, setup: `s.set("houses", [{ id: "h0", name: "가족", color: "coral", icon: "home", rooms: [], at: 0 }, { id: "h1", name: "학교", color: "blue", icon: "star", rooms: [], at: 0 }]);` });
+  const from = await homeSpot(page, "home0zzzzzzz");
+  const top = () => page.eval(`${DAILY_SCROLL}.scrollTop`);
+  await page.front();
+  await page.touch("start", [[from.cx, from.cy]]);
+  await page.waitFor(`document.querySelector("#house-dock") && !document.querySelector("#house-dock.waiting")`, 2500);
+  await pause(700);
+  const rim = await page.eval(`(() => { const g = document.querySelector("#house-dock .arc-glass").getBoundingClientRect(); const r = g.width / 2 + document.querySelector("#house-dock .dock-body").getBoundingClientRect().height * 1.3, cx = g.left + g.width / 2, cy = g.top + g.height / 2; return cy - Math.sqrt(r * r - (${from.cx} - cx) ** 2); })()`);
+  // Down through the band over the houses in about half a second, and on to where they stand.
+  await page.touch("move", [[from.cx, rim - 110]]);
+  for (let y = rim - 110; y <= rim + 14; y += 4) {
+    await page.touch("move", [[from.cx, y]]);
+    await pause(16);
+  }
+  assert.ok((await top()) < 2, "on its way the list stands still: " + (await top()));
+  await pause(700);
+  assert.ok((await top()) < 2, "among the houses too: " + (await top()));
+  await page.touch("move", [[from.cx, rim - 40]]);
+  await pause(1300);
+  assert.ok((await top()) > 60, "at rest above them it goes: " + (await page.eval(`JSON.stringify([${DAILY_SCROLL}.scrollTop, ${DAILY_SCROLL}.scrollHeight, ${DAILY_SCROLL}.clientHeight, document.querySelector(".over")?.className, ${rim}, ${from.cx}])`)));
+  await page.touch("end");
+});
+
+// The same message: "집 짓기 집 말고 새로 집 만들기 저기다가 하면은… 지금 너무 그 아래로 가 있어… 이어지는 거라든지".
+for (const how of ["dropped", "tapped"]) scenario("행성의 새 집 (" + how + "): the house is built where it stands, the planet stays, its card right over it and whole on the screen; what is chosen is worn by the house at once; 짓기 puts the room in; the keys up, the card is over them; closed, nothing is built", async ({ open, out }) => {
+  const page = await open({ width: 384, height: 750, mobile: true, scale: 2 });
+  await homeWith(page, 3, { board: true, setup: `s.set("houses", [{ id: "h0", name: "가족", color: "coral", icon: "home", rooms: [], at: 0 }]);` });
+  const id = "home0zzzzzzz";
+  const start = async () => {
+    const from = await homeSpot(page, id);
+    await page.front();
+    await page.touch("start", [[from.cx, from.cy]]);
+    await page.waitFor(`document.querySelector("#house-dock") && !document.querySelector("#house-dock.waiting")`, 2500);
+    await pause(900);
+    const plus = await page.eval(`(() => { const r = document.querySelector("#house-dock .dock-new .dock-body").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    if (how === "dropped") {
+      for (let i = 1; i <= 8; i++) {
+        await page.touch("move", [[from.cx + ((plus[0] - from.cx) * i) / 8, from.cy + ((plus[1] - from.cy) * i) / 8]]);
+        await pause(16);
+      }
+      await page.waitFor(q("#house-dock .dock-new.over"), 1000);
+      await page.touch("end");
+    } else {
+      await page.touch("end");
+      await pause(1200);
+      await page.touch("start", [plus]);
+      await page.touch("end");
+    }
+    await page.waitFor(q("#new-house"), 1500);
+    await pause(700);
+  };
+  const houseCount = () => page.eval(`window.__app.store.get("houses", []).length`);
+  await start();
+  const at = await page.eval(`(() => { const b = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, x: (r.left + r.right) / 2 }; }; return { card: b("#new-house"), save: b("#house-save"), icons: b("#house-icons"), house: b("#house-dock .dock-new .house-shape"), panel: !!document.getElementById("home-panel") }; })()`);
+  assert.ok(!at.panel, "no other window");
+  assert.ok(at.card.t >= 0 && at.card.b <= at.house.t + 4 && at.icons.b < at.card.b, "whole, over the house: " + JSON.stringify(at));
+  assert.ok(at.save.r < at.card.r && at.save.l > at.card.l + 150, "room for its name beside 짓기: " + JSON.stringify(at));
+  assert.ok(at.house.t - at.card.b < 40 && Math.abs(at.house.x - 192) < 3, "right at it, in the middle: " + JSON.stringify(at));
+  await page.shot(out("new-house-" + how + ".png"));
+  await click(page, '#new-house [data-color="green"]');
+  await click(page, '#new-house [data-icon="heart"]');
+  await fill(page, "#house-name", "우리 가족");
+  const worn = await page.eval(`(() => { const t = document.querySelector("#house-dock .dock-new"); return [t.querySelector(".house-shape").style.getPropertyValue("--house"), t.querySelector(".dock-name").textContent]; })()`);
+  assert.deepEqual(worn, [await page.eval(`document.querySelector('[data-color="green"]').style.getPropertyValue("--c")`), "우리 가족"]);
+  // The keys come up over the lower part (a browser tells it by what is still seen).
+  await page.eval(`(() => { const vv = new EventTarget(); Object.assign(vv, { offsetTop: 0, height: 430, width: 384, scale: 1 }); Object.defineProperty(window, "visualViewport", { value: vv, configurable: true }); document.getElementById("house-name").focus(); window.__app.keyboard.measure(); })()`);
+  await pause(400);
+  const up = await page.eval(`(() => { const r = document.getElementById("new-house").getBoundingClientRect(); return [r.top, r.bottom]; })()`);
+  assert.ok(up[0] >= 0 && up[1] <= 430, "over the keys: " + up);
+  await page.shot(out("new-house-keys-" + how + ".png"));
+  await click(page, "#house-save");
+  await page.waitFor(`window.__app.store.get("houses", []).some((x) => x.name === "우리 가족" && x.icon === "heart" && x.rooms.includes("${id}"))`, 2500);
+  await page.waitFor(`!document.querySelector("#new-house") && !document.querySelector("#house-dock")`, 2500);
+  // Closed by its ✕ or by a press elsewhere: nothing is built and nothing stays.
+  await page.eval(`(() => { document.activeElement.blur(); Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true }); window.__app.keyboard.measure(); })()`);
+  await pause(400);
+  await start();
+  if (how === "dropped") await click(page, "#new-house-close");
+  else { await page.touch("start", [[40, 40]]); await page.touch("end"); }
+  await page.waitFor(`!document.querySelector("#new-house") && !document.querySelector("#house-dock")`, 2500);
+  assert.equal(await houseCount(), 2);
+  assert.ok(await page.eval(`!document.querySelector(".home-picked") && !document.querySelector(".room-row.lifted")`), "the room is out of the hand");
+});
+
+scenario("햇살의 집 짓기: its name, 짓기, colours and icons lie together at the top of the page, and with the keys up they are over them", async ({ open }) => {
+  const page = await open({ width: 384, height: 750, mobile: true });
+  await homeWith(page, 2, { board: true });
+  await click(page, "#home-more");
+  await page.waitFor(q("#house-new"));
+  await pause(600);
+  await click(page, "#house-new");
+  await pause(500);
+  const box = (sel) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { t: r.top, b: r.bottom }; })()`);
+  const [save, name] = [await box("#house-save"), await box("#house-name")];
+  assert.ok(Math.abs(save.t - name.t) < 8 && save.b < 750, "짓기 beside its name, in sight: " + JSON.stringify({ save, name }));
+  await page.eval(`(() => { const vv = new EventTarget(); Object.assign(vv, { offsetTop: 0, height: 430, width: 384, scale: 1 }); Object.defineProperty(window, "visualViewport", { value: vv, configurable: true }); document.getElementById("house-name").focus(); window.__app.keyboard.measure(); })()`);
+  await pause(500);
+  assert.ok((await box("#house-save")).b <= 430, "over the keys: " + JSON.stringify(await box("#house-save")));
+});

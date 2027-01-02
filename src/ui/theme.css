@@ -3644,15 +3644,41 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
 .house-room { display: flex; align-items: center; gap: 0.45rem; }
 .house-room .search-hit { flex: 1; }
 .house-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.build { display: grid; gap: 0.9rem; }
-.build-preview { justify-self: center; width: 7rem; }
-.house-colors { display: flex; flex-wrap: wrap; gap: 0.45rem; }
-.house-color { width: 2rem; height: 2rem; border-radius: 50%; box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px transparent; transition: box-shadow 0.15s var(--ease); }
-.house-color[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4.5px var(--ink); }
-.house-icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.35rem; }
-.house-icon-pick { display: grid; place-items: center; aspect-ratio: 1; border-radius: 0.85rem; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+/* A house being built or changed (ui/house-form.js): the house, its name and the button in one row, then its colours and its
+   icons, six to a row, one under another. */
+.build { display: grid; gap: 0.6rem; }
+.build-first { display: flex; align-items: center; gap: 0.55rem; }
+.build-preview { flex: none; width: 2.9rem; }
+.build-first > .input { flex: 1; min-width: 0; }
+.build-first > .btn { flex: none; width: auto; min-height: 2.9rem; padding-inline: 1.1rem; }
+.house-colors, .house-icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.3rem 0.35rem; }
+.house-color { display: grid; place-items: center; height: 2.4rem; }
+.house-color::before { content: ""; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px transparent; transition: box-shadow 0.15s var(--ease); }
+.house-color[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+.house-icon-pick { display: grid; place-items: center; height: 2.4rem; border-radius: 0.85rem; background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .house-icon-pick svg { width: 1.3rem; height: 1.3rem; }
+/* (햇살 at the screen's foot with the keys up: on them, so the name being written is seen.) */
+html.kb-up .home-panel[data-edge="bottom"]:has(.build) { bottom: var(--kb-inset, 0px); max-height: calc(var(--vv-h, 100vh) - 0.5rem); }
 .house-icon-pick[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+
+/* A house built on the planet (ui/new-house.js): the card right over it, of the same paper as what else hangs from home's
+   lines, its tail at the house; the houses round it step back meanwhile. */
+.new-house { position: fixed; z-index: 86; left: 50%; display: grid; gap: 0.5rem; width: min(23rem, calc(100vw - 1rem)); padding: 0.5rem 0.75rem 0.8rem; border: 1px solid var(--glass-edge); border-radius: 1.4rem; color: var(--ink); background: color-mix(in srgb, var(--clear) 5%, var(--paper)); box-shadow: var(--glass-shadow);
+  translate: -50% 0; transform-origin: 50% 100%; animation: bar-up 0.34s cubic-bezier(0.22, 1.2, 0.36, 1); transition: top 0.24s var(--ease); }
+.new-house.leaving { animation: bar-gone 0.17s ease-in forwards; pointer-events: none; }
+.new-house.off { overflow-y: auto; }
+.new-house-head { display: flex; align-items: center; gap: 0.5rem; }
+.new-house-head h2 { margin: 0; font-size: 1.02rem; font-weight: 800; letter-spacing: -0.02em; }
+.new-house-room { display: flex; align-items: center; gap: 0.25rem; min-width: 0; margin-right: auto; color: var(--soft); font-size: 0.8rem; font-weight: 700; }
+.new-house-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-house-room svg { flex: none; width: 1rem; height: 1rem; }
+.new-house-tail { position: absolute; left: 50%; bottom: calc(-0.42rem - 1px); width: 0.82rem; height: 0.82rem; border: solid var(--glass-edge); border-width: 0 1px 1px 0; border-radius: 0 0 0.26rem 0; background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--clear) 5%, var(--paper)) 50%); translate: -50% 0; rotate: 45deg; }
+.new-house.off .new-house-tail { display: none; }
+/* (The house itself stands right under it; only with the keys over that is it shown in the card.) */
+.new-house:not(.off) .build-preview { display: none; }
+.house-arc.building, .house-arc.building * { pointer-events: none !important; }
+.house-arc .dock-body, .house-arc .dock-name { transition: scale 0.16s cubic-bezier(0.3, 1.4, 0.5, 1), opacity 0.2s ease-out; }
+.house-arc.building .dock-house:not(.dock-new) :is(.dock-body, .dock-name) { opacity: 0.38; }
 
 /* The light where the ⋮ was thrown: a burst, then a thin glassy neon bar along the edge. */
 /* The light where something thrown lands: a strip of canvas along that edge (ui/edge-glow.js). */

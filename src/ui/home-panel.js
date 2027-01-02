@@ -14,6 +14,7 @@ import { VelocityTracker, gripThrow } from "../core/fling.js";
 import { segmented } from "./dom.js";
 import { kindInfo, sideOf } from "./kinds.js";
 import { houseShape, housePlan } from "./house.js";
+import { houseForm } from "./house-form.js";
 import { getSettings } from "../identity.js";
 import { rankByName, snippet, findMatch } from "../core/search.js";
 import { particle } from "../core/josa.js";
@@ -782,16 +783,6 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
   function drawBuild() {
     const old = view.id ? houses(store).find((x) => x.id === view.id) : null;
     const draft = { name: old?.name || "", color: old?.color || HOUSE_COLORS[0][0], icon: old?.icon || HOUSE_ICONS[0] };
-    const preview = h("span", { class: "build-preview" });
-    const paint = () => preview.replaceChildren(houseShape(draft));
-    paint();
-    const name = h("input", { class: "input", id: "house-name", maxlength: 30, autocomplete: "off", placeholder: "집 이름 (예: 우리 가족)", value: draft.name, oninput: () => { draft.name = name.value; } });
-    const colors = h("div", { class: "house-colors", id: "house-colors", role: "group", "aria-label": "집 색" },
-      HOUSE_COLORS.map(([k, c, label]) => h("button", { class: "house-color", type: "button", data: { color: k }, "aria-label": label, "aria-pressed": String(draft.color === k), style: { background: c },
-        onclick: (e) => { draft.color = k; for (const b of colors.children) b.setAttribute("aria-pressed", String(b === e.currentTarget)); paint(); } })));
-    const icons = h("div", { class: "house-icons", id: "house-icons", role: "group", "aria-label": "집 아이콘" },
-      HOUSE_ICONS.map((k) => h("button", { class: "house-icon-pick", type: "button", data: { icon: k }, "aria-pressed": String(draft.icon === k), "aria-label": k,
-        onclick: (e) => { draft.icon = k; for (const b of icons.children) b.setAttribute("aria-pressed", String(b === e.currentTarget)); paint(); } }, icon(k))));
     const save = () => {
       if (old) {
         updateHouse(store, old.id, draft);
@@ -812,13 +803,8 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
         h("div", { class: "house-head" },
           h("button", { class: "icon-btn", id: "build-back", type: "button", "aria-label": "뒤로", onclick: () => { view = old ? { name: "house", id: old.id } : { name: "main" }; draw(); } }, icon("back")),
           h("h2", { class: "house-head-name", text: old ? "집 꾸미기" : "집 짓기" })),
-        h("div", { class: "build" }, preview,
-          h("div", { class: "form" },
-            name,
-            h("span", { class: "label", text: "색" }), colors,
-            h("span", { class: "label", text: "아이콘" }), icons,
-            h("button", { class: "btn", id: "house-save", type: "button", text: old ? "저장" : "짓기", onclick: save }))));
-    if (!old) setTimeout(() => name.focus({ preventScroll: true }), 80);
+        houseForm({ draft, say: old ? "저장" : "짓기", onSave: save }));
+    if (!old) setTimeout(() => body.querySelector("#house-name")?.focus({ preventScroll: true }), 80);
   }
 
   draw();
