@@ -3,6 +3,7 @@
 import { serverFrom } from "../src/sync/firebase.js";
 import { googleFrom } from "../src/sync/google.js";
 import { appIcon, manifest } from "./icons.mjs";
+import { ACCENTS, manifestFile, iconFile } from "../src/core/accents.js";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, posix } from "node:path";
@@ -77,9 +78,11 @@ writeFileSync(outFile, html);
 // only where they can work, so the trial page never asks for them.
 if (!outArg) {
   const dir = dirname(outFile);
-  writeFileSync(join(dir, "manifest.webmanifest"), JSON.stringify(manifest(), null, 2) + "\n");
+  // (One for each glass colour: the page links the one in mine.)
+  for (const [key] of ACCENTS) {
+    writeFileSync(join(dir, manifestFile(key)), JSON.stringify(manifest(key), null, 2) + "\n");
+    for (const size of [192, 512]) writeFileSync(join(dir, iconFile(key, size)), appIcon(size, key));
+  }
   writeFileSync(join(dir, "sw.js"), readFileSync(join(root, "src/sw.js"), "utf8"));
-  writeFileSync(join(dir, "icon-192.png"), appIcon(192));
-  writeFileSync(join(dir, "icon-512.png"), appIcon(512));
 }
 console.log(`${outArg || "dist/index.html"}: ${order.length} modules, ${Math.round(html.length / 1024)} KB${shareBase ? ", links point to " + shareBase : ""}${server ? ", rooms on " + server : ""}`);

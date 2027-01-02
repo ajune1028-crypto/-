@@ -5,6 +5,7 @@
 // maskable icon: what matters sits inside the middle 80% circle.
 
 import { deflateSync } from "node:zlib";
+import { ACCENTS, iconFile } from "../src/core/accents.js";
 
 function crc32(buf) {
   let crc = 0xffffffff;
@@ -61,9 +62,23 @@ function inHouse(px, py) {
   return roofFrom(x, y) <= ROOF_R || inBox(x, y, [66, 14.5, 78.5, 40], 3.6, 0) || (under && inBox(x, y, [17, 10, 83, 91], 0, 11));
 }
 
+// 창문: the light on the upper half of its walls (ui/house.js .house-shine), the one thing on the icon in my glass colour.
+const WINDOW_TOP = (x) => { const d = Math.abs(x - 50); return d < 3.2 ? 25.55 + 1.54 * (d / 3.2) ** 2 : 27.09 + (d - 3.2) * 0.8366; };
+function inWindow(px, py) {
+  const x = HOUSE.x + (px - 0.5) / HOUSE.k;
+  const y = HOUSE.y + (py - 0.5) / HOUSE.k;
+  if (x < 23 || x > 77 || roofFrom(x, y) <= ROOF_R || y < WINDOW_TOP(x)) return false;
+  // (Its lower edge is the curve from (77, 57) by (50, 48) to (23, 59).)
+  const t = (77 - x) / 54;
+  return y <= (1 - t) ** 2 * 57 + 2 * t * (1 - t) * 48 + t * t * 59;
+}
+const WHITE = [255, 255, 255];
+const windowColour = (key) => (key === "clear" ? hex("#eef1f8") : key === "graphite" ? hex("#a3a8b4") : mix(hex(ACCENTS.find(([k]) => k === key)[2]), WHITE, 0.24));
+
 /** One pixel's colour, from a few samples inside it (smooth edges). */
 function shade(px, py, size) {
   const n = 4;
+  let lit = 0; // how much of it is window
   let acc = [0, 0, 0];
   for (let sy = 0; sy < n; sy++) {
     for (let sx = 0; sx < n; sx++) {
@@ -81,18 +96,26 @@ function shade(px, py, size) {
       }
       // The house on it, in the graphite (a door into the light).
       if (inHouse(x, y)) c = over(c, GRAPHITE, 0.9);
+      if (inWindow(x, y)) { lit++; continue; }
       acc = [acc[0] + c[0], acc[1] + c[1], acc[2] + c[2]];
     }
   }
-  return acc.map((v) => Math.round(v / (n * n)));
+  return [...acc.map((v) => v / (n * n)), lit / (n * n)];
 }
 
-/** The icon as PNG bytes, size × size. */
-export function appIcon(size) {
+const drawn = new Map(); // size → every pixel without its window's colour: [r, g, b, how much is window]
+/** The icon as PNG bytes, size × size, its window in the glass colour of that name. */
+export function appIcon(size, key = "blue") {
+  if (!drawn.has(size)) drawn.set(size, Array.from({ length: size * size }, (_, i) => shade(i % size, Math.floor(i / size), size)));
+  const all = drawn.get(size);
+  const glass = windowColour(key);
   const raw = Buffer.alloc((size * 3 + 1) * size);
   for (let y = 0; y < size; y++) {
     raw[y * (size * 3 + 1)] = 0;
-    for (let x = 0; x < size; x++) raw.set(shade(x, y, size), y * (size * 3 + 1) + 1 + x * 3);
+    for (let x = 0; x < size; x++) {
+      const [r, g, b, lit] = all[y * size + x];
+      raw.set([r + glass[0] * lit, g + glass[1] * lit, b + glass[2] * lit].map(Math.round), y * (size * 3 + 1) + 1 + x * 3);
+    }
   }
   const head = Buffer.alloc(13);
   head.writeUInt32BE(size, 0);
@@ -102,7 +125,7 @@ export function appIcon(size) {
 }
 
 /** The manifest: the app's name and icon on the home screen, and its place in the share sheet for sounds. */
-export function manifest() {
+export function manifest(key = "blue") {
   return {
     name: "hamkke · 작은 우주를 기록해 보자",
     short_name: "hamkke",
@@ -114,9 +137,9 @@ export function manifest() {
     background_color: "#16161b",
     theme_color: "#16161b",
     icons: [
-      { src: "icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: iconFile(key, 192), sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: iconFile(key, 512), sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: iconFile(key, 512), sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     share_target: {
       action: "./share",

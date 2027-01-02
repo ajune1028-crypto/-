@@ -4,6 +4,8 @@
 // keeps it, this file takes it). Inside Claude's trial page, or on a computer's local copy, nothing
 // here does anything.
 
+import { iconManifest } from "./theme.js";
+
 const SHARED = "hamkke-share";
 
 function params() {
@@ -40,7 +42,7 @@ export function offerShareIn() {
     if (!document.querySelector('link[rel="manifest"]')) {
       const link = document.createElement("link");
       link.rel = "manifest";
-      link.href = "manifest.webmanifest";
+      link.href = iconManifest();
       document.head.append(link);
     }
     navigator.serviceWorker.register("sw.js").catch((err) => console.warn(err));
