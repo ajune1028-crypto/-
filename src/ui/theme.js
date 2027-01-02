@@ -1,5 +1,6 @@
 // Light and dark, and the scale that keeps the layout at a 360-wide column.
 
+import { ACCENTS, iconKey, manifestFile } from "../core/accents.js";
 import { accentColors, beginColor, clearTone, nearestPeopleColor, filmImage, fieldSky, PALETTE } from "../core/paint.js";
 import { zoomReader } from "./zoom-reader.js";
 
@@ -12,6 +13,7 @@ export function applyTheme(choice) {
   else if (hostTheme) root.dataset.theme = hostTheme;
   else delete root.dataset.theme;
   repaintFloating();
+  wearIcon();
 }
 
 /**
@@ -160,26 +162,6 @@ export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)"
 // The accent colour is chosen per device and stays the same in light and dark:
 // it is written on the page itself, over both themes' defaults.
 
-
-/**
- * [key, Korean name, colour]: 빨주노초파남보, 갈색, 핑크, 흑백. 파랑 is the app's own.
- * The chosen one tints the glass, the buttons and the sky under both halves.
- */
-export const ACCENTS = [
-  ["red", "빨강", "#d93a3a"],
-  ["orange", "주황", "#e0701f"],
-  ["yellow", "노랑", "#d4a514"],
-  ["green", "초록", "#2e9a4f"],
-  ["blue", "파랑", "#2466dc"],
-  ["indigo", "남색", "#3346b8"],
-  ["violet", "보라", "#7a4ad8"],
-  ["brown", "갈색", "#8a5a36"],
-  ["pink", "핑크", "#e05298"],
-  ["graphite", "흑백", "#3a3d46"],
-  // Clear glass (the owner: "투명 색깔도"): no colour of its own, the room shows through; its
-  // buttons take the black-and-white accent.
-  ["clear", "투명", "clear"],
-];
 const CLEAR_ACCENT = "#3a3d46";
 
 export const TEXT_SIZES = [[0.9, "작게"], [1, "보통"], [1.15, "크게"], [1.3, "아주 크게"]];
@@ -201,8 +183,18 @@ function paintSky() {
   root.style.setProperty("--sky-light", fieldSky(skyTint, skyAmount));
 }
 
+/** The icon this page gives the home screen, when it is put there: in my glass colour, white in 밝게 (ui/share-in.js links it first). */
+let iconNow = "blue";
+export const iconManifest = () => manifestFile(iconNow, currentTheme() === "light");
+export function wearIcon(hex) {
+  if (hex !== undefined) iconNow = iconKey(hex);
+  const link = document.querySelector('link[rel="manifest"]');
+  if (link && link.getAttribute("href") !== iconManifest()) link.setAttribute("href", iconManifest());
+}
+
 /** null puts the app's own colours back. */
 export function applyAccent(hex) {
+  wearIcon(hex);
   for (const name of [...ACCENT_VARS, ...FAINT_VARS]) root.style.removeProperty(name);
   if (hex === "clear") root.dataset.glass = "clear";
   else delete root.dataset.glass;

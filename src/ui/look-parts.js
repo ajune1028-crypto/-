@@ -3,7 +3,8 @@
 
 import { h, icon, segmented } from "./dom.js";
 import { getSettings, setSetting } from "../identity.js";
-import { applyTheme, applyAccent, applyTextScale, applyTintAmount, tintAmount, ACCENTS, TEXT_SIZES } from "./theme.js";
+import { applyTheme, applyAccent, applyTextScale, applyTintAmount, tintAmount, TEXT_SIZES } from "./theme.js";
+import { ACCENTS } from "../core/accents.js";
 import { spreadFrom, readySpread, readyFor } from "./spread.js";
 import { buzz, chime, ready } from "./chime.js";
 import { openColorWheel } from "./color-wheel.js";
