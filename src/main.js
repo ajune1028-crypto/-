@@ -337,14 +337,19 @@ export function boot(root) {
   }).catch((err) => console.warn(err));
 
   let leave = null;
+  let shown = null; // where one is: the gate, home, a room or a note
   function render() {
+    const to = readRoomRoute(route);
+    const note = /^n-([a-z0-9]{12})$/.exec(route);
+    const outside = !app.inside() && !(to && (store.get("guestRoom", null) === to.room || app.guestRooms().some((r) => r.id === to.room)));
+    const place = outside ? "gate" : note ? route : to ? "room " + to.room : "home";
     // (The last stroke before leaving a room goes now, not when the app is next looked at.)
     if (leave) setTimeout(() => app.sendOn?.(), 600);
     leave?.();
-    if (leave) leaveNotices(app.root);
-    const to = readRoomRoute(route);
-    const note = /^n-([a-z0-9]{12})$/.exec(route);
-    if (!app.inside() && !(to && (store.get("guestRoom", null) === to.room || app.guestRooms().some((r) => r.id === to.room)))) {
+    // (The same place made anew - its address was tidied - keeps what was just said in it.)
+    if (leave && place !== shown) leaveNotices(app.root);
+    shown = place;
+    if (outside) {
       return void (leave = showGate(app, { room: to?.room || null, onGuest: () => asGuest(to.room) }));
     }
     if (note) return void (leave = showNote(app, note[1]));

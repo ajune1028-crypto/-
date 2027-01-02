@@ -6,7 +6,7 @@
 // fine as the screen shows them, of a few clear shades of the singer's own colour, and never mud: yellow deepens to gold, not to olive.
 
 import { hexToOklch, oklchToHex, markTone } from "../core/paint.js";
-import { duneOf, fromDigits, markText, secondsOn, dotsOn, endText, endFits } from "../core/voice-shape.js";
+import { duneOf, fromDigits, markText, secondsOn, dotsOn, numberAt, lengthFits, lengthText } from "../core/voice-shape.js";
 import { currentTheme, onThemeChange } from "./theme.js";
 
 /**
@@ -361,10 +361,11 @@ const larger = (h) => Math.max(1, Math.min(1.7, h / 44));
  * glass its numbers only ("특정 작아지면. 이제.. 초만"). hang: where the glass bears a label they hang from its lower edge, a little way down over the sand
  * (2 January: "위에서 그 영역을 침범해보라는거", "여기서 조금만 더 나오고"; lines that grew with it were "너무 길어져"); their numbers stand over that edge where there is room
  * (drawNumbers), and under each of those is a tick, the longest of them: in `dots` it is [where, 2]. seconds, dots: core/voice-shape.js secondsOn, dotsOn; end:
- * { said, at }, how long it is, at its right end; x(at): where a second is, in dots of the canvas; h: how tall its sand stands on the screen (px); fine: dots to one of those px; wall: how thick the glass is there. How far a number reaches
+ * { said, at }: in a glass too small for them, how long it is, by itself at its right end; x(at): where a second is, in dots of the canvas; mid(at): where the
+ * middle of its number is (numberAt); h: how tall its sand stands on the screen (px); fine: dots to one of those px; wall: how thick the glass is there. How far a number reaches
  * to either side of its second.
  */
-export function drawMarks(pen, { seconds, dots = [], end: last = null, x, H, h, fine: dpx, wall = 2, hang = false, hex, dark, say = markText }) {
+export function drawMarks(pen, { seconds, dots = [], end: last = null, x, mid: middle = x, H, h, fine: dpx, wall = 2, hang = false, hex, dark, say = markText }) {
   if (h < NUMBERED) return 0;
   const { h: hue, grey, gold, full } = paintOf(hex, dark);
   const small = h < DOTTED;
@@ -375,7 +376,7 @@ export function drawMarks(pen, { seconds, dots = [], end: last = null, x, H, h, 
   pen.textBaseline = "alphabetic";
   pen.textAlign = "center";
   pen.font = `800 ${((small ? 6.9 : 8.5) * fine).toFixed(1)}px Pretendard, system-ui, sans-serif`;
-  const shown = seconds.map((s) => ({ mid: x(s), said: say(s) })).filter(({ mid }) => mid > -40 * fine && mid < end + 40 * fine);
+  const shown = seconds.map((s) => ({ mid: middle(s), said: say(s) })).filter(({ mid }) => mid > -40 * fine && mid < end + 40 * fine);
   for (const one of shown) one.half = pen.measureText(one.said).width / 2;
   if (last) {
     const half = pen.measureText(last.said).width / 2;
@@ -422,11 +423,11 @@ export function overFont(h, strip) {
 }
 /** px from the edge up to the top of a number of that size. */
 export const overTop = (font) => 1.6 + 0.74 * font;
-/** A stretch of them, W dots wide; its lower side is the edge. null: none is there. seconds, end, x, fine, hex, dark: as drawMarks has them. */
-export function drawNumbers(W, { seconds, end = null, x, fine, strip, font, hex, dark }) {
+/** A stretch of them, W dots wide; its lower side is the edge. null: none is there. seconds, mid, fine, hex, dark: as drawMarks has them. */
+export function drawNumbers(W, { seconds, mid: middle, fine, strip, font, hex, dark }) {
   const wide = 5 * font * fine;
-  const near = seconds.map((s) => [x(s), markText(s)]).filter(([mid]) => mid > -wide && mid < W + wide);
-  if (!near.length && !(end && end.at > 0 && end.at < W + wide)) return null;
+  const near = seconds.map((s) => [middle(s), markText(s)]).filter(([mid]) => mid > -wide && mid < W + wide);
+  if (!near.length) return null;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = Math.max(1, Math.round(strip * fine));
@@ -436,8 +437,6 @@ export function drawNumbers(W, { seconds, end = null, x, fine, strip, font, hex,
   pen.fillStyle = dark ? "rgb(255 255 255 / 0.95)" : `color-mix(in srgb, ${hex} 95%, transparent)`;
   pen.textAlign = "center";
   for (const [mid, said] of near) pen.fillText(said, mid, foot);
-  pen.textAlign = "right";
-  if (end) pen.fillText(end.said, end.at, foot);
   return { dots: new Uint32Array(pen.getImageData(0, 0, W, canvas.height).data.buffer), W, H: canvas.height };
 }
 
@@ -461,7 +460,7 @@ function stampOf(said, half, { H, h, fine, wall, hang, hex, dark }) {
   return made;
 }
 /** The seconds on the glass (drawMarks says which), put into the dots of a stretch of its sand. */
-export function markDots({ dots, W, H }, { seconds, dots: between = [], end = null, x, ...look }) {
+export function markDots({ dots, W, H }, { seconds, dots: between = [], x, mid: middle = x, ...look }) {
   if (look.h < NUMBERED) return;
   const at = { H, ...look };
   const put = (s, mid) => {
@@ -471,11 +470,7 @@ export function markDots({ dots, W, H }, { seconds, dots: between = [], end = nu
     }
   };
   const far = 60 * look.fine;
-  const shown = seconds.map((s) => [x(s), markText(s)]).filter(([mid]) => mid > -far && mid < W + far).map(([mid, said]) => [mid, stampOf(said, false, at)]);
-  if (end) {
-    const s = stampOf(end.said, false, at);
-    shown.push([end.at - s.reach, s]);
-  }
+  const shown = seconds.map((s) => [middle(s), markText(s)]).filter(([mid]) => mid > -far && mid < W + far).map(([mid, said]) => [mid, stampOf(said, false, at)]);
   const wide = 2 * look.fine * larger(look.h);
   for (const [s, half] of between) {
     const mid = x(s);
@@ -535,8 +530,9 @@ function picture(key, job) {
     c = drawSand(document.createElement("canvas"), sandOf(job));
     const { sec, w, h, lead, fine, hex, dark } = job;
     const [skip, small, font, edge] = [Math.round(lead * fine), isSmall(h), floorFont(h), 3];
-    const end = endFits(sec, w - lead, font, edge) ? { said: endText(sec), at: c.width - edge * fine } : null;
-    if (sec) drawMarks(c.getContext("2d", FLAT), { seconds: secondsOn(sec, w - lead, font, edge), dots: small ? [] : dotsOn(sec, w - lead, font, edge), end, x: (at) => skip + (at / sec) * (c.width - skip), H: c.height, h, fine, wall: 1.25, hex, dark });
+    // (So small that no tick has room: no numbers that belong to none, only how long it is, to the tenth.)
+    const end = small && lengthFits(sec, w - lead, font, edge) ? { said: lengthText(sec * 1000), at: c.width - edge * fine } : null;
+    if (sec) drawMarks(c.getContext("2d", FLAT), { seconds: small ? [] : secondsOn(sec, w - lead, font, edge), dots: small ? [] : dotsOn(sec, w - lead, font, edge), end, x: (at) => skip + (at / sec) * (c.width - skip), mid: (at) => skip + numberAt(at, sec, w - lead, font, edge) * fine, H: c.height, h, fine, wall: 1.25, hex, dark });
     keptPx += c.width * c.height;
     for (const [k, old] of kept) {
       if (keptPx <= KEEP) break;

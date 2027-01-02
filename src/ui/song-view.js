@@ -397,10 +397,11 @@ export class Timeline {
       rems >= 2.3 && playButton("", el),
       clip.muted && iconSvg("muted"),
       clip.locked && iconSvg("lock"),
-      named?.title && rems >= 5 && h("span", { class: "clip-name", text: named.kind && named.kind !== "녹음" ? `${named.title} · ${named.kind}` : named.title }),
+      // (How long it is stands there as soon as it has room beside ▶, and its name only where both have: the owner, 2 January, "원래 여기 녹음은 몇초인거를 알려주는게 빠지는건 에바고".)
+      named?.title && rems >= 6.6 && h("span", { class: "clip-name", text: named.kind && named.kind !== "녹음" ? `${named.title} · ${named.kind}` : named.title }),
       speed !== 1 && rems >= 3.6 && h("b", { class: "speed-badge", text: speed + "×" }),
       // On a short clip the time gone by stands in its name's place while it plays (.short).
-      rems >= 4.4 && lengthLabel(span));
+      rems >= 3.9 && lengthLabel(span));
   }
 
   clipInside(clip, source, model, notes, el = null) {

@@ -9,7 +9,7 @@
 
 import { h } from "./dom.js";
 import { currentTheme, onThemeChange } from "./theme.js";
-import { duneOf, packedAt, secondsOn, dotsOn, markText, endText, endFits, wideOf, reachOf, PER_SECOND } from "../core/voice-shape.js";
+import { duneOf, packedAt, secondsOn, dotsOn, numberAt, markText, wideOf, reachOf, PER_SECOND } from "../core/voice-shape.js";
 import { duneDots, putUnder, markDots, drawNumbers, overFont, overTop, drawPlain, standing, cornerRoom, floorFont, FLOOR, hexOf, airOf, grainColour, isSmall, FLAT } from "./voice-sand.js";
 import { Desert } from "./voice-desert.js";
 import { pictureOf, canvasOf } from "./picture.js";
@@ -270,19 +270,19 @@ class Voice {
     this.settle(box);
   }
 
-  /** Which of its seconds are told, and how long it is: `up`, over its label's edge, and the others (`down`) in the sand, with the ticks. Once for a box. */
+  /** Which of its seconds are told: `up`, over its label's edge, each over a tall tick of its own, and the others (`down`) in the sand, among the ticks. Once for a box. */
   told(box) {
     if (box.up) return box;
     const sec = (box.sec = (this.to - this.from) / this.speed / 1000);
     const font = box.over || floorFont(box.high);
-    const wide = (said) => wideOf(said, font);
-    const free = (left, right) => !box.bare || right < box.bare[0] || left > box.bare[1];
+    const per = box.px / sec;
+    box.mid = (s) => numberAt(s, sec, box.px, font, box.edge) * box.fine;
+    const free = (s) => { const [mid, half] = [box.mid(s) / box.fine, wideOf(markText(s), font) / 2]; return !box.bare || mid + half < box.bare[0] || mid - half > box.bare[1]; };
     box.seconds = secondsOn(sec, box.px, font, box.edge);
-    box.up = box.over ? box.seconds.filter((s) => { const [mid, half] = [(s / sec) * box.px, wide(markText(s)) / 2]; return free(mid - half, mid + half); }) : [];
+    box.up = box.over ? box.seconds.filter(free) : [];
     box.down = box.seconds.filter((s) => !box.up.includes(s));
-    box.dots = [...(isSmall(box.high) ? [] : dotsOn(sec, box.px, font, box.edge)), ...box.up.map((s) => [s, 2])]; // (small: its seconds only)
-    box.last = endFits(sec, box.px, font, box.edge) ? { said: endText(sec), at: box.cols - box.edge * box.fine } : null;
-    box.lastUp = !!box.last && box.over > 0 && free(box.px - box.edge - wide(box.last.said), box.px - box.edge);
+    // (Small: its seconds only. None of the small ticks so near a tall one that the two are one.)
+    box.dots = [...(isSmall(box.high) ? [] : dotsOn(sec, box.px, font, box.edge).filter(([d]) => !box.up.some((s) => Math.abs(d - s) * per < 3.5))), ...box.up.map((s) => [s, 2])];
     return box;
   }
 
@@ -291,8 +291,8 @@ class Voice {
     const { box, a, z } = piece;
     if (!box.ruler || piece.numbered) return;
     piece.numbered = true;
-    const { up, last, lastUp, sec } = this.told(box);
-    const made = drawNumbers(z - a, { seconds: up, end: lastUp ? { said: last.said, at: last.at - a } : null, x: (t) => (t / sec) * box.cols - a, fine: box.fine, strip: box.strip, font: box.over, hex: box.hex, dark: box.dark });
+    const { up, mid } = this.told(box);
+    const made = drawNumbers(z - a, { seconds: up, mid: (t) => mid(t) - a, fine: box.fine, strip: box.strip, font: box.over, hex: box.hex, dark: box.dark });
     if (!made) return;
     const pic = await pictureOf(made.dots, made.W, made.H);
     if (box.gone) return;
@@ -304,8 +304,8 @@ class Voice {
   /** Its ticks, and whatever of its numbers lies in the sand, put onto the dots of a piece of it. */
   mark(piece, dune) {
     const { box } = piece;
-    const { sec, down, dots, last, lastUp } = this.told(box);
-    markDots(dune, { seconds: down, dots, end: last && !lastUp ? { said: last.said, at: last.at - piece.a } : null, x: (t) => (t / sec) * box.cols - piece.a, h: box.high, fine: box.fine, wall: box.floor + 0.5, hang: box.hang, hex: box.hex, dark: box.dark });
+    const { sec, down, dots, mid } = this.told(box);
+    markDots(dune, { seconds: down, dots, x: (t) => Math.min(box.cols - box.fine / 2, (t / sec) * box.cols) - piece.a, mid: (t) => mid(t) - piece.a, h: box.high, fine: box.fine, wall: box.floor + 0.5, hang: box.hang, hex: box.hex, dark: box.dark });
   }
 
   /** The new sand takes the place of the old once all of it that is seen is laid. */

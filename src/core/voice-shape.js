@@ -200,35 +200,31 @@ export function lengthText(ms) {
 }
 
 /**
- * How long it is, as it stands at the end of its glass, always: the whole seconds that have gone by (the owner, 2 January: "14.5 초면은 14 초로… 맨 뒤에
- * 그거 있고", "분명 끝엔 마지막 시간 그것도 뜨게하는당 하라고 했잖아").
- */
-export const endText = (sec) => {
-  const all = Math.floor(sec + 0.05); // (13.98 s are 14 to anyone)
-  return sec < 0.95 ? `${Math.max(0.1, Math.round(sec * 10) / 10)}초` : all < 60 ? `${all}초` : `${Math.floor(all / 60)}:${String(all % 60).padStart(2, "0")}`;
-};
-/** Whether there is room for that in `px` of the screen, `edge` px at either end given up. */
-export const endFits = (sec, px, font = 9.6, edge = 0) => sec > 0 && px - 2 * edge >= wideOf(endText(sec), font) + 2;
-
-/**
  * The seconds marked on a glass that holds `sec` of them (as it sounds) in `px` of the screen, their numbers `font` px large. edge: px at either end
- * where nothing can stand (its round corner, and where time runs on past it, its wall). Nothing is said of its beginning; its end says how long it is
- * (endText), and a number that would come near that gives way.
+ * where nothing can stand (its round corner, and where time runs on past it, its wall). Each is a number and nothing more, and stands at its own second
+ * (the owner, 2 January, of a "2초" at the right wall of 2.4 s: "내가 무슨 아래에 무슨 초까지 나타내니", "애초에 2가 어디에 2가 붙은 건지도 1도 모르겠고"). The last whole second is
+ * always among them ("14.5 초면은 14… 맨 뒤에 그거 있고", "분명 끝엔 마지막 시간 그것도 뜨게하는당 하라고 했잖아"): one that would come near it gives way.
  */
 export function secondsOn(sec, px, font = 9.6, edge = 0) {
   const per = px / sec;
   if (!(sec > 0) || !(per > 0)) return [];
   const [step] = stepsOf(per, sec, font);
-  const most = px - edge - (endFits(sec, px, font, edge) ? wideOf(endText(sec), font) + AIR : 0);
+  const half = (s) => wideOf(markText(s), font) / 2;
   const out = [];
-  for (let k = 1; ; k++) {
-    const s = k * step;
-    const half = wideOf(markText(s), font) / 2;
-    if (s * per + half > most) return out;
-    // (Not the one its end says again.)
-    if (s * per - half >= edge && (s < 1 || markText(s) !== endText(sec).replace("초", ""))) out.push(s);
-  }
+  for (let s = step; s <= sec && s * per + half(s) <= px - edge; s += step) if (s * per - half(s) >= edge) out.push(s);
+  const last = Math.floor(sec + 1e-6);
+  if (last < 1 || out.includes(last) || px - 2 * edge < 2 * half(last)) return out;
+  const at = numberAt(last, sec, px, font, edge);
+  while (out.length && at - half(last) - (out.at(-1) * per + half(out.at(-1))) < AIR) out.pop();
+  return [...out, last];
 }
+/** Where the middle of that number is, px from the left: at its second, or as near to it as its walls let it. */
+export function numberAt(s, sec, px, font = 9.6, edge = 0) {
+  const half = wideOf(markText(s), font) / 2;
+  return Math.max(edge + half, Math.min(px - edge - half, (s / sec) * px));
+}
+/** Whether how long it is, by itself and to the tenth, has room in `px` of the screen (a glass too small for numbers and their ticks). */
+export const lengthFits = (sec, px, font = 9.6, edge = 0) => sec > 0 && px - 2 * edge >= wideOf(lengthText(sec * 1000), font) + 2;
 
 /** The dots between those seconds: [[where (s), whether it is half way]…]. */
 export function dotsOn(sec, px, font = 9.6, edge = 0) {

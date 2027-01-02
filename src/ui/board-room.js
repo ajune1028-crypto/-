@@ -46,6 +46,7 @@ import {
   lassoOps, moveLassoOps, removeLassoOps, lassoOrder, orderColor, MAX_PHOTO_CHARS, photoTall, stackOps, itemsInLoop, insideLoop,
   tintLassoOps, redrawLassoOps, rowLayout, boxLoop, strokesInLoop, loopTakes, loopMeets, cornersOf, cardBox, ORDER_COLORS, PASTEL_COLORS, photoFramed, foundCardNotesOps,
 } from "../core/board.js";
+import { wayBetween, wayAt, wayPath, standOn, partedAt } from "../core/way.js";
 import { INK_COLORS, strokeOps, eraseOps, invertInkOps, moveStrokesOps, recolorStrokesOps, pullStrokesOps, drawingAt, strokeBox, boxAround, widthOf as lineWidth, GROWN_MAX } from "../core/ink.js";
 import { sizeFrame, twoNow } from "./size-frame.js";
 import { InkLayer, inkColor, penFrom, drawInkTools, watchPick, pickingNow } from "./ink.js";
@@ -136,17 +137,13 @@ export function mountBoardRoom(body, app, session, frame) {
   body.classList.add("board-body");
   const lines = document.createElementNS(SVG, "svg");
   lines.setAttribute("class", "board-lines");
-  // Their numbers, by themselves: in 잇기 they lie over the cards (the owner, 1 January: "잇기가 안보이는 버그도 있다"): of two cards side by side the line is a
-  // few px long, and the number on it was half under both.
-  const marks = document.createElementNS(SVG, "svg");
-  marks.setAttribute("class", "board-lines board-marks");
   // 올가미 loops lie under the cards (the cards inside stay tappable).
   const loops = document.createElementNS(SVG, "svg");
   loops.setAttribute("class", "board-loops");
   const loopGroup = document.createElementNS(SVG, "g");
   loops.append(loopGroup);
   // The cards, the lines and the loops are painted on one picture that moves as a whole (ui/plane.js).
-  const things = h("div", { class: "board-things" }, loops, lines, marks);
+  const things = h("div", { class: "board-things" }, loops, lines);
   const content = h("div", { class: "board-content", id: "board-content" });
   const plane = new Plane(content, things, { rested: () => voicesRescaled(things), moved: voicesMoved, laid: () => layOver() });
   const surface = h("div", { class: "board", id: "board" }, content);
@@ -479,7 +476,6 @@ export function mountBoardRoom(body, app, session, frame) {
     drawLoopMarks();
     drawLassos();
     surface.classList.toggle("lassoing", lassoing());
-    things.classList.toggle("linking", mode === "link");
     drawRail();
     if (selected && board.item(selected)?.kind === "song") lastSong = selected;
     placeMenu(true);
@@ -639,7 +635,7 @@ export function mountBoardRoom(body, app, session, frame) {
     }
     const d = item.data;
     return [
-      h("div", { class: "card-head" },
+      h("div", { class: "card-head" + ((item.speed || 1) !== 1 || item.muted ? " more" : "") },
         // One tap plays just this card (again stops it); the card's menu has the rest. (A finger presses it
         // through the card's own gestures; this is the keyboard's way.)
         el?.querySelector(".rec-play") || (() => { const b = cardPlay("card-play"); b.addEventListener("click", (e) => { if (e.detail === 0) playCard(item.id); }); return b; })(),
@@ -712,6 +708,8 @@ export function mountBoardRoom(body, app, session, frame) {
 
   /** A line's colour as it can be seen on this board: the rainbow's black is white on a dark one. */
   const onBoard = (color) => (currentTheme() === "dark" && contrast(color, "#16161a") < 1.7 ? "#e8e8ee" : color);
+  /** How large (px of the board) the number on a dotted way is: as large on the screen as it takes to read it, however far the board is; 0 from so far that cards are specks. */
+  const wayNumber = () => (zoom < 0.12 ? 0 : Math.max(18, 13 / zoom));
   /** Order lines between cards; `moving` ({ id: { x, y } }) holds where cards being dragged stand now. */
   function drawLines(moving = null) {
     const items = new Map(board.items().map((i) => [i.id, moving?.[i.id] ? { ...i, ...moving[i.id] } : i]));
@@ -719,61 +717,44 @@ export function mountBoardRoom(body, app, session, frame) {
     const mine = colorOf(session.memberId);
     const own = settings().lineColor;
     const parts = [];
-    const numbers = [];
     let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    /** The way from one card to the next: { d, its middle }, or null. */
-    const way = (from, to) => {
-      const a = items.get(from);
-      const b = items.get(to);
-      const ea = content.querySelector(`.card[data-id="${from}"]`);
-      const eb = content.querySelector(`.card[data-id="${to}"]`);
-      if (!a || !b || !ea || !eb) return null;
-      // From the side of one card that faces the other: right to left when they stand side by side,
-      // bottom to top when one stands under the other.
-      const [aw, ah, bw, bh] = [widthOf(a), ea.offsetHeight, widthOf(b), eb.offsetHeight];
-      const [acx, acy, bcx, bcy] = [a.x * sx + aw / 2, a.y + ah / 2, b.x * sx + bw / 2, b.y + bh / 2];
-      const across = Math.max(0, Math.abs(bcx - acx) - (aw + bw) / 2);
-      const down = Math.max(0, Math.abs(bcy - acy) - (ah + bh) / 2);
-      let x1, y1, x2, y2, d;
-      if (down > across) {
-        const s1 = Math.sign(bcy - acy) || 1;
-        [x1, y1, x2, y2] = [acx, acy + (s1 * ah) / 2, bcx, bcy - (s1 * bh) / 2];
-        const bend = Math.max(30, Math.abs(y2 - y1) / 2) * s1;
-        d = `M${x1} ${y1} C${x1} ${y1 + bend} ${x2} ${y2 - bend} ${x2} ${y2}`;
-      } else {
-        const s1 = Math.sign(bcx - acx) || 1;
-        [x1, y1, x2, y2] = [acx + (s1 * aw) / 2, acy, bcx - (s1 * bw) / 2, bcy];
-        const bend = Math.max(40, Math.abs(x2 - x1) / 2) * s1;
-        d = `M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`;
-      }
+    // Where the cards wear numbers, the way from each to the next is seen with them: songs nobody joined play from the left, by a dotted line,
+    // in the two modes that are about that (the owner, 1 January, of numbers 1 to 5 with nothing between: "잇기가 안보이는 버그도 있다").
+    const ways = board.ways().filter((w) => w.id || mode === "link" || mode === "song");
+    const cards = ways.length ? new Map([...things.querySelectorAll(".card[data-id]")].map((el) => [el.dataset.id, el])) : null;
+    const boxOf = (i, el) => [i.x * sx, i.y, i.x * sx + widthOf(i), i.y + el.offsetHeight];
+    const boxes = ways.some((w) => !w.id) ? [...items.values()].filter((i) => cards.has(i.id)).map((i) => boxOf(i, cards.get(i.id))) : null;
+    const size = wayNumber();
+    for (const { a, b, n, id } of ways) {
+      if (!items.has(a) || !items.has(b) || !cards.has(a) || !cards.has(b)) continue;
+      const way = wayBetween(boxOf(items.get(a), cards.get(a)), boxOf(items.get(b), cards.get(b)));
+      const [[x1, y1], , , [x2, y2]] = way;
       left = Math.min(left, x1, x2);
       right = Math.max(right, x1, x2);
       top = Math.min(top, y1, y2);
       bottom = Math.max(bottom, y1, y2);
-      return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
-    };
-    // Where the cards wear numbers, the way from each to the next is seen with them: songs nobody joined play from the left, by a dotted line,
-    // in the two modes that are about that (the owner, 1 January, of numbers 1 to 5 with nothing between: "잇기가 안보이는 버그도 있다").
-    if (mode === "link" || mode === "song") {
-      const under = new Set(board.withs().map((w) => w.b));
-      const row = playOrder(board).map((i) => i.id).filter((id) => !under.has(id));
-      const joined = new Set(board.links().map((l) => l.a + ">" + l.b));
-      const led = new Set(board.links().map((l) => l.b));
-      for (let k = 1; k < row.length; k++) {
-        // (A branch comes back to where it left: its own line says so.)
-        if (joined.has(row[k - 1] + ">" + row[k]) || led.has(row[k])) continue;
-        const to = way(row[k - 1], row[k]);
-        if (to) parts.push(`<path class="next" d="${to.d}" stroke="${onBoard(orderColor(k, style, mine, own))}" />`);
+      const color = onBoard(orderColor(n, style, mine, own));
+      if (id) {
+        const ink = contrast(color, "#ffffff") >= contrast(color, "#1d2433") ? "#ffffff" : "#1d2433";
+        parts.push(`<path d="${wayPath(way)}" stroke="${color}" />`);
+        parts.push(`<g class="badge" data-link="${id}" transform="translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})"><circle r="13" fill="${color}" /><text text-anchor="middle" dy="4.5" style="fill:${ink}">${n}</text></g>`);
+        continue;
       }
-    }
-    for (const l of board.links()) {
-      const to = way(l.a, l.b);
-      if (!to) continue;
-      const { d, mx, my } = to;
-      const color = onBoard(orderColor(l.n, style, mine, own));
-      const ink = contrast(color, "#ffffff") >= contrast(color, "#1d2433") ? "#ffffff" : "#1d2433";
-      parts.push(`<path d="${d}" stroke="${color}" />`);
-      numbers.push(`<g class="badge" data-link="${l.id}" transform="translate(${mx} ${my})"><circle r="13" fill="${color}" /><text text-anchor="middle" dy="4.5" style="fill:${ink}">${l.n}</text></g>`);
+      // A dotted one has its number among the dots, as a recording has its seconds among its own: in the same letters, in the way's colour as it is read on this
+      // paper, and clear of the cards (the owner, 2 January: "난 점은 그대로고 거기다가 숫자같은거만 해달라고 했다").
+      // (At its middle, a little smaller where two cards leave it no more room there; along it only when they cover the middle whole.)
+      const half = (font) => [0.31 * font * String(n).length, 0.37 * font];
+      let font = size;
+      let t = null;
+      for (const off of size ? [0.06, 0.44] : []) for (const less of [1, 0.8, 0.64]) {
+        if (t != null) break;
+        font = size * less;
+        t = standOn(way, half(font).map((v) => v + 0.09 * font), boxes, off);
+      }
+      if (t == null) { parts.push(`<path class="next" d="${wayPath(way)}" stroke="${color}" />`); continue; }
+      const [x, y] = wayAt(way, t);
+      parts.push(`<path class="next" d="${partedAt(way, t, half(font).map((v) => v + 0.3 * font), Math.max(11, 6.4 / zoom))}" stroke="${color}" />`);
+      parts.push(`<text class="way-n" x="${x.toFixed(1)}" y="${(y + 0.36 * font).toFixed(1)}" style="font-size:${font.toFixed(1)}px;fill:${personColor({ hex: color }, currentTheme())}">${n}</text>`);
     }
     // What sounds together: a straight line, thicker, in its own colour ("곡선 말고 직선, 조금 더 굵고, 색상 변경").
     for (const w of board.withs()) {
@@ -792,9 +773,9 @@ export function mountBoardRoom(body, app, session, frame) {
       const color = w.color || (b.tint != null ? memberColor(b.tint, currentTheme()) : colorOf(b.by));
       const ink = contrast(color, "#ffffff") >= contrast(color, "#1d2433") ? "#ffffff" : "#1d2433";
       parts.push(`<path class="with" d="M${x1} ${y1} L${x2} ${y2}" stroke="${color}" />`);
-      numbers.push(`<g class="badge" data-link="${w.id}" transform="translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})"><circle r="12" fill="${color}" /><path d="M-5 0H5M0 -5V5" stroke="${ink}" stroke-width="2.6" /></g>`);
+      parts.push(`<g class="badge" data-link="${w.id}" transform="translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})"><circle r="12" fill="${color}" /><path d="M-5 0H5M0 -5V5" stroke="${ink}" stroke-width="2.6" /></g>`);
     }
-    const html = parts.join("") + numbers.join("");
+    const html = parts.join("");
     if (lines.dataset.html === html) return;
     lines.dataset.html = html;
     // The picture's own box goes round its lines (they bend no further out than they are apart). As a box of one dot whose
@@ -803,14 +784,11 @@ export function mountBoardRoom(body, app, session, frame) {
     if (parts.length) {
       const room = 60 + Math.max(right - left, bottom - top) / 2;
       const box = [left - room, top - room, right - left + 2 * room, bottom - top + 2 * room].map(Math.round);
-      for (const el of [lines, marks]) {
-        el.setAttribute("viewBox", box.join(" "));
-        Object.assign(el.style, { left: box[0] + "px", top: box[1] + "px", width: box[2] + "px", height: box[3] + "px" });
-      }
+      lines.setAttribute("viewBox", box.join(" "));
+      Object.assign(lines.style, { left: box[0] + "px", top: box[1] + "px", width: box[2] + "px", height: box[3] + "px" });
     }
-    lines.innerHTML = parts.join("");
-    marks.innerHTML = numbers.join("");
-    for (const g of marks.querySelectorAll(".badge")) {
+    lines.innerHTML = html;
+    for (const g of lines.querySelectorAll(".badge")) {
       g.addEventListener("pointerdown", (e) => {
         if (mode !== "link" || readOnly()) return;
         e.stopPropagation();
@@ -1082,7 +1060,10 @@ export function mountBoardRoom(body, app, session, frame) {
   function layOver() {
     // (However far the board is, its lines are as wide on the screen as it takes to see them: theme.css.)
     const far = String(Math.round(1000 / zoom) / 1000);
-    for (const el of [lines, marks]) if (el.style.getPropertyValue("--far") !== far) el.style.setProperty("--far", far);
+    if (lines.style.getPropertyValue("--far") !== far) {
+      lines.style.setProperty("--far", far);
+      if (mode === "link" || mode === "song") drawLines();
+    }
     placeFrame();
     if (friendFrames.size) standFriends();
   }

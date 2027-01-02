@@ -1483,7 +1483,8 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .find-flash { position: absolute; z-index: 3; border-radius: 0.3rem; background: color-mix(in srgb, var(--accent) 28%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; animation: find-flash 1.8s var(--ease) forwards; }
 @keyframes find-flash { 0% { opacity: 0; transform: scale(1.12); } 15% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; } }
 /* A song card's own ▶ (one tap plays just that card). */
-.card-play { width: 2rem; height: 2rem; margin: -0.35rem 0.05rem -0.35rem -0.3rem; }
+/* (So large that a number of its seconds has room under it, on the label's edge: with 1 in the sand and 2 over it a ruler was two.) */
+.card-play { width: 1.8rem; height: 1.8rem; margin: -0.35rem 0.05rem -0.15rem -0.2rem; }
 .card-play svg { width: 0.95rem; height: 0.95rem; }
 
 /* ---- a recording's rectangle (playing.js), the same in the song room and on the whiteboard ---------------- */
@@ -1666,7 +1667,6 @@ html.kb-up .room.writes .toolbar .icon-btn.kb-only { display: grid; }
 .clip-head .rec-play { width: 1.35rem; height: 1.35rem; pointer-events: auto; }
 .clip-head .rec-play svg { width: 0.72rem; height: 0.72rem; }
 .clip-head .rec-len { margin-left: auto; color: var(--muted); font-size: 0.64rem; font-weight: 700; }
-.clip-head.short .rec-len { display: none; }
 .clip.playing .rec-len, .clip.reading .rec-len { display: inline; color: color-mix(in srgb, var(--play) 72%, var(--ink)); font-weight: 800; }
 .clip.playing .clip-head.short :is(.clip-name, .speed-badge, .rec-sending), .clip.reading .clip-head.short :is(.clip-name, .speed-badge, .rec-sending) { display: none; }
 .clip-head .rec-sending { margin-left: auto; }
@@ -2047,8 +2047,9 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 .board-lines path { fill: none; stroke-width: max(3.5px, calc(1.9px * var(--far, 1))); stroke-linecap: round; }
 /* Not joined, and yet the next to play: a dotted way. */
 .board-lines path.next { stroke-width: max(4px, calc(2.3px * var(--far, 1))); stroke-dasharray: 0px max(11px, calc(6.4px * var(--far, 1))); opacity: 0.72; }
-.board-things.linking > .board-marks { z-index: 100000; } .board-marks .badge > * { scale: clamp(1, 0.52 * var(--far, 1), 2.4); }
 .board-lines .badge { pointer-events: auto; cursor: pointer; }
+/* (A little of the board's own paper about it, as a place has its name on a map: it is read over what is drawn there.) */
+.board-lines .way-n { text-anchor: middle; font-family: var(--font); font-weight: 800; stroke: color-mix(in srgb, var(--paper) 72%, transparent); stroke-width: 0.26em; stroke-linejoin: round; paint-order: stroke; }
 .board-lines .badge text { fill: #fff; font: 800 13px var(--font); }
 /* 올가미: a soft dotted line under the cards, in my colour as light (the loop's own, once chosen). Bright in its
    own mode, quiet in the others; what can be done with it stands with the tools, never on the board. */
@@ -2140,17 +2141,32 @@ html[data-orient="landscape"] .song-start { max-width: 26rem; }
 /* (Playing, a card and a clip look as they do at rest: the owner, 1 January, "변형을 뒤에 있는것만 해달라고 했잖아", "저렇게 테두리 빛나고 그런건 좀 우선
    지금은 다운시키자". Its ■, the line where one is and its time say that it plays, and the sand behind: voice-desert.js.) */
 .card-text { white-space: pre-wrap; font-size: 0.85rem; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
-.card-head { display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 800; }
+/* (A little higher than halfway: under it, on the label's edge, its seconds have their numbers, those under the ▶ too.) */
+.card-head { position: relative; top: -0.22rem; display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 800; }
 .card-order { display: grid; place-items: center; min-width: 1.3rem; height: 1.3rem; padding: 0 0.25rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.66rem; }
 .card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-len { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* A short song card (its width is its length) keeps one tidy line: ▶ and its number; the name and
-   length come back as soon as there is room (container query on the card's own width). */
+/* A short song card (its width is its length) keeps one tidy line: ▶, its number and, always, how long it is; the name comes back as
+   soon as there is room (container query on the card's own width). The owner, 2 January, of one whose length had been left out: "원래 여기
+   녹음은 몇초인거를 알려주는게 빠지는건 에바고". Narrower still, they stand closer, and then the number goes before the length does. */
 .card.song { container-type: inline-size; }
 @container (max-width: 10.5rem) {
-  .card-head .card-name, .card-head .card-len { display: none; }
-  .card.playing .card-len, .card.reading .card-len { display: inline; }
+  .card-head .card-name { display: none; }
+  .card-head .card-len { margin-left: auto; }
   .card.playing .rec-sending, .card.reading .rec-sending { display: none; }
+}
+@container (max-width: 6.2rem) {
+  .card-head { gap: clamp(0.12rem, 5.6cqi, 0.35rem); }
+  .card-head .card-play { width: clamp(1.45rem, 30cqi, 1.8rem); height: clamp(1.45rem, 30cqi, 1.8rem); margin-block: -0.3rem -0.1rem; }
+  .card-head .card-order { min-width: clamp(0.92rem, 21cqi, 1.3rem); height: clamp(0.92rem, 21cqi, 1.3rem); padding: 0; font-size: clamp(0.54rem, 11cqi, 0.66rem); }
+  .card-head .card-len { font-size: clamp(0.58rem, 12cqi, 0.75rem); letter-spacing: -0.02em; }
+}
+@container (max-width: 7.4rem) { .card-head.more .card-order { display: none; } }
+@container (max-width: 4.1rem) { .card-head .card-order { display: none; } }
+/* (No wider than its ▶: how long it is stands where its seconds' numbers would, and they have no room.) */
+@container (max-width: 3.05rem) {
+  .card-head .card-len { position: absolute; right: -0.35rem; bottom: -0.42rem; margin: 0; line-height: 1; }
+  .card-wave-box .voice-ruler { display: none; }
 }
 .card-notes { position: relative; height: 3.4rem; margin-top: 0.35rem; border-radius: 0.5rem; background: color-mix(in srgb, var(--c) 8%, transparent); }
 /* A chosen song card shows its seconds (a light tick each), and where it was tapped again: a line with its time. */

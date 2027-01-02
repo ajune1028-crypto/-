@@ -48,7 +48,8 @@ test("잇기 lines set the order; each line has its number and a rainbow colour 
   // The chain a→b→c starts further right than d, so d plays first, then the chain.
   assert.deepEqual(playOrder(board).map((s) => s.id), [d.id, a.id, b.id, c.id]);
   const lines = board.links();
-  assert.deepEqual(lines.map((l) => [l.n, l.color]), [[1, ORDER_COLORS[0]], [2, ORDER_COLORS[1]]]);
+  // (Their numbers are the songs' own: d plays first, so the way from it to a is 1, though nobody joined them.)
+  assert.deepEqual(lines.map((l) => [l.n, l.color]), [[2, ORDER_COLORS[1]], [3, ORDER_COLORS[2]]]);
   assert.deepEqual(ORDER_COLORS.length, 8, "빨주노초파남보검");
 });
 
@@ -855,4 +856,33 @@ test("a loop takes whatever its line so much as touches, and holds it while it l
   assert.deepEqual(strokesInLoop(strokes, loop, unit), ["in"]);
   assert.deepEqual(strokesInLoop(strokes, loop, unit, true), ["in", "touch", "through"], "what was rubbed out stays where it is");
   assert.deepEqual(strokesInLoop(strokes, loop, unit, ["touch"]), ["in", "touch"]);
+});
+
+test("the ways between songs are one count, joined or not: the way out of the song that wears 2 is way 2", () => {
+  const { board, clock, commit, song, note } = setup();
+  const [a, b, c, d] = [song(0), song(300), song(600), song(900)];
+  const ways = () => board.ways().map((w) => [w.a, w.b, w.n, !!w.id]);
+  assert.deepEqual(ways(), [[a.id, b.id, 1, false], [b.id, c.id, 2, false], [c.id, d.id, 3, false]]);
+  // Joined: the same way, by a line now, with the number and the colour it had.
+  commit(linkOps(clock, board, b.id, c.id, "m1"));
+  assert.deepEqual(ways(), [[a.id, b.id, 1, false], [b.id, c.id, 2, true], [c.id, d.id, 3, false]]);
+  assert.deepEqual(board.links().map((l) => [l.n, l.color]), [[2, ORDER_COLORS[1]]]);
+  // Another order: the count goes along it (c is not played twice, and nothing dotted leads to a card a line leads to).
+  commit(linkOps(clock, board, d.id, a.id, "m1"));
+  assert.deepEqual(ways(), [[b.id, c.id, 1, true], [c.id, d.id, 2, false], [d.id, a.id, 3, true]]);
+  // Notes joined among themselves are not in the songs' order, and count for themselves.
+  const [m, n, o] = [note(-900), note(-600), note(-300)];
+  commit(linkOps(clock, board, m.id, n.id, "m1"));
+  commit(linkOps(clock, board, n.id, o.id, "m1"));
+  assert.deepEqual(ways(), [[m.id, n.id, 1, true], [n.id, o.id, 2, true], [b.id, c.id, 1, true], [c.id, d.id, 2, false], [d.id, a.id, 3, true]]);
+});
+
+test("a song that sounds with another has no way of its own; alone on a board a song has none", async () => {
+  const { withOps } = await joins();
+  const { board, clock, commit, song } = setup();
+  const a = song(0);
+  assert.deepEqual(board.ways(), []);
+  const [b, c] = [song(300), song(600)];
+  commit(withOps(clock, board, a.id, b.id, 0, "m1"));
+  assert.deepEqual(board.ways().map((w) => [w.a, w.b, w.n]), [[a.id, c.id, 1]]);
 });

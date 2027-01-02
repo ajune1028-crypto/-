@@ -18739,7 +18739,7 @@ scenario("판의 그림은 지도처럼: each piece is seen as soon as it is mad
 
 // The owner, 2 January: "테두리는 시간과 크기 그런걸 영향 받으면 안된다고", "분명 끝엔 마지막 시간 그것도 뜨게하는당", "직사각형 녹음 내가 막 재생하고싶은곳에 눌러도". Sand, seconds, the line
 // that runs, a press and 분할 each had their own idea of where a moment lies; the walls hid the first and the last of it.
-scenario("녹음의 시간은 벽에서 벽까지: on the board a press just inside the left wall is the beginning and just inside the right one the end, the position line stands where the finger was and never on a wall, 분할 there cuts there, and the line that runs goes the same way, at any size; how long it is stands at its end", async ({ open }) => {
+scenario("녹음의 시간은 벽에서 벽까지: on the board a press just inside the left wall is the beginning and just inside the right one the end, the position line stands where the finger was and never on a wall, 분할 there cuts there, and the line that runs goes the same way, at any size; its last whole second is marked", async ({ open }) => {
   const page = await open({ width: 1000, height: 760, mobile: true, scale: 2, dev: "walls" });
   await createBoard(page);
   await page.eval(`(() => { const s = window.__app.session, peaks = (sec) => btoa(String.fromCharCode(...Array.from({ length: Math.round(sec * 25) }, (_, i) => 60 + Math.round(120 * Math.abs(Math.sin(i / 11)))))); s.commit("board", [{ t: "item", id: s.clock.next(), kind: "song", x: 60, y: 120, by: s.memberId, at: Date.now(), data: { dur: 7300, notes: [], peaks: peaks(7.3), name: "일곱 초" } }]); return 1; })()`);
@@ -18760,8 +18760,7 @@ scenario("녹음의 시간은 벽에서 벽까지: on the board a press just ins
       assert.ok(now.line !== null && Math.abs(now.line - x) < 1.6, `at ${zoom}: the line is where the finger was (${now.line} for ${x})`);
       assert.ok(Math.abs(parseFloat(now.said) - parseFloat(said)) <= 0.11, `at ${zoom}, ${share}: ${now.said}`);
     }
-    // Its last number before the end leaves the end's own words their room.
-    assert.ok(box.end <= 6, "how long it is is said at its end, once: " + box.end);
+    assert.equal(box.end, 7, "its last whole second is one of its numbers");
   }
   // The line that runs lies in the same place as its sand, whatever it is asked to show.
   const ran = await page.eval(`(async () => { const { showPlaying, endPlaying, timeAt } = await import("/src/ui/playing.js"); const c = document.querySelector(".card.song"), v = c.querySelector(".voice"), i = v.lineIn.getBoundingClientRect(); const out = []; for (const p of [0, 0.25, 1]) { showPlaying(c, { at: p * 7300, of: 7300 }); const l = c.querySelector(".card-line").getBoundingClientRect(); const mid = l.left + l.width / 2; out.push([mid - (i.left + p * i.width), timeAt(c, mid) - p]); } endPlaying(c); return out; })()`).catch(() => null);
@@ -19025,9 +19024,9 @@ scenario("이미 있던 방은 바로 열린다: on the trial, a room this devic
   assert.ok((await page.eval(words)).includes("어제 쓴 글"));
 });
 
-// The owner, 1 January: "그리고 잇기가 안보이는 버그도 있다. 화이트보드방에서 잇기 그거가.그냥". Of cards side by side the number lay under both; from afar a line was a hair; and on a
-// dark board the rainbow's last colour was black.
-scenario("잇기 줄은 언제나 보인다: its number lies over two cards that stand side by side, from afar a line is still wide enough to be seen, and none is black on a dark board", async ({ open, fixtures }) => {
+// The owner, 1 January: "그리고 잇기가 안보이는 버그도 있다. 화이트보드방에서 잇기 그거가.그냥". From afar a line was a hair; and on a dark board the rainbow's last colour was black.
+// (Near by it looks as it always did: dots between what nobody joined, a line with its number between what one did. 2 January: "원래 점같은거 였자뇨아".)
+scenario("잇기 줄은 언제나 보인다: near by as it always was, from afar a line is still wide enough to be seen, and none is black on a dark board", async ({ open, fixtures }) => {
   const page = await open({ width: 820, height: 620, mobile: true, dev: "lines" });
   await createBoard(page, { room: "보이는 줄" });
   await page.setFiles("#board-file", [fixtures.doremi]);
@@ -19044,8 +19043,7 @@ scenario("잇기 줄은 언제나 보인다: its number lies over two cards that
     if (x < 810 && y < 540) { await page.tap(x, y); join.push(id); await pause(120); }
   }
   assert.ok(join.length >= 6, "joined by pressing one after another: " + join.length);
-  const top = await page.eval(`(() => { const g = document.querySelector(".badge circle").getBoundingClientRect(); const hit = document.elementFromPoint(g.left + g.width / 2, g.top + g.height / 2); return !!hit?.closest(".badge"); })()`);
-  assert.ok(top, "the first number, between two cards 6 px apart, is over them");
+  assert.equal(await page.eval(`getComputedStyle(document.querySelector(".board-lines path")).strokeWidth`), "3.5px", "near by, the line it always was");
   for (let k = 0; k < 2; k++) { await page.pinch([[210, 330], [610, 330]], [[330, 330], [490, 330]]); await pause(80); }
   await pause(700);
   const far = await page.eval(`(() => { const p = document.querySelector(".board-lines path"), s = document.querySelector(".board-things").getBoundingClientRect(); const zoom = document.querySelector(".card.song").getBoundingClientRect().width / document.querySelector(".card.song").offsetWidth; return { zoom, wide: parseFloat(getComputedStyle(p).strokeWidth) * zoom }; })()`);
@@ -19053,4 +19051,63 @@ scenario("잇기 줄은 언제나 보인다: its number lies over two cards that
   await page.eval(`(() => { document.documentElement.dataset.theme = "dark"; return 1; })()`);
   const inks = await page.eval(`(async () => { const { applyTheme } = await import("/src/ui/theme.js").catch(() => ({})); applyTheme?.("dark"); await new Promise((r) => setTimeout(r, 400)); return [...document.querySelectorAll(".board-lines path")].map((p) => p.getAttribute("stroke")); })()`);
   assert.ok(!inks.includes("#2b2b30"), "no black line: " + inks);
+});
+
+// The owner (2 January, five rings on the dotted ways between six songs): "이런곳에 숫자같은거 넣자… 1, 2, 3, 4 막 그런 게 없으면 안 될 것 같아", and when they saw
+// joined lines in a picture of mine: "난 점은 그대로고 거기다가 숫자같은거만 해달라고 했다". The dots are as they were; a number stands among them at the middle.
+scenario("점선의 숫자: between songs nobody joined the dots are what they were and a number stands among them, clear of the cards, even where two cards are close; joined ways are in the same count; from afar it can still be read, and a press goes through it", async ({ open, fixtures, out }) => {
+  const page = await open({ width: 1180, height: 820, mobile: true });
+  await createBoard(page, { room: "차례" });
+  await page.setFiles("#board-file", [fixtures.doremi]);
+  await page.waitFor(`document.querySelectorAll(".card.song .voice-lay").length === 1`, 12000);
+  await page.eval(`(() => { const s = window.__app.session, b = s.doc("board"), [a] = b.items();
+    for (let k = 0; k < 3; k++) s.commit("board", [{ t: "item", id: s.clock.next(), by: a.by, at: Date.now() + k, kind: "song", x: 0, y: 0, data: a.data }]);
+    // The third and the fourth 19 px apart, one over the other.
+    const tall = document.querySelector(".card.song").offsetHeight, at = [[0, 0, 260], [330, 330, 300], [620, tall + 19, 300], [700, 0, 260]];
+    b.items().forEach((it, i) => s.commit("board", [{ t: "iset", id: s.clock.next(), i: it.id, f: { x: at[i][0], y: at[i][1], w: at[i][2] } }])); return 1; })()`);
+  await click(page, "#mode-song");
+  await page.waitFor(`document.querySelectorAll(".way-n").length === 3`, 3000);
+  const look = () => page.eval(`(() => { const cards = [...document.querySelectorAll(".card.song")].map((c) => c.getBoundingClientRect());
+    return [...document.querySelectorAll(".way-n")].map((t) => { const r = t.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return { n: t.textContent, tall: parseFloat(getComputedStyle(t).fontSize) * (cards[0].width / document.querySelector(".card.song").offsetWidth), clear: !cards.some((c) => x + 3 > c.left && x - 3 < c.right && y + 4 > c.top && y - 4 < c.bottom), hit: document.elementFromPoint(x, y)?.closest(".way-n, .board-lines") ? 1 : 0 }; }); })()`);
+  const near = await look();
+  assert.deepEqual(near.map((w) => [w.n, w.clear, w.hit]), [["1", true, 0], ["2", true, 0], ["3", true, 0]], JSON.stringify(near));
+  // The dots themselves: as wide, as far apart and as light as before there was a number.
+  const dots = await page.eval(`(() => { const c = getComputedStyle(document.querySelector(".board-lines path.next")); return [c.strokeWidth, c.strokeDasharray, c.opacity]; })()`);
+  assert.deepEqual(dots, ["4px", "0px, 11px", "0.72"]);
+  await page.shot(out("way-numbers.png"));
+  // The second and the third are joined: the same way, a line now, with the number it had; the others keep theirs.
+  await page.eval(`(async () => { const s = window.__app.session, b = s.doc("board"), { linkOps } = await import("/src/core/board.js"); const ids = b.items().map((i) => i.id); s.commit("board", linkOps(s.clock, b, ids[1], ids[2], s.memberId).ops); return 1; })()`);
+  await page.waitFor(`document.querySelectorAll(".board-lines .badge").length === 1`);
+  assert.deepEqual(await page.eval(`[[...document.querySelectorAll(".way-n")].map((t) => t.textContent), document.querySelector(".board-lines .badge text").textContent]`), [["1", "3"], "2"]);
+  // From afar.
+  for (let i = 0; i < 4; i++) await page.wheel(300, 300, 160);
+  await pause(500);
+  const far = await look();
+  assert.ok(far[0].tall > 12 && far[0].clear && (await page.eval(`(() => { const r = document.querySelector(".card.song"); return r.getBoundingClientRect().width / r.offsetWidth; })()`)) < 0.6, JSON.stringify(far));
+  // Another mode is not about the order: no dots and no numbers there.
+  await click(page, "#mode-all");
+  await page.waitFor(`!document.querySelector(".way-n") && !document.querySelector(".board-lines path.next")`);
+});
+
+// The owner (2 January, of a narrow card that wore 8 and a "2초" at the end of its ruler): "원래 여기 녹음은 몇초인거를 알려주는게 빠지는건 에바고", "내가 무슨 아래에 무슨 초까지
+// 나타내니. 그리고 2초는 딱 2초가 아니고 그 몇 초, 몇 점 몇 초인지를 안 알려주는 건데, 거기서 또 애초에 2가 어디에 2가 붙은 건지도 1도 모르겠고".
+scenario("녹음의 길이는 늘 보인다: however narrow a card or a clip is, how long it is to the tenth stands at the upper right inside it; on the ruler there are numbers only, all on one line, each over the tick of its own second", async ({ open, out }) => {
+  for (const [width, height] of [[390, 800], [1180, 820]]) {
+    const page = await open({ width, height, mobile: true });
+    await createBoard(page, { room: "길이" });
+    await page.eval(`(() => { const s = window.__app.session, c = s.clock, by = s.memberId;
+      const put = (x, y, w, dur, f = {}) => { const id = c.next(); s.commit("board", [{ t: "item", id, kind: "song", x, y, by, at: Date.now(), data: { dur, notes: [], peaks: btoa(String.fromCharCode(...Array.from({ length: Math.round(dur / 40) }, (_, i) => 60 + (i * 7) % 120))), name: "흥얼" } }]); s.commit("board", [{ t: "iset", id: c.next(), i: id, f: { w, ...f } }]); };
+      put(10, 20, 148, 2400); put(190, 20, 120, 2400); put(10, 190, 100, 2400); put(130, 190, 60, 2400); put(210, 190, 168, 178300); put(10, 360, 130, 14500, { speed: 2 }); put(160, 360, 220, 14500); return 1; })()`);
+    await page.waitFor(`document.querySelectorAll(".card.song").length === 7 && [...document.querySelectorAll(".card.song .voice")].every((v) => v.voice?.box?.pieces.some((p) => p.pic))`, 9000);
+    await pause(400);
+    const cards = await page.eval(`[...document.querySelectorAll(".card.song")].map((c) => { const r = (e) => e.getBoundingClientRect(), len = c.querySelector(".card-len"), box = r(c), l = r(len), play = r(c.querySelector(".rec-play")), v = c.querySelector(".voice"), b = v.voice.box, order = c.querySelector(".card-order");
+      const sec = (v.voice.to - v.voice.from) / v.voice.speed / 1000;
+      return { w: c.offsetWidth, said: len.textContent, inside: l.width > 8 && l.left >= box.left && l.right <= box.right - 2 && l.top >= box.top && l.bottom < r(v).top + 1, clear: l.left >= (order?.offsetWidth ? r(order).right : play.right) || l.top >= play.bottom - 4,
+        down: b.down.length, up: b.up, off: Math.max(0, ...b.up.map((s) => Math.abs(b.mid(s) / b.fine - (s / sec) * b.px))), ticks: b.up.every((s) => b.dots.some(([d, tall]) => d === s && tall === 2)) }; })`);
+    for (const c of cards) assert.ok(c.inside && c.clear && /^\d+\.\d초$|^\d+:\d\d$/.test(c.said), `${width}: ${JSON.stringify(c)}`);
+    for (const c of cards.filter((c) => c.w >= 100)) assert.ok(c.down === 0 && c.ticks && c.off < (c.w === 168 ? 18 : 4), `${width}, its numbers: ${JSON.stringify(c)}`);
+    assert.deepEqual([cards[0].up, cards[6].up.at(-1)], [[1, 2], 14], "numbers, the last whole second among them");
+    await page.shot(out(`lengths-${width}.png`));
+  }
 });

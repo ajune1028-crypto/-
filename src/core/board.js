@@ -514,6 +514,11 @@ export class BoardDoc {
     return this.view().links;
   }
 
+  /** The way from each card to the next, in the order they play: { a, b, n (1, 2, 3…), id: the line that joins them, null while nobody joined them }. */
+  ways() {
+    return this.view().ways;
+  }
+
   /** Cards that sound together: { id, a, b, at, color }: b from `at` ms after a starts. */
   withs() {
     return this.view().withs;
@@ -523,8 +528,8 @@ export class BoardDoc {
     if (this.cache && this.cache.version === this.version) return this.cache;
     const items = [...this.byId.keys()].map((id) => this.item(id)).filter((i) => !i.removed).sort((p, q) => cmpId(p.id, q.id));
     const lines = [...this.linksById.values()].filter((l) => l.rm % 2 === 0).sort((p, q) => cmpId(p.id, q.id));
-    const { order, links, withs } = orderOf(items, lines.filter((l) => !l.with), lines.filter((l) => l.with));
-    this.cache = { version: this.version, items, links, order, withs };
+    const { order, ways, links, withs } = orderOf(items, lines.filter((l) => !l.with), lines.filter((l) => l.with));
+    this.cache = { version: this.version, items, links, ways, order, withs };
     return this.cache;
   }
 }
@@ -569,17 +574,37 @@ function orderOf(items, lines, together = []) {
   }
   const heads = items.filter((i) => !prev.has(i.id) && !laid.has(i.id)).sort((p, q) => p.x - q.x || cmpId(p.id, q.id));
   const order = [];
-  const links = [];
   const visit = (card) => {
     order.push(card);
     for (const id of under.get(card.id) || []) order.push(byId.get(id));
-    for (const l of next.get(card.id) || []) {
-      links.push({ id: l.id, a: l.a, b: l.b, n: links.length + 1, color: ORDER_COLORS[links.length % ORDER_COLORS.length] });
-      visit(byId.get(l.b));
-    }
+    for (const l of next.get(card.id) || []) visit(byId.get(l.b));
   };
   for (const head of heads) visit(head);
-  return { order, links, withs };
+  const ways = waysOf(order, prev, laid);
+  const links = ways.filter((w) => w.id).map((w) => ({ id: w.id, a: w.a, b: w.b, n: w.n, color: ORDER_COLORS[(w.n - 1) % ORDER_COLORS.length] }));
+  return { order, ways, links, withs };
+}
+
+/**
+ * The ways between cards in `order`, in one count: the way out of the card that wears 2 is way 2, whether somebody joined it or the songs just play from the
+ * left (the lines had a count of their own, so a board half joined had two ways called 1). into: card → the line into it; laid: cards that sound with another
+ * and have no turn of their own. What is joined with no song in it (notes) counts for itself.
+ */
+function waysOf(order, into, laid) {
+  const head = new Map();
+  for (const c of order) head.set(c.id, into.has(c.id) ? head.get(into.get(c.id).a) : c.id);
+  const sung = new Set(order.filter((c) => c.kind === "song").map((c) => head.get(c.id)));
+  const ways = [];
+  const count = { songs: 0, rest: 0 };
+  let last = null;
+  for (const c of order) {
+    if (laid.has(c.id)) continue;
+    const l = into.get(c.id);
+    if (l) ways.push({ a: l.a, b: c.id, n: ++count[sung.has(head.get(c.id)) ? "songs" : "rest"], id: l.id });
+    else if (c.kind === "song" && last) ways.push({ a: last, b: c.id, n: ++count.songs, id: null });
+    if (c.kind === "song") last = c.id;
+  }
+  return ways;
 }
 
 /** The song cards in the order a saved slot gives, without bringing it back. */
