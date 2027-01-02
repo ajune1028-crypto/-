@@ -4,6 +4,8 @@
 // result is the same on every device. Order comes from ids only, never from
 // wall-clock time, so a device with a wrong clock cannot scramble the text.
 
+import { filmOf, filmOk } from "./film.js";
+
 export const ROOT = "0";
 
 const ID_RE = /^[1-9]\d{0,14}@[A-Za-z0-9_-]{1,24}$/;
@@ -127,11 +129,11 @@ export class Sheet {
         // A photo (its small picture in the op) or a recording (a file of the room) hidden in the
         // words from ch to to; it waits for both letters.
         const by = typeof op.by === "string" && op.by.length <= 40;
-        const photo = op.kind === "photo" && typeof op.data === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(op.data) &&
-          op.data.length <= MAX_ATT_CHARS && [op.w, op.h].every((v) => Number.isInteger(v) && v > 0 && v <= 4096);
+        const photo = op.kind === "photo" && typeof op.data === "string" && /^data:image\/(jpeg|png|webp|gif);base64,/.test(op.data) &&
+          op.data.length <= MAX_ATT_CHARS && [op.w, op.h].every((v) => Number.isInteger(v) && v > 0 && v <= 4096) && filmOk(op);
         const sound = op.kind === "sound" && validId(op.file) && Number.isInteger(op.dur) && op.dur > 0 && op.dur <= MAX_SOUND_MS;
         if (!validId(op.ch) || !validId(op.to) || !by || !(photo || sound)) return this.setAside(op);
-        return this.range(op, this.atts, photo ? { kind: "photo", data: op.data, w: op.w, h: op.h } : { kind: "sound", file: op.file, dur: op.dur });
+        return this.range(op, this.atts, photo ? { kind: "photo", data: op.data, w: op.w, h: op.h, ...filmOf(op) } : { kind: "sound", file: op.file, dur: op.dur });
       }
       case "mark": {
         if (!validId(op.ch) || !validId(op.to) || !MARK_COLORS.includes(op.c) || typeof op.by !== "string" || op.by.length > 40) return this.setAside(op);
@@ -279,6 +281,42 @@ export class Sheet {
     const before = this.view().before.get(id);
     if (before === undefined) return 0;
     return before + (this.isVisible(id) ? 1 : 0);
+  }
+
+  /**
+   * Where a range on the words (a photo, a recording, a 표시, a 잠금) lies now: [first, last] index of
+   * the visible letters from its first letter to its last, hidden ones between counted in. A letter
+   * typed between them is in it; its end letter deleted, it lies on what is left of it (as a comment
+   * or a style on a range does in a shared document). null when none of its letters is left, or a
+   * letter of it is not on this page.
+   */
+  spanOf(r) {
+    if (!r || r.ch === ROOT || r.to === ROOT) return null;
+    const before = this.view().before;
+    let a = r.ch;
+    let b = r.to;
+    let pa = before.get(a);
+    let pb = before.get(b);
+    if (pa === undefined || pb === undefined) return null;
+    // Put down first to last; the other way round only where letters between tell them apart.
+    if (pa > pb) [a, b, pa, pb] = [b, a, pb, pa];
+    // The first letter left is the first visible one at or after a; the last, at or before b.
+    const last = this.isVisible(b) ? pb : pb - 1;
+    return pa <= last ? [pa, last] : null;
+  }
+
+  /** Every letter of a range in order, the hidden ones too (what was deleted of it, and what was typed in it). */
+  lettersIn(r) {
+    const walk = (from, to) => {
+      const out = [];
+      for (let node = this.nodes.get(from); node; node = node.next) {
+        out.push(node.id);
+        if (node.id === to) return out;
+      }
+      return null;
+    };
+    if (!r || !this.nodes.has(r.ch) || !this.nodes.has(r.to) || r.ch === ROOT || r.to === ROOT) return [];
+    return walk(r.ch, r.to) || walk(r.to, r.ch) || [];
   }
 
   /** Photos hidden in words, oldest first: [{ id, ch, to, kind, data, w, h, by, at }]. */

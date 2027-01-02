@@ -200,6 +200,10 @@ https://github.com/storytold/artcraft 를 받아 `frontend/libs/components/paged
 - `SideToolbar.tsx`의 배치: 화면 가장자리의 세로 유리 막대, 아이콘만, 지금 붓 버튼에 지금 색, 누르면 옆으로 나오는 작은 창(색·크기) → `src/ui/ink.js`의 `drawInkTools`(그리기 도구 막대와 붓·색·지우개 창).
 - `PaintSurface.tsx`의 투명 배경(체커보드 무늬)과 배경색 도구 → 그림 방의 '종이'(`src/core/draw.js`의 `PAPERS`·`paperOps`, `src/ui/draw-room.js`).
 - `moodboard/interactions/useSelection.ts`의 올가미 고르기(둘러싼 것 대부분이 들어 있으면 잡힘) → `src/core/ink.js`의 `strokesWithinLoop`(선의 점 절반 넘게 안이거나 가운데가 안).
+- (12월 11일, 12월 9일 판 ff18747) `PaintSurface.tsx`의 붓 커서: 펜 끝에 붓의 실제 지름(크기의 절반이 반지름)으로 붓 색을 채운 고리와 옅은 테, 지우개는 옅은 속과 진한 테, 화면 확대와 상관없이 그리는 굵기 그대로, 그림 위에서는 시스템 화살표를 숨김 → `src/ui/ink.js`의 `ringAt`·`ringLook`(모든 그리기 방이 같이 쓰는 그리기 층; 마우스와 띄운 펜에서, 펜이 닿으면 선이 크기를 보여 주므로 숨김).
+- (12월 11일) 영상 편집기(`video-editor`, OpenCut을 옮긴 것)의 합성 방식(`services/renderer/compositor/wasm-compositor.ts`: 레이어마다 그림을 한 번 그려 두고 바뀔 때만 다시, 겹치기는 그래픽카드) → 문지르기를 점마다 그림을 읽지 않고 영역마다 한 번 읽어 숫자로 섞음(`src/core/smudge.js`, `src/ui/ink.js`의 `smudgeAlong`).
+
+Copyright (c) 2026 ArtCraft Team and the ArtCraft contributors. MIT License 또는 Apache License 2.0. OpenCut 부분은 OpenCut의 MIT License.
 
 
 ## Squoosh의 공유 받기 (Apache-2.0, 생각만)
@@ -232,3 +236,53 @@ DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
 OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+## Google Ink의 선 다듬기 (Apache-2.0: 슬라이딩 창 방식을 JavaScript로 옮김)
+
+`src/core/stroke-model.js`는 Google Ink(안드로이드 Jetpack Ink의 바탕)의 `strokes/internal/stroke_input_modeler/sliding_window_input_modeler.cc`를 읽고 JavaScript로 옮긴 것이다: 점마다 그 둘레 20ms 동안 펜이 지나간 길을 평균한다(입력 사이를 곧은 길로 보고 사다리꼴로 더함), 입력이 드문 곳은 채움(1초에 60개 이상, 한 틈에 100개까지), 앞 점과 가까운 점은 버림, 양 끝에서는 창이 0으로 좁아져 선이 펜에서 시작하고 펜에서 끝남, 창이 지나간 점은 굳어서 다시 바뀌지 않음(그래서 한 번만 그림), 굳지 않은 점과 예측한 점은 입력마다 다시 셈. 바꾼 것: 좌표를 0.1 단위·힘을 정수로 저장, 같은 시각의 입력을 0.001ms씩 밀어 순서를 지킴, 오래된 입력을 버리는 자리를 굳은 마지막 점 기준으로.
+https://github.com/google/ink
+
+```
+Copyright 2025 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+## Lucide (ISC: 표시 두 개의 선을 따라 그림)
+
+`src/ui/dom.js`의 `hand`(화이트보드 '이동')와 `ordered`(순서 1·2)는 Lucide의 `hand`·`list-ordered`를 보고 우리 선 굵기와 크기로 다시 그린 것이다. 나머지 표시는 우리 것.
+https://github.com/lucide-icons/lucide
+
+```
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+## mp4-muxer (MIT: 영상 상자들이 놓이는 차례를 읽고 우리 것으로 새로 씀)
+
+https://github.com/Vanilagy/mp4-muxer — Copyright (c) 2023 Vanilagy, MIT License.
+`src/video/film-file.js`의 쓰는 쪽(ftyp, moov, mdat과 그 안의 상자)이 이 코드의 `box.ts`를 읽고 쓴 것이다. 읽는 쪽과 소리를 옮기는 것은 우리 것.
+

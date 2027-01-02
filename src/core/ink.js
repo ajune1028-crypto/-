@@ -8,18 +8,24 @@
 // left, with pressure 0..100: the same place on every screen size, because
 // the whole layout is measured in rem.
 //
-//   stroke  { id, pts: [x, y, p, x, y, p, …], c: colour, w: width, z?: size, b?: brush, s?: style, q?: 1, by, at }
+//   stroke  { id, pts: [x, y, p, x, y, p, …], c: colour, w: width, z?: size, b?: brush, s?: style, q?: 1, m?: 1, by, at }
 //
 // `w` is one of three widths (2, 4, 8 px at 1 rem = 16 px); `z` a size of its own in tenths of a px
 // (그림 방's size slider, 0.5 to 40 px), with `w` its nearest width for a device from before.
 // `b` is a brush every device knows; `s` names a newer brush (만년필, 붓펜, 에어브러시) that a
-// device from before draws as its `b`. `q: 1` is a shape made straight (its points are exact).
+// device from before draws as its `b`. `q: 1` is a shape made straight (its points are exact). `m: 1`
+// is a line smoothed as it was drawn (core/stroke-model.js): drawn as it is, not smoothed again (a
+// device from before smooths it a little more, as it does every line).
 //   srm     { id, s: stroke id, n: removes counter }
 //
 // Used by the text room's sheets ("k:<day>" documents) and meant for the
 // photo room and the whiteboard as well.
 
+import { picOk, picPlaceOk } from "./paper-pics.js";
+import { filmOf } from "./film.js";
+import { pulled } from "./hold.js";
 import { cmpId, validId } from "./crdt.js";
+import { brushLook, tipOf, withTip } from "./brush.js";
 
 /** Pen colours: 빨주노초파남보 and 검정 (drawn white in the dark theme). */
 export const INK_COLORS = ["red", "orange", "yellow", "green", "blue", "indigo", "violet", "black"];
@@ -29,6 +35,8 @@ export const WIDTH_PX = { 1: 2, 2: 4, 3: 8 };
 /** A size of one's own (그림 방): 0.5 to 40 px. */
 export const SIZE_MIN = 0.5;
 export const SIZE_MAX = 40;
+/** How thick a line may be once a drawing has been made larger (the brushes themselves stop at SIZE_MAX). */
+export const GROWN_MAX = 400;
 /**
  * How a stroke is laid down. "erase" rubs out the strokes under it (an area
  * eraser); whole strokes are hidden with srm instead (the stroke eraser).
@@ -38,6 +46,18 @@ export const BRUSHES = ["pen", "pencil", "marker", "highlighter", "erase"];
 /** Newer brushes, each with the older brush a device from before draws it as. */
 export const STYLES = { fountain: "pen", brushpen: "pen", airbrush: "highlighter", sketch: "pencil", crayon: "pencil", fill: "marker", smudge: "highlighter" };
 const MAX_POINTS = 3000;
+const MAX_STOPS = 400; // size changes one line keeps (a slider dragged while drawing makes many)
+
+/** A line's size stops as they may come from anyone: [point, size × 10, …], points rising within the line. */
+function stopsOk(zs, n) {
+  if (!Array.isArray(zs) || !zs.length || zs.length % 2 || zs.length > MAX_STOPS * 2) return false;
+  let last = 0;
+  for (let i = 0; i < zs.length; i += 2) {
+    if (!isInt(zs[i], 1, n - 1) || zs[i] <= last || !isInt(zs[i + 1], 1, GROWN_MAX * 10)) return false;
+    last = zs[i];
+  }
+  return true;
+}
 const MAX_UNKNOWN = 300;
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const COLOR_OK = (c) => INK_COLORS.includes(c) || (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c));
@@ -46,6 +66,7 @@ export class InkDoc {
   constructor() {
     this.version = 0;
     this.byId = new Map();
+    this.picMap = new Map(); // photos laid on the paper (core/paper-pics.js): id → { id, src, w, h, file, x, y, s, ch, by, at, rm, set }
     this.waiting = new Map();
     this.seen = new Set();
     this.unknown = [];
@@ -63,32 +84,54 @@ export class InkDoc {
         (op.b === undefined || BRUSHES.includes(op.b)) &&
         // A style is a name; one this version does not know is drawn as its brush.
         (op.s === undefined || (typeof op.s === "string" && /^[a-z]{1,20}$/.test(op.s))) &&
+        // 촉 각도: a flat tip's angle (devices from before it draw the brush as it lies by itself).
+        (op.n === undefined || isInt(op.n, 0, 179)) &&
         (op.q === undefined || op.q === 1) &&
-        (op.z === undefined || isInt(op.z, SIZE_MIN * 10, SIZE_MAX * 10)) &&
+        (op.m === undefined || op.m === 1) &&
+        (op.z === undefined || isInt(op.z, 1, GROWN_MAX * 10)) &&
         (op.o === undefined || isInt(op.o, 5, 99)) &&
         // 알파 잠금: drawn inside what its layer already had (a 그림 방 layer's lock).
-        (op.a === undefined || op.a === 1);
+        (op.a === undefined || op.a === 1) &&
+        (op.zs === undefined || stopsOk(op.zs, op.pts.length / 3));
       if (!ok) return this.setAside(op);
       const stroke = { id: op.id, pts: op.pts, c: op.c, w: op.w, b: op.b || "pen", by: op.by, at: op.at, rm: 0 };
       if (op.z) stroke.z = op.z;
       if (op.o) stroke.o = op.o;
       if (op.s) stroke.s = op.s;
+      if (op.n !== undefined) stroke.n = op.n;
       if (op.q) stroke.q = 1;
+      if (op.m) stroke.m = 1;
       if (op.a) stroke.a = 1;
+      if (op.zs) withStops(op.pts, (stroke.zs = op.zs));
       this.byId.set(op.id, stroke);
       this.done(op);
       for (const waiting of this.waiting.get(op.id) || []) this.apply(waiting);
       this.waiting.delete(op.id);
       return "applied";
     }
+    if (op.t === "pic") {
+      if (!picOk(op)) return this.setAside(op);
+      this.picMap.set(op.id, { id: op.id, src: op.src, w: op.w, h: op.h, ...(op.file ? { file: op.file } : {}), ...filmOf(op), x: op.x, y: op.y, s: op.s, ch: op.ch, turn: op.turn || 0, cut: op.cut || null, by: op.by, at: op.at, rm: 0, set: op.id, worn: op.id });
+      this.done(op);
+      for (const waiting of this.waiting.get(op.id) || []) this.apply(waiting);
+      this.waiting.delete(op.id);
+      return "applied";
+    }
+    if (op.t === "pset") {
+      if (!picPlaceOk(op)) return this.setAside(op);
+      const pic = this.picMap.get(op.p);
+      if (!pic) return this.wait(op.p, op);
+      // The latest place is where it lies; the latest that says how it is turned and cut (an older app's does not) is how it is seen.
+      const next = { ...pic };
+      if (cmpId(op.id, pic.set) > 0) Object.assign(next, { x: op.x, y: op.y, s: op.s, ch: op.ch, set: op.id });
+      if (op.turn !== undefined && cmpId(op.id, pic.worn) > 0) Object.assign(next, { turn: op.turn, cut: op.cut || null, worn: op.id });
+      this.picMap.set(op.p, next);
+      return this.done(op);
+    }
     if (op.t === "srm") {
       if (!validId(op.s) || !isInt(op.n, 1, 1e9)) return this.setAside(op);
-      const stroke = this.byId.get(op.s);
-      if (!stroke) {
-        if (!this.waiting.has(op.s)) this.waiting.set(op.s, []);
-        this.waiting.get(op.s).push(op);
-        return "pending";
-      }
+      const stroke = this.byId.get(op.s) || this.picMap.get(op.s);
+      if (!stroke) return this.wait(op.s, op);
       if (op.n > stroke.rm) stroke.rm = op.n;
       return this.done(op);
     }
@@ -109,6 +152,12 @@ export class InkDoc {
     return "applied";
   }
 
+  wait(id, op) {
+    if (!this.waiting.has(id)) this.waiting.set(id, []);
+    this.waiting.get(id).push(op);
+    return "pending";
+  }
+
   setAside(op) {
     if (this.unknown.length < MAX_UNKNOWN) this.unknown.push(op);
     return "unknown";
@@ -116,6 +165,15 @@ export class InkDoc {
 
   get(id) {
     return this.byId.get(id) || null;
+  }
+
+  pic(id) {
+    return this.picMap.get(id) || null;
+  }
+
+  /** The photos lying on it, oldest first. */
+  pics() {
+    return [...this.picMap.values()].filter((p) => p.rm % 2 === 0).sort((a, b) => cmpId(a.id, b.id));
   }
 
   /** Visible strokes, oldest first (the order they are painted in). */
@@ -157,14 +215,60 @@ function distToSegment(px, py, ax, ay, bx, by) {
 export const THIN_UNITS = 4;
 
 export function thinPoints(pts, min = THIN_UNITS) {
-  if (pts.length <= 6) return pts.slice();
+  const zs = pts.zs;
+  if (pts.length <= 6) return withStops(pts.slice(), zs);
   const out = pts.slice(0, 3);
+  // Where each kept point was (only when the line has size stops to carry over).
+  const kept = zs?.length ? [0] : null;
   for (let i = 3; i < pts.length - 3; i += 3) {
     const k = out.length - 3;
-    if (Math.hypot(pts[i] - out[k], pts[i + 1] - out[k + 1]) >= min) out.push(pts[i], pts[i + 1], pts[i + 2]);
+    if (Math.hypot(pts[i] - out[k], pts[i + 1] - out[k + 1]) >= min) {
+      out.push(pts[i], pts[i + 1], pts[i + 2]);
+      kept?.push(i / 3);
+    }
   }
   out.push(...pts.slice(-3));
+  kept?.push(pts.length / 3 - 1);
+  return kept ? withStops(out, stopsOnKept(zs, kept)) : out;
+}
+
+/**
+ * Where a line's size changed while it was drawn: `zs` = [point, size × 10, point, size × 10, …], the
+ * points in order (the owner, 12 December: "브러쉬를 줄이면 크기가 엄청 끊기게 돼… 이유를 좀 찾아봐": a
+ * size changed mid-line was a new stroke from that point, with a round end and a start of its own, so
+ * the line stepped and bulged). The line stays one stroke; its width eases at each stop (core/brush.js).
+ * Kept on the points array itself (not listed in it: JSON leaves it out) so every painter reads it.
+ */
+export function withStops(pts, zs) {
+  if (zs?.length) Object.defineProperty(pts, "zs", { value: zs, configurable: true, writable: true, enumerable: false });
+  return pts;
+}
+
+/** The stops moved to the points kept (kept[j] = where kept point j was): each to the first kept at or after it. */
+function stopsOnKept(zs, kept) {
+  const out = [];
+  let k = 0;
+  for (let s = 0; s + 1 < zs.length; s += 2) {
+    while (k < kept.length - 1 && kept[k] < zs[s]) k++;
+    // Two stops come to one point: the later size.
+    if (out.length && out[out.length - 2] === k) out[out.length - 1] = zs[s + 1];
+    else out.push(k, zs[s + 1]);
+  }
   return out;
+}
+
+/** Size stops as a stroke keeps them: points within the line and rising, sizes within the slider's. */
+function cleanStops(zs, n) {
+  if (!Array.isArray(zs)) return null;
+  const out = [];
+  for (let i = 0; i + 1 < zs.length && out.length < MAX_STOPS * 2; i += 2) {
+    const at = Math.round(zs[i]);
+    const z = Math.round(Math.max(1, Math.min(GROWN_MAX * 10, zs[i + 1])));
+    if (!Number.isFinite(at) || !Number.isFinite(z) || at < 1 || at >= n) continue;
+    if (out.length && at <= out[out.length - 2]) continue;
+    out.push(at, z);
+  }
+  return out.length ? out : null;
 }
 
 /** The points thinned as little as fits a stroke (MAX_POINTS): a very long line more, never cut short. */
@@ -180,7 +284,8 @@ function thinToFit(pts) {
 
 /** The brush a stroke is drawn with: its style where it has one. */
 export function brushOf(stroke) {
-  return stroke.s || stroke.b || "pen";
+  const brush = stroke.s || stroke.b || "pen";
+  return stroke.n === undefined ? brush : withTip(brush, stroke.n);
 }
 
 /** A stroke's width in px at 1 rem = 16 px: its own size, or its width's. */
@@ -193,13 +298,27 @@ export function nearestWidth(px) {
   return px < 2 * Math.SQRT2 ? 1 : px < 4 * Math.SQRT2 ? 2 : 3;
 }
 
-export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.now(), brush = "pen", style, shape = false, opacity, inside = false }) {
+/** How a stroke was drawn, as strokeOps takes it again: a move, a copy, a new colour keep all of it. */
+export function drawnAs(s) {
+  return { color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, nib: s.n, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a, modelled: !!s.m, zs: s.zs || null, grown: true };
+}
+
+export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.now(), brush = "pen", style, nib, shape = false, opacity, inside = false, modelled = false, zs = null, grown = false }) {
   clock.atLeast(ink.maxN);
   // A shape's points are already few and exact (thinning would cut its corners).
-  const op = { t: "stroke", id: clock.next(), pts: shape ? pts.slice(0, MAX_POINTS * 3) : thinToFit(pts), c: color, w: width, by, at };
+  const stops = shape ? null : cleanStops(zs ?? pts.zs, pts.length / 3);
+  const kept = shape ? pts.slice(0, MAX_POINTS * 3) : thinToFit(withStops(pts.slice(), stops));
+  const op = { t: "stroke", id: clock.next(), pts: kept, c: color, w: width, by, at };
+  // Where its size changed while it was drawn (devices from before it draw the whole line at its first size).
+  if (kept.zs?.length) op.zs = kept.zs.slice();
   if (Number.isFinite(size)) {
-    op.z = Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX, size)) * 10);
+    op.z = Math.round(Math.max(grown ? 0.1 : SIZE_MIN, Math.min(grown ? GROWN_MAX : SIZE_MAX, size)) * 10);
     op.w = nearestWidth(op.z / 10);
+  }
+  const tip = tipOf(brush);
+  if (tip.angle !== null) {
+    nib = tip.angle;
+    brush = tip.base;
   }
   // Pen strokes leave `b` out, so devices from before brushes draw them as they always did; a
   // newer brush goes as its style, with the older brush it falls back to.
@@ -209,7 +328,10 @@ export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.n
   }
   if (brush !== "pen") op.b = brush;
   if (style) op.s = style;
+  if (nib !== undefined) op.n = nib;
   if (shape) op.q = 1;
+  // Smoothed as it was drawn: drawn as it is.
+  else if (modelled) op.m = 1;
   // 불투명 (Procreate's second slider) as a whole percent, 5 to 99; full strength is left out so
   // devices from before it draw the stroke as they always did.
   if (Number.isFinite(opacity) && opacity < 0.995) op.o = Math.max(5, Math.min(99, Math.round(opacity * 100)));
@@ -221,6 +343,51 @@ export function strokeOps(clock, ink, { pts, color, width, size, by, at = Date.n
 /** A stroke's 불투명, 0.05 to 1 (1 when it has none of its own). */
 export function opacityOf(stroke) {
   return stroke?.o ? Math.max(5, Math.min(100, stroke.o)) / 100 : 1;
+}
+
+/**
+ * Where a stroke can leave paint: [x0, y0, x1, y1] in stroke units, its points widened by as far as its
+ * brush reaches beside them (a board draws only the lines that reach the screen, and draws again only
+ * the part of the picture a removed line covered).
+ */
+export function strokeBox(stroke) {
+  const pts = stroke.pts || [];
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i + 1 < pts.length; i += 3) {
+    const x = pts[i];
+    const y = pts[i + 1];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  if (x0 > x1) return [0, 0, 0, 0];
+  // The brush's whole width (its marks reach half of it from the line; airbrush mist and crayon a little
+  // more), and a little for the soft edge.
+  let px = widthOf(stroke);
+  for (let i = 1; i < (stroke.zs?.length || 0); i += 2) px = Math.max(px, stroke.zs[i] / 10);
+  const reach = px * (100 / 16) * brushLook(brushOf(stroke)).scale * 1.2 + 16;
+  return [x0 - reach, y0 - reach, x1 + reach, y1 + reach];
+}
+
+/** Whether two boxes [x0, y0, x1, y1] overlap (touching counts). */
+export function boxesMeet(a, b) {
+  return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+}
+
+/** Whether box a lies wholly inside box b. */
+export function boxWithin(a, b) {
+  return a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+}
+
+/** The box around both (either may be null). */
+export function boxAround(a, b) {
+  if (!a) return b ? b.slice() : null;
+  if (!b) return a.slice();
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 }
 
 export function eraseOps(clock, ink, strokeId) {
@@ -242,11 +409,101 @@ export function moveStrokesOps(clock, ink, ids, dx, dy, by) {
     if (!s || s.rm % 2 === 1) continue;
     const gone = eraseOps(clock, ink, id);
     const pts = s.pts.map((v, i) => (i % 3 === 0 ? Math.round(v + dx) : i % 3 === 1 ? Math.round(v + dy) : v));
-    const made = strokeOps(clock, ink, { pts, color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a });
+    const made = strokeOps(clock, ink, { ...drawnAs(s), pts, by });
     ops.push(...gone.ops, ...made.ops);
     atoms.push(...gone.atoms, ...made.atoms);
   }
   return { ops, atoms };
+}
+
+/**
+ * Strokes made k times as large round (ax, ay), their lines as much thicker: drawn again from their points,
+ * so they stay sharp at any size. One undo step puts them back. `ids` are the new lines'.
+ */
+export const scaleStrokesOps = (clock, ink, ids, ax, ay, k, by) => pullStrokesOps(clock, ink, ids, { k, ax, ay }, by);
+
+/** Lines pulled (core/hold.js): grown, turned and moved at once, each made anew as it then lies. */
+export function pullStrokesOps(clock, ink, ids, pull, by) {
+  const k = pull.k ?? 1;
+  const ops = [];
+  const atoms = [];
+  const now = [];
+  for (const id of ids) {
+    const s = ink.get(id);
+    if (!s || s.rm % 2 === 1) continue;
+    const gone = eraseOps(clock, ink, id);
+    const made = strokeOps(clock, ink, { ...drawnAs(s), pts: pulledPoints(s.pts, pull), size: widthOf(s) * k, zs: s.zs ? s.zs.map((v, i) => (i % 2 ? v * k : v)) : null, by });
+    ops.push(...gone.ops, ...made.ops);
+    atoms.push(...gone.atoms, ...made.atoms);
+    now.push(made.ops[0].id);
+  }
+  return { ops, atoms, ids: now };
+}
+/** A line's points (x, y, pressure, …) where a pull takes them. */
+export function pulledPoints(pts, pull) {
+  const out = pts.slice();
+  for (let i = 0; i + 1 < pts.length; i += 3) {
+    const [x, y] = pulled(pts[i], pts[i + 1], pull);
+    out[i] = Math.round(x);
+    out[i + 1] = Math.round(y);
+  }
+  return out;
+}
+
+/** How far (x, y) is from a line's middle, less half its width: 0 or under is on it (or inside what it fills). */
+function farFrom(s, x, y) {
+  const { pts } = s;
+  const half = (widthOf(s) * 100) / 16 / 2;
+  if (s.s === "fill") {
+    const ring = [];
+    for (let i = 0; i < pts.length; i += 3) ring.push(pts[i], pts[i + 1]);
+    if (insidePolygon(ring, x, y)) return 0;
+  }
+  let best = Math.hypot(x - pts[0], y - pts[1]);
+  for (let i = 3; i < pts.length; i += 3) {
+    const dx = pts[i] - pts[i - 3];
+    const dy = pts[i + 1] - pts[i - 2];
+    const t = Math.max(0, Math.min(1, ((x - pts[i - 3]) * dx + (y - pts[i - 2]) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(x - pts[i - 3] - t * dx, y - pts[i - 2] - t * dy));
+  }
+  return best - half;
+}
+
+/**
+ * The drawing under a finger: the line within `reach` of (x, y) and every line it goes on to, each within
+ * `gap` of the one before - so a face comes with its eyes, and the drawing beside it stays. Where the
+ * 지우개 went over it comes too (it is part of how it looks) but leads no further. Ids in drawing order.
+ */
+export function drawingAt(strokes, x, y, reach, gap = 90) {
+  const lines = strokes.filter((s) => s.b !== "erase");
+  const near = (s) => { const b = strokeBox(s); return x >= b[0] - reach && x <= b[2] + reach && y >= b[1] - reach && y <= b[3] + reach; };
+  const hit = lines.filter((s) => near(s) && farFrom(s, x, y) <= reach).pop();
+  if (!hit) return [];
+  // Each line leaves its number in the squares it passes; lines in the same or neighbouring squares touch.
+  const cells = new Map();
+  const squares = (s) => {
+    const out = new Set();
+    const { pts } = s;
+    for (let i = 0; i < pts.length; i += 3) {
+      const [x0, y0] = i ? [pts[i - 3], pts[i - 2]] : [pts[0], pts[1]];
+      const n = Math.max(1, Math.ceil(Math.hypot(pts[i] - x0, pts[i + 1] - y0) / gap));
+      for (let j = 1; j <= n; j++) out.add(Math.floor((x0 + ((pts[i] - x0) * j) / n) / gap) + "," + Math.floor((y0 + ((pts[i + 1] - y0) * j) / n) / gap));
+    }
+    return out;
+  };
+  const of = new Map(strokes.map((s) => [s, squares(s)]));
+  for (const s of strokes) for (const c of of.get(s)) cells.has(c) ? cells.get(c).push(s) : cells.set(c, [s]);
+  const held = new Set([hit]);
+  const next = [hit];
+  while (next.length) {
+    const s = next.pop();
+    if (s.b === "erase") continue;
+    for (const c of of.get(s)) {
+      const [i, j] = c.split(",").map(Number);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const t of cells.get(i + a + "," + (j + b)) || []) if (!held.has(t)) { held.add(t); next.push(t); }
+    }
+  }
+  return strokes.filter((s) => held.has(s)).map((s) => s.id);
 }
 
 /** Inside a closed loop [x, y, x, y, …] (even-odd). */
@@ -288,7 +545,19 @@ export function copyStrokesOps(clock, ink, ids, dx, dy, by) {
     const s = ink.get(id);
     if (!s || s.rm % 2 === 1) continue;
     const pts = s.pts.map((v, i) => (i % 3 === 0 ? Math.round(v + dx) : i % 3 === 1 ? Math.round(v + dy) : v));
-    const made = strokeOps(clock, ink, { pts, color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a });
+    const made = strokeOps(clock, ink, { ...drawnAs(s), pts, by });
+    ops.push(...made.ops);
+    atoms.push(...made.atoms);
+  }
+  return { ops, atoms };
+}
+
+/** Strokes of another drawing, drawn here just as they were there (a note's paper going into another note). */
+export function copyInkOps(clock, ink, strokes, by) {
+  const ops = [];
+  const atoms = [];
+  for (const s of strokes) {
+    const made = strokeOps(clock, ink, { ...drawnAs(s), pts: s.pts.slice(), by });
     ops.push(...made.ops);
     atoms.push(...made.atoms);
   }
@@ -304,7 +573,7 @@ export function recolorStrokesOps(clock, ink, ids, color, by) {
     const s = ink.get(id);
     if (!s || s.rm % 2 === 1 || s.c === color || s.b === "erase") continue;
     const gone = eraseOps(clock, ink, id);
-    const made = strokeOps(clock, ink, { pts: s.pts, color, width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), inside: !!s.a });
+    const made = strokeOps(clock, ink, { ...drawnAs(s), pts: s.pts, color, by });
     ops.push(...gone.ops, ...made.ops);
     atoms.push(...gone.atoms, ...made.atoms);
   }
@@ -318,8 +587,12 @@ export function invertInkOps(ink, clock, atoms, dir) {
   const ops = [];
   const counters = new Map();
   for (const atom of undo ? atoms.slice().reverse() : atoms) {
-    const stroke = ink.get(atom.s);
+    const stroke = ink.get(atom.s) || ink.pic?.(atom.s);
     if (!stroke) continue;
+    if (atom.k === "pset") {
+      ops.push({ t: "pset", id: clock.next(), p: atom.s, ...(undo ? atom.from : atom.to) });
+      continue;
+    }
     const rm = counters.has(atom.s) ? counters.get(atom.s) : stroke.rm;
     const shown = rm % 2 === 0;
     const want = atom.k === "ink+" ? !undo : undo;
@@ -335,6 +608,9 @@ export function invertInkOps(ink, clock, atoms, dir) {
  * lines are made a spot thicker first, so a gap of a spot or so still closes; whatever cannot be
  * reached from the grid's edge without crossing a line is inside. depth[k] is how many spots an inside
  * spot lies from the (thickened) line, 1 right by it. (엑스레이: the owner, 27 November.)
+ * edge[k] = 1 on the line round an inside and the spots between them: the thickened line's spots nearer
+ * the inside than the outside (a line's own spot also when it is as near, or one more: a sharp corner's
+ * tip), so the outside past the line is never edge (the owner, 3 December: "옆에 거를 비추어 준다").
  */
 export function enclosedSpots(line, n) {
   const size = n * n;
@@ -393,7 +669,33 @@ export function enclosedSpots(line, n) {
       queue[tail++] = m;
     }
   }
-  return { inside, depth };
+  // The edge: through the thickened line, steps from the inside and from the outside.
+  const far = (from) => {
+    const d = new Uint16Array(size).fill(65535);
+    let h = 0;
+    let t = 0;
+    for (let k = 0; k < size; k++) if (from[k]) { d[k] = 0; queue[t++] = k; }
+    while (h < t) {
+      const k = queue[h++];
+      const i = k % n;
+      for (const m of [i > 0 ? k - 1 : -1, i < n - 1 ? k + 1 : -1, k >= n ? k - n : -1, k < size - n ? k + n : -1]) {
+        if (m < 0 || !wall[m] || d[m] <= d[k] + 1) continue;
+        d[m] = d[k] + 1;
+        queue[t++] = m;
+      }
+    }
+    return d;
+  };
+  const edge = new Uint8Array(size);
+  if (inside.some(Boolean)) {
+    const fromIn = far(inside);
+    const fromOut = far(outside);
+    for (let k = 0; k < size; k++) {
+      if (!wall[k] || fromIn[k] === 65535) continue;
+      if (fromIn[k] < fromOut[k] || (line[k] && fromIn[k] <= fromOut[k] + 1)) edge[k] = 1;
+    }
+  }
+  return { inside, depth, edge };
 }
 
 /** Stroke units per whiteboard pixel (as on a sheet: hundredths of a 16 px rem). */
@@ -422,9 +724,12 @@ export function carryStrokes(ink, ids, unitsPerPx) {
     c: s.c,
     w: s.w,
     ...(s.z ? { z: s.z } : {}),
+    ...(s.zs ? { zs: s.zs.slice() } : {}),
     b: s.b || "pen",
     ...(s.s ? { s: s.s } : {}),
+    ...(s.n !== undefined ? { n: s.n } : {}),
     ...(s.q ? { q: 1 } : {}),
+    ...(s.m ? { m: 1 } : {}),
     ...(opacityOf(s) < 1 ? { o: Math.round(opacityOf(s) * 100) } : {}),
   }));
 }
@@ -456,7 +761,7 @@ export function landStrokesOps(clock, ink, carried, unitsPerPx, cx, cy, by, colo
   for (const s of carried) {
     if (!Array.isArray(s.pts) || s.pts.length < 3) continue;
     const pts = s.pts.map((v, i) => (i % 3 === 0 ? Math.round(ox + v * k) : i % 3 === 1 ? Math.round(oy + v * k) : v));
-    const made = strokeOps(clock, ink, { pts, color: color(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: s.o ? s.o / 100 : undefined });
+    const made = strokeOps(clock, ink, { pts, color: color(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, nib: s.n, shape: !!s.q, opacity: s.o ? s.o / 100 : undefined, modelled: s.m === 1, zs: s.zs || null, grown: true });
     ops.push(...made.ops);
     atoms.push(...made.atoms);
   }
@@ -473,7 +778,8 @@ export function mergeStrokesOps(clock, above, below, by) {
   const from = { ops: [], atoms: [] };
   clock.atLeast(Math.max(above.maxN, below.maxN));
   for (const s of above.strokes()) {
-    const made = strokeOps(clock, below, { pts: s.pts, color: s.c, width: s.w, size: s.z ? s.z / 10 : undefined, by, brush: s.b || "pen", style: s.s, shape: true, opacity: opacityOf(s), inside: !!s.a });
+    // Each as it was (a hand's line stays one: its points were thinned once already and stay so).
+    const made = strokeOps(clock, below, { ...drawnAs(s), pts: s.pts, by });
     into.ops.push(...made.ops);
     into.atoms.push(...made.atoms);
     const gone = eraseOps(clock, above, s.id);

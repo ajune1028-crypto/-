@@ -63,6 +63,12 @@ export function micProblem(err) {
   return "마이크를 켜지 못했어요.";
 }
 
+/** Who writes a take down as it is sung (audio/live-take.js): (rate) => { push, discard, end }. Set once, at the start. */
+let writeDown = null;
+export function keepLiveTakes(begin) {
+  writeDown = begin;
+}
+
 export class MicRecorder {
   constructor(ctx) {
     this.ctx = ctx;
@@ -97,8 +103,16 @@ export class MicRecorder {
   async begin(onChunk) {
     const ctx = this.ctx;
     this.source = ctx.createMediaStreamSource(this.stream);
+    try {
+      this.live = writeDown?.(ctx.sampleRate) || null;
+    } catch (err) {
+      console.warn(err);
+    }
+    // The screen stays on while one sings: a phone gone dark stops the microphone.
+    globalThis.navigator?.wakeLock?.request("screen").then((lock) => { if (this.over) lock.release(); else this.awake = lock; }).catch(() => {});
     const take = (data) => {
       if (!data.length) return;
+      this.live?.push(data);
       this.chunks.push(data);
       this.count += data.length;
       onChunk(data);
@@ -140,6 +154,7 @@ export class MicRecorder {
   discard() {
     this.chunks = [];
     this.count = 0;
+    this.live?.discard();
   }
 
   /**
@@ -169,6 +184,9 @@ export class MicRecorder {
     }
     for (const track of this.stream?.getTracks?.() || []) track.stop();
     soundFor("playing");
+    this.over = true;
+    this.awake?.release?.().catch(() => {});
+    this.live?.end();
     const samples = new Float32Array(this.count);
     let at = 0;
     for (const c of this.chunks) {

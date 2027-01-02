@@ -8,6 +8,7 @@ import { h, toast, formBox } from "./dom.js";
 import { drawCheck } from "./motion.js";
 import { normalizeCode, validCode, formatCode, CODE_LENGTH } from "../core/me.js";
 import { myCodeOf, markMyCodeShown, adoptMyCode } from "../identity.js";
+import { anothers } from "../sync/me-place.js";
 
 export const myCode = myCodeOf;
 const markShown = markMyCodeShown;
@@ -58,7 +59,7 @@ export function openEnterCode(app, root, sheet, { onChange } = {}) {
       class: "input my-code-input", id: "my-code-field", type: "text", autocomplete: "off", autocapitalize: "characters",
       spellcheck: "false", inputmode: "text", placeholder: "XXXX-XXXX-XXXX-XXXX", "aria-label": "나의 고유 코드",
     });
-    const plain = "다른 기기의 설정 맨 위에 있는 코드를 그대로 쳐요. 대문자·소문자, 빈칸은 상관없어요.";
+    const plain = "다른 폰이나 컴퓨터에서 쓰던 내 방들을 여기서도 보려면 넣어요. 그 기기의 설정 맨 위에 있는 내 코드를 그대로 쳐 주세요.";
     const note = h("p", { class: "help", id: "my-code-note", text: plain });
     const go = h("button", { class: "btn", id: "my-code-use", type: "button", text: "이 코드로", disabled: true, onclick: () => use() });
     input.addEventListener("input", () => {
@@ -68,10 +69,26 @@ export function openEnterCode(app, root, sheet, { onChange } = {}) {
       const full = norm.length === CODE_LENGTH;
       const ok = full && validCode(norm);
       go.disabled = !ok;
-      note.textContent = !full ? plain : ok ? "맞는 코드예요." : "한 글자가 다른 것 같아요. 다시 봐 주세요.";
+      note.textContent = !full ? plain : ok ? "맞는 코드예요." : "이런 코드는 없어요. 그 기기의 설정에서 내 코드를 다시 보고 쳐 주세요.";
       note.classList.toggle("warn", full && !ok);
     });
-    function use() {
+    async function use() {
+      const who = app.account?.who;
+      if (who) {
+        go.disabled = true;
+        try {
+          if (await anothers(app.transport, input.value, who)) {
+            note.textContent = "다른 구글 계정의 집이에요. 로그아웃하고 그 계정으로 들어와 주세요.";
+            note.classList.add("warn");
+            return;
+          }
+        } catch (err) {
+          console.warn(err);
+          go.disabled = false;
+          note.textContent = "인터넷이 이어지지 않았어요. 다시 해 주세요.";
+          return;
+        }
+      }
       if (!adoptCode(app.store, input.value)) {
         if (validCode(input.value)) close(); // the code this device already has
         return;
@@ -103,5 +120,5 @@ export function myCodeSection(app, root, sheet, { onChange } = {}) {
     h("p", { class: "help small", text: "이 코드를 알면 어디서든 당신의 모든 것을 열 수 있어요. 다른 사람에게는 보여 주지 마세요." }),
     h("div", { class: "my-code-chips" }, see,
       h("button", { class: "chip", id: "my-code-copy", type: "button", text: "복사", onclick: (e) => copyCode(root, me.code, e.currentTarget) }),
-      h("button", { class: "chip", id: "my-code-other", type: "button", text: "다른 코드 넣기", onclick: () => openEnterCode(app, root, sheet, { onChange }) })));
+      !app.byCode() && h("button", { class: "chip", id: "my-code-other", type: "button", text: "다른 코드 넣기", onclick: () => openEnterCode(app, root, sheet, { onChange }) })));
 }

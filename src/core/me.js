@@ -124,7 +124,7 @@ export async function openFor(code, sealed) {
 }
 
 // What every device keeps of mine is a set of registers, one per thing: "room:<id>", "house:<id>",
-// "star:<id>", "set:<setting>". Each holds the value and when this universe last changed it; a thing
+// "star:<id>", "set:<setting>", and how a room stands and is dressed on my home: "spot:<s|l>:<id>", "look:<id>", "door:<id>". Each holds the value and when this universe last changed it; a thing
 // taken away is a register too (gone), so a room forgotten on one device stays forgotten everywhere
 // until it is entered again later, and an older device cannot bring it back. The newest write wins
 // (the LWW-element-set of the CRDT literature, Shapiro et al. 2011); ties go the same way everywhere.
@@ -144,24 +144,34 @@ export function mergeBundles(list) {
   return { items: [...best.values()].sort(keyOrder) };
 }
 
+/** A value as text, the same whatever the order its fields were written in. */
+export const inOrder = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+const sameValue = (h, v) => h === JSON.stringify(v) || (typeof h === "string" && inOrder(JSON.parse(h)) === inOrder(v));
+
 /**
  * This device's things now, as registers. `things` maps a key to its value as it stands; `ledger`
  * is what was written before ({ key: { at, h, gone } }). A changed value is written `now`, an
- * unchanged one keeps its time, one no longer there is written gone `now`. Returns the registers
- * and the ledger to keep.
+ * unchanged one keeps its time, one no longer there is written gone `now`; a thing of a kind this
+ * version does not know (`knows(key)` false: a later version put it there) stays as it is. Returns
+ * the registers and the ledger to keep.
  */
-export function itemsNow(things, ledger = {}, now = Date.now()) {
+export function itemsNow(things, ledger = {}, now = Date.now(), knows = () => true) {
   const items = [];
   const next = {};
   for (const [key, v] of things) {
     const h = JSON.stringify(v);
     const was = ledger[key];
-    const at = was && !was.gone && was.h === h ? was.at : now;
+    const at = was && !was.gone && sameValue(was.h, v) ? was.at : now;
     next[key] = { at, h };
     items.push({ key, at, v });
   }
   for (const [key, was] of Object.entries(ledger)) {
     if (next[key]) continue;
+    if (!was.gone && !knows(key) && typeof was.h === "string") {
+      next[key] = was;
+      items.push({ key, at: was.at, v: JSON.parse(was.h) });
+      continue;
+    }
     const at = was.gone ? was.at : now;
     next[key] = { at, gone: true };
     items.push({ key, at, gone: true });
@@ -176,9 +186,9 @@ export function ledgerOf(items) {
   return out;
 }
 
-/** The registers read back as rooms, houses, stars and settings; a forgotten room leaves its house and its star. */
+/** The registers read back as rooms, houses, profiles, stars and settings; a forgotten room leaves its house and its star. */
 export function viewOf(items) {
-  const out = { rooms: [], houses: [], stars: [], settings: {} };
+  const out = { rooms: [], houses: [], profiles: [], notes: [], stars: [], settings: {}, spots: { s: {}, l: {} }, looks: {}, doors: {} };
   for (const it of items) {
     if (it.gone) continue;
     const cut = it.key.indexOf(":");
@@ -186,11 +196,17 @@ export function viewOf(items) {
     const id = it.key.slice(cut + 1);
     if (kind === "room") out.rooms.push({ ...it.v, id });
     else if (kind === "house") out.houses.push({ ...it.v, id });
+    else if (kind === "prof") out.profiles.push({ ...it.v, id });
+    else if (kind === "note") out.notes.push({ ...it.v, id });
     else if (kind === "star") out.stars.push(id);
     else if (kind === "set") out.settings[id] = it.v;
+    else if (kind === "look") out.looks[id] = it.v;
+    else if (kind === "door") out.doors[id] = it.v;
+    else if (kind === "spot" && out.spots[id[0]]) out.spots[id[0]][id.slice(2)] = it.v;
   }
-  const gone = new Set(items.filter((it) => it.gone && it.key.startsWith("room:")).map((it) => it.key.slice(5)));
+  const gone = new Set(items.filter((it) => it.gone && /^(room|note):/.test(it.key)).map((it) => it.key.slice(5)));
   out.houses = out.houses.map((h) => ({ ...h, rooms: (h.rooms || []).filter((r) => !gone.has(r)) }));
   out.stars = out.stars.filter((id) => !gone.has(id));
+  for (const map of [out.spots.s, out.spots.l, out.looks, out.doors]) for (const id of gone) delete map[id];
   return out;
 }

@@ -9,14 +9,18 @@ export function sealedChannel(channel, key) {
   const open = async (ops) => (await Promise.all((ops || []).map((op) => (isSealed(op) ? openValue(key, op.s) : null)))).filter((op) => op && typeof op === "object");
   let presenceOut = 0;
   let presenceIn = 0;
+  let opening = Promise.resolve(); // what has come and is not opened yet
   return {
+    get whole() { return channel.whole; },
+    // (What came before it is handed on first.)
+    onWhole: (fn) => channel.onWhole?.(() => opening.then(fn)),
     docs: () => channel.docs(),
     load: async (docId) => open(await channel.load(docId)),
     append: async (docId, ops) => channel.append(docId, await Promise.all(ops.map(async (op) => ({ s: await sealValue(key, op) })))),
     subscribe: (fn) => channel.subscribe((docId, ops) => {
-      open(ops).then((plain) => {
+      opening = Promise.all([opening, open(ops).then((plain) => {
         if (plain.length) fn(docId, plain);
-      });
+      })]);
     }),
     setPresence: (state) => {
       const n = ++presenceOut;
@@ -36,11 +40,28 @@ export function sealedChannel(channel, key) {
   };
 }
 
+/** A locked room's files on the road (file-road.js): sealed with its key, under a name of the room's own. */
+function sealedRoad(road, roomId, key) {
+  const own = (name) => "s-" + roomId + "-" + name;
+  return {
+    has: (name) => road.has(own(name)),
+    head: (name) => road.head(own(name)),
+    put: async (name, file, how) => road.put(own(name), { type: "sealed", data: await sealValue(key, file) }, how),
+    get: async (name) => {
+      const got = await road.get(own(name));
+      const file = got && (await openValue(key, got.data));
+      return file && typeof file.data === "string" ? file : null;
+    },
+  };
+}
+
 /** The same transport, but the locked room opens through its sealed channel. */
 export function sealedTransport(transport, roomId, key) {
   const wrapped = Object.create(transport);
-  wrapped.openRoom = async (id) => {
-    const channel = await transport.openRoom(id);
+  if (transport.files) wrapped.files = sealedRoad(transport.files, roomId, key);
+  wrapped.shelfAnswer = Promise.resolve(null); // (what stands on the shelf is not sealed: a film goes by the road here)
+  wrapped.openRoom = async (id, opts) => {
+    const channel = await transport.openRoom(id, opts);
     return channel && id === roomId ? sealedChannel(channel, key) : channel;
   };
   return wrapped;

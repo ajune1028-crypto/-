@@ -1,4 +1,6 @@
 import test from "node:test";
+import { inkDocOf } from "../src/core/draw.js";
+import { frameDocOf } from "../src/core/anim.js";
 import assert from "node:assert/strict";
 import { startFakeFirebase } from "./mocks/fake-firebase.mjs";
 import { FirebaseTransport, serverFrom } from "../src/sync/firebase.js";
@@ -76,6 +78,37 @@ test("ops stored on one device reach the other at once and load later exactly as
   const late = await transport().openRoom(ROOM);
   assert.deepEqual(await late.load("board"), ops);
   assert.deepEqual(await late.load("s:2026-11-15"), [{ t: "ins", id: "3@a" }]);
+});
+
+test("a room only looked into: what lies there is read document by document, none of its files, and nobody is told", async (t) => {
+  const { server, transport } = await setup(t);
+  const a = transport();
+  await a.createRoom({ id: ROOM, kind: "daily-text", name: "우리 방" });
+  const ch = await a.openRoom(ROOM);
+  await ch.append("room", [{ t: "one" }]);
+  await ch.append("files", [{ t: "large" }]);
+  await ch.append("k:F1@abc", [{ t: "stroke" }]);
+  server.requests.length = 0;
+  const b = await transport().openRoom(ROOM, { quiet: true });
+  assert.deepEqual((await b.docs()).sort(), ["files", "k:F1@abc", "room"]);
+  assert.deepEqual(await b.load("room"), [{ t: "one" }]);
+  assert.deepEqual(await b.load("k:F1@abc"), [{ t: "stroke" }]);
+  assert.deepEqual(await b.load("song"), []);
+  b.close();
+  assert.ok(!server.requests.some((r) => /files|peers/.test(r)), server.requests.join("\n"));
+  assert.equal(await transport().openRoom("zzzzzzzzzzzz", { quiet: true }), null);
+});
+
+test("every kind of document the rooms make is taken: a drawing's layers and an animation's frames too, whose names carry an op's id", async (t) => {
+  const { transport } = await setup(t);
+  const a = transport();
+  await a.createRoom({ id: ROOM, kind: "creative-draw", name: "그림" });
+  const ca = await a.openRoom(ROOM);
+  for (const doc of [inkDocOf("14@cljela"), frameDocOf("2@abcdef"), "s:2027-01-02", "k:board"]) {
+    await ca.append(doc, [{ t: "stroke", id: "1@abcdef" }]);
+    assert.equal((await (await transport().openRoom(ROOM)).load(doc)).length, 1, doc);
+  }
+  await assert.rejects(ca.append("a/b", []), /document id/);
 });
 
 test("each screen sees who else is here; one that closes leaves; one that goes silent is dropped", async (t) => {
@@ -161,4 +194,17 @@ test("two room sessions over the database: what one types the other shows, and a
   assert.equal(c.room.member("m1").name, "가람");
   for (const s of people) s.close();
   void Clock;
+});
+
+test("a large room on a narrow line: it comes however long it takes, and is given up only when nothing of it comes", async (t) => {
+  const { transport } = await setup(t, { drip: { bytes: 300001, ms: 130 } });
+  const a = transport();
+  await a.createRoom({ id: ROOM, kind: "creative-board", name: "큰 방" });
+  const big = "가나다🌙".repeat(40000);
+  for (let i = 0; i < 9; i++) await a.call("POST", `rooms/${ROOM}/docs/board`, { o: JSON.stringify([{ t: "x", i, big }]), w: "k", t: 1 });
+  const t0 = Date.now();
+  const ops = await (await transport().openRoom(ROOM)).load("board");
+  assert.ok(Date.now() - t0 > fast.callTimeoutMs, "longer than one call may take");
+  assert.deepEqual(ops.map((op) => op.i), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.ok(ops.every((op) => op.big === big));
 });

@@ -10,7 +10,7 @@
 
 import { h } from "./dom.js";
 import { buzz, chime } from "./chime.js";
-import { InkLayer, drawInkTools } from "./ink.js";
+import { InkLayer, penFrom, drawInkTools } from "./ink.js";
 import { strokeOps, eraseOps } from "../core/ink.js";
 import { getSettings } from "../identity.js";
 import { beginOps, pageOps, turnOps, quitOps, replyOps, relayAt, relayTask, relayDoc, relayAlbum, RELAY } from "../core/game.js";
@@ -35,7 +35,7 @@ export function relayScreen(ctx) {
   let built = null; // { key, el, … }: what is on screen now, kept while the same thing goes on
   let timer = 0;
   const views = new Map(); // ink documents shown (read-only), by name: { ink }
-  const pen = { tool: "pen", brush: getSettings(app.store).inkBrush || "pen", color: "black", width: 2 };
+  const pen = penFrom(app.store, "pen");
   // A drawing may come in after the page that says it is done (two documents): drawn again then.
   const off = session.on("change", ({ doc: name }) => { if (name?.startsWith("k:Q")) views.get(name)?.ink.render(); });
 

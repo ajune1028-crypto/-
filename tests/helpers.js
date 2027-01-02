@@ -31,3 +31,17 @@ export async function until(fn, ms = 2000) {
     await sleep(5);
   }
 }
+/** A browser's localStorage, for as long as the test keeps it (`room`: how many characters fit). */
+export function fakeStorage(room = Infinity) {
+  const map = new Map();
+  const size = () => [...map].reduce((n, [k, v]) => n + k.length + v.length, 0);
+  return {
+    map,
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => {
+      if (size() - (map.get(k)?.length || 0) + String(v).length > room) throw new Error("QuotaExceededError");
+      map.set(k, String(v));
+    },
+    removeItem: (k) => void map.delete(k),
+  };
+}

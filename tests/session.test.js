@@ -274,7 +274,8 @@ test("방의 역사 from a session: coming in is noted once in half an hour; wha
   a.setMe("m1");
   a.noteVisit(1_000_000);
   a.noteVisit(1_000_000 + 60_000);
-  assert.equal(a.room.history().visits.filter((v) => v.m === "m1" && v.at >= 1_000_000).length, 1, "once in half an hour");
+  const me = a.room.history().visitors.find((v) => v.m === "m1");
+  assert.deepEqual([me.first, ...me.recent].filter((at) => at >= 1_000_000), [1_000_000], "once in half an hour");
   type(a, "안녕하세요");
   await until(() => a.room.history().days.length === 1 && a.pending === 0);
   type(a, "!");

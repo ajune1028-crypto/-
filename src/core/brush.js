@@ -45,7 +45,28 @@ export const BRUSH_LOOKS = {
 };
 
 export function brushLook(brush) {
-  return BRUSH_LOOKS[brush] || BRUSH_LOOKS.pen;
+  const { base, angle } = tipOf(brush);
+  const look = BRUSH_LOOKS[base] || BRUSH_LOOKS.pen;
+  return angle === null ? look : { ...look, nib: true, nibAt: angle };
+}
+
+/**
+ * 촉 각도 (the owner, 12 December: "브러쉬의 각도조절도"): the brushes with a flat tip, and the angle each
+ * lies at when none was chosen (null: round, as wide whichever way it goes). An angle is whole degrees
+ * from 0 (level) to 179, counted the way a pen leans to the right.
+ */
+export const TIP_ANGLES = { fountain: 45, marker: null, highlighter: null };
+
+/** A brush with its tip's angle as one name ("fountain@30"), and that name taken apart again. */
+export function withTip(brush, angle) {
+  const { base } = tipOf(brush);
+  if (!(base in TIP_ANGLES) || !Number.isFinite(angle)) return base;
+  const at = ((Math.round(angle) % 180) + 180) % 180;
+  return at === TIP_ANGLES[base] ? base : base + "@" + at;
+}
+export function tipOf(brush) {
+  const m = /^([a-z]+)@(\d{1,3})$/.exec(brush || "");
+  return m && m[1] in TIP_ANGLES && Number(m[2]) < 180 ? { base: m[1], angle: Number(m[2]) } : { base: m ? m[1] : brush, angle: null };
 }
 
 /** Whether the pressures came from a pen (they vary); a finger or a mouse gives 50 throughout. */
@@ -64,12 +85,14 @@ const CURVE_GAP = 12;
 /**
  * The points [x, y, p, …] with more between them along a curve through them, at most `gap` apart.
  * Its `hand` holds, for each point, how far the hand went between the two points it lies between
- * (how quick it was: what simulated pressure reads).
+ * (how quick it was: what simulated pressure reads), and its `seg` which two: segment i runs from the
+ * hand's point i to point i + 1 (what a line still being drawn can still move: settledMarks).
  */
 export function throughCurve(pts, gap = CURVE_GAP) {
   const n = Math.floor(pts.length / 3);
   if (n < 3) return pts;
   const hand = [0];
+  const seg = [0];
   const at = (i) => {
     if (i < 0) return [2 * pts[0] - pts[3], 2 * pts[1] - pts[4], pts[2]];
     if (i >= n) return [2 * pts[3 * n - 3] - pts[3 * n - 6], 2 * pts[3 * n - 2] - pts[3 * n - 5], pts[3 * n - 1]];
@@ -84,6 +107,7 @@ export function throughCurve(pts, gap = CURVE_GAP) {
     const t1 = knot(p0, p1), t2 = t1 + knot(p1, p2), t3 = t2 + knot(p2, p3);
     for (let j = 1; j <= k; j++) {
       hand.push(len);
+      seg.push(i);
       if (j === k) { out.push(p2[0], p2[1], p2[2]); break; }
       const t = t1 + ((t2 - t1) * j) / k;
       const mix = (a, b, ta, tb) => (a * (tb - t) + b * (t - ta)) / (tb - ta);
@@ -99,22 +123,50 @@ export function throughCurve(pts, gap = CURVE_GAP) {
     }
   }
   out.hand = hand;
+  out.seg = seg;
+  return out;
+}
+
+/**
+ * A line smoothed as it was drawn (core/stroke-model.js: a stroke marked m: 1) is kept in whole units,
+ * each standing for anywhere within half a unit of it. It is drawn as the smoothest line within those:
+ * each inner point is where a parabola through it and two points either side puts it (Savitzky-Golay's
+ * five points: -3, 12, 17, 12, -3 over 35, which keeps a curve's bend where plain averaging would pull
+ * it in), never further than its rounding. So the rounding's roughness goes - a pen at 240 a second
+ * gives points a px apart, where a sixth of a px turns the line - and nothing the hand drew moves. The
+ * ends stay where the pen was; the points beside them take their two neighbours' middle.
+ */
+export function withinRounding(pts) {
+  const n = Math.floor(pts.length / 3);
+  const out = pts.slice();
+  for (let i = 1; i < n - 1; i++) {
+    for (let c = 0; c < 2; c++) {
+      const o = pts[i * 3 + c];
+      const v = i >= 2 && i <= n - 3
+        ? (-3 * pts[(i - 2) * 3 + c] + 12 * pts[(i - 1) * 3 + c] + 17 * o + 12 * pts[(i + 1) * 3 + c] - 3 * pts[(i + 2) * 3 + c]) / 35
+        : (pts[(i - 1) * 3 + c] + pts[(i + 1) * 3 + c]) / 2;
+      out[i * 3 + c] = v < o - 0.5 ? o - 0.5 : v > o + 0.5 ? o + 0.5 : v;
+    }
+  }
   return out;
 }
 
 /**
  * The line as the brush follows it: on a curve through the hand's points (not for a shape made
  * exact: `exact`), each point eased toward the hand by `streamline` (0 follows exactly), the last one
- * where the hand is. Each point: { x, y, p (0..1), vx, vy (the unit step back to the point before),
- * d (that step's length), run (length so far) }.
+ * where the hand is. A line smoothed as it was drawn (`modelled`, m: 1) is eased no further: it is
+ * drawn the smoothest within its points' rounding. Each point: { x, y, p (0..1), vx, vy (the unit step
+ * back to the point before), d (that step's length), run (length so far) }.
  */
-export function strokePoints(input, { streamline = 0.5, exact = false } = {}) {
-  const pts = exact ? input : throughCurve(input);
+export function strokePoints(input, { streamline = 0.5, exact = false, modelled = false, stops = null, ramp = 0 } = {}) {
+  if (modelled && !exact) streamline = 0;
+  const pts = exact ? input : throughCurve(modelled ? withinRounding(input) : input);
   const hand = pts.hand;
+  const seg = pts.seg;
   const n = Math.floor(pts.length / 3);
   if (!n) return [];
   const t = 0.15 + (1 - streamline) * 0.85;
-  const out = [{ x: pts[0], y: pts[1], p: pts[2] / 100, vx: 0, vy: 0, d: 0, run: 0 }];
+  const out = [{ x: pts[0], y: pts[1], p: pts[2] / 100, vx: 0, vy: 0, d: 0, run: 0, seg: 0 }];
   let px = pts[0];
   let py = pts[1];
   let run = 0;
@@ -126,7 +178,7 @@ export function strokePoints(input, { streamline = 0.5, exact = false } = {}) {
     if (x === px && y === py) continue;
     const d = Math.hypot(x - px, y - py);
     run += d;
-    out.push({ x, y, p: pts[i * 3 + 2] / 100, vx: (px - x) / d, vy: (py - y) / d, d, run, sd: hand ? hand[i] : d });
+    out.push({ x, y, p: pts[i * 3 + 2] / 100, vx: (px - x) / d, vy: (py - y) / d, d, run, sd: hand ? hand[i] : d, seg: seg ? seg[i] : i - 1 });
     px = x;
     py = y;
   }
@@ -134,7 +186,39 @@ export function strokePoints(input, { streamline = 0.5, exact = false } = {}) {
     out[0].vx = out[1].vx;
     out[0].vy = out[1].vy;
   }
+  if (stops?.length) sizeAlong(out, stops, ramp);
   return out;
+}
+
+/**
+ * Where a line's size changed while it was drawn (stops: [[point, size as a share of the size it began
+ * with]], in order; the owner, 12 December: "브러쉬를 줄이면 크기가 엄청 끊기게 돼… 부드럽지가 않아"):
+ * each point's share `k`, easing from the size before to the new one over `ramp` units of the line
+ * (smoothstep), so a size changed mid-line never steps or bulges. A change before the last has eased all
+ * the way goes on from where that one was.
+ */
+function sizeAlong(points, stops, ramp) {
+  let s = 0;
+  let from = 1;
+  let to = 1;
+  let start = -1;
+  const share = (run) => {
+    if (start < 0) return 1;
+    if (!(ramp > 0)) return to;
+    const t = Math.max(0, Math.min(1, (run - start) / ramp));
+    return from + (to - from) * t * t * (3 - 2 * t);
+  };
+  for (const pt of points) {
+    // The input point this one has reached (a point of the curve lies on the segment after `seg`).
+    const at = (pt.seg ?? -1) + 1;
+    while (s < stops.length && at >= stops[s][0]) {
+      from = share(pt.run);
+      to = stops[s][1];
+      start = pt.run;
+      s++;
+    }
+    pt.k = share(pt.run);
+  }
 }
 
 // A finger gives no pressure: a slow hand presses, a quick one skims (as a pen does). d is the
@@ -187,20 +271,20 @@ const rot = (x, y, cx, cy, r) => {
   const py = y - cy;
   return [px * c - py * s + cx, px * s + py * c + cy];
 };
-// A flat nib held at 45° (lower left to upper right): strokes across it are wide, along it thin.
-const NIB = Math.SQRT1_2;
-const nibWidth = (vx, vy) => 0.28 + 0.72 * Math.abs(vx * -NIB - vy * NIB);
+// A flat nib held at an angle (45°: lower left to upper right): strokes across it are wide, along it thin.
+const nibWidth = (vx, vy, [c, s]) => 0.28 + 0.72 * Math.abs(vx * s + vy * c);
 
 /**
  * The shape around the line, as [x, y, x, y, …] in drawing order (fill it). Options: size (the
  * width at middle pressure), thinning, smoothing (how close outline points may be), simulate
  * (pressure from speed), taperStart/taperEnd (distances), nib, flat.
  */
-export function outline(points, { size, thinning = 0.5, smoothing = 0.5, simulate = false, taperStart = 0, taperEnd = 0, nib = false, flat = false } = {}) {
+export function outline(points, { size, thinning = 0.5, smoothing = 0.5, simulate = false, taperStart = 0, taperEnd = 0, nib = false, nibAt = 45, flat = false } = {}) {
+  const tip = nib ? [Math.cos((nibAt * Math.PI) / 180), Math.sin((nibAt * Math.PI) / 180)] : null;
   if (!points.length || !(size > 0)) return [];
   const radiusAt = (pressure) => size * (0.5 - thinning * (0.5 - pressure));
   if (points.length === 1) {
-    const r = Math.max(0.5, thinning ? radiusAt(simulate ? 0.7 : points[0].p) : size / 2);
+    const r = Math.max(0.5, (thinning ? radiusAt(simulate ? 0.7 : points[0].p) : size / 2) * (points[0].k ?? 1));
     const dot = [];
     for (let i = 0; i < 16; i++) dot.push(points[0].x + Math.cos((i / 16) * Math.PI * 2) * r, points[0].y + Math.sin((i / 16) * Math.PI * 2) * r);
     return dot;
@@ -229,7 +313,9 @@ export function outline(points, { size, thinning = 0.5, smoothing = 0.5, simulat
       if (simulate) pressure = speedPressure(prevPressure, pt.sd ?? pt.d);
       radius = radiusAt(pressure);
     } else radius = size / 2;
-    if (nib) radius *= nibWidth(pt.vx, pt.vy);
+    if (nib) radius *= nibWidth(pt.vx, pt.vy, tip);
+    // Where the size was changed while drawing, the width eases to the new size.
+    if (pt.k !== undefined) radius *= pt.k;
     const ts = tStart && pt.run < tStart ? (pt.run / tStart) * (2 - pt.run / tStart) : 1;
     const te = tEnd && total - pt.run < tEnd ? 1 - (1 - (total - pt.run) / tEnd) ** 3 : 1;
     radius = Math.max(0.01, radius * Math.min(ts, te));
@@ -318,21 +404,53 @@ export function dabs(points, { step }) {
   const out = [];
   if (!points.length) return out;
   step = Math.max(1, step);
-  out.push({ x: points[0].x, y: points[0].y, p: points[0].p, i: 0 });
-  let carry = 0;
-  for (let k = 1; k < points.length; k++) {
-    const a = points[k - 1];
-    const b = points[k];
+  const sized = points.some((p) => p.k !== undefined);
+  const first = points[0];
+  out.push({ x: first.x, y: first.y, p: first.p, i: 0, seg: first.seg ?? 0, ...(sized ? { k: first.k ?? 1 } : {}) });
+  // The way since the last mark, and the gap to the next (a bigger part of the line, wider apart).
+  let since = 0;
+  let gap = Math.max(1, step * (sized ? first.k ?? 1 : 1));
+  for (let n = 1; n < points.length; n++) {
+    const a = points[n - 1];
+    const b = points[n];
     const len = b.d;
-    let at = step - carry;
-    while (at <= len) {
-      const t = at / len;
-      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, p: a.p + (b.p - a.p) * t, i: out.length });
-      at += step;
+    let pos = 0;
+    while (since + (len - pos) >= gap) {
+      pos += gap - since;
+      const t = len ? pos / len : 1;
+      const k = sized ? (a.k ?? 1) + ((b.k ?? 1) - (a.k ?? 1)) * t : 1;
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, p: a.p + (b.p - a.p) * t, i: out.length, seg: b.seg ?? n - 1, ...(sized ? { k } : {}) });
+      since = 0;
+      gap = Math.max(1, step * k);
     }
-    carry = len - (at - step);
+    since += len - pos;
   }
   return out;
+}
+
+/**
+ * How many of the first marks of a line still being drawn can never change, however the line goes on:
+ * `inputs` is how many points (after thinPoints) the marks came from. The last of those points is
+ * where the hand is now (thinPoints may yet drop it for the next), and the curve between two points
+ * looks one point further on, so the last two segments are still the hand's; every mark before them
+ * is settled (the streamline and the marks' spacing only ever look back). A line being drawn paints
+ * those once and only the rest again each frame (11 December: a long line was painted whole every
+ * frame, slower the longer it got).
+ */
+export function settledMarks(marks, inputs) {
+  const last = inputs - 4;
+  let k = 0;
+  while (k < marks.length && marks[k].seg !== undefined && marks[k].seg <= last) k++;
+  return k;
+}
+
+/**
+ * The same for a line smoothed as it is drawn (m: 1) whose first `final` points never change (the
+ * model's settled ones): a mark between points i and i + 1 depends on points i - 3 to i + 4 (the curve
+ * looks one point either side, withinRounding two more), so the marks up to segment final - 5 are settled.
+ */
+export function settledModelMarks(marks, final) {
+  return settledMarks(marks, final - 1);
 }
 
 // ---- ported brush parts --------------------------------------------------------------------
@@ -370,17 +488,33 @@ export class LazyBrush {
   }
 }
 
+/** 스케치's reach stops growing here (stroke units: about 144 px on a page at its own size). */
+export const SKETCH_REACH_MAX = 900;
+/** And each point of the line is joined to at most this many earlier points. */
+export const SKETCH_PER_POINT = 16;
+
 /**
  * 스케치: besides the line itself, faint strokes join each point to the earlier points near it, the
  * nearer the likelier, as Harmony's sketchy brush (Mr.doob) does in Klecks (bitbof, MIT License).
  * The chance for each pair of points comes from the stroke's seed, so every device draws the same
- * strokes, and those of a line still being drawn stay as it grows. Returns [x1, y1, x2, y2, …].
+ * strokes, and those of a line still being drawn stay as it grows (a point's strokes depend only on
+ * the points before it). Returns [x1, y1, x2, y2, …].
+ *
+ * Bounded at any size (the owner, 3 December: "크기 줄였다가 키웠다가 하더니만 그 방은 망했어"): the reach
+ * grew with the brush, and at the biggest every point of a line was joined to every other, 86,000
+ * thick strokes for one line, seconds for each zoom of the board. Now the reach stops at
+ * SKETCH_REACH_MAX, pairs closer than `inner` (inside the line itself, where no stroke would show) are
+ * skipped, and of the pairs that pass, at most SKETCH_PER_POINT for each point, spread evenly over
+ * them (so the strokes still cross from one pass of the hand to the others).
  */
-export function sketchLines(points, { reach, seed = 0 }) {
+export function sketchLines(points, { reach, seed = 0, inner = 0 }) {
   const out = [];
   if (points.length < 2 || !(reach > 0)) return out;
+  reach = Math.min(reach, SKETCH_REACH_MAX);
   const r2 = reach * reach;
+  const i2 = inner > 0 ? inner * inner : 0;
   const grid = new Map();
+  const pass = [];
   for (let c = 0; c < points.length; c++) {
     const p = points[c];
     const cx = Math.floor(p.x / reach);
@@ -388,15 +522,24 @@ export function sketchLines(points, { reach, seed = 0 }) {
     const near = [];
     for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
       const list = grid.get(gx + "," + gy);
-      if (list) near.push(...list);
+      if (list) for (const e of list) near.push(e);
     }
     near.sort((a, b) => a - b);
+    pass.length = 0;
     for (const e of near) {
       const q = points[e];
       const b = q.x - p.x;
       const a = q.y - p.y;
       const g = b * b + a * a;
-      if (g < r2 && (wobble(c * 3001 + e, seed) + 1) / 2 > g / r2) out.push(p.x + b * 0.3, p.y + a * 0.3, q.x - b * 0.3, q.y - a * 0.3);
+      if (g < r2 && g >= i2 && (wobble(c * 3001 + e, seed) + 1) / 2 > g / r2) pass.push(e);
+    }
+    const n = Math.min(pass.length, SKETCH_PER_POINT);
+    for (let j = 0; j < n; j++) {
+      const e = pass[n === pass.length ? j : Math.floor((j * pass.length) / n)];
+      const q = points[e];
+      const b = q.x - p.x;
+      const a = q.y - p.y;
+      out.push(p.x + b * 0.3, p.y + a * 0.3, q.x - b * 0.3, q.y - a * 0.3);
     }
     const k = cx + "," + cy;
     if (!grid.has(k)) grid.set(k, []);
@@ -412,8 +555,8 @@ export function sketchLines(points, { reach, seed = 0 }) {
  * pen's pressure, harder is bigger and stronger. The same marks every time (a friend's screen too).
  */
 export function crayonMarks(marks, { size, seed = 0, pressure = false }) {
-  const half = size / 2;
   return marks.map((m, i) => {
+    const half = (size / 2) * (m.k ?? 1);
     const u = (k) => (wobble(i * 7 + k, seed) + 1) / 2;
     const prev = marks[Math.max(0, i - 1)];
     const next = marks[Math.min(marks.length - 1, i + 1)];

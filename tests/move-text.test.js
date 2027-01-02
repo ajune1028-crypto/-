@@ -96,3 +96,23 @@ test("옮기기: to another day's page; a place among the moved letters themselv
   assert.equal(both(moveTextOps(s.sheet, s.sheet, s.clock, { ids: [left[1], left[2]], after: left[0] })).length, 0);
   assert.equal(both(moveTextOps(s.sheet, s.sheet, s.clock, { ids: [left[0]], after: ROOT })).length, 0);
 });
+
+// A range lives in its letters (Sheet.spanOf, 4 December): one whose end letter was deleted lies wholly
+// on what is left of it, and goes with those letters when they are moved (before, it stayed behind on
+// letters no longer there, and was gone without a word).
+test("옮기기: a photo whose end letter was deleted goes with the letters left of it", () => {
+  const s = written(); // 가나다라마바
+  const ids = s.sheet.ids();
+  s.put(attachOps(s.sheet, s.clock, { ch: ids[1], to: ids[3], data: "data:image/png;base64,AAAA", w: 4, h: 3, by: "m1", at: 9 }).ops); // 나다라
+  s.put(spliceOps(s.sheet, s.clock, { by: "m1", now: 3 }, s.sheet.ids(), 3, 1, "", false).ops); // 라 deleted
+  assert.equal(s.sheet.text(), "가나다마바");
+  assert.deepEqual(s.sheet.spanOf(s.sheet.attachments()[0]), [1, 2], "on 나다");
+  const now = s.sheet.ids();
+  const made = moveTextOps(s.sheet, s.sheet, s.clock, { ids: [now[1], now[2]], after: now[4] });
+  s.put(both(made));
+  assert.equal(s.sheet.text(), "가마바나다");
+  const atts = s.sheet.attachments();
+  assert.equal(atts.length, 1);
+  assert.deepEqual(s.sheet.spanOf(atts[0]), [3, 4], "on 나다, where they went");
+  assert.equal(atts[0].data, "data:image/png;base64,AAAA");
+});

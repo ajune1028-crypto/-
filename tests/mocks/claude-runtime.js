@@ -27,7 +27,7 @@ function checkPath(path, document) {
   if ((parts.length % 2 === 0) !== document) throw new TypeError(path + ": " + (document ? "a document path has an even number of segments" : "a collection path has an odd number of segments"));
 }
 
-export function makeRuntime({ db = true, room = true, hang = false, hangRoom = false, roomDelayMs = 0 } = {}) {
+export function makeRuntime({ db = true, room = true, hang = false, hangRoom = false, roomDelayMs = 0, user = null, downloads = null, assets = true } = {}) {
   const store = new Map();
   const watchers = new Set();
   const groups = new Map();
@@ -141,9 +141,25 @@ export function makeRuntime({ db = true, room = true, hang = false, hangRoom = f
     return { join };
   }
 
-  function view() {
+  /** The page's own shelf of files (`assets`): kept by the test server, and served at /_blob/<id> as the trial serves them. */
+  const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "video/mp4", "video/webm"];
+  const shelf = {
+    async upload(blob, { type = blob.type } = {}) {
+      // (It may come from a frame, which has a Blob of its own.)
+      if (typeof blob?.slice !== "function" || !blob.size) throw { code: "invalid_request", message: "no file" };
+      if (!TYPES.includes(type)) throw { code: "unsupported_type", message: type };
+      if (blob.size > 20 * 1024 * 1024) throw { code: "too_large", message: "over 20 MiB" };
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+      await fetch("/_blob/" + id, { method: "PUT", headers: { "content-type": type }, body: blob });
+      (rt.shelf ||= []).push({ id, type, size: blob.size });
+      return { id, url: "/_blob/" + id, sizeBytes: blob.size, contentType: type };
+    },
+  };
+
+  /** One open screen; `who`: the signed-in person's opaque id there (null: the page does not declare it). */
+  function view({ who = user } = {}) {
     const peer = "peer" + ++nextPeer;
-    const parts = { db: db ? makeDb() : null, room: room ? makeRoom(peer) : null };
+    const parts = { db: db ? makeDb() : null, room: room ? makeRoom(peer) : null, user: who ? { id: async () => who } : null, downloads, assets: assets ? shelf : null };
     return {
       use(name) {
         if (hang || (name === "room" && hangRoom)) return never();

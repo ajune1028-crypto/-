@@ -1,11 +1,10 @@
 // The frame every room shares: top bar, who is here, settings, and the way in.
 
-import { shrinkPhoto } from "./photo.js";
-import { watchPickers } from "./picker-watch.js";
-import { fileOps } from "../core/files.js";
+import { softPhoto } from "./photo.js";
 import { fromBase64 } from "../core/b64.js";
-import { h, icon, iconButton, mount, inputRow, segmented, toggle, openSheet, toast, formBox } from "./dom.js";
-import { applyTheme, applyAccent, applyTextScale, applyTintAmount, tintAmount, currentTheme, myPeopleColor, ACCENTS, TEXT_SIZES } from "./theme.js";
+import { h, iconButton, mount, toast, formBox } from "./dom.js";
+import { myOwnColor } from "./theme.js";
+import { lookChanger, lookTiles } from "./look-parts.js";
 import { showJoin } from "./join.js";
 import { drawCheck } from "./motion.js";
 import { shareDone } from "./share-take.js";
@@ -14,65 +13,21 @@ import { sealedTransport, isLockedRoom, keyOpens } from "../sync/sealed.js";
 import { kindInfo, sideOf } from "./kinds.js";
 import { openReference } from "./reference.js";
 import { watchContrast } from "./contrast.js";
-import { textPreview, songPreview, boardPreview, drawPreview } from "../core/preview.js";
-import { inkDocOf, PAPERS } from "../core/draw.js";
-import { drawingPicture, filmPicture, boardInkPicture, boardInkBox, keepPicture } from "./preview-pic.js";
-import { frameDocOf } from "../core/anim.js";
 import { RoomSession } from "../sync/session.js";
-import { getSettings, setSetting, rememberRoom, roomEntry, forgetRoom } from "../identity.js";
-import { keepRoomWords } from "../houses.js";
+import { getSettings, roomEntry } from "../identity.js";
+import { profileOf } from "../profiles.js";
 import { mountGames } from "./game.js";
+import { roomKeeper } from "./room-keep.js";
+import { roomPlate } from "./room-plate.js";
+import { roomSettings } from "./room-settings.js";
 import { hintOnce } from "./gestures.js";
-import { memberColor, personColor, PALETTE } from "../core/paint.js";
-import { memberOps, makeVerifier, validPin } from "../core/room.js";
+import { alikeColors, beginColor } from "../core/paint.js";
+import { memberOps } from "../core/room.js";
 
-/** Theme, and optionally the two colour switches. Shared by home and room settings. */
-export function displaySettings(app, { withColors, part = "all" }) {
-  const settings = getSettings(app.store);
-  const change = (key, value) => {
-    setSetting(app.store, key, value);
-    if (key === "theme") applyTheme(value);
-    if (key === "accent") applyAccent(value);
-    if (key === "textScale") applyTextScale(value);
-    if (key === "tintAmount") applyTintAmount(value);
-    app.events.emit("settings");
-  };
-  // Your own colour: the presets, and a colour well for any colour at all.
-  const current = settings.accent || ACCENTS.find(([key]) => key === "blue")[2];
-  const accents = h("div", { class: "swatches", id: "accents", role: "group", "aria-label": "포인트 색" });
-  const paintAccents = (hex) => { for (const b of accents.querySelectorAll("[data-accent]")) b.setAttribute("aria-pressed", String(b.dataset.accent === hex)); };
-  for (const [key, name, hex] of ACCENTS) {
-    accents.append(h("button", { class: "swatch" + (key === "clear" ? " clear" : ""), type: "button", data: { accent: hex, key }, "aria-label": name, title: name, style: key === "clear" ? {} : { background: hex },
-      onclick: () => { change("accent", key === "blue" ? null : hex); paintAccents(hex); } }));
-  }
-  const well = h("input", { type: "color", id: "accent-own", value: current === "clear" ? "#3a3d46" : current, "aria-label": "직접 고르기",
-    oninput: () => { change("accent", well.value); paintAccents(well.value); } });
-  accents.append(h("span", { class: "swatch own", data: { accent: ACCENTS.some(([, , hex]) => hex === current) ? "" : current }, title: "직접 고르기" }, well));
-  paintAccents(current);
-  // 색 세기: the glass colour's amount, from as it was made (100%) down to none; 원래대로 puts it back.
-  const amount = Math.round(tintAmount(settings.tintAmount) * 100);
-  const amountText = h("span", { class: "tint-amount-text", id: "tint-amount-text", text: amount + "%" });
-  const back = h("button", { class: "chip", id: "tint-amount-back", type: "button", text: "원래대로", hidden: amount === 100,
-    onclick: () => { slider.value = "100"; show(100); change("tintAmount", 1); } });
-  const show = (v) => { amountText.textContent = v + "%"; back.hidden = v === 100; };
-  const slider = h("input", { class: "tint-amount", id: "tint-amount", type: "range", min: "0", max: "100", step: "5", value: String(amount), "aria-label": "글라스 색 세기",
-    oninput: () => { const v = Number(slider.value); show(v); change("tintAmount", v / 100); } });
-  // In parts (home: the look first, the rest one step in, the owner: "설정을 더 간편하고 좋게"); a room shows it all.
-  const look = part === "all" || part === "look";
-  const feel = part === "all" || part === "feel";
-  return h("div", { class: "form" },
-    look && h("div", { class: "row" }, h("span", { class: "label", text: "화면 밝기" }),
-      segmented([["system", "기기 설정"], ["light", "밝게"], ["dark", "어둡게"]], settings.theme, (v) => change("theme", v), "themeChoice")),
-    look && h("div", { class: "row" }, h("span", { class: "label", text: "글라스 색 (밝게·어둡게 모두 같은 색)" }), accents),
-    feel && h("div", { class: "row" }, h("span", { class: "label", text: "색 세기 (줄이면 밝게는 흰색, 어둡게는 검정이 늘어요)" }),
-      h("div", { class: "tint-amount-row" }, slider, amountText, back)),
-    look && h("div", { class: "row" }, h("span", { class: "label", text: "글자 크기" }),
-      segmented(TEXT_SIZES.map(([v, name]) => [String(v), name, "text-" + String(v).replace(".", "-")]), String(settings.textScale || 1), (v) => change("textScale", Number(v)), "textSize")),
-    part === "all" && toggle("set-reference", "비서 (나만 보는 메모·녹음, 내 방들 잇기)", settings.reference, (on) => change("reference", on)),
-    feel && toggle("set-sounds", "효과음 (색이 섞일 때 띠리링)", settings.soundEffects !== false, (on) => change("soundEffects", on)),
-    feel && toggle("set-haptics", "진동 (들 때·놓을 때 짧게)", settings.haptics !== false, (on) => change("haptics", on)),
-    withColors && toggle("set-colors", "사람마다 다른 색으로 보기", settings.colors, (on) => change("colors", on)),
-    withColors && toggle("set-mixing", "색 섞기", settings.mixing, (on) => change("mixing", on)));
+/** 화면: how the whole app looks and feels, the very tiles of home's 설정 (ui/look-parts.js). */
+function lookPage(app) {
+  const { colour, letters, light, lamps } = lookTiles(app, lookChanger(app));
+  return h("div", { class: "set-grid" }, colour, letters, light, lamps);
 }
 
 /** How this view is connected, and what happened on the way. Shown on home and in a room. */
@@ -92,11 +47,8 @@ export function diagnostics(app, session) {
   return h("dl", { class: "diag", id: "diag" }, facts.flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })]));
 }
 
-/** 배경: grainy gradients a room can take (or a photo of its own). */
-export const BACKGROUNDS = [[1, "노을"], [2, "바다"], [3, "숲"], [4, "라벤더"], [5, "밤하늘"], [6, "복숭아"]];
-const BG_PHOTO_CHARS = 600000; // about 450 kB of JPEG, in 15 parts
-
-export function showRoom(app, roomId) {
+/** invite: the code of an 초대장 the address was made out with (core/room.js), or null. */
+export function showRoom(app, roomId, invite = null) {
   const root = app.root;
   let alive = true;
   let session = null;
@@ -170,7 +122,7 @@ export function showRoom(app, roomId) {
     const entry = roomEntry(app.store, roomId);
     const known = entry?.memberId && (session.room.member(entry.memberId) || !session.room.members().length);
     if (known) enter(entry.memberId);
-    else offs.push(showJoin(app, session, enter));
+    else offs.push(showJoin(app, session, (id) => enter(id, Date.now()), invite));
   })().catch((err) => {
     console.warn(err);
     app.trace("room did not open: " + (err?.code || err?.message || err));
@@ -178,35 +130,15 @@ export function showRoom(app, roomId) {
       h("button", { class: "btn small", type: "button", text: "다시 열기", onclick: () => app.go("r-" + roomId) })));
   });
 
-  function enter(memberId) {
+  /** joined: when I came in for the first time, just now. */
+  function enter(memberId, joined = 0) {
     if (!alive) return;
     session.setMe(memberId);
     // The room's 역사: who came in when.
     session.noteVisit();
-    // preview: also what home shows of the room (its last line, its notes, its cards), worked out
-    // when the room is left or the app goes to the background (undefined keeps the one it had).
-    const remember = (preview = undefined) => rememberRoom(app.store, {
-      id: roomId, kind: session.room.meta("kind") || "daily-text", name: session.room.meta("name") || "방", memberId,
-      people: session.room.members().map((m) => m.color), ...(newKey ? { key: newKey } : {}),
-      ...(preview !== undefined ? { preview } : {}),
-    });
+    const { remember, keep: keepPreview } = roomKeeper(app, session, { roomId, memberId, key: newKey,
+      cardPicture: (i) => root.querySelector(`.card[data-id="${CSS.escape(i.id)}"] img.card-photo`) });
     remember();
-    // Only while the room is still in my list ('방 나가기' takes it out, and leaving must not bring it back).
-    const keepPreview = () => {
-      if (!roomEntry(app.store, roomId)) return;
-      const preview = previewNow();
-      remember(preview);
-      // What is drawn here, painted as the room paints it, for home (ui/preview-pic.js).
-      try {
-        const pic = pictureNow(preview);
-        if (pic !== undefined) keepPicture(app.store, roomId, pic);
-      } catch (err) {
-        console.warn(err);
-      }
-      // Its words too, for 찾기 (내용) on home.
-      const words = wordsNow();
-      if (words !== undefined) keepRoomWords(app.store, roomId, words);
-    };
     const hidden = () => { if (document.visibilityState === "hidden") keepPreview(); };
     document.addEventListener("visibilitychange", hidden);
     offs.push(() => {
@@ -214,35 +146,37 @@ export function showRoom(app, roomId) {
       keepPreview();
     });
     session.setPresence({ m: memberId });
-    // Rooms made before 15 November gave their maker the first colour (coral, a red). A room I am
-    // still alone in takes my colour once (the one nearest my glass colour), so what I write and
-    // record there comes in it; after that "내 색" in the room's settings is mine to choose.
-    const fixed = app.store.get("colourFixed", {});
-    if (!fixed[roomId]) {
+    // The profile I wear here (src/profiles.js) goes with me: what I changed of it since comes along - its photo, its name unless
+    // this room has another for me, its colour unless one was chosen here, or given because somebody here has mine.
+    const wearProfile = () => {
       const me = session.room.member(memberId);
-      const want = myPeopleColor(getSettings(app.store));
-      if (me && me.color === 0 && session.room.members().length === 1 && want != null && want !== 0 && !session.transport.readOnly) {
-        session.commit("room", memberOps(session.clock, memberId, { color: want }));
-      }
-      app.store.set("colourFixed", { ...fixed, [roomId]: true });
-    }
-
-    const title = h("h1", { id: "room-title" });
-    const people = h("div", { class: "people", id: "people" });
-    const status = h("span", { class: "status", id: "status", role: "img" });
+      if (!me || session.transport.readOnly) return;
+      const p = profileOf(app.store, me.prof ?? "me");
+      if (!p) return;
+      const now = {};
+      if (me.prof == null) Object.assign(now, { prof: p.id, alias: !!p.name && p.name !== me.name });
+      else if (me.alias === false && p.name && p.name !== me.name) now.name = p.name;
+      if (p.face !== me.face && (p.face || me.prof != null || getSettings(app.store).face !== undefined)) now.face = p.face;
+      const own = myOwnColor(getSettings(app.store), p.color);
+      const there = session.room.members().filter((m) => m.id !== memberId);
+      // (From before that was noted: what the app itself had given - my glass colour's, or the very first one while I am alone.)
+      const mine = me.own ?? (!me.hex && (me.color === myOwnColor(getSettings(app.store))?.color || (me.color === 0 && !there.length)));
+      if (mine && own && (me.color !== own.color || me.hex !== own.hex) && !there.some((m) => alikeColors(m, own))) Object.assign(now, { color: own.color, hex: own.hex, own: true });
+      if (Object.keys(now).length) session.commit("room", memberOps(session.clock, memberId, now));
+    };
+    wearProfile();
+    // Two who came in at the same moment with the same colour: the one who was here first keeps it, the other takes another.
+    const partColors = () => {
+      const me = session.room.member(memberId);
+      if (!joined || Date.now() - joined > 60000 || !me || session.transport.readOnly) return;
+      const there = session.room.members().filter((m) => m.id !== memberId);
+      if (!there.some((p) => alikeColors(p, me) && (p.joinedAt < me.joinedAt || (p.joinedAt === me.joinedAt && p.id < memberId)))) return;
+      const { color, hex, own } = beginColor(me, there);
+      session.commit("room", memberOps(session.clock, memberId, { color, hex, own }));
+    };
     const banner = h("div", { class: "banner", id: "banner", role: "status", hidden: true });
     const body = h("div", { class: "room-body", id: "room-body" });
 
-    const drawTitle = () => { title.textContent = session.room.meta("name") || "방"; };
-    const drawPeople = () => {
-      const here = [memberId, ...session.peers.map((p) => p.state?.m)].filter((id, i, all) => typeof id === "string" && all.indexOf(id) === i);
-      mount(people, here.map((id) => session.room.member(id)).filter(Boolean)
-        .map((m) => h("span", { class: "dot", title: m.name, style: { background: personColor(m, currentTheme()) } })));
-    };
-    const drawStatus = () => {
-      status.dataset.status = session.status;
-      status.setAttribute("aria-label", session.status === "online" ? "연결됨" : "연결이 끊겼어요. 쓴 글은 기기에 남아 있어요");
-    };
     const notices = { readOnly: false, unknown: session.room.unknown.length > 0 };
     const drawBanner = () => {
       notices.readOnly = !!session.transport.readOnly;
@@ -255,7 +189,6 @@ export function showRoom(app, roomId) {
     };
 
     const kind = session.room.meta("kind") || "daily-text";
-    const top = h("div", { class: "room-top", id: "room-top" });
     // The room's background lies behind everything (over the colour field, under its grain).
     const backdrop = h("div", { class: "room-bg", id: "room-bg", "aria-hidden": "true" });
     let bgUrl = null;
@@ -281,25 +214,44 @@ export function showRoom(app, roomId) {
       const files = await session.load("files");
       const file = files.file(bg.f);
       if (!file || !alive || JSON.stringify(session.room.meta("bg") || null) !== key) return;
-      show(null, URL.createObjectURL(new Blob([fromBase64(file.data)], { type: file.type })));
+      const blob = new Blob([fromBase64(file.data)], { type: file.type });
+      // A whiteboard lies over all of it, see-through: the photo itself is made soft once, instead of being
+      // blurred again behind the board at every step it moves.
+      const soft = kind === "creative-board" ? await softPhoto(blob) : null;
+      if (!alive || JSON.stringify(session.room.meta("bg") || null) !== key) return;
+      show(null, URL.createObjectURL(soft || blob));
     };
     offs.push(() => { if (bgUrl) URL.revokeObjectURL(bgUrl); });
     // 미니게임: an invitation from the top bar, a 3·2·1 together, a short game (ui/game.js).
     const games = mountGames(app, session);
     offs.push(() => games.close());
-    mount(root, h("div", { class: "room field " + sideOf(kind), data: { kind } },
-      backdrop,
-      h("header", { class: "bar" },
-        iconButton("back", "back", "홈으로", () => app.go("")),
-        title, status, people,
-        getSettings(app.store).reference && iconButton("room-reference", "book", "비서 (나만 보기)", () => openReference(app, { insert: screen.insertText || null, insertSound: screen.insertSound || null, takes: screen.takes || null, put: screen.put || null, roomId })),
-        games.button,
-        iconButton("invite", "invite", "친구 초대", openInvite),
-        iconButton("room-settings", "more", "방 설정", openSettings)),
-      banner, top, body));
+    // The whole page keeps from the browser's zoom while a room is open (theme.css html.in-room).
+    document.documentElement.classList.add("in-room");
+    offs.push(() => document.documentElement.classList.remove("in-room"));
+    // 비서, with what this room can take from it; a room's ＋ 넣기 opens it too, on the tab it asks for.
+    const openIt = (tab = null) => openReference(app, { insert: screen.insertText || null, insertSound: screen.insertSound || null, takes: screen.takes || null, put: screen.put || null, roomId, tab: typeof tab === "string" ? tab : null });
+    const reference = getSettings(app.store).reference ? openIt : null;
+    // 문패: who and where, and the room's own small tools under it (ui/room-plate.js).
+    const settings = roomSettings({
+      app, roomId, copy, isLocal, session: () => session, screen: () => screen, here: () => plate.here(),
+      display: () => lookPage(app), diag: () => diagnostics(app, session), wearProfile,
+    });
+    offs.push(() => settings.close());
+    const plate = roomPlate({
+      app, session, memberId, games, kind,
+      calls: {
+        rename: (name) => session.commit("room", [{ t: "meta", id: session.clock.next(), k: "name", v: name }]),
+        home: () => app.go(""), invite: settings.invite, people: () => settings.open("people"), me: () => settings.open("me"), settings: () => settings.open(),
+        reference: openIt,
+      },
+    });
+    const { top, drawTitle, drawPeople, drawStatus } = plate;
+    offs.push(() => plate.close());
+    mount(root, h("div", { class: "room field " + sideOf(kind), data: { kind } }, backdrop, plate.el, banner, body));
     drawTitle();
     drawPeople();
     drawStatus();
+    plate.open();
     // Words and icons straight on the background read it and take white or black (contrast.js).
     {
       const seen = watchContrast(backdrop.parentElement, backdrop);
@@ -314,22 +266,27 @@ export function showRoom(app, roomId) {
         drawBackground();
         drawTitle();
         drawPeople();
+        settings.people();
+        partColors();
         remember();
       }),
-      session.on("peers", drawPeople),
+      session.on("peers", () => { drawPeople(); settings.people(); }),
       session.on("status", () => { drawStatus(); drawBanner(); }),
       session.on("sent", drawBanner),
       session.on("unknown", () => { notices.unknown = true; drawBanner(); }),
-      app.events.on("settings", drawPeople),
+      app.events.on("settings", () => { plate.drawTools(); drawPeople(); }),
     );
     // The kind's own screen goes into the body. A kind this version does not know says so.
     const info = kindInfo(kind);
-    const made = info?.mount ? info.mount(body, app, session, { top }) : unsupported(body);
+    const made = info?.mount ? info.mount(body, app, session, { top, reference }) : unsupported(body);
     screen = typeof made === "function" ? { close: made } : made || {};
     offs.push(() => screen.close?.());
+    // What this room takes, for a note floating beside it (ui/note-float.js).
+    const here = app.here = { roomId, takes: screen.takes || null, put: screen.put || null };
+    offs.push(() => { if (app.here === here) app.here = null; });
     drawBanner();
     const fresh = app.fresh === roomId;
-    if (fresh) openInvite();
+    if (fresh) settings.invite();
     app.fresh = null;
     // The first time in each kind of place: one short line about its gestures (설정 → 몸짓 has them all).
     // It waits for the invitation sheet (a new room) or any other sheet to go first.
@@ -349,97 +306,6 @@ export function showRoom(app, roomId) {
 
   const isLocal = () => !!roomEntry(app.store, roomId)?.local;
 
-  /**
-   * The room's words for 찾기 on home: what is written (the sheets read so far), the recordings'
-   * names, the board's words and cards. undefined: nothing read yet (the kept words stay).
-   */
-  function wordsNow() {
-    try {
-      const kind = session.room.meta("kind") || "daily-text";
-      const name = session.room.meta("name") || "";
-      if (kind === "daily-text") {
-        const read = session.days().filter((day) => session.isLoaded("s:" + day));
-        return read.length ? [name, ...read.map((day) => session.sheet(day).text())].join("\n") : undefined;
-      }
-      if (kind === "creative-song") {
-        if (!session.isLoaded("song")) return undefined;
-        return [name, ...[...session.doc("song").sources.values()].map((src) => src.name).filter(Boolean)].join("\n");
-      }
-      if (kind === "creative-board") {
-        if (!session.isLoaded("board")) return undefined;
-        return [name, ...session.doc("board").items().map((it) => (it.kind === "note" ? it.data?.text : it.data?.name)).filter(Boolean)].join("\n");
-      }
-    } catch (err) {
-      console.warn(err);
-    }
-    return undefined;
-  }
-
-  /** What home shows of this room now; undefined keeps the one kept before (e.g. nothing read yet). */
-  function previewNow() {
-    try {
-      const kind = session.room.meta("kind") || "daily-text";
-      if (kind === "daily-text") {
-        const days = session.days();
-        const read = days.filter((day) => session.isLoaded("s:" + day));
-        const seen = textPreview(read.map((day) => session.sheet(day).text()));
-        return seen || (read.length < days.length ? undefined : null);
-      }
-      if (kind === "creative-song") return session.isLoaded("song") ? songPreview(session.doc("song")) : undefined;
-      // A board's map takes in what is drawn on it too (its picture lies under the cards on home).
-      if (kind === "creative-board") return session.isLoaded("board") ? boardPreview(session.doc("board"), session.isLoaded("k:board") ? boardInkBox(session.doc("k:board").strokes()) : null) : undefined;
-      // 그림 방: its layers as they show; 애니메이션 방: its first page over its background (the owner,
-      // 21 November: "그림 모드나 애니 모드도 미리보기도 나오게").
-      if (kind === "creative-draw") {
-        if (!session.isLoaded("draw")) return undefined;
-        const layers = session.doc("draw").layers();
-        if (layers.some((l) => !session.isLoaded(inkDocOf(l.id)))) return undefined;
-        return drawPreview(layers.map((l) => ({ visible: l.visible !== false, strokes: session.doc(inkDocOf(l.id)).strokes() })));
-      }
-      if (kind === "creative-anim") {
-        if (!session.isLoaded("anim")) return undefined;
-        const first = session.doc("anim").frames()[0];
-        const docs = [frameDocOf("bg"), first && frameDocOf(first.id)].filter(Boolean);
-        if (docs.some((d) => !session.isLoaded(d))) return undefined;
-        return drawPreview(docs.map((d) => ({ visible: true, strokes: session.doc(d).strokes() })));
-      }
-    } catch (err) {
-      console.warn(err);
-    }
-    return undefined;
-  }
-
-  /**
-   * What is drawn here as home's picture (ui/preview-pic.js): 그림 방 its layers on its paper; 애니메이션
-   * 방 its frames over the background, to play in turn; a whiteboard its drawing, placed as `preview`'s
-   * map. undefined: not read yet (the picture kept before stays); null: nothing drawn.
-   */
-  function pictureNow(preview) {
-    const kind = session.room.meta("kind") || "daily-text";
-    const paperOf = (key) => (PAPERS.find(([k]) => k === key) || PAPERS[0])[1] || null;
-    if (kind === "creative-draw") {
-      if (!session.isLoaded("draw")) return undefined;
-      const doc = session.doc("draw");
-      const layers = doc.layers();
-      if (layers.some((l) => !session.isLoaded(inkDocOf(l.id)))) return undefined;
-      return drawingPicture(layers.map((l) => ({ ...l, strokes: session.doc(inkDocOf(l.id)).strokes() })), paperOf(doc.paper()));
-    }
-    if (kind === "creative-anim") {
-      if (!session.isLoaded("anim")) return undefined;
-      const anim = session.doc("anim");
-      const frames = anim.frames();
-      if ([frameDocOf("bg"), ...frames.map((f) => frameDocOf(f.id))].some((d) => !session.isLoaded(d))) return undefined;
-      const bg = session.doc(frameDocOf("bg")).strokes();
-      const { fps, paper } = anim.settings();
-      return filmPicture(frames, fps, (id) => [{ strokes: bg }, { strokes: session.doc(frameDocOf(id)).strokes() }], paperOf(paper));
-    }
-    if (kind === "creative-board") {
-      if (preview === undefined || !session.isLoaded("k:board")) return undefined;
-      return preview?.map ? boardInkPicture(session.doc("k:board").strokes(), preview.map) : null;
-    }
-    return undefined;
-  }
-
   function unsupported(body) {
     body.append(h("div", { class: "center", id: "unsupported" },
       h("h1", { text: "이 방은 새 버전에서 열려요" }),
@@ -450,127 +316,6 @@ export function showRoom(app, roomId) {
   function copy(text, done, failed, button = null) {
     // The clipboard may refuse (it does in some frames); the text stays on screen to long-press.
     Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => { drawCheck(button); toast(root, done); }, () => toast(root, failed));
-  }
-
-  function openInvite() {
-    openSheet(root, "친구 초대", (panel, close) => {
-      if (isLocal()) {
-        return void panel.append(h("div", { class: "form" },
-          h("p", { class: "help", id: "invite-local", text: "이 방은 이 기기에만 있어서 링크로 초대할 수 없어요." }),
-          h("button", { class: "btn quiet", id: "invite-done", type: "button", text: "닫기", onclick: close })));
-      }
-      const link = app.linkFor(roomId);
-      const name = session.room.meta("name") || "방";
-      // The system share sheet exists on phones outside the trial page, which refuses it.
-      const canSend = !app.shareBase() && typeof navigator.share === "function";
-      const send = () => Promise.resolve().then(() => navigator.share({ title: name, text: `내 작은 우주에 초대할게요: ${name}`, url: link }))
-        .catch((err) => { if (err?.name !== "AbortError") copy(link, "링크를 복사했어요", "링크를 길게 눌러 복사해 주세요"); });
-      panel.append(h("div", { class: "form" },
-        h("p", { class: "help", text: "이 링크를 받은 사람은 바로 이 방으로 들어와요." }),
-        h("p", { class: "link-box", id: "invite-link", text: link }),
-        h("div", { class: "btn-row" },
-          canSend && h("button", { class: "btn", id: "send-link", type: "button", text: "보내기", onclick: send }),
-          h("button", { class: canSend ? "btn quiet" : "btn", id: "copy-link", type: "button", text: "링크 복사",
-            onclick: (e) => copy(link, "링크를 복사했어요", "링크를 길게 눌러 복사해 주세요", e.currentTarget) })),
-        h("div", { class: "row" }, h("span", { class: "label", text: "링크 대신 홈의 '코드로 들어가기'에 넣는 방 코드" }),
-          h("div", { class: "with-btn", style: { alignItems: "center" } },
-            h("span", { class: "code", id: "invite-code", style: { flex: "1" }, text: roomId }),
-            h("button", { class: "btn small quiet", id: "copy-invite-code", type: "button", text: "코드 복사",
-              onclick: (e) => copy(roomId, "코드를 복사했어요", "코드를 길게 눌러 복사해 주세요", e.currentTarget) }))),
-        roomEntry(app.store, roomId)?.key && h("p", { class: "help", id: "invite-password", text: "비밀번호가 있는 방이에요. 친구에게 주소와 함께 비밀번호도 알려 주세요." }),
-        app.shareBase() && h("p", { class: "help", id: "invite-note", text: "시험판이라 Claude에서 이 페이지를 공유받은 사람만 들어올 수 있어요." }),
-        h("button", { class: "btn quiet", id: "invite-done", type: "button", text: "닫기", onclick: close })));
-    });
-  }
-
-  /** 배경: none, a grainy gradient, or a photo; for the whole room, and anyone may change it. */
-  function backgroundSection() {
-    const now = session.room.meta("bg") || null;
-    const setBg = (v) => {
-      session.commit("room", [{ t: "meta", id: session.clock.next(), k: "bg", v }]);
-      for (const b of choices.children) {
-        const on = b.id === "bg-none" ? !v : b.id === "bg-photo" ? !!v?.f : v?.p === Number(b.dataset.bg);
-        b.setAttribute("aria-pressed", String(on));
-      }
-    };
-    const input = h("input", { type: "file", accept: "image/*", id: "bg-file", class: "vh", tabindex: "-1" });
-    input.addEventListener("change", async () => {
-      const file = input.files?.[0];
-      input.value = "";
-      if (!file || !session) return;
-      toast(root, "배경을 넣는 중이에요…");
-      const photo = await shrinkPhoto(file, BG_PHOTO_CHARS, [1600, 1280, 1024, 800]).catch(() => null);
-      if (!photo) return void toast(root, "이 사진은 읽을 수 없어요", 3200);
-      const made = fileOps(session.clock, { type: "image/jpeg", data: photo.data.slice(photo.data.indexOf(",") + 1), by: session.memberId });
-      session.commit("files", made.ops);
-      setBg({ f: made.id });
-      toast(root, "배경을 바꿨어요");
-    });
-    const stopWatch = watchPickers([input], () => toast(root, "사진 고르는 창이 열리지 않았어요. Claude 앱이라면 크롬에서 같은 방을 열어 주세요.", 4200));
-    offs.push(stopWatch);
-    const choices = h("div", { class: "bg-choices", id: "bg-choices" },
-      h("button", { class: "bg-choice none", type: "button", id: "bg-none", "aria-pressed": String(!now), text: "없음", onclick: () => setBg(null) }),
-      ...BACKGROUNDS.map(([n, name]) => h("button", { class: "bg-choice", type: "button", id: "bg-" + n, data: { bg: String(n) }, "aria-label": name, title: name, "aria-pressed": String(now?.p === n), onclick: () => setBg({ p: n }) })),
-      h("label", { class: "bg-choice photo", id: "bg-photo", for: "bg-file", role: "button", "aria-pressed": String(!!now?.f) }, icon("photo"), "내 사진"));
-    return h("div", { class: "section" }, h("p", { class: "section-title", text: "배경" }), input, choices,
-      h("p", { class: "help", text: "방 전체에 보여요. 방에 있는 누구나 바꿀 수 있어요." }));
-  }
-
-  function openSettings() {
-    const me = session.me;
-    if (!me) return;
-    openSheet(root, "방 설정", (panel, close) => {
-      const set = (fields) => session.commit("room", memberOps(session.clock, me.id, fields));
-      const isOwner = session.room.meta("createdBy") === me.id;
-
-      const roomName = inputRow("set-room", "방 이름", { maxLength: 30, value: session.room.meta("name") || "", disabled: !isOwner,
-        onchange: () => { const v = roomName.input.value.trim(); if (v) session.commit("room", [{ t: "meta", id: session.clock.next(), k: "name", v }]); } });
-      const myName = inputRow("set-name", "내 별명", { maxLength: 20, value: me.name,
-        onchange: () => { const v = myName.input.value.trim(); if (v && v !== session.me.name) set({ name: v }); } });
-      // 내 색: the palette's eight, or one of my own (roadmap 7: "직접 고르기"). My own keeps its hue; only
-      // its lightness is set on each paper so my words read (personColor). Older screens show my palette colour.
-      const pressSwatch = (key) => { for (const b of swatches.children) b.setAttribute("aria-pressed", String(b.dataset.color === key)); };
-      const ownWell = h("input", { type: "color", id: "my-own-color", value: me.hex || memberColor(me.color, "light"), "aria-label": "내 색 직접 고르기",
-        oninput: () => { set({ hex: ownWell.value.toLowerCase() }); ownSwatch.style.background = personColor({ hex: ownWell.value }, currentTheme()); pressSwatch("own"); } });
-      const ownSwatch = h("label", { class: "swatch own", data: { color: "own" }, title: "직접 고르기", "aria-pressed": String(!!me.hex), style: me.hex ? { background: personColor(me, currentTheme()) } : {} }, ownWell);
-      const swatches = h("div", { class: "swatches", id: "my-colors" }, ...PALETTE.map((_, i) =>
-        h("button", { class: "swatch", type: "button", data: { color: String(i) }, "aria-label": "색 " + (i + 1), "aria-pressed": String(!me.hex && i === me.color),
-          style: { background: memberColor(i, currentTheme()) },
-          onclick: () => { set({ color: i, hex: null }); pressSwatch(String(i)); } })), ownSwatch);
-      const pin = h("input", { class: "input", id: "set-pin", type: "text", inputMode: "numeric", maxLength: 5, autocomplete: "off", placeholder: me.pin ? "새 코드" : "숫자 5자리" });
-      const pinError = h("p", { class: "error", id: "pin-error", role: "alert" });
-      const savePin = async () => {
-        const code = pin.value.trim();
-        if (!validPin(code)) return void (pinError.textContent = "개인 식별 코드는 숫자 5자리예요.");
-        pinError.textContent = "";
-        set({ pin: await makeVerifier(code) });
-        app.store.set("last", { name: session.me.name, pin: code });
-        pin.value = "";
-        toast(root, "개인 식별 코드를 저장했어요");
-      };
-
-      panel.append(
-        h("div", { class: "form" }, isOwner && roomName.row, myName.row,
-          h("div", { class: "row" }, h("span", { class: "label", text: "내 색" }), swatches),
-          h("div", { class: "row" }, h("label", { for: "set-pin", text: me.pin ? "개인 식별 코드 바꾸기" : "개인 식별 코드 정하기" }),
-            h("div", { class: "with-btn" }, pin, h("button", { class: "btn small", id: "save-pin", type: "button", text: "저장", onclick: savePin })),
-            pinError,
-            h("p", { class: "help", text: "다른 기기에서 내 이름을 고르고 이 코드를 넣으면 같은 사람으로 들어와요." }))),
-        backgroundSection(close),
-        h("div", { class: "section" }, h("p", { class: "section-title", text: "화면" }), displaySettings(app, { withColors: true })),
-        screen.settings?.(close),
-        h("div", { class: "section" }, h("p", { class: "section-title", text: "초대" }),
-          h("div", { class: "form" },
-            h("p", { class: "help", text: "다른 기기의 홈에서 '코드로 들어가기'에 이 코드를 넣어요." }),
-            h("div", { class: "with-btn", style: { alignItems: "center" } },
-              h("span", { class: "code", id: "room-code", style: { flex: "1" }, text: roomId }),
-              h("button", { class: "btn small quiet", id: "copy-code", type: "button", text: "코드 복사",
-                onclick: () => copy(roomId, "코드를 복사했어요", "코드를 길게 눌러 복사해 주세요") })))),
-        h("div", { class: "section" }, h("p", { class: "section-title", text: "연결 진단" }), diagnostics(app, session)),
-        h("div", { class: "section" },
-          h("button", { class: "btn quiet", id: "leave", type: "button", text: "방 나가기", onclick: () => { close(); forgetRoom(app.store, roomId); app.go(""); } }),
-          h("p", { class: "help", style: { marginTop: "0.5rem" }, text: "내 목록에서만 빠져요. 방과 글은 그대로 남아요." })));
-    });
   }
 
   return () => {

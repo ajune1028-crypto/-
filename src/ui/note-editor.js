@@ -8,7 +8,7 @@
 // clip cut from the same recording, and each one can be undone.
 
 import { h, openSheet, toast } from "./dom.js";
-import { watchFingers } from "./fingers.js";
+import { watchFingers, touchesOn } from "./fingers.js";
 import { noteLabel, solfege } from "../audio/notes.js";
 import { noteSetOps, noteAddOps, tonalOps } from "../core/song.js";
 import { snapMs, quantizeNotes } from "../core/beat.js";
@@ -321,18 +321,21 @@ export function openNoteEditor(root, { song, clipId, clock, commit, preview, can
     // Two fingers: sideways spreads time, up and down spreads the rows.
     let pinch = null;
     const spread = (t) => ({ x: Math.abs(t[0].clientX - t[1].clientX), y: Math.abs(t[0].clientY - t[1].clientY) });
+    // Only the fingers that began on the roll count.
     roll.addEventListener("touchstart", (e) => {
-      if (e.touches.length === 2) pinch = { ...spread(e.touches), pps, rowRem };
+      const t = touchesOn(roll, e);
+      if (t.length === 2) pinch = { ...spread(t), pps, rowRem };
     }, { passive: true });
     roll.addEventListener("touchmove", (e) => {
-      if (!pinch || e.touches.length !== 2) return;
+      const t = pinch ? touchesOn(roll, e) : null;
+      if (!pinch || t.length !== 2) return;
       e.preventDefault();
-      const now = spread(e.touches);
+      const now = spread(t);
       if (pinch.x > 40) pps = Math.min(900, Math.max(30, pinch.pps * (now.x / pinch.x)));
       if (pinch.y > 40) rowRem = Math.min(3, Math.max(0.7, pinch.rowRem * (now.y / pinch.y)));
       draw();
     }, { passive: false });
-    roll.addEventListener("touchend", (e) => { if (e.touches.length < 2) pinch = null; });
+    roll.addEventListener("touchend", (e) => { if (touchesOn(roll, e).length < 2) pinch = null; });
     roll.addEventListener("wheel", (e) => {
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       e.preventDefault();

@@ -4,25 +4,26 @@
 // strokes are their own drawing document, drawn with the same brushes as everywhere (ui/ink.js).
 // Two fingers zoom and move the page; one draws.
 
+import { linePieces } from "./line-pieces.js";
 import { h, icon, iconButton, toast, closeOnOutside, flashHint } from "./dom.js";
 import { openTimelapse } from "./timelapse.js";
+import { keepFile } from "./save-file.js";
 import { personColor } from "../core/paint.js";
 import { currentTheme } from "./theme.js";
 import { watchFingerTaps, toggleBare } from "./fingers.js";
 import { pageStage } from "./page-stage.js";
 import { releasePieces } from "./ink-pieces.js";
-import { InkLayer, drawInkTools, paintStroke, pixelAt, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, paintLayers, watchPick } from "./ink.js";
+import { InkLayer, penFrom, drawInkTools, paintStroke, pixelAt, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, paintLayers, watchPick } from "./ink.js";
 import { copyItem } from "../clipboard.js";
 import { LiveInk } from "./live-ink.js";
-import { addLayerOps, setLayerOps, removeLayerOps, moveLayerOps, invertDrawOps, inkDocOf, BLEND_MODES, MAX_LAYERS, PAPERS, paperOps } from "../core/draw.js";
+import { PAGE_W, PAGE_H, addLayerOps, setLayerOps, removeLayerOps, moveLayerOps, invertDrawOps, inkDocOf, BLEND_MODES, MAX_LAYERS, PAPERS, paperOps } from "../core/draw.js";
 import { strokeOps, eraseOps, invertInkOps, brushOf, widthOf, opacityOf, moveStrokesOps, mergeStrokesOps } from "../core/ink.js";
 import { UndoStack } from "../core/undo.js";
 import { getSettings, setSetting, roomEntry } from "../identity.js";
 import { buzz } from "./chime.js";
+import { plateChip } from "./room-plate.js";
+import { roomHand } from "./room-hand.js";
 
-/** The page, in stroke units (hundredths of a rem): 22.5 × 30 rem, a phone's width at 1×. */
-export const PAGE_W = 2250;
-export const PAGE_H = 3000;
 const BLEND_NAMES = { "source-over": "보통", multiply: "곱하기", screen: "스크린", overlay: "오버레이", darken: "어둡게", lighten: "밝게", "color-dodge": "닷지", "color-burn": "번", "hard-light": "하드 라이트", "soft-light": "소프트 라이트", difference: "차이", exclusion: "제외", hue: "색조", saturation: "채도", color: "색", luminosity: "광도" };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** A paper's colour (null for 투명). */
@@ -35,7 +36,7 @@ export function mountDrawRoom(body, app, session, frame) {
   const readOnly = () => !!session.transport.readOnly;
   let alive = true;
   let active = null; // the layer I draw on
-  const pen = { tool: "pen", brush: getSettings(app.store).inkBrush || "pen", color: "black", width: 2 };
+  const pen = penFrom(app.store, "pen");
   const hosts = new Map(); // layer id → { el, ink }
   // Friends' lines while they draw them and their pointer's light, on whichever layer they draw.
   const liveInk = new LiveInk(session);
@@ -45,15 +46,20 @@ export function mountDrawRoom(body, app, session, frame) {
   const { page, stage } = view;
   const inkTools = h("div", { class: "ink-tools", id: "ink-tools", role: "toolbar", "aria-label": "그리기 도구" });
   const panel = h("aside", { class: "layers-panel", id: "layers-panel", hidden: true, "aria-label": "레이어" });
-  const undoButton = iconButton("draw-undo", "undo", "되돌리기", () => step("undo"), "되돌리기");
-  const redoButton = iconButton("draw-redo", "redo", "다시하기", () => step("redo"), "다시하기");
-  const layersButton = iconButton("draw-layers", "layers", "레이어", () => showPanel(panel.hidden), "레이어");
-  const saveButton = iconButton("draw-save", "save", "그림을 이미지로 저장", () => saveImage(), "저장");
-  const replayButton = iconButton("draw-replay", "replay", "그린 과정 보기 (누가 언제 그렸는지 처음부터)", () => showReplay(), "과정");
-  const toolbar = h("div", { class: "toolbar draw-tools", id: "draw-tools" }, undoButton, redoButton, layersButton, replayButton, saveButton);
+  // At the foot what the hand goes to while one draws: back and forward, and ＋ 넣기 (what lies in 비서's 바구니). Which layer one is on,
+  // how it was drawn and keeping it are on the room's own line under the title, as in every room (ui/room-plate.js).
+  const undoButton = iconButton("draw-undo", "undo", "되돌리기", () => step("undo"));
+  const redoButton = iconButton("draw-redo", "redo", "다시하기", () => step("redo"));
+  const layersButton = plateChip("draw-layers", "layers", "레이어", "레이어", () => showPanel(panel.hidden));
+  const saveButton = plateChip("draw-save", "save", "저장", "그림을 이미지로 저장", () => saveImage());
+  const replayButton = plateChip("draw-replay", "replay", "과정", "그린 과정 보기 (누가 언제 그렸는지 처음부터)", () => showReplay());
+  const line = linePieces({ store: app.store, kind: "creative-draw", room: () => body.closest(".room"), top: frame.top, cls: "draw-top", things: [layersButton, replayButton, saveButton] });
+  const hand = roomHand({ id: "draw-tools", cls: "draw-tools", steps: [undoButton, redoButton], add: frame.reference ? { id: "draw-add", onclick: () => frame.reference("basket") } : null });
+  const toolbar = hand.el;
   body.append(panel);
   body.after(inkTools, toolbar);
   // The rail keeps between the bars (never over the toolbar), and the page fits beside it.
+  line.start();
   const offBand = keepRailBetween(inkTools);
 
   // The brush's size is on the tools' rail (ui/ink.js), as in every room that draws.
@@ -156,6 +162,7 @@ export function mountDrawRoom(body, app, session, frame) {
       entry.el.remove();
       hosts.delete(id);
     }
+    const order = [];
     for (const layer of list) {
       const { el, ink } = layerHost(layer);
       el.style.opacity = String(layer.opacity);
@@ -171,15 +178,22 @@ export function mountDrawRoom(body, app, session, frame) {
         if (was !== undefined) requestAnimationFrame(() => entry.ink.render());
       }
       el.classList.toggle("active", layer.id === active);
-      page.append(el); // in order, bottom first
+      order.push(el);
       const tool = layer.id === active && layer.visible && !readOnly() ? pen.tool : null;
       if (ink.tool !== tool) ink.setTool(tool);
       ink.setStyle({ color: pen.color, width: pen.width, brush: pen.brush, size: pen.size || null });
     }
+    // In order, bottom first. Only when the order is not so already: moving a layer's element takes the
+    // pen off its canvas (the browser ends a pointer's hold on an element that moves), so a line being
+    // drawn ended wherever the size or colour was changed or a stroke landed (the owner, 12 December:
+    // "그리다가 크기를 바꾸면 거기서 브러쉬를 멈추고 아무것도 안 되고").
+    const now = [...page.children].filter((c) => c.classList?.contains("draw-layer"));
+    if (now.length !== order.length || now.some((el, i) => el !== order[i])) for (const el of order) page.append(el);
     drawInkTools(inkTools, { pen, setTool, store: app.store, lasso: true, fixedInk: true, units: () => hosts.get(active)?.ink.unitsPerPx() || 1,
       restyle: () => { for (const { ink } of hosts.values()) ink.setStyle({ color: pen.color, width: pen.width, brush: pen.brush, size: pen.size || null }); },
       pieces: "creative-draw", drop: (x, y) => dropTarget(x, y) });
     if (!panel.hidden) drawPanel();
+    layersButton.querySelector(".plate-chip-name").textContent = (doc.layer?.(active) || list.find((l) => l.id === active))?.name || "레이어";
     layersButton.dataset.count = String(list.length);
   }
 
@@ -210,14 +224,41 @@ export function mountDrawRoom(body, app, session, frame) {
   let stopOutside = null;
   function showPanel(on) {
     panel.hidden = !on;
+    standPanel();
     layersButton.setAttribute("aria-pressed", String(on));
     stopOutside?.();
     stopOutside = null;
     if (!on) return;
     opened = null; // it opens small, every time
     drawPanel();
+    standPanel();
     stopOutside = closeOnOutside((t) => panel.contains(t), () => { stopOutside = null; showPanel(false); }, panel);
   }
+  /**
+   * Opening it moves no tool (the owner, 26 December: "원래는 저렇게 안 있던 것들이 저쪽으로 가는 그런 게 나와. 레이어를
+   * 하면은. 그리고 레이어를 누르면 다른 것들은 가려줘야 되는데"). It opens beside what stands at that edge; where there is
+   * no room beside it, it lies over it, and what is under it steps out of sight until the window is put away.
+   */
+  function standPanel() {
+    const tools = [...(body.parentElement?.querySelectorAll(":scope > .ink-tools") || [])];
+    for (const t of tools) t.classList.remove("under");
+    panel.style.right = "";
+    if (panel.hidden) return;
+    const gap = 8;
+    const edge = body.getBoundingClientRect();
+    const own = panel.getBoundingClientRect();
+    const stand = tools.filter((t) => t.getClientRects().length).map((el) => ({ el, r: el.getBoundingClientRect() }));
+    const over = (left) => stand.filter(({ r }) => r.left < left + own.width && r.right > left && r.top < own.bottom && r.bottom > own.top);
+    let left = own.left;
+    for (let hit = over(left); hit.length; hit = over(left)) {
+      left = Math.min(...hit.map(({ r }) => r.left)) - gap - own.width;
+      if (left < edge.left + gap) { left = own.left; break; }
+    }
+    if (left !== own.left) panel.style.right = edge.right - left - own.width + "px";
+    for (const { el } of over(left)) el.classList.add("under");
+  }
+  const onTurn = () => { if (!panel.hidden) requestAnimationFrame(standPanel); };
+  window.addEventListener("resize", onTurn);
 
   const thumbs = new Map(); // layer id → canvas
   const thumbWaiting = new Set();
@@ -444,6 +485,7 @@ export function mountDrawRoom(body, app, session, frame) {
     const list = doc.layers().filter((l) => l.visible).map((l) => ({ strokes: session.doc(inkDocOf(l.id)).strokes(), opacity: l.opacity, mode: l.mode }));
     if (!list.some((l) => l.strokes.length)) return void toast(root, "아직 그린 것이 없어요");
     openTimelapse({
+      app,
       root,
       layers: list,
       pageW: PAGE_W,
@@ -474,13 +516,7 @@ export function mountDrawRoom(body, app, session, frame) {
     paintLayers(g, doc.layers().map((layer) => ({ ...layer, strokes: session.doc(inkDocOf(layer.id)).strokes() })), w, hgt, [w / PAGE_W, 0, 0, hgt / PAGE_H, 0, 0]);
     out.toBlob((blob) => {
       if (!blob) return void toast(root, "저장하지 못했어요");
-      const url = URL.createObjectURL(blob);
-      const a = h("a", { href: url, download: `${session.room.meta("name") || "그림"}.png` });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      toast(root, "그림을 이미지로 저장했어요");
+      keepFile(app, new File([blob], `${session.room.meta("name") || "그림"}.png`, { type: "image/png" }), "그림을 이미지로");
     }, "image/png");
   }
 
@@ -513,17 +549,19 @@ export function mountDrawRoom(body, app, session, frame) {
   return {
     /** 비서's 바구니: drawings (from any room, a whiteboard's too) land on the layer being drawn on. */
     takes(item) {
-      return !readOnly() && ((item.kind === "ink" && !!item.strokes?.length) || (item.kind === "board-items" && !!item.strokes?.length));
+      return !readOnly() && (["ink", "board-items"].includes(item.kind) ? !!item.strokes?.length : item.kind === "frames" && item.frames.some((f) => f.length));
     },
-    put(item) {
+    put(item, at = null) {
       const layer = doc.layers().find((l) => l.id === active);
       if (!layer) return;
       const entry = layerHost(layer);
       setTool("lasso");
-      landInk(entry.kit, item.kind === "ink" ? item.strokes : boardStrokesCarried(item.strokes));
+      landInk(entry.kit, item.kind === "ink" ? item.strokes : item.kind === "frames" ? item.frames.find((f) => f.length) : boardStrokesCarried(item.strokes), at);
     },
+    undo, stepBack: () => step("undo"),
     close() {
       alive = false;
+      line.close();
       stopOutside?.();
       for (const off of offs) off();
       view.destroy();
@@ -532,9 +570,12 @@ export function mountDrawRoom(body, app, session, frame) {
       for (const { ink } of hosts.values()) ink.destroy();
       liveInk.close();
       offBand();
+      window.removeEventListener("resize", onTurn);
       releasePieces(inkTools);
       inkTools.remove();
+      hand.close();
       toolbar.remove();
+      frame.top.replaceChildren();
     },
   };
 }

@@ -1,6 +1,7 @@
 // Turns what the person did in the input box into ops, and back again for undo.
 
 import { ROOT } from "./crdt.js";
+import { filmOf } from "./film.js";
 
 /**
  * One splice that turns `prev` into `next`. `caret` is where the selection
@@ -83,6 +84,24 @@ export function mixOps(sheet, clock, anchorId) {
   };
 }
 
+/**
+ * 섞기 for chosen words (the bar under them): every word whose first letter is in `anchors` goes to level
+ * `lv` (0 its own colours, 1 the neighbours' seep in, 2 one mixed colour). Words already there are left
+ * as they are; each atom keeps the word's own level, so undo puts every word back where it was.
+ */
+export function mixToOps(sheet, clock, anchors, lv) {
+  clock.atLeast(sheet.maxN);
+  const ops = [];
+  const atoms = [];
+  for (const ch of new Set(anchors)) {
+    const prev = sheet.mixLevel(ch);
+    if (prev === lv) continue;
+    ops.push({ t: "mix", id: clock.next(), ch, lv });
+    atoms.push({ k: "mix", ch, prev, next: lv });
+  }
+  return { ops, atoms };
+}
+
 /** Ops that undo or redo a recorded step, judged against the sheet as it is now. */
 export function invertOps(sheet, clock, atoms, dir) {
   clock.atLeast(sheet.maxN);
@@ -120,10 +139,10 @@ export function invertOps(sheet, clock, atoms, dir) {
   return ops;
 }
 
-/** Hides a photo in the words from ch to to (char ids); it sparkles there. */
-export function attachOps(sheet, clock, { ch, to, data, w, h, by, at = Date.now() }) {
+/** Hides a photo in the words from ch to to (char ids); it sparkles there. `film`: it is the first picture of one (core/film.js). */
+export function attachOps(sheet, clock, { ch, to, data, w, h, by, film = null, at = Date.now() }) {
   clock.atLeast(sheet.maxN);
-  const op = { t: "att", id: clock.next(), ch, to, kind: "photo", data, w, h, by, at };
+  const op = { t: "att", id: clock.next(), ch, to, kind: "photo", data, w, h, ...filmOf(film), by, at };
   return { ops: [op], atoms: [{ k: "range", t: "att", id: op.id }], id: op.id };
 }
 
@@ -200,18 +219,64 @@ export function moveTextOps(from, to, clock, { ids, after }) {
   }
   for (const [t, list, type, key] of [["mark", from.marks(), "mrm", "m"], ["att", from.attachments(), "arm", "a"]]) {
     for (const r of list) {
-      if (!moved.has(r.ch) || !moved.has(r.to)) continue;
+      // What is left of it (its end letters may have been deleted) goes when all of that is moved.
+      const left = from.lettersIn(r).filter((id) => from.isVisible(id));
+      if (!left.length || !left.every((id) => moved.has(id))) continue;
       out.from.ops.push({ t: type, id: clock.next(), [key]: r.id, n: r.rm + 1 });
       out.from.atoms.push({ k: "unrange", t, id: r.id });
-      const op = { t, id: clock.next(), ch: moved.get(r.ch), to: moved.get(r.to), by: r.by, at: r.at };
+      const op = { t, id: clock.next(), ch: moved.get(left[0]), to: moved.get(left[left.length - 1]), by: r.by, at: r.at };
       if (t === "mark") op.c = r.c;
-      else if (r.kind === "photo") Object.assign(op, { kind: "photo", data: r.data, w: r.w, h: r.h });
+      else if (r.kind === "photo") Object.assign(op, { kind: "photo", data: r.data, w: r.w, h: r.h, ...filmOf(r) });
       else Object.assign(op, { kind: "sound", file: r.file, dur: r.dur });
       out.to.ops.push(op);
       out.to.atoms.push({ k: "range", t, id: op.id });
     }
   }
   return out;
+}
+
+/**
+ * Letters taken along as they are: { kind: "text", text, marks: [[from, to, colour]], atts: [[from, to, what]] } (the
+ * highlighting, photos and recordings that lie wholly on them; places count letters). The sheet stays as it is.
+ */
+export function liftText(sheet, ids) {
+  const taken = (ids || []).filter((id) => sheet.isVisible(id));
+  const place = new Map(taken.map((id, i) => [id, i]));
+  const item = { kind: "text", text: taken.map((id) => sheet.get(id).v).join("") };
+  const spans = (list, what) => list.flatMap((r) => {
+    const on = sheet.lettersIn(r).filter((id) => sheet.isVisible(id));
+    if (!on.length || !on.every((id) => place.has(id))) return [];
+    return [[place.get(on[0]), place.get(on[on.length - 1]), what(r)]];
+  });
+  const marks = spans(sheet.marks(), (r) => r.c);
+  const atts = spans(sheet.attachments(), (r) => (r.kind === "photo" ? { kind: "photo", data: r.data, w: r.w, h: r.h, ...filmOf(r) } : { kind: "sound", file: r.file, dur: r.dur }));
+  if (marks.length) item.marks = marks;
+  if (atts.length) item.atts = atts;
+  return item;
+}
+
+/** Letters taken along, written after `after` as whoever puts them there. One undo takes them back. Returns { ops, atoms, ids }. */
+export function placeTextOps(sheet, clock, item, { after = ROOT, by, at = Date.now() }) {
+  const letters = String(item.text || "").split(""); // (a letter here is one unit of the text, as everywhere in the sheet)
+  if (!letters.length) return { ops: [], atoms: [], ids: [] };
+  clock.atLeast(sheet.maxN);
+  const ops = [];
+  const ids = [];
+  for (const v of letters) {
+    const id = clock.next();
+    ops.push({ t: "ins", id, after: ids.length ? ids[ids.length - 1] : after, v, by, at });
+    ids.push(id);
+  }
+  const atoms = [{ k: "ins", ids: ids.slice() }];
+  const on = (t, from, to, more) => {
+    if (!ids[from] || !ids[to]) return;
+    const op = { t, id: clock.next(), ch: ids[from], to: ids[to], by, at, ...more };
+    ops.push(op);
+    atoms.push({ k: "range", t, id: op.id });
+  };
+  for (const [from, to, c] of item.marks || []) on("mark", from, to, { c });
+  for (const [from, to, what] of item.atts || []) on("att", from, to, what);
+  return { ops, atoms, ids };
 }
 
 /**

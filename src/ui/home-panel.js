@@ -12,10 +12,16 @@ import { glowEdge, aimMarker } from "./edge-glow.js";
 import { buzz } from "./chime.js";
 import { VelocityTracker, gripThrow } from "../core/fling.js";
 import { segmented } from "./dom.js";
-import { kindInfo } from "./kinds.js";
+import { kindInfo, sideOf } from "./kinds.js";
+import { houseShape, housePlan } from "./house.js";
+import { houseForm } from "./house-form.js";
 import { getSettings } from "../identity.js";
-import { rankByName, snippet } from "../core/search.js";
-import { houses, addHouse, updateHouse, removeHouse, putInHouse, takeOutOfHouse, houseOf, recentSearches, rememberSearch, forgetSearches, roomWords, HOUSE_COLORS, HOUSE_ICONS } from "../houses.js";
+import { rankByName, snippet, findMatch } from "../core/search.js";
+import { particle } from "../core/josa.js";
+import { personColor } from "../core/paint.js";
+import { sayDay } from "../core/time.js";
+import { currentTheme } from "./theme.js";
+import { houses, addHouse, updateHouse, removeHouse, putInHouse, takeOutOfHouse, housesOf, recentSearches, rememberSearch, forgetSearches, roomWords, roomPhotos, HOUSE_COLORS, HOUSE_ICONS } from "../houses.js";
 
 const PANEL_EDGE = "homePanelEdge";
 const EDGES = ["left", "right", "top", "bottom"];
@@ -42,24 +48,6 @@ export function rememberPanelEdge(store, { edge, at }) {
   if (EDGES.includes(edge)) store.set(PANEL_EDGE, { edge, at: Number.isFinite(at) ? Math.max(0, Math.min(1, at)) : 0.5 });
 }
 
-export function houseColor(key) {
-  return (HOUSE_COLORS.find(([k]) => k === key) || HOUSE_COLORS[0])[1];
-}
-
-/** A house: one colour of deep glass, a ㅅ roof and a small chimney, a white icon inside. */
-export function houseShape(house) {
-  const wrap = h("span", { class: "house-shape", "aria-hidden": "true" });
-  wrap.style.setProperty("--house", houseColor(house.color));
-  wrap.innerHTML = '<svg viewBox="0 0 100 100"><rect class="house-chimney" x="67" y="15" width="11" height="24" rx="2.5"/>' +
-    '<path class="house-body" d="M50 14 L84 43 V85 Q84 91 78 91 H22 Q16 91 16 85 V43 Z"/>' +
-    '<path class="house-shine" d="M50 21 L78 45 V56 Q50 47 22 58 V45 Z"/>' +
-    '<path class="house-roof" d="M9 46 L50 12 L91 46"/></svg>';
-  const mark = icon(house.icon || "home");
-  mark.classList.add("house-mark");
-  wrap.append(mark);
-  return wrap;
-}
-
 /** The parts of a name around a match, the match marked. */
 function marked(text, at, len) {
   const t = [...text];
@@ -76,7 +64,9 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
   const root = app.root;
   const store = app.store;
   const max = () => getSettings(store).recentSearchMax || 5;
-  let mode = "name";
+  // What the search looks through, as last chosen: 이름, 내용 or 사진 (a remembered tab).
+  const SEARCH_MODES = ["name", "words", "photos"];
+  let mode = SEARCH_MODES.includes(store.get("searchMode", "name")) ? store.get("searchMode", "name") : "name";
   let query = "";
   const panel = h("aside", { class: "home-panel" + (floating ? " floating" : ""), id: "home-panel", data: { edge }, role: "dialog", "aria-label": "햇살 (방 찾기와 집)" });
   // While the panel is still coming out, a tap beside it does not put it away (it may be a tap on
@@ -347,10 +337,13 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
     const open = "inset(-48px -48px -48px -48px round 14px)";
     entering = true;
     const anim = panel.animate([
-      { clipPath: sliver, transform: `${slid} scale(0.94)`, opacity: 0.55, offset: 0 },
-      { clipPath: open, offset: 0.55 },
-      { clipPath: open, transform: "translate(0px, 0px) scale(1)", opacity: 1, offset: 1 },
+      { transform: `${slid} scale(0.94)`, opacity: 0.55 },
+      { transform: "translate(0px, 0px) scale(1)", opacity: 1 },
     ], { duration: 480, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+    // The sliver opens on its own, quickly (it was open after a sixth of the slide before too): while a
+    // clip is moving, Chrome finds a finger under the clip it started with, so a tap on the panel fell
+    // through to the rooms beneath it for the whole slide.
+    panel.animate([{ clipPath: sliver }, { clipPath: open }], { duration: 120, easing: "cubic-bezier(0.3, 0.7, 0.4, 1)" });
     const done = () => { entering = false; keepClearOfSun(); };
     anim.finished.then(done, done);
   }
@@ -632,20 +625,27 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
 
   function drawMain() {
     const results = h("div", { class: "search-results", id: "search-results", "aria-live": "polite" });
+    const hints = { name: "방 이름 (ㅅㅌ처럼 초성도)", words: "쓴 글, 녹음 이름, 메모", photos: "사진이 숨은 글이나 방 이름" };
+    // 사진도 볼까요? answered yes, for this search (a new search asks again).
+    let photosToo = false;
     const field = h("input", { class: "input search-input", id: "home-search", type: "search", enterkeyhint: "search", autocomplete: "off", spellcheck: "false",
-      placeholder: mode === "name" ? "방 이름 (ㅅㅌ처럼 초성도)" : "쓴 글, 녹음 이름, 메모",
+      placeholder: hints[mode],
       value: query,
-      oninput: () => { query = field.value; fill(); },
+      oninput: () => { query = field.value; photosToo = false; fill(); },
       onkeydown: (e) => { if (e.key === "Enter") { rememberSearch(store, query, max()); field.blur(); } } });
-    const modes = segmented([["name", "이름", "search-by-name"], ["words", "내용", "search-by-words"]], mode, (m) => {
+    const modes = segmented([["name", "이름", "search-by-name"], ["words", "내용", "search-by-words"], ["photos", "사진", "search-by-photos"]], mode, (m) => {
       mode = m;
-      field.placeholder = m === "name" ? "방 이름 (ㅅㅌ처럼 초성도)" : "쓴 글, 녹음 이름, 메모";
+      store.set("searchMode", m);
+      field.placeholder = hints[m];
+      photosToo = false;
       fill();
     }, "searchMode");
     modes.classList.add("search-modes");
     const fill = () => results.replaceChildren(...resultsFor(), ...[]);
     function resultsFor() {
       const q = query.trim();
+      // 사진 shows every photo hidden in my rooms' words, newest first, before anything is typed.
+      if (mode === "photos") return photoResults(q);
       if (!q) {
         const recent = recentSearches(store, max());
         if (!recent.length) return [];
@@ -668,18 +668,58 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
         if (s) found.push([r, s]);
       }
       const unread = all.filter((r) => !words[r.id]).length;
+      // Words found, and photos hidden in such words: asked first, not poured out (the owner, 3 December:
+      // "검색에서… '사진도 볼까요?'").
+      const pics = found.length ? photosOf(q) : [];
       return [
         ...found.map(([r, s]) => hit(r, r.name || "방", h("span", { class: "hit-words" }, s.before.replace(/\n/g, " "), h("mark", { text: s.match }), s.after.replace(/\n/g, " ")))),
+        pics.length > 0 && !photosToo && h("button", { class: "chip ask-photos", id: "ask-photos", type: "button", onclick: () => { photosToo = true; fill(); } },
+          icon("photo"), pics.length > 1 ? `사진도 볼까요? (${pics.length})` : "사진도 볼까요?"),
+        pics.length > 0 && photosToo && photoGrid(pics),
         !found.length && h("p", { class: "help", id: "no-results", text: "그런 내용이 있는 방이 없어요" }),
         unread > 0 && h("p", { class: "help small", text: `이 기기에서 아직 열어 보지 않은 방 ${unread}개는 내용을 몰라요` }),
       ].filter(Boolean);
     }
+    /** The photos hidden in my rooms' words, newest first, whose words (or those around them) or room fit q. */
+    function photosOf(q) {
+      const known = new Map(rooms().map((r) => [r.id, r]));
+      return roomPhotos(store).filter((p) => known.has(p.room)).map((p) => ({ ...p, roomName: known.get(p.room).name || "방" }))
+        .filter((p) => !q || findMatch(p.before + p.word + p.after, q) || findMatch(p.roomName, q));
+    }
+    function photoResults(q) {
+      const list = photosOf(q);
+      const all = rooms();
+      const seen = new Set(roomPhotos(store).map((p) => p.room));
+      const unread = all.filter((r) => (r.kind || "daily-text") === "daily-text" && !seen.has(r.id) && !roomWords(store)[r.id]).length;
+      return [
+        list.length > 0 && photoGrid(list),
+        !list.length && h("p", { class: "help", id: "no-photos", text: q ? "그런 사진이 없어요" : "글자를 골라 사진을 숨기면 여기 모여요" }),
+        unread > 0 && h("p", { class: "help small", text: `이 기기에서 아직 열어 보지 않은 방 ${unread}개의 사진은 몰라요` }),
+      ].filter(Boolean);
+    }
+    /** Small photos, each ringed in the colour of who hid it, with its word (strong) and where it is. */
+    function photoGrid(list) {
+      const theme = currentTheme();
+      return h("div", { class: "photo-grid", id: "photo-grid" }, ...list.map((p) => h("button", { class: "photo-tile", type: "button", data: { room: p.room, att: p.id },
+        "aria-label": `${p.roomName}의 '${p.word}'에 숨은 사진`,
+        style: { "--who": personColor({ color: p.color, hex: p.hex }, theme) }, onclick: () => goPhoto(p) },
+        p.thumb ? h("img", { src: p.thumb, alt: "", loading: "lazy", decoding: "async" }) : h("span", { class: "photo-none", "aria-hidden": "true" }, icon("photo")),
+        // A few letters before its word, so the word itself is seen in a small tile.
+        h("span", { class: "photo-word" }, [...p.before].length > 6 ? "…" + [...p.before].slice(-6).join("") : p.before, h("b", { text: p.word }), p.after),
+        // Its room, and under it its day.
+        h("span", { class: "photo-meta" }, h("span", { class: "photo-room", text: p.roomName }), h("span", { class: "photo-day", text: sayDay(p.day) })))));
+    }
+    /** Its room opens and the photo comes out of its word there (text-room.js takes app.jump). */
+    function goPhoto(p) {
+      app.jump = { room: p.room, day: p.day, att: p.id };
+      goRoom(p.room);
+    }
     function hit(room, name, extra = null) {
       const kind = kindInfo(room.kind);
-      const home = houseOf(store, room.id);
+      const at = housesOf(store, room.id).map((x) => x.name).join(", ");
       return h("button", { class: "search-hit", type: "button", data: { room: room.id }, onclick: () => goRoom(room.id) },
         h("span", { class: "hit-name" }, ...(Array.isArray(name) ? name : [name])),
-        h("span", { class: "hit-meta" }, icon(kind?.icon || "lines"), kind?.name || "방", home && h("span", { class: "hit-house", text: "· " + home.name })),
+        h("span", { class: "hit-meta" }, icon(kind?.icon || "lines"), kind?.name || "방", at && h("span", { class: "hit-house", text: "· " + at })),
         extra);
     }
     const list = houses(store);
@@ -696,7 +736,7 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
               h("span", { class: "house-name", text: house.name }),
               house.rooms.length > 0 && h("span", { class: "house-count", text: String(house.rooms.length) }))),
             h("button", { class: "house-tile house-new", id: "house-new", type: "button", "aria-label": "집 짓기", onclick: () => { view = { name: "build" }; draw(); } },
-              h("span", { class: "house-shape house-plan", "aria-hidden": "true" }, icon("plus")),
+              housePlan(),
               h("span", { class: "house-name", text: "집 짓기" })))));
     fill();
   }
@@ -732,7 +772,7 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
               h("button", { class: "search-hit", type: "button", onclick: () => goRoom(r.id) },
                 h("span", { class: "hit-name", text: r.name || "방" }),
                 h("span", { class: "hit-meta" }, icon(kind?.icon || "lines"), kind?.name || "방")),
-              h("button", { class: "chip", type: "button", data: { takeOut: r.id }, text: "꺼내기", onclick: () => { takeOutOfHouse(store, r.id); changed(); draw(); toast(root, `'${r.name || "방"}'을(를) 홈으로 꺼냈어요`); } }));
+              h("button", { class: "chip", type: "button", data: { takeOut: r.id }, text: "꺼내기", onclick: () => { takeOutOfHouse(store, r.id, house.id); changed(); draw(); toast(root, `'${r.name || "방"}'${particle(r.name || "방", "을", "를")} 꺼냈어요`, 2600, null, sideOf(r.kind)); } }));
           }))
           : h("p", { class: "help", id: "house-empty", text: "아직 빈 집이에요. 홈에서 방을 꾹 눌러 끌어다 넣어요." }),
         actions);
@@ -743,16 +783,6 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
   function drawBuild() {
     const old = view.id ? houses(store).find((x) => x.id === view.id) : null;
     const draft = { name: old?.name || "", color: old?.color || HOUSE_COLORS[0][0], icon: old?.icon || HOUSE_ICONS[0] };
-    const preview = h("span", { class: "build-preview" });
-    const paint = () => preview.replaceChildren(houseShape(draft));
-    paint();
-    const name = h("input", { class: "input", id: "house-name", maxlength: 30, autocomplete: "off", placeholder: "집 이름 (예: 우리 가족)", value: draft.name, oninput: () => { draft.name = name.value; } });
-    const colors = h("div", { class: "house-colors", id: "house-colors", role: "group", "aria-label": "집 색" },
-      HOUSE_COLORS.map(([k, c, label]) => h("button", { class: "house-color", type: "button", data: { color: k }, "aria-label": label, "aria-pressed": String(draft.color === k), style: { background: c },
-        onclick: (e) => { draft.color = k; for (const b of colors.children) b.setAttribute("aria-pressed", String(b === e.currentTarget)); paint(); } })));
-    const icons = h("div", { class: "house-icons", id: "house-icons", role: "group", "aria-label": "집 아이콘" },
-      HOUSE_ICONS.map((k) => h("button", { class: "house-icon-pick", type: "button", data: { icon: k }, "aria-pressed": String(draft.icon === k), "aria-label": k,
-        onclick: (e) => { draft.icon = k; for (const b of icons.children) b.setAttribute("aria-pressed", String(b === e.currentTarget)); paint(); } }, icon(k))));
     const save = () => {
       if (old) {
         updateHouse(store, old.id, draft);
@@ -762,7 +792,7 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
         const made = addHouse(store, draft);
         if (view.room) {
           putInHouse(store, view.room, made.id);
-          toast(root, `'${made.name}'에 넣었어요`);
+          toast(root, `'${made.name}'에 넣었어요`, 2600, null, sideOf((store.get("rooms", []) || []).find((r) => r.id === view.room)?.kind));
         }
         changed();
         view = view.room ? { name: "main" } : { name: "house", id: made.id };
@@ -773,13 +803,8 @@ export function openHomePanel(app, { edge: firstEdge = "bottom", at = 0.5, rooms
         h("div", { class: "house-head" },
           h("button", { class: "icon-btn", id: "build-back", type: "button", "aria-label": "뒤로", onclick: () => { view = old ? { name: "house", id: old.id } : { name: "main" }; draw(); } }, icon("back")),
           h("h2", { class: "house-head-name", text: old ? "집 꾸미기" : "집 짓기" })),
-        h("div", { class: "build" }, preview,
-          h("div", { class: "form" },
-            name,
-            h("span", { class: "label", text: "색" }), colors,
-            h("span", { class: "label", text: "아이콘" }), icons,
-            h("button", { class: "btn", id: "house-save", type: "button", text: old ? "저장" : "짓기", onclick: save }))));
-    if (!old) setTimeout(() => name.focus({ preventScroll: true }), 80);
+        houseForm({ draft, say: old ? "저장" : "짓기", onSave: save }));
+    if (!old) setTimeout(() => body.querySelector("#house-name")?.focus({ preventScroll: true }), 80);
   }
 
   draw();

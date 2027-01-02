@@ -27,7 +27,8 @@ const SCORES_MS = 60 * 1000; // 그려서 맞히기's scores open again after a 
 export const gamesOn = (store) => getSettings(store).games !== false;
 
 /**
- * Mounts the games for a room. Returns { button, close }: the button goes in the room's top bar
+ * Mounts the games for a room. Returns { button, open(anchor), close }: they are asked for from the faces in the room's
+ * nameplate (ui/room-plate.js); button is what says they are on
  * (null when games are off in 설정).
  */
 export function mountGames(app, session) {
@@ -40,9 +41,7 @@ export function mountGames(app, session) {
   let sketch = null; // 그려서 맞히기's (ui/sketch.js)
   const seenAsks = new Set(); // asks that were already there when the room opened
   const dismissed = new Set(); // games put away here (닫기, 다음에): not opened again on this screen
-  const button = gamesOn(app.store)
-    ? h("button", { class: "icon-btn game-btn", id: "room-game", type: "button", "aria-label": "미니게임 (친구와 잠깐)", onclick: () => openMenu() }, icon("game"))
-    : null;
+  const button = h("button", { class: "icon-btn game-btn", id: "room-game", type: "button", hidden: !gamesOn(app.store), "aria-label": "미니게임 (친구와 잠깐)", onclick: () => openMenu() }, icon("game"));
 
   const nameOf = (m) => session.room.member(m)?.name || "친구";
   const colorOf = (m) => {
@@ -59,8 +58,8 @@ export function mountGames(app, session) {
 
   // ---- the menu: which game ---------------------------------------------------------------------
 
-  function openMenu() {
-    if (!doc) return;
+  function openMenu(anchor = button) {
+    if (!doc || !anchor) return;
     closeMenu?.();
     const friends = [...new Set(friendsHere())];
     const friend = friends[0];
@@ -70,10 +69,10 @@ export function mountGames(app, session) {
         h("span", { class: "game-faces", text: faces }), h("span", { text: name }), many && h("small", { class: "game-many", text: "여럿이" }))),
       friend && friends.length === 1 && tallyLine(friend));
     document.body.append(menu);
-    const r = button.getBoundingClientRect();
+    const r = anchor.getBoundingClientRect();
     menu.style.top = r.bottom + 8 + "px";
     menu.style.right = Math.max(8, innerWidth - r.right) + "px";
-    const away = (e) => { if (!menu.contains(e.target) && !button.contains(e.target)) close(); };
+    const away = (e) => { if (!menu.contains(e.target) && !anchor.contains(e.target)) close(); };
     setTimeout(() => window.addEventListener("pointerdown", away, true), 0);
     function close() {
       window.removeEventListener("pointerdown", away, true);
@@ -295,6 +294,9 @@ export function mountGames(app, session) {
 
   return {
     button,
+    drawButton() { button.hidden = !gamesOn(app.store); },
+    /** The games, over `anchor`: what was pressed to get here. */
+    open: openMenu,
     close() {
       for (const off of offs) off();
       relay?.destroy();

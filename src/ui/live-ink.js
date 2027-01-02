@@ -105,14 +105,17 @@ export class LiveInk {
     for (const layer of this.layers.get(doc) || []) layer.renderSoon();
   }
 
-  /** Friends' lines on one drawing document now: [{ pts, c, w, b, color, name }]. */
+  /**
+   * Friends' lines on one drawing document now: [{ key, pts, c, w, b, color, name }]. `key` is the
+   * line's own (its screen and its id): while it stays, its points only grow at the end.
+   */
   linesOn(doc) {
     const out = [];
     const now = performance.now();
     for (const [key, line] of this.lines) {
       if (line.d !== doc || !line.state?.pts.length) continue;
       if (line.ended && now - line.ended > DONE_HOLD_MS) { this.lines.delete(key); continue; }
-      out.push({ ...this.who(line.m), pts: line.state.pts, c: line.c, w: line.w, z: line.z, b: line.b, live: !line.done });
+      out.push({ ...this.who(line.m), key: key + ":" + line.id, pts: line.state.pts, c: line.c, w: line.w, z: line.z, b: line.b, live: !line.done });
     }
     return out;
   }

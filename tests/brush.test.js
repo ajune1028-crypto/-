@@ -188,6 +188,31 @@ test("스케치 (Klecks' sketchy brush): near points of the line are joined by f
   assert.deepEqual(sketchLines(points.slice(0, 1), { reach: 280, seed: 1 }), [], "one point: nothing to join");
 });
 
+// The owner (3 December): "무슨 브러쉬로 크기 줄였다가 키웠다가 하더니만 그 방은 망했어… 안 움직이고". 스케치 at the
+// biggest size joined every point of a line to every other (its reach grew with the size): 86,000 thick
+// strokes for one line, 45 seconds to draw it and seconds for each zoom of the board after.
+test("스케치 at any size joins a bounded number of near points: at most a few for each point of the line, none hidden inside the line itself, within a reach that stops growing", async () => {
+  const { strokePoints, sketchLines, SKETCH_REACH_MAX, SKETCH_PER_POINT } = await import("../src/core/brush.js");
+  const pts = [];
+  for (let i = 0; i <= 200; i++) pts.push(Math.round(500 + i * 37), Math.round(1250 + Math.sin(i / 3) * 190), 50);
+  const points = strokePoints(pts, { streamline: 0.35 });
+  for (const px of [4, 12, 40]) {
+    const size = px * 6.25;
+    const seg = sketchLines(points, { reach: size * 9, seed: 7, inner: size * 0.55 });
+    assert.ok(seg.length / 4 <= points.length * SKETCH_PER_POINT, `px ${px}: ${seg.length / 4} strokes for ${points.length} points`);
+    for (let i = 0; i < seg.length; i += 4) {
+      const d = Math.hypot(seg[i + 2] - seg[i], seg[i + 3] - seg[i + 1]) / 0.4;
+      assert.ok(d <= SKETCH_REACH_MAX + 1e-6, "joins only points within the reach: " + d);
+      assert.ok(d >= size * 0.55 - 1e-6, "none inside the line itself: " + d);
+    }
+    assert.ok(seg.length > 0, "the web is there at px " + px);
+  }
+  // It takes little time, even for the biggest.
+  const t0 = performance.now();
+  sketchLines(points, { reach: 40 * 6.25 * 9, seed: 7, inner: 40 * 6.25 * 0.55 });
+  assert.ok(performance.now() - t0 < 60, "quick: " + (performance.now() - t0));
+});
+
 test("크레용 (Easy-Brush's dynamics): each mark's size, slant, roundness, place and strength vary within bounds, the same every time", async () => {
   const { strokePoints, dabs, crayonMarks } = await import("../src/core/brush.js");
   const pts = [];
@@ -293,4 +318,203 @@ test("a fast small curve drawn from few points comes out round: the line follows
   // A shape made exact (a triangle) keeps its corners.
   const tri = strokePoints([0, 0, 50, 600, 0, 50, 300, 500, 50, 0, 0, 50], { streamline: 0, exact: true });
   assert.equal(tri.length, 4);
+});
+
+test("dabs: the marks of a line being drawn that are settled stay exactly as they are however the line goes on (so only what is new is painted each frame); a crayon's one fewer, each mark turning to the next", async () => {
+  const { settledMarks, crayonMarks } = await import("../src/core/brush.js");
+  const { thinPoints } = await import("../src/core/ink.js");
+  // A hand's wandering path with pressure (the same every run).
+  let seed = 7;
+  const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  const raw = [];
+  let x = 100, y = 300, a = 0;
+  for (let i = 0; i < 240; i++) {
+    a += (rnd() - 0.5) * 0.6;
+    const go = 1 + rnd() * 10;
+    x += Math.cos(a) * go * 6;
+    y += Math.sin(a) * go * 6;
+    raw.push(Math.round(x), Math.round(y), Math.round(25 + rnd() * 70));
+  }
+  for (const brush of ["pencil", "airbrush", "crayon"]) {
+    const look = brushLook(brush);
+    const size = 4 * (100 / 16) * look.scale;
+    const marksOf = (k) => {
+      const t = thinPoints(raw.slice(0, k * 3));
+      const marks = dabs(strokePoints(t, { streamline: look.streamline }), { step: size * look.spacing });
+      return { marks, n: t.length / 3 };
+    };
+    let settledSeen = 0;
+    for (let k = 2; k <= 240; k++) {
+      const now = marksOf(k);
+      let settled = settledMarks(now.marks, now.n);
+      const shown = brush === "crayon" ? crayonMarks(now.marks, { size, seed: 3, pressure: true }) : now.marks;
+      if (brush === "crayon") settled = Math.max(0, settled - 1);
+      assert.ok(settled <= now.marks.length);
+      for (const later of [k + 1, k + 2, k + 9, 240]) {
+        if (later > 240 || later <= k) continue;
+        const next = marksOf(later).marks;
+        const nextShown = brush === "crayon" ? crayonMarks(next, { size, seed: 3, pressure: true }) : next;
+        for (let i = 0; i < settled; i++) {
+          assert.deepEqual(nextShown[i], shown[i], `${brush}: mark ${i} of the ${settled} settled at ${k} points changed at ${later}`);
+        }
+      }
+      settledSeen += settled;
+    }
+    assert.ok(settledSeen > 2000, brush + ": most of the line settles as it goes on: " + settledSeen);
+  }
+});
+
+// A line smoothed as it was drawn (core/stroke-model.js, a stroke marked m: 1) is kept in whole units.
+// A whole unit stands for anywhere within half a unit of it, so the line is drawn as the smoothest that
+// stays within those: the rounding's roughness goes, and no point moves further than it was rounded.
+test("a smoothed line (m: 1) is drawn the smoothest within its points' rounding: no point moves more than half a unit, the ends stay, the rounding's roughness goes", async () => {
+  const { withinRounding } = await import("../src/core/brush.js");
+  // A gentle arc, rounded to whole units, points about a px apart (a pen at 240 a second).
+  const exact = [];
+  for (let i = 0; i <= 120; i++) {
+    const a = (i / 120) * Math.PI * 0.8;
+    exact.push(600 + 500 * Math.cos(a), 600 - 500 * Math.sin(a));
+  }
+  const pts = [];
+  for (let i = 0; i < exact.length; i += 2) pts.push(Math.round(exact[i]), Math.round(exact[i + 1]), 50);
+  const smooth = withinRounding(pts);
+  assert.equal(smooth.length, pts.length);
+  for (let i = 0; i < pts.length; i += 3) {
+    assert.ok(Math.abs(smooth[i] - pts[i]) <= 0.5 + 1e-9 && Math.abs(smooth[i + 1] - pts[i + 1]) <= 0.5 + 1e-9, "within its rounding at " + i / 3);
+    assert.equal(smooth[i + 2], pts[i + 2], "the pressure as it was");
+  }
+  assert.deepEqual(smooth.slice(0, 3), pts.slice(0, 3));
+  assert.deepEqual(smooth.slice(-3), pts.slice(-3));
+  // Closer to the true arc than the rounded points were.
+  const off = (list) => {
+    let sum = 0;
+    for (let i = 0; i < list.length; i += 3) sum += Math.abs(Math.hypot(list[i] - 600, list[i + 1] - 600) - 500);
+    return sum / (list.length / 3);
+  };
+  assert.ok(off(smooth) < off(pts) * 0.8, `nearer the arc: ${off(smooth).toFixed(3)} vs ${off(pts).toFixed(3)}`);
+  // Drawn so (strokePoints with modelled), nothing eases behind the hand: the curve goes through
+  // every point's rounding, the last at the pen.
+  const drawn = strokePoints(pts, { modelled: true, streamline: 0.9 });
+  const last = drawn[drawn.length - 1];
+  assert.deepEqual([last.x, last.y], pts.slice(-3, -1));
+  for (let i = 3; i < pts.length - 3; i += 3) {
+    const near = Math.min(...drawn.map((q) => Math.hypot(q.x - pts[i], q.y - pts[i + 1])));
+    assert.ok(near <= 0.75, "the line passes by point " + i / 3 + ": " + near.toFixed(2));
+  }
+});
+
+test("a smoothed line being drawn: the marks settled from its settled points stay exactly as they are while its moving end is worked out again and again", async () => {
+  const { settledModelMarks, crayonMarks } = await import("../src/core/brush.js");
+  const { StrokeModel } = await import("../src/core/stroke-model.js");
+  let seed = 11;
+  const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  // A wandering hand at 240 a second with a little shake and changing pressure.
+  const inputs = [];
+  let x = 600, y = 1800, a = 0;
+  for (let i = 0; i < 400; i++) {
+    a += (rnd() - 0.5) * 0.5;
+    const go = 2 + rnd() * 14;
+    x += Math.cos(a) * go + (rnd() - 0.5) * 3;
+    y += Math.sin(a) * go + (rnd() - 0.5) * 3;
+    inputs.push({ x: Math.round(x), y: Math.round(y), p: Math.round(30 + 60 * rnd()), t: i * (1000 / 240) });
+  }
+  for (const brush of ["pencil", "airbrush", "crayon"]) {
+    const look = brushLook(brush);
+    const size = 4 * (100 / 16) * look.scale;
+    const m = new StrokeModel();
+    const frames = [];
+    for (const q of inputs) {
+      m.add(q);
+      const pts = m.points.slice();
+      const marks = dabs(strokePoints(pts, { modelled: true }), { step: size * look.spacing });
+      const shown = brush === "crayon" ? crayonMarks(marks, { size, seed: 3, pressure: true }) : marks;
+      let settled = settledModelMarks(marks, m.stable);
+      if (brush === "crayon") settled = Math.max(0, settled - 1);
+      frames.push({ shown, settled });
+    }
+    m.finish();
+    const finalMarks = dabs(strokePoints(m.points, { modelled: true }), { step: size * look.spacing });
+    const finalShown = brush === "crayon" ? crayonMarks(finalMarks, { size, seed: 3, pressure: true }) : finalMarks;
+    let seen = 0;
+    for (const [k, { shown, settled }] of frames.entries()) {
+      for (const later of [frames[k + 1]?.shown, frames[k + 5]?.shown, finalShown]) {
+        if (!later) continue;
+        for (let i = 0; i < settled; i++) assert.deepEqual(later[i], shown[i], `${brush}: mark ${i} of ${settled} settled at input ${k} changed`);
+      }
+      seen += settled;
+    }
+    assert.ok(seen > frames.length * frames.at(-1).shown.length * 0.3, brush + ": most of the line settles as it goes on: " + seen);
+  }
+});
+
+// The owner, 12 December: "브러쉬를 줄이면 크기가 엄청 끊기게 돼, 부드럽지가 않아… 이유를 좀 찾아봐".
+// A size changed while a line is drawn was a new stroke from that point (round end, a start of its
+// own): steps and bulges. Now one line holds where its size changed, and its width eases there.
+test("a size changed along a line eases the width from the old to the new over a short way", () => {
+  const pts = [];
+  for (let i = 0; i <= 40; i++) pts.push(i * 10, 0, 50);
+  const plain = strokePoints(pts, { streamline: 0 });
+  assert.ok(plain.every((p) => (p.k ?? 1) === 1), "no stops: every point keeps the line's size");
+  const eased = strokePoints(pts, { streamline: 0, stops: [[20, 2]], ramp: 60 });
+  const ks = eased.map((p) => p.k ?? 1);
+  const before = eased.filter((p) => p.run < 185).map((p) => p.k ?? 1);
+  const after = eased.filter((p) => p.run > 270).map((p) => p.k ?? 1);
+  assert.ok(before.every((k) => k === 1), "before the change: the size it began with " + JSON.stringify(before));
+  assert.ok(after.every((k) => Math.abs(k - 2) < 1e-9), "after the way: the new size " + JSON.stringify(after));
+  for (let i = 1; i < ks.length; i++) assert.ok(ks[i] >= ks[i - 1] - 1e-9 && ks[i] - ks[i - 1] <= 0.4, "it grows step by step, never jumps: " + JSON.stringify(ks));
+});
+
+test("the outline of a line made smaller along the way narrows smoothly: no bulge where it changed", () => {
+  const pts = [];
+  for (let i = 0; i <= 60; i++) pts.push(i * 8, 0, 50);
+  const points = strokePoints(pts, { streamline: 0, stops: [[30, 0.4]], ramp: 80 });
+  const ring = outline(points, { size: 40, thinning: 0 });
+  // Half the width at each x along the top edge of the ring.
+  const half = new Map();
+  for (let i = 0; i < ring.length; i += 2) {
+    const x = Math.round(ring[i] / 8) * 8;
+    if (x <= 8 || x >= 472) continue;
+    half.set(x, Math.max(half.get(x) || 0, Math.abs(ring[i + 1])));
+  }
+  const xs = [...half.keys()].sort((a, b) => a - b);
+  const w = xs.map((x) => half.get(x));
+  assert.ok(Math.abs(w[0] - 20) < 1.5, "it begins at its size: " + w[0]);
+  assert.ok(Math.abs(w.at(-1) - 8) < 1.5, "it ends at the smaller size: " + w.at(-1));
+  for (let i = 1; i < w.length; i++) assert.ok(w[i] <= w[i - 1] + 0.5, "never wider again on the way down (no bulge): " + JSON.stringify(xs.map((x, j) => [x, +w[j].toFixed(1)])));
+});
+
+test("marks along a line whose size changed take that size, and their spacing with it", () => {
+  const pts = [];
+  for (let i = 0; i <= 60; i++) pts.push(i * 10, 0, 50);
+  const points = strokePoints(pts, { streamline: 0, stops: [[30, 2]], ramp: 40 });
+  const marks = dabs(points, { step: 10 });
+  const early = marks.filter((m) => m.x < 280);
+  const late = marks.filter((m) => m.x > 360);
+  assert.ok(early.every((m) => (m.k ?? 1) === 1) && late.every((m) => Math.abs(m.k - 2) < 1e-9), "each mark knows its size");
+  const gap = (list) => (list.at(-1).x - list[0].x) / (list.length - 1);
+  assert.ok(Math.abs(gap(early) - 10) < 0.5 && Math.abs(gap(late) - 20) < 1, "twice the size, twice the spacing: " + [gap(early), gap(late)]);
+});
+
+test("촉 각도: a flat tip is wide across its angle and thin along it, and the stroke keeps its angle", async () => {
+  const { brushLook, outline, strokePoints, withTip, tipOf } = await import("../src/core/brush.js");
+  const { InkDoc, strokeOps, brushOf, drawnAs } = await import("../src/core/ink.js");
+  const { Clock } = await import("../src/core/crdt.js");
+  const tall = (brush) => {
+    const look = brushLook(brush);
+    const pts = []; for (let i = 0; i <= 20; i++) pts.push(i * 50, 0, 50);
+    const o = outline(strokePoints(pts, {}), { size: 100, thinning: 0, nib: !!look.nib, nibAt: look.nibAt ?? 45 });
+    const ys = o.filter((_, i) => i % 2 === 1);
+    return Math.max(...ys) - Math.min(...ys);
+  };
+  assert.ok(tall(withTip("marker", 90)) > 3 * tall(withTip("marker", 0)));
+  assert.equal(withTip("fountain", 45), "fountain");
+  assert.equal(withTip("pencil", 30), "pencil");
+  assert.deepEqual(tipOf("fountain@30"), { base: "fountain", angle: 30 });
+  const ink = new InkDoc(); const clock = new Clock("a");
+  const { ops } = strokeOps(clock, ink, { pts: [0, 0, 50, 100, 0, 50], color: "black", width: 2, by: "a", brush: "fountain@30" });
+  assert.equal(ops[0].s, "fountain"); assert.equal(ops[0].n, 30);
+  assert.equal(ink.apply(ops[0]), "applied");
+  assert.equal(brushOf(ink.strokes()[0]), "fountain@30");
+  const again = strokeOps(clock, ink, { pts: [0, 0, 50, 100, 0, 50], by: "a", ...drawnAs(ink.strokes()[0]) });
+  assert.equal(again.ops[0].n, 30);
 });

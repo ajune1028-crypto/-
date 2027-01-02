@@ -13,13 +13,18 @@ import { audioContext, SongPlayer } from "../audio/engine.js";
 import { encodeWav } from "../audio/wav.js";
 import { resample, louder } from "../audio/dsp.js";
 import { bufferFromSamples, decodeAudioFile } from "../audio/decode.js";
-import { analyzeSamples } from "../audio/analyze.js";
+import { soundShape } from "../audio/analyze.js";
+import { NoteFinder } from "./find-notes.js";
 import { MicRecorder, micSupport } from "../audio/recorder.js";
 import { toBase64, fromBase64 } from "../audio/peaks.js";
 import { newBlobId } from "../sync/blobs.js";
 import { keepTake, takeWhere } from "./keep-take.js";
-import { shareTake, takeSound } from "./share-take.js";
-import { SongDoc, sourceOp, addClipOps, setClipOps, removeClipOps, packMs, MAX_TAKE_MS, clipSpan } from "../core/song.js";
+import { shareTake, takeSound, holdSound, holdOpen } from "./share-take.js";
+import { Originals } from "./originals.js";
+import { wearColor, lightUp, FIRST_MS, START_WAIT_MS } from "./playing.js";
+import { currentTheme } from "./theme.js";
+import { clipFromSound } from "../core/board.js";
+import { SongDoc, foundNotesOp, sourceOp, addClipOps, setClipOps, removeClipOps, packMs, MAX_TAKE_MS, clipSpan } from "../core/song.js";
 import { msAtTick, passMs } from "../core/anim.js";
 import { clipboardItem } from "../clipboard.js";
 import { getSettings, setSetting } from "../identity.js";
@@ -124,7 +129,7 @@ export function animSound(kit) {
       el.style.left = x0 + "px";
       el.style.width = Math.max(6, x1 - x0) + "px";
       el.style.setProperty("--row", String(c.lane));
-      el.style.setProperty("--c", colorOf(c.by));
+      wearColor(el, colorOf(c.by), currentTheme());
       // What no frame shows (the sound runs on past the last frame) is faint.
       const shown = after ? 0 : Math.max(0, Math.min(1, (endX - x0) / Math.max(1, x1 - x0)));
       el.style.setProperty("--shown", (shown * 100).toFixed(1) + "%");
@@ -140,6 +145,7 @@ export function animSound(kit) {
     for (const [id, el] of shapes) if (!keep.has(id)) { el.remove(); shapes.delete(id); }
     // The lane is as wide as the strip's content, so it scrolls with the frames.
     lane.style.width = strip.scrollWidth + "px";
+    finder.look();
   }
 
   function wave(src, clip) {
@@ -223,7 +229,8 @@ export function animSound(kit) {
     return true;
   }
 
-  const piano = () => getSettings(app.store).animSound === "piano";
+  // Heard as piano only where the piano is on (노래 설정; off by default).
+  const piano = () => !!getSettings(app.store).piano && getSettings(app.store).animSound === "piano";
 
   function clipMenu(el, id) {
     const c = song().clip(id);
@@ -233,52 +240,44 @@ export function animSound(kit) {
       h("div", { class: "anim-menu-row" },
         h("span", { class: "anim-menu-label", text: src?.name || "녹음" }),
         h("button", { class: "chip", type: "button", id: "anim-sound-hear", text: "▶ 듣기", onclick: () => { close(); hearOne(id); } }),
-        h("button", { class: "chip", type: "button", id: "anim-sound-mode", "aria-pressed": String(piano()), text: "피아노로", title: "부른 음을 피아노로", onclick: () => { setSetting(app.store, "animSound", piano() ? "original" : "piano"); close(); } }),
+        !!getSettings(app.store).piano && h("button", { class: "chip", type: "button", id: "anim-sound-mode", "aria-pressed": String(piano()), text: "피아노로", title: "부른 음을 피아노로", onclick: () => { setSetting(app.store, "animSound", piano() ? "original" : "piano"); close(); } }),
         !readOnly() && h("button", { class: "chip danger", type: "button", id: "anim-sound-remove", text: "지우기", onclick: () => { close(); if (change(removeClipOps(session.clock, song(), id))) toast(root, "소리를 지웠어요 (되돌리기로 살려요)"); } })));
     const close = openMenu(el, menu);
   }
 
   // ---- playing -------------------------------------------------------------------------------------
 
-  const sounds = new Map(); // blob key → AudioBuffer
-  const reading = new Map();
+  // The sounds' recordings: each read once, what is about to be heard first (originals.js).
   let roomFiles = null;
+  const originals = new Originals({ app, session, files: () => roomFiles });
+  // Where the piano is on, the notes of the sounds that have none yet (find-notes.js).
+  const finder = new NoteFinder({
+    todo: () => (getSettings(app.store).piano && !readOnly() ? song().layout().map((c) => song().source(c.src)).filter((src) => src?.blob && !src.notes.length).map((src) => ({ id: src.id, key: src.blob })) : []),
+    sound: async (key) => takeSound(app, roomFiles, key, await audioContext({ wake: false })),
+    sign: (key) => originals.whereabouts(key),
+    found: (id, result) => {
+      const op = foundNotesOp(session.clock, song(), id, result);
+      if (op) session.commit("song", [op]);
+    },
+  });
   session.load("files").then((files) => { roomFiles = files; shareMine(); }, () => {});
+  session.on("whole", () => { if (roomFiles) shareMine(); });
 
-  function soundOf(key, ctx) {
-    if (sounds.has(key)) return Promise.resolve(sounds.get(key));
-    if (!reading.has(key)) {
-      reading.set(key, takeSound(app, roomFiles, key).then((sound) => {
-        const buf = sound ? bufferFromSamples(ctx, sound.samples, sound.rate) : null;
-        if (buf) sounds.set(key, buf);
-        reading.delete(key);
-        return buf;
-      }, () => { reading.delete(key); return null; }));
-    }
-    return reading.get(key);
-  }
-
-  /** The originals for the sounds, as far as they are ready in a moment (the rest play as piano this time). */
-  async function originals(ctx, waitMs = 350) {
-    const audio = new Map();
-    if (piano()) return audio;
-    const waits = [];
-    for (const c of song().clips()) {
-      const key = song().source(c.src)?.blob;
-      if (!key) continue;
-      waits.push(soundOf(key, ctx).then((buf) => { if (buf) audio.set(c.src, buf); }));
-    }
-    await Promise.race([Promise.all(waits), new Promise((resolve) => setTimeout(resolve, waitMs))]);
-    return audio;
-  }
-
-  async function makePlayer(heard = song) {
+  /** A player for the sounds, its first moment's recordings in hand (not waited for long: the frames go with it). */
+  async function makePlayer(heard = song, fromMs = 0) {
     const ctx = await audioContext();
     if (!ctx) return null;
-    const audio = await originals(ctx);
+    const doc = heard();
+    const keyOf = (id) => doc.source(id)?.blob || null;
+    if (!piano()) {
+      const soon = doc.layout().filter((c) => !c.muted && c.start + clipSpan(c) > fromMs).sort((a, b) => a.start - b.start);
+      originals.ahead(soon.map((c) => keyOf(c.src)));
+      await originals.soon(soon.filter((c) => c.start < fromMs + FIRST_MS).map((c) => keyOf(c.src)), START_WAIT_MS);
+    }
     player?.close();
-    player = new SongPlayer(ctx, { song: heard, audioFor: (id) => audio.get(id) || null, onEnd: () => {} });
+    player = new SongPlayer(ctx, { song: heard, audioFor: (id) => originals.ask(heard().source(id)?.blob), onEnd: () => {} });
     player.setMode(piano() ? "piano" : "original");
+    player.pianoFallback = !!getSettings(app.store).piano;
     return player;
   }
 
@@ -287,7 +286,7 @@ export function animSound(kit) {
   async function play(fromMs) {
     if (!has()) return null;
     const mine = ++asking;
-    const p = await makePlayer();
+    const p = await makePlayer(song, fromMs);
     if (mine !== asking || !alive()) return null; // stopped (or played again) while it got ready
     p?.play(fromMs);
     glow(null);
@@ -309,6 +308,7 @@ export function animSound(kit) {
       for (const [id, el] of shapes) {
         const c = song().clip(id);
         const lit = on && !!c && (only ? id === only : at >= c.start && at < c.start + clipSpan(c));
+        if (lit) lightUp(el);
         el.classList.toggle("playing", lit);
       }
       if (on) glowing = requestAnimationFrame(tick);
@@ -362,8 +362,13 @@ export function animSound(kit) {
       const ctx = await audioContext({ wake: false });
       if (!ctx) throw new Error("no audio");
       let { samples, rate } = await decodeAudioFile(ctx, file);
-      if (samples.length > (rate * MAX_TAKE_MS) / 1000) samples = samples.subarray(0, Math.round((rate * MAX_TAKE_MS) / 1000));
-      await place(samples, rate, file.name, hereMs());
+      // Up to the room as that same file, unless only its start is taken.
+      let whole = file;
+      if (samples.length > (rate * MAX_TAKE_MS) / 1000) {
+        samples = samples.subarray(0, Math.round((rate * MAX_TAKE_MS) / 1000));
+        whole = null;
+      }
+      await place(samples, rate, file.name, hereMs(), whole);
       // The reading notice gives way at once (it lay over the strip for its whole time).
       toast(root, "소리 줄에 넣었어요", 1600);
     } catch (err) {
@@ -397,7 +402,9 @@ export function animSound(kit) {
         time.textContent = timeText(recorder.seconds * 1000);
         if (recorder.seconds * 1000 >= MAX_TAKE_MS) closeSheet();
       }, 200);
-      onClose(async () => {
+      // (The room left in the middle of a take closes this sheet too: the take goes in all the same.)
+      onClose(() => holdOpen(session, putTake()));
+      const putTake = async () => {
         clearInterval(timer);
         kit.onStopWith?.();
         const take = await recorder.stop();
@@ -411,18 +418,24 @@ export function animSound(kit) {
         } finally {
           busy = null;
         }
-      });
+      };
     });
   }
 
-  /** Notes and waveform from the sound, the original kept here and sent to friends, a clip at `at`. */
-  async function place(samples, rate, name, at) {
+  /**
+   * A clip at `at`, at once (its notes, where the piano is on, come after); the sound up to the room from what is in hand
+   * (`file`: the file it came from, sent as itself) and kept here too, without waiting for this
+   * device's store.
+   */
+  async function place(samples, rate, name, at, file = null) {
     samples = louder(samples).samples;
-    const result = await analyzeSamples(samples, rate);
+    const result = soundShape(samples, rate);
     const kept = rate === KEEP_RATE ? samples : resample(samples, rate, KEEP_RATE);
     const blob = newBlobId();
-    await app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
-    if (!alive()) return;
+    holdSound(blob, { samples, rate, file });
+    app.blobs.put(blob, encodeWav(kept, KEEP_RATE), "audio/wav");
+    const ctx = await audioContext({ wake: false });
+    if (ctx) originals.put(blob, bufferFromSamples(ctx, samples, rate));
     put({ duration: result.duration, notes: result.notes, peaks: toBase64(result.peaks), blob, name: name || undefined, scale: result.scale }, at);
     keepTake(app, { name, result, blob, where: takeWhere(app, session.roomId) });
   }
@@ -446,14 +459,8 @@ export function animSound(kit) {
   }
 
   /** Each sound's original goes to the room once (whichever device has it sends it). */
-  const asked = new Set();
   function shareMine() {
-    for (const c of song().clips()) {
-      const blob = song().source(c.src)?.blob;
-      if (!blob || asked.has(blob)) continue;
-      asked.add(blob);
-      app.blobs.get(blob).then((kept) => { if (kept && alive()) shareTake(app, session, blob); }, () => {});
-    }
+    originals.share([...song().sources.values()].map((src) => src.blob));
   }
 
   return {
@@ -471,7 +478,9 @@ export function animSound(kit) {
     /** 비서's 녹음 → 여기에 놓기: at the frame being drawn. */
     insertSound(memo) {
       if (readOnly()) return void toast(root, "여기에는 붙일 수 없어요");
-      put({ duration: memo.dur, notes: memo.notes, peaks: memo.peaks, blob: memo.blob, name: memo.name, scale: memo.scale });
+      const { source, offset, length } = clipFromSound(memo);
+      put(source, hereMs(), { offset, length });
+      originals.bring(memo.from?.room, [memo.blob]);
     },
     takes(item) {
       return !readOnly() && item.kind === "song-clip" && !!item.source;
@@ -479,10 +488,13 @@ export function animSound(kit) {
     put(item) {
       const clip = item.kind === "song-clip" ? clipboardItem(app.store, "song-clip") || item : item;
       put({ ...clip.source }, hereMs(), { offset: clip.offset || 0, length: clip.length, speed: clip.speed || 1 });
+      originals.bring(clip.room, [clip.source?.blob]);
     },
     close() {
       asking++;
       cancelAnimationFrame(glowing);
+      originals.close();
+      finder.close();
       player?.close();
       player = null;
       pickers.stop?.();

@@ -15,6 +15,8 @@
 //   nfix  changes a note of a sound (pitch, start, length, loudness, gone);
 //         per field, the op with the larger id wins
 //   nadd  adds a note to a sound: { note: { t, d, p, v } }
+//   snote gives a sound that came without notes the ones found in it later (as in src: notes, sung, scale);
+//         the op with the smaller id wins (two devices may look at once)
 // A stored note is [start ms, length ms, key, loudness 0-100], with a fifth 1 when it belongs to
 // the harmony (화음) and not to the tune: a clip may leave those out (`chords: false`).
 // A sound may keep, beside its notes (the keys meant, read in the take's key), what was sung plainly
@@ -82,7 +84,7 @@ const NOTE_FIELD_OK = {
   h: (v) => typeof v === "boolean", // part of the harmony (true) or of the tune
 };
 const NOTE_KEY = /^\d{1,5}$/;
-const PEAK_MS = 40; // one waveform value per 40 ms (25 a second)
+export const PEAK_MS = 40; // one waveform value per 40 ms (25 a second)
 
 /** A stored note: four whole numbers, and a fifth 1 for a note of the harmony. */
 export function isNoteTuple(n, maxMs = MAX_SOURCE_MS) {
@@ -145,6 +147,13 @@ function validFields(f) {
   return keys.length > 0 && keys.every((k) => FIELD_OK[k] && FIELD_OK[k](f[k]));
 }
 
+/** An op's notes as a sound keeps them. */
+const notesIn = (op) => ({
+  notes: op.notes.map(([t, d, p, v, h]) => (h ? { t, d, p, v: v / 100, h: true } : { t, d, p, v: v / 100 })),
+  sung: new Map(op.sung || []),
+  scale: op.scale ? { tonic: op.scale[0], minor: op.scale[1] === 1 } : null,
+});
+
 export class SongDoc {
   constructor() {
     this.version = 0;
@@ -188,12 +197,16 @@ export class SongDoc {
           shortText(op.by, 40) && Number.isFinite(op.at) && (op.blob === undefined || shortText(op.blob, 80)) && (op.name === undefined || shortText(op.name, 60)) &&
           validSung(op.sung, op.notes.length) && validScale(op.scale);
         if (!ok) return this.setAside(op);
-        this.sources.set(op.id, {
-          id: op.id, dur: op.dur, peaks: op.peaks, by: op.by, at: op.at, blob: op.blob || null, name: op.name || null,
-          notes: op.notes.map(([t, d, p, v, h]) => (h ? { t, d, p, v: v / 100, h: true } : { t, d, p, v: v / 100 })),
-          sung: new Map(op.sung || []),
-          scale: op.scale ? { tonic: op.scale[0], minor: op.scale[1] === 1 } : null,
-        });
+        this.sources.set(op.id, { id: op.id, dur: op.dur, peaks: op.peaks, by: op.by, at: op.at, blob: op.blob || null, name: op.name || null, found: null, ...notesIn(op) });
+        return this.done(op);
+      }
+      case "snote": {
+        const ok = validId(op.src) && validNotes(op.notes) && op.notes.length > 0 && validSung(op.sung, op.notes.length) && validScale(op.scale) && cmpId(op.id, op.src) > 0;
+        if (!ok) return this.setAside(op);
+        const src = this.sources.get(op.src);
+        if (!src) return this.wait(op.src, op);
+        // Its own notes, when it came with some, stay.
+        if (src.found ? cmpId(op.id, src.found) < 0 : !src.notes.length) Object.assign(src, notesIn(op), { found: op.id });
         return this.done(op);
       }
       case "clip": {
@@ -524,17 +537,61 @@ const ms = (seconds) => Math.max(0, Math.round(seconds * 1000));
  * The op that adds a sound. `notes` come from the analysis in seconds
  * ({ t, d, p, v }); they are stored in whole milliseconds.
  */
-export function sourceOp(clock, song, { duration, notes, peaks, by, at, blob, name, scale }) {
-  clock.atLeast(song.maxN);
+/**
+ * Two lengths (ms) of one recording: the same file read again on another device or by another
+ * decoder differs by a little padding, never by more than 0.4 s or 3% of it.
+ */
+export function sameLength(a, b) {
+  if (!(a > 0 && b > 0)) return false;
+  return Math.abs(a - b) <= Math.max(400, 0.03 * Math.max(a, b));
+}
+
+/**
+ * The sound a file put in again is the original of: one of the same name and length whose original
+ * is nowhere (`hasOriginal(key)` false: not on this device, not in the room, not in my place), and
+ * that has a key to keep one under. Of several, the first put in. Null when there is none, and the
+ * file is a new recording (the owner, 4 December: "이거 그 올리면 누구나 볼 수 있게끔… 이 방에").
+ */
+export function missingOriginal(song, { name, ms }, hasOriginal) {
+  return lostAmong(song.sources.values(), { name, ms }, hasOriginal);
+}
+
+/**
+ * missingOriginal over any sounds ({ id, blob, name, dur }: a song's sources, a whiteboard's song cards):
+ * the one a file of this name and length is the lost original of, the first put in; or null.
+ */
+export function lostAmong(sounds, { name, ms }, hasOriginal) {
+  if (!name) return null;
+  let found = null;
+  for (const src of sounds) {
+    if (!src.blob || src.name !== String(name).slice(0, 60) || !sameLength(src.dur, ms) || hasOriginal(src.blob)) continue;
+    if (!found || cmpId(src.id, found.id) < 0) found = src;
+  }
+  return found;
+}
+
+/** Notes as an op carries them: the keys meant, what was sung plainly where it differs, and the key they were read in. */
+function packedNotes(notes, scale) {
   const kept = notes.slice(0, MAX_NOTES);
-  const op = {
-    t: "src", id: clock.next(), dur: Math.max(1, ms(duration)), peaks, by, at,
-    notes: kept.map(packNote),
-  };
+  const out = { notes: kept.map(packNote) };
   const sung = [];
   kept.forEach((n, i) => { if (Number.isInteger(n.s) && n.s !== Math.round(n.p) && n.s >= 0 && n.s <= 127) sung.push([i, n.s]); });
-  if (sung.length) op.sung = sung;
-  if (scale && isInt(scale.tonic, 0, 11)) op.scale = [scale.tonic, scale.minor ? 1 : 0];
+  if (sung.length) out.sung = sung;
+  if (scale && isInt(scale.tonic, 0, 11)) out.scale = [scale.tonic, scale.minor ? 1 : 0];
+  return out;
+}
+
+/** The notes found in a sound that came without any (a take goes in at once, its notes come after); null when there is nothing to give. */
+export function foundNotesOp(clock, song, srcId, { notes, scale }) {
+  const src = song.source(srcId);
+  if (!src || src.notes.length || !notes?.length) return null;
+  clock.atLeast(song.maxN);
+  return { t: "snote", id: clock.next(), src: srcId, ...packedNotes(notes, scale) };
+}
+
+export function sourceOp(clock, song, { duration, notes, peaks, by, at, blob, name, scale }) {
+  clock.atLeast(song.maxN);
+  const op = { t: "src", id: clock.next(), dur: Math.max(1, ms(duration)), peaks, by, at, ...packedNotes(notes, scale) };
   if (blob) op.blob = blob;
   if (name) op.name = String(name).slice(0, 60);
   return op;
@@ -610,7 +667,8 @@ export function splitClipOps(clock, song, clipId, at, by, now = Date.now()) {
   }
   if (cut < MIN_PIECE_MS || clip.length - cut < MIN_PIECE_MS) return null;
   const front = setClipOps(clock, song, clipId, { length: cut });
-  const back = addClipOps(clock, song, { src: clip.src, row: clip.row, start: clip.start + along, offset: clip.offset + cut, length: clip.length - cut, by, at: now });
+  // Cutting is not singing: the far half is still whose it was (and keeps that one's colour).
+  const back = addClipOps(clock, song, { src: clip.src, row: clip.row, start: clip.start + along, offset: clip.offset + cut, length: clip.length - cut, by: clip.by ?? by, at: now });
   // The new clip takes over the old one's muting, locking, colour and speed.
   const keep = {};
   if (clip.muted) keep.muted = true;
@@ -721,7 +779,7 @@ export function combinedSource(song, a, b) {
 /** Finishes a join with the new sound: one clip where the two were. */
 export function joinWithSourceOps(clock, song, a, b, srcOp, by, now = Date.now()) {
   clock.atLeast(song.maxN);
-  const clip = { t: "clip", id: clock.next(), src: srcOp.id, row: a.row, start: a.start, offset: 0, length: b.start + b.length - a.start, by, at: now };
+  const clip = { t: "clip", id: clock.next(), src: srcOp.id, row: a.row, start: a.start, offset: 0, length: b.start + b.length - a.start, by: a.by && a.by === b.by ? a.by : by, at: now };
   const dropA = { t: "crm", id: clock.next(), c: a.id, n: (song.clip(a.id)?.rm ?? 0) + 1 };
   const dropB = { t: "crm", id: clock.next(), c: b.id, n: (song.clip(b.id)?.rm ?? 0) + 1 };
   return { ops: [srcOp, clip, dropA, dropB], atoms: [{ k: "add", clip: clip.id }, { k: "del", clip: a.id }, { k: "del", clip: b.id }], id: clip.id };

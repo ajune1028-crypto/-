@@ -30,23 +30,70 @@ export function refSounds(store) {
   return store.get(SOUNDS, []);
 }
 
-export function addRefSound(store, { name, dur, notes, peaks, blob, from = null, scale = null }, now = Date.now()) {
+export function addRefSound(store, { name, dur, notes, peaks, blob, offset = 0, from = null, scale = null, example = false }, now = Date.now()) {
   // The same recording again (kept when it was made, then put in from a room): one line, at the top.
-  const had = blob ? refSounds(store).find((s) => s.blob === blob) : null;
+  // (A part of a recording, cut somewhere, is a sound of its own.)
+  const had = blob ? refSounds(store).find((s) => s.blob === blob && (s.offset || 0) === offset && (!offset || Math.abs(s.dur - dur) < 0.005)) : null;
   if (had) {
     store.set(SOUNDS, [had, ...refSounds(store).filter((s) => s.id !== had.id)]);
     return had;
   }
   const sound = { id: "s" + now.toString(36) + Math.random().toString(36).slice(2, 6), name: name ? String(name).slice(0, 60) : "녹음", dur, notes, peaks: peaks || "", blob, at: now };
+  if (offset > 0) sound.offset = Math.round(offset);
   if (scale && Number.isInteger(scale.tonic)) sound.scale = { tonic: scale.tonic, minor: !!scale.minor };
+  // The app's own 예시 녹음: made again on each device, never sent to my place.
+  if (example) sound.example = true;
   // Made in a room (every take is kept here too): which one.
   if (from && typeof from.room === "string") sound.from = { room: from.room.slice(0, 40), name: String(from.name || "").slice(0, 30), kind: String(from.kind || "").slice(0, 30) };
   store.set(SOUNDS, [sound, ...refSounds(store)].slice(0, MAX_SOUNDS));
   return sound;
 }
 
+/** It was put into a room as well: which (the last one first), so 비서 can say where it lies. room: { id, name, kind }. */
+export function soundWentTo(store, id, room) {
+  const all = refSounds(store);
+  const sound = all.find((s) => s.id === id);
+  if (!sound || !room?.id || sound.from?.room === room.id) return;
+  const to = [{ room: room.id, name: String(room.name || "").slice(0, 30), kind: room.kind || "" }, ...(sound.to || []).filter((t) => t.room !== room.id)].slice(0, 6);
+  store.set(SOUNDS, all.map((s) => (s === sound ? { ...s, to } : s)));
+}
+
 export function removeRefSound(store, id) {
   store.set(SOUNDS, refSounds(store).filter((s) => s.id !== id));
+}
+
+// Thrown out (the owner, 26 December: "자기 녹음이 막 사라지면 어떡하지 이런 느낌"): kept aside for thirty days, its sound
+// untouched, so it can be taken out again.
+const THROWN = "reference-sounds-thrown";
+const THROWN_DAYS = 30;
+const MAX_THROWN = 40;
+
+/** What was thrown out and can still come back, newest first. */
+export function thrownSounds(store, now = Date.now()) {
+  const here = new Set(refSounds(store).map((s) => s.id));
+  return (store.get(THROWN, []) || []).filter((s) => s && !here.has(s.id) && now - s.thrown < THROWN_DAYS * 86400000);
+}
+
+export function throwRefSound(store, id, now = Date.now()) {
+  const sound = refSounds(store).find((s) => s.id === id);
+  if (!sound) return null;
+  store.set(THROWN, [{ ...sound, thrown: now }, ...thrownSounds(store, now)].slice(0, MAX_THROWN));
+  removeRefSound(store, id);
+  return sound;
+}
+
+/** Back in the list, where it was by its time. The recording, or null when it is no longer there. */
+export function bringBackSound(store, id) {
+  const all = store.get(THROWN, []) || [];
+  const found = all.find((s) => s && s.id === id);
+  if (!found) return null;
+  const { thrown, ...sound } = found;
+  store.set(THROWN, all.filter((s) => s !== found));
+  const now = refSounds(store).filter((s) => s.id !== id);
+  const at = now.findIndex((s) => (s.at || 0) < (sound.at || 0));
+  now.splice(at < 0 ? now.length : at, 0, sound);
+  store.set(SOUNDS, now);
+  return sound;
 }
 
 // 노트 (검토 9절, the day's plan 6): one sheet instead of the message-like memos, written straight on.

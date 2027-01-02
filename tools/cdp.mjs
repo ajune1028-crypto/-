@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { decodePng } from "./png.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const KEYS = {
@@ -53,10 +54,14 @@ export function findChrome({ platform = process.platform, env = process.env, exi
   return found;
 }
 
-export async function launch({ port = 9333, args = [] } = {}) {
+/**
+ * phone: it draws as a phone does, on a graphics chip (here a program that stands for one), its layers put together there; else in plain
+ * software, which is quicker and draws some things that a phone does not (a mask that is moving, 27 December).
+ */
+export async function launch({ port = 9333, args = [], phone = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "hamkke-chrome-"));
   const proc = spawn(findChrome(), [
-    "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--disable-extensions",
+    "--headless=new", "--no-sandbox", ...(phone ? ["--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] : ["--disable-gpu"]), "--hide-scrollbars", "--no-first-run", "--disable-extensions",
     "--disable-background-networking", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
     "--disable-backgrounding-occluded-windows", "--disable-dev-shm-usage", "--proxy-server=127.0.0.1:9", "--proxy-bypass-list=127.0.0.1", ...args, `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, "about:blank",
   ], { stdio: ["ignore", "ignore", "pipe"] });
@@ -98,19 +103,23 @@ export async function launch({ port = 9333, args = [] } = {}) {
     socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
 
-  async function page(target, { width = 360, height = 760, dark = false, reducedMotion = false, init = null } = {}) {
+  async function page(target, { width = 360, height = 760, dark = false, reducedMotion = false, init = null, scale = 2, mobile = false, framed = false } = {}) {
     const { targetId } = await send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const s = (method, params) => send(method, params, sessionId);
     const errors = [];
+    // framed: the app stands in another page's frame, as in the Claude app; what is asked of the page is asked of it there.
+    let frame;
     listeners.add((msg) => {
       if (msg.sessionId !== sessionId) return;
+      if (framed && msg.method === "Runtime.executionContextCreated" && msg.params.context.origin.startsWith("http://127.") && msg.params.context.auxData?.isDefault) frame = msg.params.context.id;
       if (msg.method === "Runtime.exceptionThrown") errors.push(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text);
       if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") errors.push(msg.params.args.map((a) => a.value ?? a.description).join(" "));
     });
     await s("Page.enable");
     await s("Runtime.enable");
-    await s("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
+    // scale: the screen's pixels per CSS px (2 by default; Android phones are near 3).
+    await s("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile });
     const media = (isDark, reduce) => s("Emulation.setEmulatedMedia", { features: [
       { name: "prefers-color-scheme", value: isDark ? "dark" : "light" },
       { name: "prefers-reduced-motion", value: reduce ? "reduce" : "no-preference" },
@@ -119,7 +128,7 @@ export async function launch({ port = 9333, args = [] } = {}) {
     if (init) await s("Page.addScriptToEvaluateOnNewDocument", { source: init });
 
     const evaluate = async (expression) => {
-      const r = await s("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+      const r = await s("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, ...(framed ? { contextId: frame ?? -1 } : { userGesture: true }) });
       if (r.exceptionDetails) throw new Error("in page: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text) + "\n  expr: " + expression.slice(0, 200));
       return r.result.value;
     };
@@ -136,10 +145,30 @@ export async function launch({ port = 9333, args = [] } = {}) {
     let touchOn = false;
     const api = {
       errors,
+      // A raw DevTools call on this page (e.g. Emulation.setCPUThrottlingRate to feel a phone's speed).
+      send: s,
       eval: evaluate,
       waitFor,
+      /** How many tiles of its picture the browser holds just now, by its own count: what a phone runs out of memory for when they are too many. */
+      tiles: async () => {
+        const told = [];
+        let done;
+        const over = new Promise((r) => { done = r; });
+        const on = (msg) => {
+          if (msg.method === "Tracing.dataCollected") told.push(...msg.params.value.filter((e) => e.name === "DidPrepareTiles"));
+          if (msg.method === "Tracing.tracingComplete") done();
+        };
+        listeners.add(on);
+        await s("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: ["cc", "disabled-by-default-cc.debug"] } });
+        // (It counts when something changes: a dot comes and goes.)
+        await evaluate(`new Promise((done) => { const dot = document.createElement("i"); dot.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;background:#234"; document.body.append(dot); setTimeout(() => { dot.remove(); setTimeout(done, 200); }, 120); })`);
+        await s("Tracing.end");
+        await over;
+        listeners.delete(on);
+        return told.pop()?.args?.state?.tile_count ?? null;
+      },
       // The screen's size changed (a keyboard taking height, a phone turned): width × height in CSS px.
-      resize: (w, hgt) => s("Emulation.setDeviceMetricsOverride", { width: w, height: hgt, deviceScaleFactor: 2, mobile: false }),
+      resize: (w, hgt) => s("Emulation.setDeviceMetricsOverride", { width: w, height: hgt, deviceScaleFactor: scale, mobile }),
       goto: async (u) => { await s("Page.navigate", { url: u }); await waitFor("document.readyState === 'complete'"); },
       reload: async () => { await s("Page.reload", {}); await sleep(50); await waitFor("document.readyState === 'complete'"); },
       type: (text) => s("Input.insertText", { text }),
@@ -218,6 +247,12 @@ export async function launch({ port = 9333, args = [] } = {}) {
         if (!result.objectId) throw new Error("no element " + selector);
         await s("DOM.setFileInputFiles", { files, objectId: result.objectId });
       },
+      /** The same, for a file input an expression finds (one inside a frame, say). */
+      setFilesIn: async (expression, files) => {
+        const { result } = await s("Runtime.evaluate", { expression });
+        if (!result.objectId) throw new Error("no element from " + expression);
+        await s("DOM.setFileInputFiles", { files, objectId: result.objectId });
+      },
       dblTap: async (x, y) => {
         await mouse("mousePressed", x, y, 1); await mouse("mouseReleased", x, y, 1);
         await sleep(60);
@@ -229,9 +264,42 @@ export async function launch({ port = 9333, args = [] } = {}) {
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, Buffer.from(data, "base64"));
       },
+      /** What the screen shows while `during` goes on, every frame as it was shown: [{ at (ms since it began), width, height, data }]. */
+      film: async (during) => {
+        const got = [];
+        const on = (msg) => {
+          if (msg.sessionId !== sessionId || msg.method !== "Page.screencastFrame") return;
+          got.push({ t: msg.params.metadata.timestamp, png: msg.params.data });
+          s("Page.screencastFrameAck", { sessionId: msg.params.sessionId }).catch(() => {});
+        };
+        listeners.add(on);
+        await s("Page.startScreencast", { format: "png", everyNthFrame: 1 });
+        const t0 = Date.now() / 1000;
+        try {
+          await during();
+        } finally {
+          await s("Page.stopScreencast");
+          listeners.delete(on);
+        }
+        return got.map(({ t, png }) => ({ at: Math.round((t - t0) * 1000), ...decodePng(Buffer.from(png, "base64")) }));
+      },
+      /** The screen as it is drawn, as RGBA pixels in CSS pixels' grid times the device scale. */
+      pixels: async () => {
+        const { data } = await s("Page.captureScreenshot", { format: "png" });
+        return decodePng(Buffer.from(data, "base64"));
+      },
       close: () => send("Target.closeTarget", { targetId }).catch(() => {}),
     };
-    await api.goto(target);
+    if (framed) {
+      // (Another name for the same computer is another site to the browser.)
+      const other = new URL(target);
+      other.hostname = "localhost";
+      await s("Page.navigate", { url: other.origin + "/empty-page" });
+      await sleep(250);
+      frame = undefined;
+      await s("Runtime.evaluate", { expression: `document.body.innerHTML = ${JSON.stringify(`<iframe src="${target}" allow="clipboard-write" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`)}` });
+      await waitFor("location.hostname === '127.0.0.1' && document.readyState === 'complete'", 9000);
+    } else await api.goto(target);
     return api;
   }
 

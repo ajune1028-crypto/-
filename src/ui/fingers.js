@@ -15,13 +15,39 @@
  * undoing by itself: the owner, 27 November, did not want a finger at rest to set anything off).
  * Four fingers tapped together hide or show the tools (`four`). Returns stop().
  */
+// The pen on the glass, as the drawing layer tells (ui/ink.js): while it draws, the hand resting on the
+// screen is no gesture (no zoom, no pan, no undo tap) - on an iPad the palm touches down beside the
+// Apple Pencil, and read as a second finger it moved the board under the line being drawn (the owner,
+// 11 December: "애플 펜슬로… 자꾸 끊겨", "펜으로 그리면 더 그럼"). Pen moves keep it fresh; it lapses
+// by itself should the pen's lift never come.
+let penAt = 0;
+let penSeen = -Infinity;
+const PEN_LAPSE_MS = 2500;
+export function notePen(down) {
+  penAt = down ? performance.now() : 0;
+  penSeen = performance.now();
+}
+export function penDrawing() {
+  return penAt > 0 && performance.now() - penAt < PEN_LAPSE_MS;
+}
+/** The pen was on or near the glass within the last `ms`: a hand on it now is likelier resting than gesturing. */
+export function penRecently(ms = 1500) {
+  return performance.now() - penSeen < ms;
+}
+
+let pullAt = -Infinity;
+/** Two fingers are making what is in hand larger or turning it (ui/size-frame.js): however short it was, their lift is no tap. */
+export function notePull() {
+  pullAt = performance.now();
+}
+
 export function watchFingerTaps(el, { two = null, three = null, four = null, slop = 14, within = 360, together = 160 } = {}) {
   const down = new Map();
   let most = 0;
   let start = 0;
   let spoiled = false;
   const press = (e) => {
-    if (e.pointerType !== "touch") return;
+    if (e.pointerType !== "touch" || penDrawing()) return;
     if (!down.size) {
       start = e.timeStamp;
       most = 0;
@@ -40,7 +66,7 @@ export function watchFingerTaps(el, { two = null, three = null, four = null, slo
     if (e.type === "pointercancel") spoiled = true;
     down.delete(e.pointerId);
     if (down.size) return;
-    if (!spoiled && e.timeStamp - start <= within) {
+    if (!spoiled && e.timeStamp - start <= within && performance.now() - pullAt > 200) {
       if (most === 2) two?.();
       else if (most === 3) three?.();
       else if (most === 4) four?.();
@@ -70,18 +96,46 @@ export function toggleBare(room, hint) {
   hint?.(bare ? "네 손가락으로 톡: 도구 다시 보기" : "도구 보기");
 }
 
+/**
+ * The fingers on the glass now (e.touches) that began on el. A finger resting on a bar beside it (the
+ * size bar held while the other hand draws, a tool, the room's top bar) is not one of el's: the owner,
+ * 4 December, "먼저 크기조절 누르고 브러쉬 이동하면 이상하게" — a finger held on the size bar and one
+ * drawing were read as two on the whiteboard, and it zoomed. A finger whose element has gone (drawn
+ * again under it) began on el's own content, so it stays one of el's.
+ */
+export function touchesOn(el, e) {
+  const out = [];
+  if (penDrawing()) return out;
+  for (let i = 0; i < e.touches.length; i++) {
+    const t = e.touches[i];
+    // On an iPad the Apple Pencil is a touch too (touchType "stylus"): a pen, never a finger.
+    if (t.touchType === "stylus") continue;
+    const at = t.target;
+    if (!at?.isConnected || el.contains(at)) out.push(t);
+  }
+  return out;
+}
+
 /** Watches the touch points that begin on el. Returns { pinching, stop }. */
 export function watchFingers(el, onPinch = () => {}) {
   const down = new Set();
   let pinching = false;
   const press = (e) => {
+    // The pen always draws: the touches down as it comes are a hand resting on the glass, no zoom (the
+    // owner, 12 December: "펜을 잠시 왔다가… 펜을 인식을 안 해": a palm in two places was "two fingers",
+    // and the pen's line never began until the next fresh touch).
+    if (e.pointerType === "pen") {
+      down.clear();
+      pinching = false;
+      return;
+    }
     if (e.pointerType !== "touch") {
       if (!down.size) pinching = false;
       return;
     }
-    if (e.isPrimary) {
-      // The first finger of a new touch: anything counted before is over,
-      // even if its lift was never heard.
+    if (e.isPrimary || !down.size) {
+      // The first finger of a new touch on el: anything counted before is over, even if its lift was
+      // never heard. (Not always the page's primary finger: one may be resting on the size bar.)
       down.clear();
       pinching = false;
     }

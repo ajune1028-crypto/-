@@ -3,23 +3,18 @@
 // song cards, a text room's lines as text, a whiteboard's cards as they are.
 
 import { RoomSession } from "../sync/session.js";
+import { carryFilms } from "./films.js";
+import { openRoom } from "../sync/open-room.js";
 import { newRoomId, newMemberId, joinOps } from "../core/room.js";
-import { myPeopleColor } from "./theme.js";
-import { addItemOps, cardFromClip, setItemOps, songCardData, keepOf, keptFields, cardNotes, cardScale } from "../core/board.js";
-import { shareTake, shareDone } from "./share-take.js";
-import { sourceOp, addClipOps, setClipOps, noteInSeconds, unpackNote } from "../core/song.js";
+import { colorInRoom } from "./theme.js";
+import { mainProfile, profileOf } from "../profiles.js";
+import { addItemOps, cardFromClip, clipFromCard, cardFromSound, setItemOps, keepOf, keptFields, layCards } from "../core/board.js";
+import { shareTake, shareDone, holdFrom } from "./share-take.js";
+import { MAX_ROWS, sourceOp, addClipOps, setClipOps, noteInSeconds, unpackNote } from "../core/song.js";
 import { rememberRoom, roomEntry, getSettings } from "../identity.js";
+import { keepPicture, doorOf, hangDoor } from "./preview-pic.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function openRoom(app, id) {
-  const session = new RoomSession({ transport: await app.transportFor(id), roomId: id, store: app.store });
-  if ((await session.open()) !== "ok") {
-    session.close();
-    throw new Error("the room did not open");
-  }
-  return session;
-}
 
 /**
  * The rooms of these kinds I can reach: the ones this device remembers, and the ones the server
@@ -51,7 +46,11 @@ export function meIn(app, to, entry, me) {
   let id = same.length === 1 ? same[0].id : null;
   if (!id) {
     id = newMemberId();
-    to.commit("room", joinOps(to.clock, to.room, { memberId: id, name: me?.name || "나", pin: me?.pin ?? null, now: Date.now(), color: myPeopleColor(getSettings(app.store), to.room) }));
+    // (As the profile I have where I am now; it goes on following it there.)
+    const p = profileOf(app.store, me?.prof) || mainProfile(app.store);
+    const name = me?.name || p.name || "나";
+    to.commit("room", joinOps(to.clock, to.room, { memberId: id, name, pin: me?.pin ?? null, now: Date.now(), color: colorInRoom(getSettings(app.store), to.room, p.color),
+      more: { prof: p.id, alias: !!p.name && p.name !== name, ...(p.face ? { face: p.face } : {}) } }));
   }
   rememberRoom(app.store, { id: entry.id, kind: entry.kind || to.room.meta("kind"), name: entry.name || to.room.meta("name"), memberId: id });
   return id;
@@ -66,7 +65,18 @@ export function meIn(app, to, entry, me) {
 export async function roomHistory(app, entry) {
   const session = await openRoom(app, entry.id);
   try {
-    return { ...session.room.history(), people: new Map(session.room.members().map((m) => [m.id, m])) };
+    return { ...session.room.history(), visits: session.room.visits(), people: new Map(session.room.members().map((m) => [m.id, m])) };
+  } finally {
+    session.close();
+  }
+}
+
+/** A photo hidden in a writing room's words, whole (its data: URL), or null: the room is opened quietly for it. */
+export async function hiddenPhoto(app, entry, { id, day }) {
+  const session = await openRoom(app, entry.id);
+  try {
+    const sheet = await session.load("s:" + day);
+    return sheet.attachments().find((a) => a.id === id && a.kind === "photo")?.data || null;
   } finally {
     session.close();
   }
@@ -81,7 +91,9 @@ async function sent(session) {
  * 떠"): this device has them, so it sends them into the room now, before the room is closed, and
  * not only the next time the room is opened here.
  */
-async function sendOriginals(app, session, keys) {
+export async function sendOriginals(app, session, keys, fromFiles = null) {
+  // From the room they came from when this device never kept them (another device put them in).
+  for (const key of keys) if (key && fromFiles) holdFrom(fromFiles, key);
   for (const key of keys) if (key) shareTake(app, session, key);
   await shareDone(session);
 }
@@ -107,7 +119,16 @@ export async function duplicateRoom(app, entry) {
     } finally {
       to.close();
     }
-    rememberRoom(app.store, { id, kind: entry.kind, name, memberId: entry.memberId, local: !!entry.local });
+    // It is the same room from the first look: what home shows of the one it was made from, and how I dressed that (the owner, 1
+    // January: "복제본이면 문제가 너무 많아. 그 복제된거는 예시가 첨에 안보이고" - it had stood there empty until it was opened once).
+    const { people, who, last, worked, facts, did, preview } = roomEntry(app.store, entry.id) || entry;
+    rememberRoom(app.store, { id, kind: entry.kind, name, memberId: entry.memberId, local: !!entry.local, people, who, last, made: Date.now(), worked, facts, did, preview });
+    const pic = app.store.get("pv:" + entry.id, null);
+    if (pic) keepPicture(app.store, id, pic);
+    const door = doorOf(app.store, entry.id);
+    if (door) hangDoor(app.store, id, door);
+    const looks = app.store.get("homeLooks", {}) || {};
+    if (looks[entry.id]) app.store.set("homeLooks", { ...looks, [id]: looks[entry.id] });
     return id;
   } finally {
     from.close();
@@ -120,7 +141,7 @@ async function cardsOf(from, kind) {
     const song = await from.load("song");
     return song.layout().map((clip) => {
       const src = song.source(clip.src);
-      const source = { duration: src.dur / 1000, notes: song.notesOf(src.id).map(noteInSeconds), peaks: src.peaks, blob: src.blob, name: src.name };
+      const source = { duration: src.dur / 1000, notes: song.notesOf(src.id).map(noteInSeconds), peaks: src.peaks, blob: src.blob, name: src.name, scale: song.scaleOf(src.id) };
       return { kind: "song", data: cardFromClip({ source, offset: clip.offset, length: clip.length }), speed: clip.speed, tint: clip.tint, muted: clip.muted };
     });
   }
@@ -163,6 +184,10 @@ export async function putIntoBoard(app, entry, boardEntry) {
           y = 40;
         }
       });
+      // Their sounds and pictures go with them, from that room's files when this device never kept them.
+      const keys = cards.map((c) => (c.kind === "song" ? c.data?.blob : c.kind === "photo" ? c.data?.file : null)).filter(Boolean);
+      if (keys.length) await sendOriginals(app, to, keys, await from.load("files").catch(() => null));
+      await carryFilms(app, from, to, cards.map((c) => (c.kind === "photo" ? c.data?.video : null)));
       await sent(to);
       return cards.length;
     } finally {
@@ -185,11 +210,11 @@ export async function putSoundInto(app, entry, sound, me = null) {
     if (entry.kind === "creative-song") {
       const song = await to.load("song");
       if (!song.canAddClip()) throw new Error("the song is full");
-      const length = Math.max(1, Math.round(sound.dur * 1000));
+      const { source, offset, length } = clipFromCard(cardFromSound(sound));
       const start = song.end();
       const row = song.freeRow(start, length, 0) ?? 0;
-      const src = sourceOp(to.clock, song, { duration: sound.dur, notes: sound.notes, peaks: sound.peaks, by, at: Date.now(), blob: sound.blob, name: sound.name, scale: sound.scale });
-      const clip = addClipOps(to.clock, song, { src: src.id, row, start, length, by, at: Date.now() });
+      const src = sourceOp(to.clock, song, { ...source, by, at: Date.now() });
+      const clip = addClipOps(to.clock, song, { src: src.id, row, start, offset, length, by, at: Date.now() });
       to.commit("song", [src, ...clip.ops]);
       await sendOriginals(app, to, [sound.blob]);
     } else if (entry.kind === "creative-board") {
@@ -197,8 +222,7 @@ export async function putSoundInto(app, entry, sound, me = null) {
       const items = board.items();
       const x = items.length ? Math.max(...items.map((i) => i.x + i.w)) + 60 : 40;
       const y = items.length ? Math.min(...items.map((i) => i.y)) : 40;
-      const data = songCardData({ duration: sound.dur, notes: sound.notes, peaks: sound.peaks, name: sound.name, blob: sound.blob, scale: sound.scale });
-      to.commit("board", addItemOps(to.clock, board, { kind: "song", x, y, data, by }).ops);
+      to.commit("board", addItemOps(to.clock, board, { kind: "song", x, y, data: cardFromSound(sound), by }).ops);
       await sendOriginals(app, to, [sound.blob]);
     } else throw new Error("not a room for sounds");
     await sent(to);
@@ -211,33 +235,32 @@ export async function putSoundInto(app, entry, sound, me = null) {
  * 노래 방으로 보내기: whiteboard song cards, in this order, back to back on one row of a song room,
  * after everything it holds; each keeps its own speed, colour and mute. Resolves with how many.
  */
-export async function putCardsIntoSong(app, entry, cards, me = null) {
+export async function putCardsIntoSong(app, entry, cards, me = null, fromFiles = null, withs = []) {
   const to = await openRoom(app, entry.id);
   try {
     const by = roomEntry(app.store, entry.id)?.memberId || meIn(app, to, entry, me || { name: app.store.get("last", null)?.name });
     const song = await to.load("song");
-    let at = song.end();
-    const total = cards.reduce((n, c) => n + Math.round(c.data.dur / (c.speed || 1)), 0);
-    const row = song.freeRow(at, Math.max(1, total), 0) ?? 0;
+    const at = song.end();
+    // One after another on one row, and what sounded together on the rows below it.
+    const laid = layCards(cards, withs);
+    const total = laid.reduce((n, p) => Math.max(n, p.to), 0);
+    const base = song.freeRow(at, Math.max(1, total), 0) ?? 0;
     let n = 0;
-    for (const card of cards) {
+    for (const { card, row, from } of laid) {
       if (!song.canAddClip()) break;
       const d = card.data;
-      const src = sourceOp(to.clock, song, {
-        duration: d.dur / 1000, notes: cardNotes(d), scale: cardScale(d) || undefined,
-        peaks: d.peaks || "", by, at: Date.now(), blob: d.blob || undefined, name: d.name || undefined,
-      });
-      const clip = addClipOps(to.clock, song, { src: src.id, row, start: at, length: d.dur, by, at: Date.now() });
+      const { source, offset, length } = clipFromCard(d);
+      const src = sourceOp(to.clock, song, { ...source, by, at: Date.now() });
+      const clip = addClipOps(to.clock, song, { src: src.id, row: Math.min(MAX_ROWS - 1, base + row), start: at + from, offset, length, by, at: Date.now() });
       to.commit("song", [src, ...clip.ops]);
       const looks = {};
       if ((card.speed || 1) !== 1) looks.speed = card.speed;
       if (Number.isInteger(card.tint)) looks.tint = card.tint;
       if (card.muted) looks.muted = true;
       if (Object.keys(looks).length) to.commit("song", setClipOps(to.clock, song, clip.id, looks).ops);
-      at += Math.round(d.dur / (card.speed || 1));
       n++;
     }
-    await sendOriginals(app, to, cards.map((c) => c.data.blob));
+    await sendOriginals(app, to, cards.map((c) => c.data.blob), fromFiles);
     await sent(to);
     return n;
   } finally {
@@ -252,10 +275,14 @@ export async function putCardsIntoSong(app, entry, cards, me = null) {
 export async function putRoomIntoSong(app, entry, songEntry) {
   const from = await openRoom(app, entry.id);
   let cards = [];
+  let withs = [];
+  let files = null;
   try {
+    files = await from.load("files").catch(() => null);
     if (entry.kind === "creative-board") {
       const board = await from.load("board");
       cards = board.view().order.filter((i) => i.kind === "song");
+      withs = board.withs();
     } else if (entry.kind === "creative-song") {
       cards = (await cardsOf(from, entry.kind)).map((c) => ({ ...c, by: null }));
     }
@@ -263,5 +290,5 @@ export async function putRoomIntoSong(app, entry, songEntry) {
     from.close();
   }
   if (!cards.length) return 0;
-  return putCardsIntoSong(app, songEntry, cards);
+  return putCardsIntoSong(app, songEntry, cards, null, files, withs);
 }

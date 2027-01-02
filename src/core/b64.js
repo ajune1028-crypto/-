@@ -2,7 +2,18 @@
 
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+// The browser's own coder (btoa/atob, also in Node) where there is one: a picture of a megabyte or two
+// goes several times faster than letter by letter. Chunks are a multiple of 3 bytes, so no padding
+// falls in the middle.
+const CHUNK = 3 * 8192;
+
 export function toBase64(bytes) {
+  if (typeof btoa === "function") {
+    const u8 = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+    let text = "";
+    for (let i = 0; i < u8.length; i += CHUNK) text += btoa(String.fromCharCode.apply(null, u8.subarray(i, i + CHUNK)));
+    return text;
+  }
   let out = "";
   for (let i = 0; i < bytes.length; i += 3) {
     const a = bytes[i];
@@ -16,6 +27,16 @@ export function toBase64(bytes) {
 
 export function fromBase64(text) {
   const clean = String(text).replace(/[^A-Za-z0-9+/]/g, "");
+  if (typeof atob === "function" && clean.length % 4 !== 1) {
+    try {
+      const bin = atob(clean + "=".repeat((4 - (clean.length % 4)) % 4));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    } catch {
+      // letter by letter below
+    }
+  }
   const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
   let o = 0;
   for (let i = 0; i < clean.length; i += 4) {

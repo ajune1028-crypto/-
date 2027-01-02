@@ -7,6 +7,7 @@
 // There is no login. A person is a name and a colour inside one room, and may
 // set a five-digit personal code so another device can become the same person.
 
+import { validFace } from "./face.js";
 import { cmpId, validId } from "./crdt.js";
 import { PALETTE } from "./paint.js";
 import { dayKey } from "./time.js";
@@ -14,6 +15,10 @@ import { dayKey } from "./time.js";
 export const WORK_KINDS = ["녹음", "노래", "글", "그림", "카드", "보드", "애니", "게임"];
 const SEEN_EVERY_MS = 30 * 60 * 1000;
 const MAX_LOG = 4000;
+// Each person's comings in that are kept: the first and the latest three (the owner, 11/28: "이용자마다
+// 최근 3개만 남겨두고 … 언제 최초로 들어왔고").
+const RECENT_VISITS = 3;
+const oldestFirst = (a, b) => a.at - b.at || cmpId(a.id, b.id);
 
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 const MEMBER_ID = /^[a-z0-9]{1,24}$/;
@@ -134,6 +139,16 @@ const FIELD_OK = {
   color: (v) => Number.isInteger(v) && v >= 0 && v < PALETTE.length,
   // A colour of one's own beside the palette's (roadmap 7); null goes back to the palette colour.
   hex: (v) => v === null || (typeof v === "string" && /^#[0-9a-f]{6}$/.test(v)),
+  // Whether the colour they have here is their own one (it goes along when they change that); false: this room's only.
+  own: (v) => typeof v === "boolean",
+  // Which of their profiles they wear here (src/profiles.js; only its id, for their own devices), and whether the name they
+  // have here is this room's only.
+  prof: (v) => typeof v === "string" && /^[a-z0-9]{1,12}$/.test(v),
+  alias: (v) => typeof v === "boolean",
+  // How they came in the first time: by the address, by the room's code typed in, or asked in by somebody (their member id).
+  via: (v) => v === "link" || v === "code" || (typeof v === "string" && /^by:[a-z0-9]{1,24}$/.test(v)),
+  // The photo in the middle of their face (core/face.js); null: their name.
+  face: validFace,
   pin: (v) => v === null || validVerifier(v),
   joinedAt: (v) => Number.isFinite(v),
 };
@@ -152,6 +167,7 @@ export class RoomState {
     this.people = new Map();
     this.unknown = [];
     this.log = []; // seen and did, as they came
+    this.comings = new Map(); // every coming in: its op's id → { m, at } (visits())
     this.logIds = new Set();
   }
 
@@ -173,10 +189,11 @@ export class RoomState {
       if (this.logIds.has(op.id)) return "dup";
       this.logIds.add(op.id);
       this.log.push(op.t === "seen" ? { t: "seen", id: op.id, m: op.m, at: op.at } : { t: "did", id: op.id, m: op.m, at: op.at, k: op.k, n: op.n });
-      if (this.log.length > MAX_LOG) {
-        this.log.sort((a, b) => a.at - b.at || cmpId(a.id, b.id));
-        this.log.splice(0, this.log.length - MAX_LOG);
+      if (op.t === "seen") {
+        this.comings.set(op.id, { m: op.m, at: op.at });
+        this.keepVisits(op.m);
       }
+      if (this.log.length > MAX_LOG) this.trimLog();
       this.version++;
       return "applied";
     }
@@ -187,6 +204,63 @@ export class RoomState {
     const before = this.version;
     for (const op of ops) this.apply(op);
     return this.version !== before;
+  }
+
+  /**
+   * A person's comings in: only the first and the latest three stay. Whatever order the visits come
+   * in, the same ones stay: one left out is later than the first and earlier than the latest three,
+   * and a visit that comes after can only push it further out, never back in.
+   */
+  keepVisits(m) {
+    const mine = this.log.filter((e) => e.t === "seen" && e.m === m);
+    if (mine.length <= 1 + RECENT_VISITS) return;
+    mine.sort(oldestFirst);
+    const keep = new Set([mine[0], ...mine.slice(-RECENT_VISITS)]);
+    this.log = this.log.filter((e) => e.t !== "seen" || e.m !== m || keep.has(e));
+  }
+
+  /**
+   * Every coming in there was, newest first: [{ m, at }] (the story keeps three of each person's; this is all of it, for
+   * the guest book opened whole). A joining from before comings in were noted is one too.
+   */
+  visits() {
+    const all = [...this.comings.values()];
+    for (const p of this.members()) {
+      const first = Math.min(...all.filter((v) => v.m === p.id).map((v) => v.at));
+      if (p.joinedAt && !(p.joinedAt >= first - SEEN_EVERY_MS)) all.push({ m: p.id, at: p.joinedAt });
+    }
+    return all.sort((a, b) => b.at - a.at || (a.m < b.m ? -1 : 1));
+  }
+
+  /** The newest making here (written, sung, drawn…; coming in is not one): { at, m }, or null while nothing was made. */
+  lastWork() {
+    let last = null;
+    for (const e of this.log) if (e.t === "did" && Number.isFinite(e.at) && (!last || e.at > last.at)) last = e;
+    return last && { at: last.at, m: last.m, k: last.k };
+  }
+
+  /** Everyone in it but `me`, the one who was here last first (their last coming in, or making). */
+  others(me) {
+    const at = new Map();
+    for (const e of this.log) if (Number.isFinite(e.at)) at.set(e.m, Math.max(at.get(e.m) || 0, e.at));
+    const last = (p) => Math.max(at.get(p.id) || 0, p.joinedAt || 0);
+    return this.members().filter((p) => p.id !== me).sort((a, b) => last(b) - last(a) || (a.id < b.id ? -1 : 1));
+  }
+
+  /** Over the bound, the oldest makings go first; everyone's comings in (four each at most) stay. */
+  trimLog() {
+    const over = () => this.log.length - MAX_LOG;
+    let work = this.log.filter((e) => e.t === "did");
+    if (over() === 1 && work.length) work = [work.reduce((a, b) => (oldestFirst(a, b) <= 0 ? a : b))];
+    else work = work.sort(oldestFirst).slice(0, over());
+    if (work.length) {
+      const drop = new Set(work);
+      this.log = this.log.filter((e) => !drop.has(e));
+    }
+    if (over() > 0) {
+      this.log.sort(oldestFirst);
+      this.log.splice(0, over());
+    }
   }
 
   put(map, key, op) {
@@ -206,6 +280,12 @@ export class RoomState {
     return this.facts.get(key)?.v;
   }
 
+  /** 방장 (the owner, 2 January: "방장 그런 것도 만들고"): who made the room, until they hand it on to somebody of it. */
+  host() {
+    const to = this.meta("host");
+    return typeof to === "string" && this.people.has(to) ? to : this.meta("createdBy") ?? null;
+  }
+
   member(id) {
     const fields = this.people.get(id);
     const name = fields?.get("name")?.v;
@@ -215,6 +295,11 @@ export class RoomState {
       name,
       color: fields.get("color")?.v ?? 0,
       hex: fields.get("hex")?.v ?? null,
+      own: fields.get("own")?.v ?? null,
+      prof: fields.get("prof")?.v ?? null,
+      alias: fields.get("alias")?.v ?? null,
+      via: fields.get("via")?.v ?? null,
+      face: fields.get("face")?.v ?? null,
       pin: fields.get("pin")?.v ?? null,
       joinedAt: fields.get("joinedAt")?.v ?? 0,
     };
@@ -234,17 +319,26 @@ export class RoomState {
   }
 
   /**
-   * The room's story: { createdAt, createdBy, lastAt, lastBy (the latest change), visits: [{ m, at }]
-   * newest first, days: [{ day ("YYYY-MM-DD" in the room's time zone), work: [{ m, k, n }] }] newest first }.
-   * Rooms from before this was kept have their start and their people's first coming in.
+   * The room's story: { createdAt, createdBy, lastAt, lastBy (the latest change), visitors: [{ m,
+   * first, recent }] (each person's first coming in and up to three later ones, newest first; the
+   * latest comer first), days: [{ day ("YYYY-MM-DD" in the room's time zone), work: [{ m, k, n }] }]
+   * newest first }. In rooms from before comings in were noted, joining is the first.
    */
   history() {
     const tz = this.meta("tz") || "UTC";
     const byTime = (a, b) => b.at - a.at || cmpId(b.id, a.id);
     const log = this.log.slice().sort(byTime);
-    const visits = log.filter((e) => e.t === "seen").map(({ m, at }) => ({ m, at }));
-    for (const p of this.members()) if (p.joinedAt && !visits.some((v) => v.m === p.id && v.at <= p.joinedAt + 1000)) visits.push({ m: p.id, at: p.joinedAt });
-    visits.sort((a, b) => b.at - a.at || (a.m < b.m ? -1 : 1));
+    const seen = new Map(); // person → their kept comings in, newest first
+    for (const e of log) if (e.t === "seen") (seen.get(e.m) || seen.set(e.m, []).get(e.m)).push(e.at);
+    for (const p of this.members()) if (p.joinedAt && !seen.has(p.id)) seen.set(p.id, []);
+    const visitors = [...seen.entries()].map(([m, times]) => {
+      const joined = this.member(m)?.joinedAt || 0;
+      // Joining and the coming in noted with it (within the half hour) are one coming in.
+      if (joined && (!times.length || joined < times[times.length - 1] - SEEN_EVERY_MS)) return { m, first: joined, recent: times.slice(0, RECENT_VISITS) };
+      return { m, first: times[times.length - 1], recent: times.slice(0, -1).slice(0, RECENT_VISITS) };
+    });
+    const latest = (v) => v.recent[0] ?? v.first;
+    visitors.sort((a, b) => latest(b) - latest(a) || (a.m < b.m ? -1 : 1));
     const work = log.filter((e) => e.t === "did");
     const last = work[0];
     const days = new Map();
@@ -258,11 +352,23 @@ export class RoomState {
     return {
       createdAt: this.meta("createdAt") ?? null,
       createdBy: this.meta("createdBy") ?? null,
+      host: this.host(),
       lastAt: last ? last.at : null,
       lastBy: last ? last.m : null,
-      visits,
+      visitors,
       days: [...days.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([day, all]) => ({ day, work: [...all.values()] })),
     };
+  }
+
+  /** The invitations made out to somebody by name, the latest first: [{ code, name, by, at, came (their member id, or null) }]. */
+  invites() {
+    const list = [];
+    for (const [k, { v }] of this.facts) {
+      const code = k.startsWith("inv:") ? k.slice(4) : "";
+      if (!INVITE.test(code) || !v || typeof v.n !== "string" || !v.n.trim()) continue;
+      list.push({ code, name: v.n.slice(0, 20), by: typeof v.by === "string" ? v.by : null, at: Number.isFinite(v.at) ? v.at : 0, came: typeof v.m === "string" && this.member(v.m) ? v.m : null });
+    }
+    return list.sort((a, b) => b.at - a.at || (a.code < b.code ? -1 : 1));
   }
 
   /** The lowest palette index nobody uses; once all are taken, the least used. */
@@ -288,20 +394,53 @@ export function memberOps(clock, memberId, fields) {
   return Object.entries(fields).map(([k, v]) => ({ t: "mem", id: clock.next(), m: memberId, k, v: k === "hex" && typeof v === "string" ? v.toLowerCase() : v }));
 }
 
-export function createRoomOps(clock, { kind, name, tz, now, memberId, memberName, pin, color = 0 }) {
+/** A colour as a person's fields: the palette's (a number), or { color, hex, own } (core/paint.js beginColor). */
+const colorFields = (c) => (typeof c === "object" && c ? { color: c.color, ...(c.hex ? { hex: c.hex } : {}), ...(typeof c.own === "boolean" ? { own: c.own } : {}) } : { color: c });
+
+/** more: further fields of whoever makes it or comes in ({ face, prof, alias }). */
+export function createRoomOps(clock, { kind, name, tz, now, memberId, memberName, pin, color = 0, more = {} }) {
   const facts = { kind, name, tz, createdAt: now, createdBy: memberId };
   return [
     ...Object.entries(facts).map(([k, v]) => ({ t: "meta", id: clock.next(), k, v })),
-    ...memberOps(clock, memberId, { name: memberName, color, pin: pin ?? null, joinedAt: now }),
+    ...memberOps(clock, memberId, { name: memberName, ...colorFields(color), ...more, pin: pin ?? null, joinedAt: now }),
   ];
 }
 
-/** A newcomer's ops; `color` is the colour they prefer (their glass colour's), else the first free one. */
-export function joinOps(clock, room, { memberId, name, pin, now, color = null }) {
-  return memberOps(clock, memberId, { name, color: color ?? room.freeColor(), pin: pin ?? null, joinedAt: now });
+/** The 방장 hands the room on to another of its people; nothing when `by` is not the 방장 or `to` is not there. */
+export function hostOps(clock, room, by, to) {
+  return room.host() === by && to !== by && room.member(to) ? [{ t: "meta", id: clock.next(), k: "host", v: to }] : [];
 }
 
-/** The address that opens a room: the page's own address with the room after the #. */
-export function roomLink(base, roomId) {
-  return String(base).split("#")[0] + "#r-" + roomId;
+/** A newcomer's ops; `color` is the colour they begin with, else the first free one. */
+export function joinOps(clock, room, { memberId, name, pin, now, color = null, more = {} }) {
+  return memberOps(clock, memberId, { name, ...colorFields(color ?? room.freeColor()), ...more, pin: pin ?? null, joinedAt: now });
+}
+
+// 초대장 (the owner, 25 December: "누가 초대가 되어 있나"): anyone with the room's address comes in; an address made out to a friend
+// by name is remembered until they are here. One fact of the room each, inv:<code>: { n (their name), by, at }, and once they
+// came { …, m (who they are here) }; null: taken back.
+const INVITE = /^[a-z2-7]{6}$/;
+
+/** An invitation made out to a friend: { code, ops }. */
+export function inviteOps(clock, { name, by, now }) {
+  const code = randomString(6);
+  return { code, ops: [{ t: "meta", id: clock.next(), k: "inv:" + code, v: { n: String(name).trim().slice(0, 20), by, at: now } }] };
+}
+
+/** The one it was made out to came in (memberId), or it is taken back (null). */
+export function inviteDoneOps(clock, room, code, memberId) {
+  const was = room.meta("inv:" + code);
+  if (!INVITE.test(code) || !was) return [];
+  return [{ t: "meta", id: clock.next(), k: "inv:" + code, v: memberId ? { ...was, m: memberId } : null }];
+}
+
+/** The address that opens a room: the page's own address with the room after the # (and whose invitation it is). */
+export function roomLink(base, roomId, invite = null) {
+  return String(base).split("#")[0] + "#r-" + roomId + (invite ? "-" + invite : "");
+}
+
+/** What such an address says: { room, invite (or null) }; null when it is no room's. */
+export function readRoomRoute(route) {
+  const m = /^r-([a-z2-7]{12})(?:-([a-z2-7]{6}))?$/.exec(route || "");
+  return m && { room: m[1], invite: m[2] || null };
 }

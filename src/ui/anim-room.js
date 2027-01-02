@@ -7,27 +7,29 @@
 // shows where each of them is, and their lines appear live on the frame they share. Each frame is its
 // own drawing, with the same brushes, gestures and live lines as 그림 방.
 
+import { linePieces } from "./line-pieces.js";
 import { rollTo } from "./motion.js";
-import { h, icon, iconButton, toast, flashHint, closeOnOutside, mount } from "./dom.js";
-import { InkLayer, drawInkTools, paintStroke, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, watchPick } from "./ink.js";
+import { h, icon, iconButton, setIcon, toast, flashHint, closeOnOutside, mount } from "./dom.js";
+import { InkLayer, penFrom, drawInkTools, paintStroke, lassoActions, fixedInk, landInk, boardStrokesCarried, keepRailBetween, watchPick } from "./ink.js";
 import { copyItem } from "../clipboard.js";
 import { LiveInk } from "./live-ink.js";
 import { watchFingerTaps, toggleBare } from "./fingers.js";
 import { pageStage } from "./page-stage.js";
 import { releasePieces } from "./ink-pieces.js";
-import { PAGE_W, PAGE_H } from "./draw-room.js";
+import { PAGE_W, PAGE_H, PAPERS } from "../core/draw.js";
 import { addFrameOps, setFrameOps, removeFrameOps, moveFrameOps, setAnimOps, invertAnimOps, frameDocOf, frameAt, timeline, onePass, tickOfFrame, tickAtMs, msAtTick, FPS_CHOICES, LOOPS, MAX_FRAMES, MAX_HOLD } from "../core/anim.js";
 import { invertSongOps } from "../core/song.js";
 import { audioContext } from "../audio/engine.js";
 import { animSound } from "./anim-sound.js";
-import { strokeOps, eraseOps, invertInkOps, brushOf, widthOf, moveStrokesOps, opacityOf } from "../core/ink.js";
-import { PAPERS } from "../core/draw.js";
+import { strokeOps, eraseOps, invertInkOps, brushOf, widthOf, moveStrokesOps, landStrokesOps, opacityOf } from "../core/ink.js";
 import { ColourCount, GifWriter, gifDelays } from "../core/gif.js";
 import { UndoStack } from "../core/undo.js";
 import { getSettings, setSetting, roomEntry } from "../identity.js";
 import { buzz } from "./chime.js";
+import { keepFile } from "./save-file.js";
 import { memberColor, personColor } from "../core/paint.js";
 import { currentTheme } from "./theme.js";
+import { plateChip } from "./room-plate.js";
 
 const ONION = { before: "#e5484d", after: "#2f9e5b" };
 const LOOP_NAMES = { loop: "반복", pingpong: "왕복", once: "한 번" };
@@ -40,7 +42,7 @@ const paperColour = (key) => (PAPERS.find(([k]) => k === key) || PAPERS[0])[1];
 const GIF_W = 480;
 const canRecord = () => typeof HTMLCanvasElement !== "undefined" && typeof HTMLCanvasElement.prototype.captureStream === "function" && typeof window.MediaRecorder === "function";
 
-export function mountAnimRoom(body, app, session) {
+export function mountAnimRoom(body, app, session, frame) {
   const root = app.root;
   const doc = session.doc("anim");
   const undo = new UndoStack(100, 0);
@@ -49,7 +51,7 @@ export function mountAnimRoom(body, app, session) {
   let current = null; // the frame I draw on
   let playing = null;
   let sound = null; // the 소리 줄 (anim-sound.js), made once the strip is
-  const pen = { tool: "pen", brush: getSettings(app.store).inkBrush || "pen", color: "black", width: 2 };
+  const pen = penFrom(app.store, "pen");
   const liveInk = new LiveInk(session);
   const onionOn = () => getSettings(app.store).animOnion !== false;
 
@@ -123,35 +125,37 @@ export function mountAnimRoom(body, app, session) {
 
   const strip = h("div", { class: "anim-strip", id: "anim-strip", role: "listbox", "aria-label": "장" });
   const inkTools = h("div", { class: "ink-tools", id: "ink-tools", role: "toolbar", "aria-label": "그리기 도구" });
-  const undoButton = iconButton("anim-undo", "undo", "되돌리기", () => step("undo"), "되돌리기");
-  const redoButton = iconButton("anim-redo", "redo", "다시하기", () => step("redo"), "다시하기");
+  // The foot holds only what the thumb goes to while one draws (the owner, 5 December: "애니메이션은 굳이 아래에 넣을 것만, 위나 다른 곳이
+  // 좋은 것은 하나하나 분석"): back and forward, the frames, ▶ - one row, so the page has the height. What is set once in a while - how
+  // fast it plays, the frames shining through, keeping it - is on the room's own line under the title, after the frame one is on.
+  const undoButton = iconButton("anim-undo", "undo", "되돌리기", () => step("undo"));
+  const redoButton = iconButton("anim-redo", "redo", "다시하기", () => step("redo"));
   const playButton = iconButton("anim-play", "play", "재생", () => (playing ? stopPlay() : startPlay()), "재생");
-  const onionButton = iconButton("anim-onion-btn", "onion", "양파 껍질: 앞뒤 장을 옅게 비춰요", () => {
+  const onionButton = plateChip("anim-onion-btn", "onion", "양파", "양파 껍질: 앞뒤 장을 옅게 비춰요", () => {
     setSetting(app.store, "animOnion", !onionOn());
     paintOnion();
     drawTools();
-  }, "양파");
-  // 빠르기 and what happens at the end share one chip and one small menu (Procreate keeps them in its
-  // Animation Assist settings), so the bar fits a 360-wide phone; the paper is held in the 배경 cell,
-  // the bottom of the stack, as 그림 방 keeps it at the bottom of its layers. 저장 gives GIF (a chat
+  });
+  // 빠르기 and what happens at the end share one chip and one small menu (Procreate keeps them in its Animation Assist
+  // settings); the paper is held in the 배경 cell, the bottom of the stack, as 그림 방 keeps it at the bottom of its layers. 저장 gives GIF (a chat
   // plays it by itself, over and over) or 영상, as FlipaClip and Procreate export both.
-  const speedChip = h("button", { class: "chip anim-chip", id: "anim-speed", type: "button", "aria-haspopup": "menu", title: "재생: 빠르기와 끝나면", onclick: () => playMenu() });
-  const saveButton = iconButton("anim-save", "save", "저장: GIF나 영상으로", () => saveMenu(), "저장");
+  const speedChip = plateChip("anim-speed", null, "12장/초", "재생: 빠르기와 끝나면", () => playMenu());
+  speedChip.setAttribute("aria-haspopup", "menu");
+  const saveButton = plateChip("anim-save", "save", "저장", "저장: GIF나 영상으로", () => saveMenu());
   saveButton.setAttribute("aria-haspopup", "menu");
-  const toolbar = h("div", { class: "toolbar draw-tools anim-tools", id: "anim-tools" }, undoButton, redoButton, playButton, onionButton, speedChip, saveButton);
-  // The frames and what plays them are one thing at the room's foot, as Procreate's Animation Assist
-  // and Dreams keep the timeline as one band under the canvas: one glass, the frames above their
-  // buttons (beside them on a short, wide screen). The rail keeps between the bars, never over it.
-  const dock = h("div", { class: "anim-dock", id: "anim-dock" }, strip, toolbar);
+  const toolbar = h("div", { class: "anim-tools", id: "anim-tools" }, h("div", { class: "hand-steps" }, undoButton, redoButton), playButton);
+  // The frames and what plays them are one thing at the room's foot, as Procreate's Animation Assist and Dreams keep the
+  // timeline as one band under the canvas. The rail keeps between the bars, never over it.
+  const dock = h("div", { class: "anim-dock", id: "anim-dock", data: { foot: "" } }, strip, toolbar);
   body.after(inkTools, dock);
   const offBand = keepRailBetween(inkTools);
 
   function drawTools() {
     const { fps, loop } = doc.settings();
-    rollTo(speedChip, `${fps}장/초`);
+    rollTo(speedChip.querySelector(".plate-chip-name"), `${fps}장/초`);
     speedChip.setAttribute("aria-label", `재생: 1초에 ${fps}장, 끝나면 ${LOOP_NAMES[loop]}`);
     onionButton.setAttribute("aria-pressed", String(onionOn()));
-    playButton.replaceChildren(icon(playing ? "pause" : "play"));
+    setIcon(playButton, playing ? "pause" : "play");
     playButton.setAttribute("aria-label", playing ? "멈춤" : "재생");
     playButton.dataset.cap = playing ? "멈춤" : "재생";
     playButton.setAttribute("aria-pressed", String(!!playing));
@@ -369,9 +373,8 @@ export function mountAnimRoom(body, app, session) {
     return out;
   }
 
-  // ‹ 3/12 ›: to the frame before or after without hunting along the strip (as FlipaClip and
-  // RoughAnimator step through frames); it stays at the strip's start while the strip scrolls.
-  const where = h("span", { class: "anim-where", id: "anim-where" });
+  // ‹ 3/12 ›: where one is, large, and the frame before or after it (as FlipaClip and RoughAnimator step through frames).
+  const where = h("span", { class: "plate-where anim-where", id: "anim-where" });
   // 배경 sits before the first frame on the strip, so from it › is frame 1; at either end the
   // arrow greys out rather than wrapping round (FlipaClip does not wrap either).
   const stepTo = (by) => {
@@ -383,6 +386,8 @@ export function mountAnimRoom(body, app, session) {
   const prevButton = h("button", { class: "anim-step", id: "anim-prev", type: "button", "aria-label": "앞 장", text: "‹", onclick: () => stepTo(-1) });
   const nextButton = h("button", { class: "anim-step", id: "anim-next", type: "button", "aria-label": "다음 장", text: "›", onclick: () => stepTo(1) });
   const nav = h("div", { class: "anim-nav", id: "anim-nav" }, prevButton, where, nextButton);
+  const line = linePieces({ store: app.store, kind: "creative-anim", room: () => body.closest(".room"), top: frame.top, cls: "anim-top", things: [nav, speedChip, onionButton, saveButton] });
+  line.start();
   const bgThumb = h("canvas", { class: "anim-thumb", width: 54, height: 72, "aria-hidden": "true" });
   const bgCell = h("button", { class: "anim-frame anim-bg", id: "anim-bg", type: "button", role: "option", data: { frame: BG }, "aria-label": "배경 (모든 장 밑에)" }, bgThumb, h("span", { class: "anim-num", text: "배경" }),
     h("span", { class: "anim-peers" }));
@@ -396,9 +401,13 @@ export function mountAnimRoom(body, app, session) {
     const keep = new Set(list.map((f) => f.id));
     keep.add(BG);
     for (const [id, { cell }] of cells) if (!keep.has(id)) { cell.remove(); cells.delete(id); }
-    strip.append(nav, bgCell);
+    // Only what is out of place moves: a node taken out and put back starts its motion over (the frame
+    // number rolled in twice, once at the tap and again when my own presence drew the strip anew).
+    const after = (el) => { let n = el.nextElementSibling; while (n?.classList.contains("anim-drop")) n = n.nextElementSibling; return n; };
+    if (strip.firstElementChild !== bgCell) strip.prepend(bgCell);
+    let last = bgCell;
     const at = list.findIndex((f) => f.id === current);
-    rollTo(where, current === BG ? `배경 · ${list.length}장` : `${at + 1}/${list.length}`);
+    rollTo(where, current === BG ? "배경" : `${at + 1}/${list.length}`);
     prevButton.disabled = current === BG || at <= 0;
     nextButton.disabled = current !== BG && at >= list.length - 1;
     bgCell.classList.toggle("on", current === BG);
@@ -427,10 +436,13 @@ export function mountAnimRoom(body, app, session) {
       cell.querySelector(".anim-num").textContent = String(i + 1);
       cell.querySelector(".anim-hold").textContent = f.hold > 1 ? "×" + f.hold : "";
       cell.querySelector(".anim-peers").replaceChildren(...(friends.get(f.id) || []).map((color) => h("i", { style: { background: color } })));
-      strip.append(cell); // in order (moving, not making again: a finger may be on it)
+      if (after(last) !== cell) last.after(cell); // in order (moving, not making again: a finger may be on it)
+      last = cell;
     });
-    if (!readOnly()) strip.append(addButton, copyButton);
-    else { addButton.remove(); copyButton.remove(); }
+    if (!readOnly()) {
+      if (after(last) !== addButton) last.after(addButton);
+      if (addButton.nextElementSibling !== copyButton) addButton.after(copyButton);
+    } else { addButton.remove(); copyButton.remove(); }
     addButton.disabled = copyButton.disabled = list.length >= MAX_FRAMES;
     sound?.draw();
     const on = cells.get(current)?.cell;
@@ -555,7 +567,8 @@ export function mountAnimRoom(body, app, session) {
     const r = anchor.getBoundingClientRect();
     const mr = menu.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(innerWidth - mr.width - 8, r.left + r.width / 2 - mr.width / 2)) + "px";
-    menu.style.top = Math.max(8, r.top - mr.height - 10) + "px";
+    // (Over what is at the foot, under what is at the top.)
+    menu.style.top = (r.top < innerHeight / 2 ? r.bottom + 10 : Math.max(8, r.top - mr.height - 10)) + "px";
     let stop = null;
     function close() {
       stop?.();
@@ -619,13 +632,35 @@ export function mountAnimRoom(body, app, session) {
     const atoms = made.atoms.map((atom) => ({ ...atom, doc: "anim" }));
     const name = frameDocOf(made.id);
     for (const s of from.strokes()) {
-      const one = strokeOps(session.clock, session.doc(name), { pts: s.pts, color: fixedInk(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, shape: !!s.q, opacity: opacityOf(s), by: session.memberId });
+      const one = strokeOps(session.clock, session.doc(name), { pts: s.pts, color: fixedInk(s.c), width: s.w, size: s.z ? s.z / 10 : undefined, brush: s.b || "pen", style: s.s, nib: s.n, shape: !!s.q, opacity: opacityOf(s), by: session.memberId });
       session.commit(name, one.ops);
       atoms.push(...one.atoms.map((atom) => ({ ...atom, doc: name })));
     }
     record(atoms);
     select(made.id);
     flashHint("복제했어요");
+  }
+
+  /** Another room's frames come in after the one being drawn, each as large as it was there; one step. */
+  function takeFrames(lists) {
+    let after = current === BG ? null : current;
+    let first = null;
+    const r = ink.host.getBoundingClientRect();
+    const [cx, cy] = ink.point({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: "mouse", pressure: 0 });
+    const done = undo.together();
+    for (const strokes of lists) {
+      if (doc.frames().length >= MAX_FRAMES) break;
+      const made = addFrameOps(session.clock, doc, { by: session.memberId, after });
+      session.commit("anim", made.ops);
+      const name = frameDocOf(made.id);
+      const drawn = landStrokesOps(session.clock, session.doc(name), strokes, ink.unitsPerPx(), cx, cy, session.memberId, fixedInk);
+      session.commit(name, drawn.ops);
+      record([...made.atoms.map((atom) => ({ ...atom, doc: "anim" })), ...drawn.atoms.map((atom) => ({ ...atom, doc: name }))]);
+      after = made.id;
+      first ||= made.id;
+    }
+    done();
+    if (first) select(first);
   }
 
   function removeFrame(id) {
@@ -688,16 +723,6 @@ export function mountAnimRoom(body, app, session) {
   }
 
   const fileName = () => String(session.room.meta("name") || "플립북").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 60);
-
-  /** The file handed to the browser to keep (on a phone, in its downloads). */
-  function handOver(blob, name) {
-    const url = URL.createObjectURL(blob);
-    const a = h("a", { href: url, download: name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 8000);
-  }
 
   /**
    * GIF로 저장: once through as it plays (back and forth once for 왕복), at its own speed and holds;
@@ -776,13 +801,12 @@ export function mountAnimRoom(body, app, session) {
     const name = fileName();
     const file = new File([bytes], `${name}.gif`, { type: "image/gif" });
     toolbar.dataset.gif = String(file.size);
-    handOver(file, file.name);
     // 보내기: the phone's share sheet (a chat app, a friend) with the GIF, from a tap of its own.
     let canSend = false;
     try {
       canSend = !!navigator.canShare?.({ files: [file] });
     } catch {}
-    toast(root, "GIF로 저장했어요", 2600, canSend ? { label: "보내기", run: () => navigator.share({ files: [file], title: name }).catch(() => {}) } : null);
+    keepFile(app, file, "GIF로", { action: canSend ? { label: "보내기", run: () => navigator.share({ files: [file], title: name }).catch(() => {}) } : null });
   }
 
   /**
@@ -863,8 +887,7 @@ export function mountAnimRoom(body, app, session) {
     saveButton.dataset.cap = "저장";
     const blob = new Blob(parts, { type: rec.mimeType || type || "video/webm" });
     toolbar.dataset.saved = String(blob.size);
-    handOver(blob, `${fileName()}.${(rec.mimeType || type).includes("mp4") ? "mp4" : "webm"}`);
-    toast(root, "영상으로 저장했어요");
+    keepFile(app, new File([blob], `${fileName()}.${(rec.mimeType || type).includes("mp4") ? "mp4" : "webm"}`, { type: blob.type }), "영상으로");
   }
 
   // ---- changes, undo --------------------------------------------------------------------------------
@@ -985,20 +1008,24 @@ export function mountAnimRoom(body, app, session) {
     /** 비서's 바구니: drawings (from any room, a whiteboard's too) land on the frame being drawn. */
     takes(item) {
       if (sound.takes(item)) return true;
-      return !readOnly() && !!current && ((item.kind === "ink" && !!item.strokes?.length) || (item.kind === "board-items" && !!item.strokes?.length));
+      if (readOnly() || !current) return false;
+      return ["ink", "board-items"].includes(item.kind) ? !!item.strokes?.length : item.kind === "frames" && item.frames.some((f) => f.length);
     },
-    put(item) {
+    put(item, at = null) {
       if (item.kind === "song-clip") return void sound.put(item);
       if (!current) return;
+      if (item.kind === "frames") return void takeFrames(item.frames);
       setTool("lasso");
-      landInk(inkKit, item.kind === "ink" ? item.strokes : boardStrokesCarried(item.strokes));
+      landInk(inkKit, item.kind === "ink" ? item.strokes : boardStrokesCarried(item.strokes), at);
     },
+    undo, stepBack: () => step("undo"),
     /** 비서's 녹음 → 여기에 놓기: under the frame being drawn. */
     insertSound(memo) {
       sound.insertSound(memo);
     },
     close() {
       alive = false;
+      line.close();
       stopPlay();
       sound.close();
       closeMenu?.();
@@ -1015,6 +1042,7 @@ export function mountAnimRoom(body, app, session) {
       offBand();
       releasePieces(inkTools);
       dock.remove();
+      frame.top.replaceChildren();
       inkTools.remove();
     },
   };

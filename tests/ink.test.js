@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Clock } from "../src/core/crdt.js";
-import { InkDoc, strokeOps, eraseOps, invertInkOps, thinPoints, moveStrokesOps, recolorStrokesOps, widthOf, nearestWidth, strokesWithinLoop } from "../src/core/ink.js";
+import { InkDoc, strokeOps, eraseOps, invertInkOps, thinPoints, moveStrokesOps, recolorStrokesOps, widthOf, nearestWidth, strokesWithinLoop, strokeBox, boxesMeet, boxWithin, boxAround } from "../src/core/ink.js";
 import { rng, shuffle } from "./helpers.js";
 
 const line = (x0, y0, x1, y1, n = 10) => Array.from({ length: n + 1 }, (_, i) => [Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n), 50]).flat();
@@ -190,7 +190,7 @@ test("a stroke of any size keeps it, with the nearest width for older devices", 
   assert.deepEqual(ink.strokes().map(widthOf), [0.5, 24, 8]);
   // Out of range is clamped when made, refused when received.
   assert.equal(strokeOps(clock, ink, { pts, color: "red", width: 2, size: 500, by: "me" }).ops[0].z, 400);
-  assert.equal(ink.apply({ ...plain, id: clock.next(), z: 4000 }), "unknown");
+  assert.equal(ink.apply({ ...plain, id: clock.next(), z: 4001 }), "unknown", "a drawing made larger goes to 400 px, no further");
   assert.equal(ink.apply({ ...plain, id: clock.next(), z: 2.5 }), "unknown");
   // Moved or recoloured, it keeps its size.
   const moved = moveStrokesOps(clock, ink, [bold.id], 10, 0, "me").ops.find((o) => o.t === "stroke");
@@ -282,6 +282,47 @@ test("lines that close round something have an inside (a small gap still closes)
   assert.ok(!enclosedSpots(open, n).inside.some(Boolean), "a plain line closes nothing");
 });
 
+// The owner (3 December): "뒤에 거를 비춰 주는 게 아니라 오히려 안 비춰 주고 옆에 거를 비추어 준다". The inside of
+// a closed line showed through while the line itself stayed under the glass. The line round an inside,
+// and the spot between them, are that inside's edge; the outside past the line is not.
+test("the edge of an inside is the line round it and the spot between, never the outside past the line; an open line has none", () => {
+  const n = 24;
+  const g = new Uint8Array(n * n);
+  for (let t = 4; t <= 19; t++) {
+    g[4 * n + t] = 1;
+    g[19 * n + t] = 1;
+    g[t * n + 4] = 1;
+    g[t * n + 19] = 1;
+  }
+  const { edge } = enclosedSpots(g, n);
+  assert.ok(edge, "an edge is given");
+  for (let t = 6; t <= 17; t++) {
+    assert.equal(edge[4 * n + t], 1, "the top line at " + t);
+    assert.equal(edge[t * n + 19], 1, "the right line at " + t);
+    assert.equal(edge[5 * n + t], 1, "the spot between the top line and the inside at " + t);
+  }
+  assert.equal(edge[3 * n + 12], 0, "the spot just outside the top line");
+  assert.equal(edge[2 * n + 12], 0, "further out");
+  assert.equal(edge[12 * n + 12], 0, "the middle is inside, not edge");
+  const open = new Uint8Array(n * n);
+  for (let t = 4; t <= 19; t++) open[10 * n + t] = 1;
+  assert.ok(!enclosedSpots(open, n).edge.some(Boolean), "a plain line has no inside and no edge");
+  // A diagonal ring: its outer side stays out too.
+  const d = new Uint8Array(n * n);
+  const put = (i, j) => { d[j * n + i] = 1; };
+  for (let t = 0; t <= 8; t++) {
+    put(12 + t, 3 + t);
+    put(20 - t, 11 + t);
+    put(12 - t, 19 - t);
+    put(4 + t, 11 - t);
+  }
+  const dd = enclosedSpots(d, n);
+  assert.equal(dd.inside[11 * n + 12], 1, "the diamond has an inside");
+  assert.equal(dd.edge[3 * n + 12], 1, "its top corner is edge");
+  assert.equal(dd.edge[2 * n + 12], 0, "above the top corner is not");
+  assert.equal(dd.edge[7 * n + 17], 0, "outside the upper right side is not");
+});
+
 import { carryStrokes, landStrokesOps } from "../src/core/ink.js";
 // 비서's 바구니 for drawings (the day's plan 6.8): strokes carried to another room keep the size they
 // were seen at - points as screen px from their own corner - and land in the middle of where they go.
@@ -310,4 +351,109 @@ test("strokes carried to another room keep the size they were seen at and land w
   assert.deepEqual([Math.min(...ys), Math.max(...ys)], [725, 1275]);
   assert.equal(other.strokes().length, 2);
   assert.ok(made.atoms.length >= 2, "one undo takes them away");
+});
+
+test("a stroke's box holds its points and as far as its brush reaches; a wider brush reaches further", () => {
+  const pen = { pts: [100, 200, 50, 400, 260, 50, 300, 900, 50], w: 2 };
+  const [x0, y0, x1, y1] = strokeBox(pen);
+  assert.ok(x0 < 100 && y0 < 200 && x1 > 400 && y1 > 900, "the points are inside");
+  // A 4 px pen reaches its width (25 units) and a little more beside the line, not a screen away.
+  assert.ok(100 - x0 >= 25 && 100 - x0 < 60, "a pen reaches about its width: " + (100 - x0));
+  const air = { ...pen, s: "airbrush", b: "highlighter" };
+  assert.ok(strokeBox(air)[0] < x0 - 40, "airbrush mist reaches further than a pen");
+  const big = { ...pen, z: 400 };
+  assert.ok(strokeBox(big)[0] <= 100 - 250, "a 40 px line reaches 40 px (250 units) at least");
+  // A single dot still has a box round it.
+  const dot = strokeBox({ pts: [10, 10, 50], w: 1 });
+  assert.ok(dot[0] < 10 && dot[2] > 10 && dot[1] < 10 && dot[3] > 10);
+});
+
+test("boxes: meeting, lying inside, the box around both", () => {
+  assert.ok(boxesMeet([0, 0, 10, 10], [10, 10, 20, 20]), "touching corners meet");
+  assert.ok(!boxesMeet([0, 0, 10, 10], [11, 0, 20, 10]), "apart");
+  assert.ok(!boxesMeet([0, 0, 10, 10], [0, 11, 10, 20]), "apart below");
+  assert.ok(boxWithin([2, 2, 8, 8], [0, 0, 10, 10]));
+  assert.ok(!boxWithin([2, 2, 12, 8], [0, 0, 10, 10]));
+  assert.deepEqual(boxAround([0, 5, 10, 10], [-3, 7, 4, 20]), [-3, 5, 10, 20]);
+  assert.deepEqual(boxAround(null, [1, 2, 3, 4]), [1, 2, 3, 4]);
+  assert.equal(boxAround(null, null), null);
+});
+
+// A line smoothed as it was drawn (core/stroke-model.js) says so: m: 1. Every screen then draws it
+// without smoothing it again, and it keeps saying so wherever it is moved, copied or carried.
+test("a line smoothed as it was drawn is kept as such (m: 1) and stays so moved, copied, recoloured, carried, landed and merged down; anything else in m is set aside", async () => {
+  const { copyStrokesOps, carryStrokes, landStrokesOps, mergeStrokesOps, drawnAs } = await import("../src/core/ink.js");
+  const clock = new Clock("a");
+  const ink = new InkDoc();
+  const made = strokeOps(clock, ink, { pts: [0, 0, 50, 40, 10, 60, 90, 30, 70], color: "red", width: 2, by: "a", modelled: true });
+  assert.equal(made.ops[0].m, 1);
+  for (const op of made.ops) ink.apply(op);
+  const id = made.ops[0].id;
+  assert.equal(ink.get(id).m, 1);
+  assert.equal(drawnAs(ink.get(id)).modelled, true);
+  // A stroke from before has none.
+  const old = strokeOps(clock, ink, { pts: [0, 0, 50, 40, 10, 60], color: "red", width: 2, by: "a" });
+  assert.equal(old.ops[0].m, undefined);
+  const moved = moveStrokesOps(clock, ink, [id], 10, 10, "a");
+  assert.equal(moved.ops.find((o) => o.t === "stroke").m, 1, "moved");
+  assert.equal(copyStrokesOps(clock, ink, [id], 5, 5, "a").ops[0].m, 1, "copied");
+  assert.equal(recolorStrokesOps(clock, ink, [id], "blue", "a").ops.find((o) => o.t === "stroke").m, 1, "recoloured");
+  const carried = carryStrokes(ink, [id], 2);
+  assert.equal(carried[0].m, 1, "carried in the 바구니");
+  const other = new InkDoc();
+  assert.equal(landStrokesOps(new Clock("b"), other, carried, 3, 500, 500, "b").ops[0].m, 1, "landed in another room");
+  const below = new InkDoc();
+  const merged = mergeStrokesOps(clock, ink, below, "a");
+  const down = merged.into.ops.find((o) => o.pts.length === 9);
+  assert.equal(down.m, 1, "merged down");
+  assert.equal(down.q, undefined, "and a hand's line merged down is still a hand's line, not a shape made exact");
+  // A device that knows m reads only 1.
+  const bad = { ...made.ops[0], id: "99@z", m: 2 };
+  const doc = new InkDoc();
+  doc.apply(bad);
+  assert.ok(!doc.get("99@z"), "m other than 1 is set aside");
+});
+
+test("a line whose size changed keeps where it did (zs) through thinning, and its box reaches its widest part", () => {
+  const clock = new Clock("a");
+  const ink = new InkDoc();
+  const pts = [];
+  for (let i = 0; i <= 50; i++) pts.push(i * 4, 0, 50);
+  // A size changed at point 25 (to 12 px) and again at 40 (to 3 px); the line began at 4 px.
+  const { ops } = strokeOps(clock, ink, { pts, color: "black", width: 2, size: 4, zs: [25, 120, 40, 30], by: "a" });
+  const op = ops[0];
+  assert.deepEqual(op.zs.filter((_, i) => i % 2), [120, 30], "the sizes it changed to");
+  const at = (n) => op.pts.findIndex((v, i) => i % 3 === 0 && v === n * 4) / 3;
+  assert.deepEqual(op.zs.filter((_, i) => i % 2 === 0), [at(25), at(40)], "at the very points, after thinning");
+  ink.apply(op);
+  const s = ink.strokes()[0];
+  assert.deepEqual(s.pts.zs, op.zs, "the drawing reads the stops from the points it paints");
+  const box = strokeBox(s);
+  const plain = strokeBox({ ...s, zs: undefined });
+  assert.ok(box[3] - box[1] > plain[3] - plain[1], "the box reaches the 12 px part: " + JSON.stringify([box, plain]));
+  // Thinning more (a very long line) still keeps them, in order.
+  const thin = thinPoints(Object.defineProperty(pts.slice(), "zs", { value: [25, 120, 40, 30] }), 30);
+  assert.equal(thin.zs.length, 4);
+  assert.ok(thin.zs[0] < thin.zs[2] && thin.zs[2] < thin.length / 3, JSON.stringify(thin.zs));
+});
+
+test("moving, recolouring, carrying and landing a line keep where its size changed", () => {
+  const clock = new Clock("a");
+  const ink = new InkDoc();
+  const pts = [];
+  for (let i = 0; i <= 20; i++) pts.push(i * 6, 0, 50);
+  const { ops } = strokeOps(clock, ink, { pts, color: "black", width: 2, size: 4, zs: [10, 120], by: "a" });
+  ink.apply(ops[0]);
+  const id = ops[0].id;
+  for (const op of moveStrokesOps(clock, ink, [id], 10, 10, "a").ops) ink.apply(op);
+  let s = ink.strokes().find((x) => x.pts[0] === 10);
+  assert.deepEqual(s?.zs, ops[0].zs, "moved: " + JSON.stringify(s));
+  for (const op of recolorStrokesOps(clock, ink, [s.id], "red", "a").ops) ink.apply(op);
+  s = ink.strokes().find((x) => x.c === "red");
+  assert.deepEqual(s?.zs, ops[0].zs, "recoloured");
+  const carried = carryStrokes(ink, [s.id], 1);
+  assert.deepEqual(carried[0].zs, ops[0].zs, "carried");
+  const there = new InkDoc();
+  for (const op of landStrokesOps(clock, there, carried, 1, 60, 60, "b").ops) there.apply(op);
+  assert.deepEqual(there.strokes()[0]?.zs, ops[0].zs, "carried to another room");
 });

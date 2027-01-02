@@ -45,6 +45,43 @@ export function nearestPeopleColor(hex, taken = new Set()) {
   return order.find((i) => !taken.has(i)) ?? order[0];
 }
 
+// Two people's colours this near each other (OKLab, on either paper) could be taken for one another; the palette's eight are all further apart.
+const SAME = { light: 0.07, dark: 0.052 };
+const labOf = (hex) => {
+  const { l, c, h } = hexToOklch(hex);
+  return [l, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)];
+};
+/** How far apart two people's colours are as they are seen: below 1 they are as good as the same. */
+function gapOf(a, b) {
+  return Math.min(...Object.keys(SAME).map((theme) => {
+    const [p, q] = [labOf(personColor(a, theme)), labOf(personColor(b, theme))];
+    return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / SAME[theme];
+  }));
+}
+export const alikeColors = (a, b) => gapOf(a, b) < 1;
+
+/**
+ * The colour one begins with in a room (the owner, 25 December: "우선 자기 색으로… 미리 와 있던 사람이 자기 색이랑 겹치면 자기는 그 방에서 다른
+ * 색깔로 처음에는 생성돼… 색은 랜덤이야"). own: my colour ({ color, hex }), or null for none in particular; there: the people already in it.
+ * Mine, unless somebody's there is as good as the same; then any of the palette's that is nobody's, those well apart from everybody's
+ * first; with all of them somebody's, one made between them. Returns { color, hex, own (whether it is my own) }.
+ */
+export function beginColor(own, there, random = Math.random) {
+  const near = (c) => Math.min(9, ...there.map((p) => gapOf(p, c)));
+  if (own && near(own) >= 1) return { color: own.color ?? 0, hex: own.hex ?? null, own: true };
+  const any = (list) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
+  const free = PALETTE.map((_, i) => ({ color: i, hex: null })).filter((c) => near(c) >= 1);
+  const clear = free.filter((c) => near(c) >= 1.45);
+  if (free.length) return { ...any(clear.length ? clear : free), own: false };
+  let best = null;
+  for (let i = 0; i < 40 && !(best?.far >= 1); i++) {
+    const hex = oklchToHex(0.48 + random() * 0.24, 0.07 + random() * 0.12, random() * 360);
+    const far = near({ hex });
+    if (!best || far > best.far) best = { far, hex };
+  }
+  return { color: nearestPeopleColor(best.hex) ?? 0, hex: best.hex, own: false };
+}
+
 export function memberColor(index, theme) {
   const i = ((index % PALETTE.length) + PALETTE.length) % PALETTE.length;
   const key = theme + i;
@@ -54,14 +91,15 @@ export function memberColor(index, theme) {
 
 /**
  * A person's colour on a paper: their own colour (hex, roadmap 7) with its hue and strength kept and
- * only its lightness moved as far as the words need to read (4.5:1), else their palette colour.
+ * only its lightness moved as far as the words need to read (4.5:1), else their palette colour. (One as pale as
+ * the paper is first the same paint laid on thicker, markTone: only darkened it was mud.)
  */
 export function personColor(member, theme) {
   const hex = member?.hex;
   if (typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex)) {
     const key = theme + hex.toLowerCase();
     if (!cache.has(key)) {
-      const { l, c, h } = hexToOklch(hex.toLowerCase());
+      const { l, c, h } = hexToOklch(markTone(hex.toLowerCase(), theme));
       cache.set(key, legible(l, c, h, theme));
     }
     return cache.get(key);
@@ -270,6 +308,21 @@ export function paintFor(word, left, right, o) {
   return { k: "solid", c: all.length > 1 ? mixColors(all, o.theme) : all[0] };
 }
 
+/**
+ * What 섞기 does next to the k-th of `words` (splitWords) at mix `level`: the level it goes to (1 seep,
+ * 2 one colour, 0 back to its own) and whether that shows at all. It shows when another person's colour
+ * stands next to it on its line (or in it), or when there is a mix to come back from. colourOf(by).
+ */
+export function mixChoice(words, k, level, colourOf) {
+  const next = (level + 1) % 3;
+  const w = words[k];
+  if (!w) return { next, shows: false };
+  if (level) return { next, shows: true };
+  const side = [words[k - 1], words[k + 1]].filter((x) => x && x.line === w.line).map((x) => colourOf(x.authors[0]));
+  const all = new Set([...w.authors.map(colourOf), ...side]);
+  return { next, shows: side.length > 0 && all.size > 1 };
+}
+
 const SPLIT_SOFT = 8; // percent of the height over which top blends into bottom
 const SEEP_REACH = 46; // percent of the width a neighbour's colour reaches
 
@@ -319,25 +372,139 @@ export function paintCss(paint, aspect = 1) {
   return { background: layers.join(", ") };
 }
 
+/** How far a mark must stand out from its paper to be seen at a glance: as far as the faintest of the app's own colours does (노랑 in 밝게; 남색 in 어둡게, of the greys 흑백). */
+const SHOWS = { light: 2.15, dark: 2.5, darkGrey: 1.8 };
+const THICKEST = 8;
+
+/**
+ * My colour where it has to be seen for itself: a star, a line, a slider, a recording's rectangle (the owner, 31 December, of a very pale blue in
+ * 밝게: "옅은색을 하면 이렇게. 별도 그렇고. 막 녹음 직사각형 그리고 등등 다 문제가 생겨"). One that shows on that paper is itself, to the letter. One too
+ * pale for white is the same paint laid on thicker: farther from white the way it goes already, so sky blue stays sky blue and no grey; one too
+ * dark for black is the same with more light on it. What is glass keeps the colour as it was chosen.
+ */
+export function markTone(hex, theme) {
+  const paper = PAPER[theme];
+  const need = theme === "dark" && hexToOklch(hex).c < 0.025 ? SHOWS.darkGrey : SHOWS[theme];
+  const enough = (c) => contrast(c, paper) >= need;
+  if (enough(hex)) return hex;
+  const rgb = hexToRgb(hex);
+  const at = (k) => rgb.map((v) => (theme === "light" ? 1 - (1 - v) * k : v * k));
+  let tone = hex;
+  for (let k = 1.05; k <= THICKEST; k += 0.05) {
+    const next = at(k);
+    if (next.some((v) => v < 0 || v > 1)) break;
+    tone = rgbToHex(next);
+    if (enough(tone)) return tone;
+  }
+  // As thick (as lit) as it goes and still not seen (a yellow, white itself): then deeper (lighter) in its own hue.
+  const { l, c, h } = hexToOklch(tone);
+  for (let L = l; L >= 0 && L <= 1 && !enough(tone);) tone = oklchToHex((L += theme === "light" ? -0.01 : 0.01), c, h);
+  return tone;
+}
+
 /**
  * The colours one chosen accent brings: lighter and darker ends for gradients,
- * a second hue to blend into, a version for icons and small text that shows
- * on both papers (nudged only when it would not), and the text colour that
- * reads on the accent itself. The same in light and dark.
+ * a second hue to blend into, a version for icons and small text on each
+ * paper - in 밝게 nudged only when it would not show, in 어둡게 as light as is read
+ * at a glance on black, its hue kept - and the text colour that reads on the
+ * accent itself.
  */
 export function accentColors(hex) {
   const { l, c, h } = hexToOklch(hex);
   const top = oklchToHex(Math.min(0.92, l + 0.05), c, h);
   const bottom = oklchToHex(Math.max(0.2, l - 0.04), c, h);
-  const second = oklchToHex(l, c, (h + 38) % 360);
-  let ink = hex;
-  for (let i = 0, L = l; i < 40 && (contrast(ink, PAPER.light) < 3 || contrast(ink, PAPER.dark) < 3); i++) {
+  const second = oklchToHex(Math.min(0.9, l + 0.1), c * 0.92, h);
+  const mark = { light: markTone(hex, "light"), dark: markTone(hex, "dark") };
+  let ink = mark.light;
+  const seen = mark.light === hex ? { l, c, h } : hexToOklch(ink);
+  for (let i = 0, L = seen.l; i < 40 && (contrast(ink, PAPER.light) < 3 || contrast(ink, PAPER.dark) < 3); i++) {
     L += L > 0.6 ? -0.015 : 0.015;
-    ink = oklchToHex(L, c, h);
+    ink = oklchToHex(L, seen.c, seen.h);
   }
+  let lit = hex;
+  for (let i = 0, L = Math.max(l, 0.72), C = c < 0.025 ? c : Math.max(c, 0.1); i < 24 && (i === 0 || contrast(lit, PAPER.dark) < 6); i++, L += 0.015) lit = oklchToHex(Math.min(0.95, L), C, h);
   const white = contrast("#ffffff", hex);
   const onAccent = white >= 4.5 || white >= contrast("#111216", hex) ? "#ffffff" : "#111216";
-  return { "--accent": hex, "--accent-top": top, "--accent-bottom": bottom, "--accent-2": second, "--accent-ink": ink, "--ring": ink, "--on-accent": onAccent };
+  return { "--accent": hex, "--glass-tint": hex, "--accent-light": mark.light, "--accent-dark": mark.dark, "--accent-top": top, "--accent-bottom": bottom, "--accent-2": second, "--accent-ink-light": ink, "--accent-ink-dark": lit, "--on-accent": onAccent };
+}
+
+/**
+ * My colour where it is light (a glow, a drawn line, a bloom through a word), not a surface: the same hue, clear
+ * and bright. A dark colour glowing on white is no light but mud (the owner, 24 December, on brown in 밝게:
+ * "똥같다고"); brown glows coppery gold, navy a clear blue. Black, white and greys stay what they are.
+ */
+export function clearTone(hex, theme) {
+  const lit = (from) => {
+    const { l, c, h } = hexToOklch(from);
+    if (c < 0.025) return from;
+    const light = theme === "dark" ? Math.min(0.9, Math.max(l, 0.78)) : Math.min(0.78, Math.max(l, 0.7));
+    return oklchToHex(light, Math.max(c, 0.135), h);
+  };
+  const line = lit(hex);
+  if (contrast(line, PAPER[theme]) >= 1.8) return line;
+  // Too near the paper to be seen at all (a colour that is nearly white, or nearly black).
+  const mark = markTone(hex, theme);
+  return theme === "light" ? lit(mark) : mark;
+}
+
+/**
+ * What sounds glows in this: the recording's own colour, lit up. The sample first chosen ("B색이거") was blue,
+ * and what made it right was not its hue turned 28 degrees but the same blue at its most vivid; that turn made
+ * red a tomato orange and green a glaring cyan (25 December: "빨강은… 너무 오줌똥 토마토 색깔느낌", "초록색 들을때
+ * 너무 쨍하고", "파랑색깔과 비슷하게. 잘!! 통일성있게"). So every colour stays itself: the most vivid the screen gives
+ * within 9 degrees of it, between lightness .45 and .68 (어둡게 .66 and .84), a little deeper rather than brighter.
+ * The owner saw three such ranges side by side and chose this one ("밝기 45~68이 나은것 같다"). It is the sample's
+ * own rule, number for number: they notice when the app differs from what they were shown ("원본이랑 다른데").
+ */
+export function playTone(hex, theme) {
+  const key = hex + theme;
+  if (playTones.has(key)) return playTones.get(key);
+  const { l, c, h } = hexToOklch(hex);
+  let tone;
+  // Black, white and grey have no hue to light up.
+  if (c < 0.025) tone = oklchToHex(theme === "dark" ? Math.max(l, 0.8) : Math.min(l, 0.45), c, h);
+  else {
+    const [lo, hi] = theme === "dark" ? [0.66, 0.84] : [0.45, 0.68];
+    let best = null;
+    for (let L = lo; L <= hi + 1e-9; L += 0.01) {
+      for (let turn = -9; turn <= 9; turn++) {
+        const lit = oklchToHex(L, 0.4, h + turn);
+        const score = hexToOklch(lit).c - 0.12 * Math.max(0, L - 0.55) - 0.0008 * Math.abs(turn);
+        if (!best || score > best.score) best = { score, lit };
+      }
+    }
+    tone = best.lit;
+  }
+  playTones.set(key, tone);
+  return tone;
+}
+const playTones = new Map();
+
+/** How light the corners' glass colour is at least in 밝게 (OKLCH lightness). */
+export const SKY_LIGHT = 0.9;
+
+/**
+ * The glass colour at the corners of the colour fields in 밝게 (theme.css --sky; the owner, 6 December, on
+ * 흑백: "왼쪽 위… 글자인 것까지 합쳐지니까 더 지저분해 보임", "다 해결할 수 있는 클래식 버전으로"): my colour
+ * mixed into white as before (38% of it, less with 색 세기), but a light, never a cloud — a dark or grey
+ * colour made a grey cloud behind the titles. Its lightness is raised toward SKY_LIGHT as far as its hue
+ * and colourfulness still fit (a grey reaches it; a vivid red stays a little deeper, still itself).
+ * Anything but a #rrggbb colour is the app's own blue.
+ */
+export function fieldSky(tint, amount = 1) {
+  const hex = /^#[0-9a-f]{6}$/i.test(tint || "") ? tint.toLowerCase() : "#2466dc";
+  const t = 0.38 * Math.max(0, Math.min(1, Number(amount) || 0));
+  const mixed = rgbToHex(hexToRgb(hex).map((v) => v * t + (1 - t)));
+  const { l, c, h } = hexToOklch(mixed);
+  if (l >= SKY_LIGHT) return mixed;
+  if (inGamut(oklchToRgb(SKY_LIGHT, c, h))) return oklchToHex(SKY_LIGHT, c, h);
+  let lo = l, hi = SKY_LIGHT;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (inGamut(oklchToRgb(mid, c, h))) lo = mid;
+    else hi = mid;
+  }
+  return oklchToHex(lo, c, h);
 }
 
 /**

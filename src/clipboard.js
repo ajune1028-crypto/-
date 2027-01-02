@@ -103,8 +103,19 @@ export function takeFromBasket(store, id, now = Date.now()) {
   return entry.item;
 }
 
+/** Out of the basket; what is given back can be put back where it was (`putBackInBasket`). */
 export function removeFromBasket(store, id) {
-  save(store, basketItems(store).filter((e) => e.id !== id));
+  const list = basketItems(store);
+  const index = list.findIndex((e) => e.id === id);
+  save(store, list.filter((e) => e.id !== id));
+  return index < 0 ? null : { entry: list[index], index };
+}
+
+export function putBackInBasket(store, out) {
+  if (!out) return;
+  const list = basketItems(store).filter((e) => e.id !== out.entry.id);
+  list.splice(out.index, 0, out.entry);
+  save(store, list);
 }
 
 const seconds = (ms) => (ms / 1000).toFixed(1) + "초";

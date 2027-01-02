@@ -4,6 +4,7 @@
 // jump along it, and 영상으로 저장 where the browser can record a canvas.
 
 import { h, toast } from "./dom.js";
+import { keepFile } from "./save-file.js";
 import { paintStroke, fixedInk } from "./ink.js";
 import { brushOf, widthOf, opacityOf } from "../core/ink.js";
 import { replayPlan, strokePart } from "../core/timelapse.js";
@@ -14,7 +15,7 @@ const SPEEDS = [1, 2, 4];
  * layers: [{ strokes, opacity, mode }] bottom first; pageW/pageH in stroke units; paper: its colour;
  * nameOf(member), colorOf(member); title for a saved video. Returns { close }.
  */
-export function openTimelapse({ root, layers, pageW, pageH, paper, nameOf, colorOf, title = "그림", fixed = false }) {
+export function openTimelapse({ app, root, layers, pageW, pageH, paper, nameOf, colorOf, title = "그림", fixed = false }) {
   const plan = replayPlan(layers.map((l, i) => ({ layer: i, strokes: l.strokes })));
   const canvas = h("canvas", { class: "tl-canvas", id: "tl-canvas", "aria-label": "그린 과정" });
   const fill = h("span", { class: "tl-fill" });
@@ -196,13 +197,7 @@ export function openTimelapse({ root, layers, pageW, pageH, paper, nameOf, color
       save.textContent = "영상 저장";
       const blob = new Blob(parts, { type: rec.mimeType || type || "video/webm" });
       layer.dataset.saved = String(blob.size);
-      const url = URL.createObjectURL(blob);
-      const a = h("a", { href: url, download: `${title} 과정.${(rec.mimeType || type).includes("mp4") ? "mp4" : "webm"}` });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 8000);
-      toast(root, "그린 과정을 영상으로 저장했어요");
+      keepFile(app, new File([blob], `${title} 과정.${(rec.mimeType || type).includes("mp4") ? "mp4" : "webm"}`, { type: blob.type }), "그린 과정을 영상으로");
     };
     save.disabled = true;
     save.textContent = "저장 중…";

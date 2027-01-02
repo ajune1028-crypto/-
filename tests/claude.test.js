@@ -284,3 +284,43 @@ test("the stand-in store is as strict as the real one about paths and frozen dat
   const data = (await db.doc("rooms/abc").get()).data();
   assert.throws(() => { data.list[0].n = 2; }, TypeError);
 });
+
+// The owner, 24 December: "녹음이 진짜 기기에 있는건지… 녹음이 저장은 되어있는지". My place's ops (a device's bundle,
+// a take's card, its sound part by part) carry no id. The store's writer took everything after the first of them
+// for something already written and threw it away without a word: on the trial page my place held a take's name
+// and none of its sound, and a room added later in the same visit never reached my other devices.
+test("ops without an id of their own are kept too, every one of them", async (t) => {
+  const { a, tb } = await pair(t);
+  await a.append("sounds", [{ t: "sc", k: "take-1", at: 1, dev: "d1", sealed: "card" }]);
+  await a.append("sounds", [{ t: "sp", k: "take-1", i: 0, n: 2, sealed: "first half" }]);
+  await a.append("sounds", [{ t: "sp", k: "take-1", i: 1, n: 2, sealed: "second half" }]);
+  await a.append("bundles", [{ t: "b", dev: "d1", at: 1, sealed: "one" }]);
+  await a.append("bundles", [{ t: "b", dev: "d1", at: 2, sealed: "two" }]);
+  const later = await tb.openRoom(ROOM); // another device, opening it afterwards
+  t.after(() => later.close());
+  assert.deepEqual((await later.load("sounds")).map((op) => op.sealed), ["card", "first half", "second half"]);
+  assert.deepEqual((await later.load("bundles")).map((op) => op.sealed), ["one", "two"]);
+});
+
+// A room with a password sends every op sealed, and a sealed op shows no id either: after the first thing written
+// in a visit, nothing more of that visit was kept (words, drawings, recordings).
+test("a room with a password keeps everything written in one visit", async (t) => {
+  const { sealedTransport } = await import("../src/sync/sealed.js");
+  const { roomKeyFrom } = await import("../src/core/lock.js");
+  const rt = makeRuntime();
+  const ta = await ClaudeTransport.connect(rt.view(), opts);
+  const tb = await ClaudeTransport.connect(rt.view(), opts);
+  await ta.createRoom({ id: ROOM, kind: "daily-text", name: "방" });
+  const key = await roomKeyFrom("1234567", ROOM);
+  const a = await (await sealedTransport(ta, ROOM, key)).openRoom(ROOM);
+  t.after(() => a.close());
+  const clock = new Clock("aaaaaa");
+  const sheet = new Sheet();
+  for (const letter of ["가", "나", "다"]) {
+    const { ops } = spliceOps(sheet, clock, { by: "m1", now: 1 }, sheet.ids(), sheet.ids().length, 0, letter, false);
+    await a.append(DOC, ops);
+  }
+  const b = await (await sealedTransport(tb, ROOM, key)).openRoom(ROOM); // a friend who comes in afterwards
+  t.after(() => b.close());
+  assert.equal((await b.load(DOC)).filter((op) => op.v).map((op) => op.v).join(""), "가나다", "all three are in the store");
+});
