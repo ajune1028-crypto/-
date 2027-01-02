@@ -33,18 +33,38 @@ const LIFT = hex("#2a2a33");
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const over = (dst, src, alpha) => mix(dst, src, Math.max(0, Math.min(1, alpha)));
 
-/** Whether (x, y) in 0..1 lies inside the small house: a roof triangle on a square body, with a door. */
-function inHouse(x, y) {
-  const cx = 0.5;
-  const roofTop = 0.33;
-  const eave = 0.5;
-  const base = 0.68;
-  const half = 0.15;
-  const roofHalf = 0.2;
-  const inRoof = y >= roofTop && y <= eave && Math.abs(x - cx) <= ((y - roofTop) / (eave - roofTop)) * roofHalf;
-  const inBody = y > eave - 0.001 && y <= base && Math.abs(x - cx) <= half;
-  const inDoor = y > 0.565 && y <= base && Math.abs(x - cx) <= 0.04;
-  return (inRoof || inBody) && !inDoor;
+// The house is the app's own (ui/house.js, the same numbers on its 100 × 100), as a silhouette: the owner, 2 January,
+// "우리집모양인데 실루엣으로만 한 그거로 바꾸어줄래". Its thick roof with round ends stands off the walls by a thin line of
+// light, and its door, open to the light, keeps its knob.
+const HOUSE = { x: 50, y: 51.5, k: 0.0054 }; // the middle of it, and how large one of its units is on the icon
+const ROOF = [[12.5, 45.5], [46, 17.36], [48, 15.9], [50, 15.44], [52, 15.9], [54, 17.36], [87.5, 45.5]];
+const ROOF_R = 6;
+const SEAM = 3;
+const toLine = (x, y, [ax, ay], [bx, by]) => {
+  const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+  return Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay));
+};
+/** Inside a box with round corners: [left, top, right, bottom], rt and rb the corners above and below. */
+const inBox = (x, y, [l, t, r, b], rt, rb) => {
+  if (x < l || x > r || y < t || y > b) return false;
+  const q = y < (t + b) / 2 ? rt : rb;
+  const dx = Math.max(l + q - x, x - r + q, 0);
+  const dy = Math.max(t + q - y, y - b + q, 0);
+  return Math.hypot(dx, dy) <= q;
+};
+const roofFrom = (x, y) => { let d = Infinity; for (let i = 1; i < ROOF.length; i++) d = Math.min(d, toLine(x, y, ROOF[i - 1], ROOF[i])); return d; };
+/** Whether (x, y) in 0..1 lies on the dark of it. */
+function inHouse(px, py) {
+  const x = HOUSE.x + (px - 0.5) / HOUSE.k;
+  const y = HOUSE.y + (py - 0.5) / HOUSE.k;
+  if (x < 0 || x > 100 || y < 0 || y > 100) return false;
+  const roof = roofFrom(x, y);
+  if (roof <= ROOF_R) return true;
+  const underRoof = y > 15.44 + Math.abs(x - 50) * 0.84;
+  if (!underRoof) return inBox(x, y, [66, 14.5, 78.5, 40], 3.6, 0);
+  if (roof <= ROOF_R + SEAM || !inBox(x, y, [17, 10, 83, 91], 0, 11)) return false;
+  const door = inBox(x, y, [39.5, 55, 60.5, 91], 6, 0);
+  return !door || Math.hypot(x - 55.4, y - 74.5) <= 2.1;
 }
 
 /** One pixel's colour, from a few samples inside it (smooth edges). */
