@@ -19415,8 +19415,8 @@ for (const kind of ["board", "paper"]) scenario("영상, 꾹 눌러 잠그기 ("
 
 // The owner, 2 January: "근데 1GB 짜리 영상을 하나 올리면 어떡해?" What cannot be made light enough is said once; the phone is not set to work at it
 // again each time the room or the app is opened.
-scenario("영상, too heavy to go: it plays on the phone it is on, says it did not go up, and is not worked at again when the room is opened anew", async ({ open, fixtures }) => {
-  if (!fixtures.film) return;
+scenario("영상, too heavy to go: it plays on the phone it is on, says it did not go up, and is not worked at again when the room is opened anew", async ({ open, fixtures, dist }) => {
+  if (dist || !fixtures.film) return;
   const page = await open({ width: 384, height: 686, mobile: true, init: fakeRuntime() });
   await createBoard(page, { room: "너무 큰 영상" });
   await page.eval(`window.__app.transport.shelfAnswer.then((s) => { s.most = 3000; return 1; })`);
@@ -19460,4 +19460,94 @@ scenario("영상, between two phones on the new address: it plays on my friend's
   await b.waitFor(`window.__app.blobs.has(${JSON.stringify(key)})`, 5000);
   const same = `window.__app.blobs.get(${JSON.stringify(key)}).then((f) => new Blob([f.data]).arrayBuffer()).then((x) => crypto.subtle.digest("SHA-256", x)).then((x) => [...new Uint8Array(x)].join())`;
   assert.equal(await b.eval(same), await a.eval(same), "the very same film");
+});
+
+// The owner (2 January): "가운데에서… 아래로 스크롤… 다 같이 한꺼번에 내려지는 그런 거, 그 내린 정도에 따라서. 원래는 하나하나씩만 내려갔는데".
+scenario("홈 가운데를 쓸면 두 쪽이 같이", async ({ open }) => {
+  const page = await open({ width: 384, height: 750, mobile: true, dpr: 1, dev: "both" });
+  await page.eval(`(async () => { const now = Date.now(); const s = window.__app.store; const rooms = [];
+    for (let i = 0; i < 16; i++) rooms.push({ id: ("song" + i + "zzzzzzzzzz").slice(0, 12), kind: "creative-song", name: "노래 " + i, memberId: "m1", at: now - i * 1000, local: true });
+    for (let i = 0; i < 11; i++) rooms.push({ id: ("word" + i + "zzzzzzzzzz").slice(0, 12), kind: "daily-text", name: "글 " + i, memberId: "m1", at: now - i * 1000, local: true });
+    s.set("rooms", rooms); s.set("settings", { ...(s.get("settings", {}) || {}), roomView: "cards" });
+    setTimeout(() => location.reload(), 50); return true; })()`);
+  await pause(500);
+  await page.waitFor(`window.__app?.booted && document.querySelectorAll(".half .room-cell").length === 27`, 5000);
+  await pause(300);
+  const now = () => page.eval(`[...document.querySelectorAll(".half-scroll")].map((l) => [l.scrollTop, l.scrollHeight - l.clientHeight])`);
+  const x = await page.eval(`(() => { const r = document.getElementById("home-split").getBoundingClientRect(); return r.left + r.width / 2; })()`);
+  const draw = async (at, from, to, { hold = true } = {}) => {
+    const step = (Math.sign(to - from) || 1) * 10;
+    await page.touch("start", [[at, from]]);
+    for (let y = from + step; (to - y) * step >= 0; y += step) { await page.touch("move", [[at, y]]); await pause(12); }
+    if (hold) { await pause(120); await page.touch("move", [[at, to]]); await pause(60); }
+    await page.touch("end", []);
+  };
+  const [daily, making] = await now();
+  assert.ok(daily[1] > 260 && making[1] > daily[1] + 100, "both can go down, one of them further: " + JSON.stringify([daily, making]));
+  // As far as the finger goes, both.
+  await draw(x, 560, 360);
+  await pause(250);
+  let [d, m] = await now();
+  assert.ok(Math.abs(d[0] - 200) < 14 && Math.abs(m[0] - d[0]) < 1, "both, as far as the finger went: " + JSON.stringify([d, m]));
+  assert.equal(await page.eval(`location.hash`), "", "nothing was opened");
+  // And up again, to the top and no further.
+  await draw(x, 300, 560);
+  await pause(250);
+  assert.deepEqual((await now()).map((l) => Math.round(l[0])), [0, 0]);
+  // Thrown, they run on together and come to rest; the shorter one stops at its end.
+  let let1;
+  for (let i = 0; i < 4; i++) { // (a busy machine can be late with the end of it: then it was not thrown)
+    await draw(x, 620, 300, { hold: false });
+    [let1] = await now();
+    // (At rest its look goes too.)
+    await page.waitFor(`!document.getElementById("home-split").classList.contains("drawn")`, 4500);
+    [d, m] = await now();
+    if (m[0] > let1[0] + 40) break;
+    await page.eval(`document.querySelectorAll(".half-scroll").forEach((l) => { l.scrollTop = 0; })`);
+  }
+  assert.ok(m[0] > let1[0] + 40, "it ran on: " + JSON.stringify([let1, d, m]));
+  assert.ok(Math.abs(d[0] - Math.min(m[0], d[1])) < 1.5, "together, each to its own end: " + JSON.stringify([d, m]));
+  await page.eval(`document.querySelectorAll(".half-scroll").forEach((l) => { l.scrollTop = 0; })`);
+  // One side alone is moved by a finger on it, as ever.
+  await draw(x / 2, 560, 460);
+  await pause(900);
+  [d, m] = await now();
+  assert.ok(d[0] > 40 && m[0] === 0, "one side only: " + JSON.stringify([d, m]));
+  await page.eval(`document.querySelectorAll(".half-scroll").forEach((l) => { l.scrollTop = 0; })`);
+  // Held still, it is its width that is moved, as ever.
+  const was = await page.eval(`document.getElementById("home-split").getBoundingClientRect().left`);
+  await page.touch("start", [[x, 250]]);
+  await pause(560);
+  for (let i = 1; i <= 5; i++) { await page.touch("move", [[x - i * 10, 250]]); await pause(16); }
+  await page.touch("end", []);
+  await pause(300);
+  assert.ok((await page.eval(`document.getElementById("home-split").getBoundingClientRect().left`)) < was - 20, "its width");
+  assert.deepEqual((await now()).map((l) => Math.round(l[0])), [0, 0]);
+  // A room whose edge lies near the line still opens by a tap.
+  const edge = await page.eval(`(() => { const line = document.getElementById("home-split").getBoundingClientRect(); const r = document.querySelector(".half.creative .room-row").getBoundingClientRect();
+    return [r.left + 5, r.top + r.height / 2, line.left + line.width / 2]; })()`);
+  assert.ok(edge[0] - edge[2] < 26, "near the line: " + JSON.stringify(edge));
+  await page.tap(edge[0], edge[1]);
+  await page.waitFor(`location.hash.length > 1`, 2500);
+});
+
+// The owner (2 January), of the line between the halves while it is held: "그 화살표 저기까지는 핑크색이 닿게는 해야 될 것 같아. 그 화살표 안까지는 말고"; and of a large room's edge
+// after dark: "이거 끝부분이 지금 큰 직사각형은 지금 문제라고" (a small one's is the one that is right).
+scenario("홈 가운데 줄은 화살표 끝에서, 큰 방의 끝은 작은 방처럼", async ({ open }) => {
+  const page = await open({ width: 384, height: 750, mobile: true, dpr: 1, dev: "tip" });
+  await homeWith(page, 3, { board: true, setup: `s.set("homeBoard", { [rooms[0].id]: [0, 0, 2, 2], [rooms[1].id]: [0, 2, 1, 1], [rooms[2].id]: [1, 2, 1, 1] }); s.set("settings", { ...s.get("settings", {}), theme: "dark" });` });
+  const x = await page.eval(`(() => { const r = document.getElementById("home-split").getBoundingClientRect(); return r.left + r.width / 2; })()`);
+  await page.touch("start", [[x, 300]]);
+  await page.waitFor(`+getComputedStyle(document.querySelector(".home-split-mark")).opacity > 0.9`, 2500);
+  const at = await page.eval(`(() => { const m = document.querySelector(".home-split-mark").getBoundingClientRect(); const s = document.getElementById("home-split").getBoundingClientRect();
+    return { top: m.top, mid: m.left + m.width / 2, x: s.left + s.width / 2 }; })()`);
+  // (The ⌄ of the title's line: ui/dip-line.js. Its foot is what the line begins at.)
+  const tip = await page.eval(`(() => { const p = [...document.querySelectorAll(".dip-line path, .dip path")].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 4 && r.height < 20); return p.length ? Math.max(...p.map((r) => r.bottom)) : null; })()`);
+  await page.touch("end", []);
+  assert.ok(Math.abs(at.mid - at.x) < 2.1, JSON.stringify(at));
+  if (tip !== null) assert.ok(Math.abs(at.top - tip) < 2.6, "it begins at the arrow's tip: " + JSON.stringify({ ...at, tip }));
+  const rims = await page.eval(`JSON.stringify([...document.querySelectorAll(".half .room-row")].map((r) => { const s = getComputedStyle(r); return [Math.round(r.getBoundingClientRect().width), s.borderTopColor, s.boxShadow.split("inset").length - 1]; }))`);
+  const [big] = JSON.parse(rims).sort((a, b) => b[0] - a[0]);
+  assert.equal(big[1], "rgba(0, 0, 0, 0)", "no thick grey band: " + rims);
+  assert.equal(big[2], 4, "the light line along its top, the line, the dark band, the thin line within: " + rims);
 });

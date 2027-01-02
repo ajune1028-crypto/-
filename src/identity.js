@@ -2,7 +2,7 @@
 // name and personal code typed, and display settings. Works from memory when
 // the browser refuses storage.
 
-import { validPreview } from "./core/preview.js";
+import { validPreview, knowsLengths } from "./core/preview.js";
 import { validFacts } from "./core/room-facts.js";
 import { validLast } from "./core/room-last.js";
 import { newMyCode, normalizeCode, validCode, formatCode } from "./core/me.js";
@@ -166,10 +166,13 @@ function readRooms(store) {
   const words = store.get("roomWords", {}) || {};
   return Object.fromEntries(store.get("rooms", []).filter((r) => r && (words[r.id] || r.preview)).map((r) => [r.id, r.at || 0]));
 }
-/** My rooms that were opened on another device since this one read them, or never read here: the last opened first. */
+/**
+ * My rooms that were opened on another device since this one read them, or never read here: the last opened first. (So is one whose small picture was kept before its recordings'
+ * lengths were: it cannot say them - the owner, 2 January, of a small room's recording: "저런 길이에서도 약간 초는 나오게".)
+ */
 export function unreadRooms(store) {
   const known = readRooms(store);
-  return store.get("rooms", []).filter((r) => r && typeof r.id === "string" && !r.local && !(known[r.id] >= (r.at || 0))).sort((a, b) => (b.at || 0) - (a.at || 0));
+  return store.get("rooms", []).filter((r) => r && typeof r.id === "string" && !r.local && (!(known[r.id] >= (r.at || 0)) || !knowsLengths(r.preview))).sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 
 export function roomEntry(store, id) {

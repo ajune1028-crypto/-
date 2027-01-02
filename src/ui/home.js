@@ -30,6 +30,7 @@ import { formOf, morphRoom } from "./room-morph.js";
 import { carryMarble } from "./carry.js";
 import { pillarOf, openSkySheet, skySay, endSaying, holdLine } from "./sky.js";
 import { dipLine } from "./dip-line.js";
+import { pillar } from "./pillar.js";
 import { openRoomKnob, openAllPill, linesTo, openRoomBar, openTopBar } from "./room-bar.js";
 import { roomKeyFrom, keyText, validRoomPassword } from "../core/lock.js";
 import { sealedTransport } from "../sync/sealed.js";
@@ -133,6 +134,26 @@ export function showHome(app) {
     if (hands.size) drawLater = true;
     else draw();
   };
+  // The line between the halves drawn up or down takes the whole house along, both sides at once (ui/pillar.js).
+  const both = pillar(root, {
+    lists: () => [...root.querySelectorAll(".half-scroll")],
+    stands: () => {
+      const line = document.getElementById("home-split");
+      if (!line?.isConnected || holding || picked || root.querySelector(".home-wrap.splitting")) return null;
+      const r = line.getBoundingClientRect();
+      const foot = root.querySelector(".home-foot")?.getBoundingClientRect();
+      return { x: r.left + r.width / 2, top: r.top, bottom: foot?.height ? Math.min(r.bottom, foot.top) : r.bottom, reach: 1.5 * remPx() };
+    },
+    mine: (e) => !!e.target.closest?.(".home-split, .half-view"),
+    show: (far, on) => {
+      const line = document.getElementById("home-split");
+      if (!line) return;
+      const foot = root.querySelector(".home-foot")?.getBoundingClientRect();
+      if (on && !line.classList.contains("drawn")) line.style.setProperty("--end", ((foot?.height ? foot.top : innerHeight) - line.getBoundingClientRect().top).toFixed(1) + "px");
+      line.style.setProperty("--far", far.toFixed(4));
+      line.classList.toggle("drawn", on);
+    },
+  });
 
   // A room's row says what kind of room it is, so a whiteboard is told from a song room at a glance.
   // A long press (or a right click) brings the room's actions: 복제, 링크 복사, 화이트보드에 넣기, 목록에서 빼기.
@@ -384,7 +405,7 @@ export function showHome(app) {
     const aimsBoard = () => !!spot || (!mine && boardView());
     const hold = () => {
       // (While every room is sized, a room held does nothing more: its edge is what is drawn.)
-      if (fingers.size > 1 || holding || !row.isConnected || (picked?.every() && !picked.takes(cell))) return;
+      if (fingers.size > 1 || holding || both.going() || !row.isConnected || (picked?.every() && !picked.takes(cell))) return;
       held = true;
       clearTimeout(timer);
       // Held, a room from another device is mine here from now on: once it is let go, home shows it
@@ -2267,7 +2288,7 @@ export function showHome(app) {
    */
   function splitHandle() {
     const knob = h("span", { class: "home-split-knob", "aria-hidden": "true" }, icon("sideways"));
-    const grip = h("div", { class: "home-split", id: "home-split", role: "separator", "aria-orientation": "vertical", "aria-label": "일상·창작 너비 (꾹 눌러 옮기기)" },
+    const grip = h("div", { class: "home-split", id: "home-split", role: "separator", "aria-orientation": "vertical", "aria-label": "일상·창작 사이 (쓸면 둘이 같이, 꾹 누르면 너비)" },
       h("span", { class: "home-split-mark", "aria-hidden": "true" }), knob);
     // The knob's height on the line: the finger's, kept clear of the titles and of the buttons at the foot.
     const knobAt = (y) => {
@@ -2340,7 +2361,7 @@ export function showHome(app) {
       hold = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, timer: 0 };
       const h0 = hold;
       hold.timer = setTimeout(() => {
-        if (hold !== h0) return;
+        if (hold !== h0 || both.going()) return;
         h0.on = true;
         h0.limits = limits();
         knobAt(h0.y);
@@ -2654,6 +2675,7 @@ export function showHome(app) {
     clearTimeout(homeHint);
     offMe();
     reader.stop();
+    both.off();
     offArrival();
     offWaiting();
     offAsk();

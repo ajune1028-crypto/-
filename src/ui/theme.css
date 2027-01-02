@@ -378,15 +378,24 @@ h1, h2, p { margin: 0; }
 /* The whole line takes the hold, from under the titles to the very bottom (the owner, 3 December: "반으로
    나눈 거 이동하는 거 다른 쪽을 눌러도 되게끔", "완전 아래에서도"); narrow enough to stay in the gap between the
    halves. The buttons at the foot lie over it (.home-foot is above), so they are pressed as ever. */
-.home-split { --y: 50%; position: absolute; z-index: 3; top: calc(var(--home-head) + 0.9rem); bottom: 0; left: 50%; width: 1.25rem; translate: -50% 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: col-resize; }
+.home-split { --y: 50%; position: absolute; z-index: 3; top: calc(var(--home-head) + 0.9rem); bottom: 0; left: 50%; width: 1.25rem; translate: calc(-50% - 1.5px) 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: col-resize; }
+:root[data-theme="dark"] .home-split { translate: calc(-50% - 0.5px) 0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .home-split { translate: calc(-50% - 0.5px) 0; } }
 /* Awake (the owner, 5 December: "그 옮길 때 더 좋은 ui 디자인으로… 너무 이상해"), as a split screen's handle: a
    small glass knob with ‹ › under the finger (--y), following it up and down, and the line glowing in my
    colour only near it, fading away above and below, so no bar runs through the buttons at the foot. */
-.home-split-mark { position: absolute; left: 0; right: 0; top: 0; height: var(--end, 100%); opacity: 0; transition: opacity 0.2s var(--ease); pointer-events: none;
-  background: linear-gradient(to right, transparent calc(50% - 1.25px), var(--accent-ink) calc(50% - 1.25px) calc(50% + 1.25px), transparent calc(50% + 1.25px)),
-    linear-gradient(to right, transparent, color-mix(in srgb, var(--tint) 24%, transparent) 50%, transparent);
-  -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--y) - 10rem), #000 calc(var(--y) - 2.4rem), #000 calc(var(--y) + 2.4rem), transparent calc(var(--y) + 10rem));
-  mask-image: linear-gradient(to bottom, transparent calc(var(--y) - 10rem), #000 calc(var(--y) - 2.4rem), #000 calc(var(--y) + 2.4rem), transparent calc(var(--y) + 10rem)); }
+/* (It lies on the thin line itself, whose grey is a pixel and a half out in the light and its white half a pixel out in the dark - ui/sky.js pillarOf -, and begins at the very tip of
+   the little arrow over it, touching it, not going into it: the owner, 2 January: "본줄부터 잘 만들고… 그 화살표 저기까지는 핑크색이 닿게는… 그 화살표 안까지는 말고".) */
+.home-split-mark { --tip: calc(7px - 0.9rem); position: absolute; left: 50%; top: var(--tip); width: 2.5px; height: calc(var(--end, 100%) - var(--tip)); translate: -50% 0; opacity: 0; transition: opacity 0.2s var(--ease); pointer-events: none; }
+.home-split-mark::before, .home-split-mark::after { content: ""; position: absolute; inset: 0; }
+.home-split-mark::before { inset: 0 -0.6rem; background: radial-gradient(ellipse 0.66rem min(6rem, calc(var(--y) - var(--tip))) at 50% calc(var(--y) - var(--tip)), color-mix(in srgb, var(--tint) 30%, transparent), transparent); }
+.home-split-mark::after { background: var(--accent-ink);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(var(--y) - var(--tip) + 2.4rem), transparent calc(var(--y) - var(--tip) + 10rem));
+  mask-image: linear-gradient(to bottom, #000 calc(var(--y) - var(--tip) + 2.4rem), transparent calc(var(--y) - var(--tip) + 10rem)); }
+/* Drawn up or down, both halves go along (ui/pillar.js), and the line says how far down the house one is: in my colour from the arrow as far as that, its end loose as sand is. */
+.home-split.drawn .home-split-mark { opacity: 1; transition-duration: 0.12s; }
+.home-split.drawn .home-split-mark::before { opacity: 0; }
+.home-split.drawn .home-split-mark::after { --to: calc(var(--far, 0) * (100% - 0.2rem) + 0.2rem); -webkit-mask-image: linear-gradient(to bottom, #000 calc(var(--to) - 1.1rem), transparent var(--to)); mask-image: linear-gradient(to bottom, #000 calc(var(--to) - 1.1rem), transparent var(--to)); }
 .home-split-knob { position: absolute; left: 50%; top: var(--y); display: grid; place-items: center; width: 1.9rem; height: 3.3rem; translate: -50% -50%; border-radius: 999px; color: var(--accent-ink); border: 1px solid var(--glass-edge); pointer-events: none;
   background: var(--sand) left top / 80px 100% repeat-x, var(--glass-bg), color-mix(in srgb, var(--paper) 70%, transparent);
   box-shadow: var(--glass-shine), 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 40%, transparent), 0 10px 22px color-mix(in srgb, var(--tint) 30%, transparent);
@@ -423,10 +432,11 @@ h1, h2, p { margin: 0; }
   width: 100%;
   padding: 0.42rem;
   text-align: left;
-  border: 1px solid var(--glass-edge);
+  border: 1px solid var(--card-rim, var(--glass-edge));
   border-radius: 1.12rem;
   background: var(--card-bg);
-  box-shadow: var(--glass-shine), 0 6px 16px rgb(38 72 140 / 0.1);
+  background-clip: var(--card-clip, border-box);
+  box-shadow: var(--card-edge, var(--glass-shine), 0 6px 16px rgb(38 72 140 / 0.1));
 }
 /* (--fit: as large as the whole of it can be on its line, ui/room-window.js fitPages.) */
 .room-name { font-size: min(var(--fit, 9rem), clamp(0.84rem, 0.62rem + 2.5cqw, 1.14rem)); font-weight: 720; line-height: 1.26; letter-spacing: -0.012em; word-break: keep-all; overflow-wrap: anywhere; }
@@ -2966,8 +2976,13 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
    outside it has an edge of its own, a band of the card's glass with light along the top of it and its thickness below, in
    whatever shape it is (the owner, 26 December: "작아져서 하트 미리 보기가 약간 독단적인 게 되었을 때는 바깥에 멋있게 그게 있어야 돼"). */
 .home-board .tile-icon { --edge: 1.9px; --edge-body: #fff; --edge-high: #fff; --edge-line: color-mix(in srgb, var(--tint) 12%, rgb(50 72 128 / 0.27)); --edge-shade: color-mix(in srgb, var(--tint) 20%, rgb(20 30 60 / 0.16)); }
-:root[data-theme="dark"] .home-board .tile-icon { --edge-body: #17181d; --edge-high: rgb(255 255 255 / 0.62); --edge-line: rgb(255 255 255 / 0.27); --edge-shade: rgb(0 0 0 / 0.42); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .home-board .tile-icon { --edge-body: #17181d; --edge-high: rgb(255 255 255 / 0.62); --edge-line: rgb(255 255 255 / 0.27); --edge-shade: rgb(0 0 0 / 0.42); } }
+/* In the dark a room that is a card ends as one that stands alone does: a fine line with light along its top, a dark band, a fine line within - not a grey border with a grey ring
+   round it (the owner, 26 December, of the small ones' edge: "그 다른 방들에도 약간 적용하자. 그 네모 거기 방"; 2 January: "이거 끝부분이 지금 큰 직사각형은 지금 문제라고"). All of it lies
+   inside the card (.room-row), so no room is any larger for it. */
+:root[data-theme="dark"] .room-cell.room-cell { --edge: 1.9px; --edge-body: #17181d; --edge-high: rgb(255 255 255 / 0.62); --edge-line: rgb(255 255 255 / 0.27); --edge-shade: rgb(0 0 0 / 0.42);
+  --card-rim: transparent; --card-clip: padding-box; --card-edge: inset 0 0.8px 0 var(--edge-high), inset 0 0 0 0.8px var(--edge-line), inset 0 0 0 calc(var(--edge) + 0.8px) var(--edge-body), inset 0 0 0 calc(var(--edge) + 1.6px) rgb(255 255 255 / 0.15), 0 4px 10px 1px var(--edge-shade); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .room-cell.room-cell { --edge: 1.9px; --edge-body: #17181d; --edge-high: rgb(255 255 255 / 0.62); --edge-line: rgb(255 255 255 / 0.27); --edge-shade: rgb(0 0 0 / 0.42);
+  --card-rim: transparent; --card-clip: padding-box; --card-edge: inset 0 0.8px 0 var(--edge-high), inset 0 0 0 0.8px var(--edge-line), inset 0 0 0 calc(var(--edge) + 0.8px) var(--edge-body), inset 0 0 0 calc(var(--edge) + 1.6px) rgb(255 255 255 / 0.15), 0 4px 10px 1px var(--edge-shade); } }
 .home-board .tile-icon .room-thumb:not(.no-preview, .pieced) { box-shadow: 0 0 0 var(--edge) var(--edge-body), 0 -0.8px 0 var(--edge) var(--edge-high), 0 0 0 calc(var(--edge) + 0.8px) var(--edge-line), 0 4px 9px 1px var(--edge-shade); }
 .home-board .tile-icon .room-thumb:not(.no-preview, .pieced)::after { box-shadow: inset 0 0 0 1px var(--page-line); }
 .home-board .tile-icon .piece-rim path, .home-board .tile-icon .piece-rim path:first-child { display: block; fill: none; stroke-width: calc(2 * var(--edge)); stroke-linejoin: round; transform: none; }
@@ -3019,7 +3034,7 @@ html.in-room:has(.room:is([data-kind="creative-draw"], [data-kind="creative-anim
    that says which is on top (a shadow in my colour is a glow on black). */
 .home-board { --laid: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent), 0 6px 16px rgb(20 30 50 / 0.2); }
 .home-board .room-cell.piled > .room-row { background-color: var(--paper); }
-.home-board .room-cell.piled:not(.tile-icon) > .room-row { box-shadow: var(--glass-shine), var(--laid); }
+.home-board .room-cell.piled:not(.tile-icon) > .room-row { box-shadow: var(--card-edge, var(--glass-shine), var(--laid)); }
 /* A marble lying on a bigger room lies there like a magnet: only it is solid, its name on a small slip of its
    own, so it never sits on the other's words; no plate behind the two (the owner, 24 December: "다른 쪽으로 가면… 드럽고"). */
 .home-board .room-cell.piled.tile-icon > .room-row { background: none; }
