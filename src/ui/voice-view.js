@@ -9,8 +9,8 @@
 
 import { h } from "./dom.js";
 import { currentTheme, onThemeChange } from "./theme.js";
-import { duneOf, packedAt, secondsOn, dotsOn, endText, endFits, reachOf, PER_SECOND } from "../core/voice-shape.js";
-import { duneDots, putUnder, markDots, drawPlain, standing, cornerRoom, floorFont, FLOOR, hexOf, airOf, grainColour, isSmall, FLAT } from "./voice-sand.js";
+import { duneOf, packedAt, secondsOn, dotsOn, markText, endText, endFits, wideOf, reachOf, PER_SECOND } from "../core/voice-shape.js";
+import { duneDots, putUnder, markDots, drawNumbers, overFont, overTop, drawPlain, standing, cornerRoom, floorFont, FLOOR, hexOf, airOf, grainColour, isSmall, FLAT } from "./voice-sand.js";
 import { Desert } from "./voice-desert.js";
 import { pictureOf, canvasOf } from "./picture.js";
 import { wearGlass, wallOf } from "./glass.js";
@@ -110,7 +110,8 @@ function wordsOver(el, rect) {
 /**
  * The glass about a voice: the whole rectangle it lies in, with the words over it, or itself where it lies in none. Its rim is outside and nowhere
  * else, and the loudest never touches it ("테두리가 제일 큰 소리에는 안 닿게", "바깥에 하고"). over: px of that rectangle above the sand, where the words are;
- * all: how tall it is; round: its corners; wall: how thick it is, the same all round; roof: px of air that stay free over the loudest.
+ * all: how tall it is; round: its corners; wall: how thick it is, the same all round; roof: px of air that stay free over the loudest. strip: px free under
+ * the words on its label, where the numbers of its seconds stand (--strip, in rem).
  */
 function glassOf(el, tall) {
   const rect = el.closest(".clip, .card, .join-card");
@@ -118,8 +119,9 @@ function glassOf(el, tall) {
   const all = tall + over;
   const wall = wallOf(all);
   const look = getComputedStyle(el);
-  return { over, all, wall, roof: over ? Math.min(4, tall * 0.07) : wall * 2.2, round: parseFloat(look.borderBottomLeftRadius) || 0 };
+  return { over, all, wall, roof: over ? Math.min(4, tall * 0.07) : wall * 2.2, round: parseFloat(look.borderBottomLeftRadius) || 0, strip: over ? (parseFloat(look.getPropertyValue("--strip")) || 0) * rem() : 0 };
 }
+const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 /**
  * Its time runs from wall to wall: its first moment at the inside of the left one, its last at that of the right one, and with it its sand, its
  * seconds, the line that runs, and where a press means (playing.js timeAt) - all of them lie in `.voice-in`, which is as wide as that (the owner, 2 January:
@@ -161,17 +163,25 @@ class Voice {
     const box = el.getBoundingClientRect();
     const k = box.width / w || 1;
     const glass = glassOf(el, tall);
-    return { w, tall, k, inner: betweenWalls(el) ? Math.max(1, w - 2 * glass.wall) : w, hex: hexOf(getComputedStyle(el).color), dark: currentTheme() === "dark", ...glass };
+    // (Its ▶ is round and on a card it reaches down to where its numbers stand.)
+    const sign = glass.strip ? el.parentNode.querySelector(".rec-play")?.getBoundingClientRect() : null;
+    const left = box.left + (betweenWalls(el) ? glass.wall * k : 0);
+    return { sign: sign?.width ? { x: sign.left + sign.width / 2 - left, up: box.top - sign.top - sign.height / 2, r: sign.width / 2 } : null, w, tall, k, inner: betweenWalls(el) ? Math.max(1, w - 2 * glass.wall) : w, hex: hexOf(getComputedStyle(el).color), dark: currentTheme() === "dark", ...glass };
   }
 
   fit(size, now = false) {
-    const { inner, tall, k, hex, dark, wall, round } = size;
+    const { inner, tall, k, hex, dark, wall, round, sign } = size;
     glaze(this.el, size);
     const high = tall * k;
     // (Very large, its grains may be a little coarser than the screen's dots: nobody can tell, and there are four times fewer.)
     const fine = Math.max(1, Math.min(high > 110 ? 2 : 3, window.devicePixelRatio || 1));
     const cols = Math.max(1, Math.round(inner * k * fine));
-    const key = [cols, Math.round(high * fine), hex, dark ? 1 : 0, this.bytes.length, this.from, this.to, wall.toFixed(1), Math.round(round * k), size.over > 0 ? 1 : 0].join(" ");
+    // The numbers of its seconds stand on its label's lower edge, where there is room for them over it; one that its ▶ is in the way of goes under the edge.
+    const over = overFont(high, size.strip * k);
+    const lift = over && sign ? sign.up - overTop(over) : Infinity;
+    const half = lift < sign?.r + 1 ? Math.sqrt((sign.r + 1) ** 2 - Math.max(0, lift) ** 2) : 0;
+    const bare = half ? [sign.x - half, sign.x + half] : null;
+    const key = [cols, Math.round(high * fine), hex, dark ? 1 : 0, this.bytes.length, this.from, this.to, wall.toFixed(1), Math.round(round * k), size.over > 0 ? 1 : 0, over.toFixed(1), Math.round(bare?.[1] || 0)].join(" ");
     clearTimeout(this.rest);
     const had = this.next || this.box;
     if (had?.key === key) return;
@@ -179,7 +189,7 @@ class Voice {
     const hang = size.over > 0;
     // (At its floor the corners are round: nothing is written there. Where time runs on past its walls, nor under those.)
     const edge = ((inner < size.w ? 0 : wall) + (hang ? 2.5 / k : cornerRoom(Math.max(1, round - wall), 3 / k))) * k + 1;
-    const geo = { key, cols, fine, high, hang, hex, dark, k, roof: size.roof * k, floor: wall * k, bed: wall * k + FLOOR, px: inner * k, edge };
+    const geo = { key, cols, fine, high, hang, over, bare, strip: size.strip * k, hex, dark, k, roof: size.roof * k, floor: wall * k, bed: wall * k + FLOOR, px: inner * k, edge };
     // (Another colour is worn at once: the same dunes stand there in it, plain, and the sand comes over them.)
     const other = !!had && (had.hex !== hex || had.dark !== dark);
     if (!had || now || other) this.begin(geo, other);
@@ -206,7 +216,8 @@ class Voice {
     const px = Math.max(PIECE[0], Math.min(PIECE[1], DOTS / (geo.high * geo.fine * geo.fine)));
     const wide = 2 * Math.round((px * geo.fine * 2 ** Math.max(0, Math.ceil(Math.log2(geo.px / px / MANY)))) / 2);
     const n = Math.ceil(geo.cols / wide);
-    const box = { ...geo, voice: this, el, n, wide, looked: false, gone: false, pieces: [], end: () => { box.gone = true; for (const p of box.pieces) { sight?.unobserve(p.el); this.drop(p); } el.remove(); } };
+    const box = { ...geo, voice: this, el, n, wide, looked: false, gone: false, pieces: [], end: () => { box.gone = true; for (const p of box.pieces) { sight?.unobserve(p.el); this.drop(p); } el.remove(); box.ruler?.remove(); } };
+    if (geo.over) this.el.append((box.ruler = h("span", { class: "voice-ruler" })));
     for (let i = 0; i < n; i++) {
       const [a, z] = [i * wide, Math.min(geo.cols, (i + 1) * wide)];
       const spot = h("i", { style: { left: (a / geo.cols) * 100 + "%", width: ((z - a) / geo.cols) * 100 + "%", backgroundSize: (geo.cols / (z - a)) * 100 + "% 100%", backgroundPosition: (n > 1 ? (a / (geo.cols - (z - a))) * 100 : 0) + "% 0" } });
@@ -217,7 +228,7 @@ class Voice {
     }
     this.next = box;
     // (The first of all stands plain at once; another only takes the place of the one that stands there when its sand is laid.)
-    if (!this.box || atOnce) { this.stand(geo); el.classList.add("on"); }
+    if (!this.box || atOnce) { this.stand(geo); el.classList.add("on"); box.ruler?.classList.add("on"); }
     this.inside.append(el);
     if (this.box && atOnce) {
       const old = this.box;
@@ -245,7 +256,7 @@ class Voice {
     const near = this.dune(piece, false);
     putUnder(near, this.dune(piece, true));
     this.mark(piece, near);
-    const pic = await pictureOf(near.dots, near.W, near.H);
+    const [pic] = await Promise.all([pictureOf(near.dots, near.W, near.H), this.number(piece)]);
     piece.asked = false;
     if (box.gone || piece.pic) return;
     piece.pic = pic;
@@ -259,15 +270,42 @@ class Voice {
     this.settle(box);
   }
 
-  /** Its seconds, and how long it is, put onto the dots of a piece of it. */
+  /** Which of its seconds are told, and how long it is: `up`, over its label's edge, and the others (`down`) in the sand, with the ticks. Once for a box. */
+  told(box) {
+    if (box.up) return box;
+    const sec = (box.sec = (this.to - this.from) / this.speed / 1000);
+    const font = box.over || floorFont(box.high);
+    const wide = (said) => wideOf(said, font);
+    const free = (left, right) => !box.bare || right < box.bare[0] || left > box.bare[1];
+    box.seconds = secondsOn(sec, box.px, font, box.edge);
+    box.up = box.over ? box.seconds.filter((s) => { const [mid, half] = [(s / sec) * box.px, wide(markText(s)) / 2]; return free(mid - half, mid + half); }) : [];
+    box.down = box.seconds.filter((s) => !box.up.includes(s));
+    box.dots = [...(isSmall(box.high) ? [] : dotsOn(sec, box.px, font, box.edge)), ...box.up.map((s) => [s, 2])]; // (small: its seconds only)
+    box.last = endFits(sec, box.px, font, box.edge) ? { said: endText(sec), at: box.cols - box.edge * box.fine } : null;
+    box.lastUp = !!box.last && box.over > 0 && free(box.px - box.edge - wide(box.last.said), box.px - box.edge);
+    return box;
+  }
+
+  /** The numbers on its label's edge: an image to each piece of it, over the label. */
+  async number(piece) {
+    const { box, a, z } = piece;
+    if (!box.ruler || piece.numbered) return;
+    piece.numbered = true;
+    const { up, last, lastUp, sec } = this.told(box);
+    const made = drawNumbers(z - a, { seconds: up, end: lastUp ? { said: last.said, at: last.at - a } : null, x: (t) => (t / sec) * box.cols - a, fine: box.fine, strip: box.strip, font: box.over, hex: box.hex, dark: box.dark });
+    if (!made) return;
+    const pic = await pictureOf(made.dots, made.W, made.H);
+    if (box.gone) return;
+    const tall = made.H / box.fine / box.k;
+    Object.assign(pic.style, { left: piece.el.style.left, width: piece.el.style.width, top: -tall + "px", height: tall + "px" });
+    box.ruler.append(pic);
+  }
+
+  /** Its ticks, and whatever of its numbers lies in the sand, put onto the dots of a piece of it. */
   mark(piece, dune) {
     const { box } = piece;
-    const sec = (this.to - this.from) / this.speed / 1000;
-    const font = floorFont(box.high);
-    box.seconds ||= secondsOn(sec, box.px, font, box.edge);
-    box.dots ||= isSmall(box.high) ? [] : dotsOn(sec, box.px, font, box.edge);
-    const end = endFits(sec, box.px, font, box.edge) ? { said: endText(sec), at: box.cols - box.edge * box.fine - piece.a } : null;
-    markDots(dune, { seconds: box.seconds, dots: box.dots, end, x: (t) => (t / sec) * box.cols - piece.a, h: box.high, fine: box.fine, wall: box.floor + 0.5, hang: box.hang, hex: box.hex, dark: box.dark });
+    const { sec, down, dots, last, lastUp } = this.told(box);
+    markDots(dune, { seconds: down, dots, end: last && !lastUp ? { said: last.said, at: last.at - piece.a } : null, x: (t) => (t / sec) * box.cols - piece.a, h: box.high, fine: box.fine, wall: box.floor + 0.5, hang: box.hang, hex: box.hex, dark: box.dark });
   }
 
   /** The new sand takes the place of the old once all of it that is seen is laid. */
@@ -278,6 +316,7 @@ class Voice {
     this.next = null;
     this.stand(box);
     box.el.classList.add("on");
+    box.ruler?.classList.add("on");
     if (this.p) this.heard(this.p);
     old?.end();
   }

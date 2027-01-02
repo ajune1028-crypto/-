@@ -17254,7 +17254,7 @@ const sandOn = (page, sel) => page.eval(`(() => { const el = document.querySelec
 
 // "내가 몇 번을 얘기하니… 이거 직사각형이랑 큰 직사각형이랑 이거랑 뭐 이렇게 좀 작은 거랑 이거랑 다르다고"; its seconds: "화이트보드애서는 초단위나 그런거를 볼 수가 없잖아";
 // "음악만들기 거기에는 굳이 필요없잖아" (there is a ruler over it).
-scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song room, on the board and on home, as images in the one picture; its seconds hang from its label a little way over the sand, none of them in the label", async ({ open, fixtures }) => {
+scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song room, on the board and on home, as images in the one picture; the numbers of its seconds stand on its label's lower edge and the ticks hang from it, and from afar the numbers go down among them", async ({ open, fixtures }) => {
   const page = await open({ width: 390, height: 844, mobile: true });
   await createSongRoom(page, { room: "모래 노래" });
   await importSound(page, fixtures.doremi);
@@ -17263,12 +17263,20 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   const clip = await sandOn(page, ".clip[data-id]");
   assert.ok(clip.pieces > 0 && clip.laid === clip.pieces && clip.canvases === 0 && clip.pics >= clip.laid, "the song room's: " + JSON.stringify(clip));
   assert.ok(await page.eval(`!!document.querySelector(".clip[data-id] .glass")`), "behind its glass");
-  // The owner, 1 January: "여기 노래방에서도 … 초같은거도 넣자"; 2 January: "위에서 그 영역을 침범해보라는거", "여기서 조금만 더 나오고 빨간 저기 위에 부분은 좀 없고".
-  const marked = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, r = (e) => e.getBoundingClientRect(); return { hang: b.hang, seconds: b.seconds, edge: b.edge, wall: parseFloat(getComputedStyle(v).getPropertyValue("--wall")), left: r(v.lineIn).left - r(v).left, right: r(v).right - r(v.lineIn).right, others: document.querySelectorAll(".voice-ruler").length, edge0: +(r(v.querySelector(".glass")).top - r(v.closest(".clip, .card")).top).toFixed(2) }; })()`);
+  // The owner, 1 January: "여기 노래방에서도 … 초같은거도 넣자"; 2 January: of the ticks "위에서 그 영역을 침범해보라는거", "여기서 조금만 더 나오고"; of the numbers
+  // "숫자는 위로 나오게", and "멀리서 봤을때 … 숫자가 잠시 아래 가고 … 그건 좋은데 그건 빠꾸지말고".
+  /** What is written over its edge (px of the screen, and where along it there is ink), and how far down the ticks reach under it at a place without one. */
+  const written = (sel) => page.eval(`(async () => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, top = v.getBoundingClientRect().top, sec = (v.voice.to - v.voice.from) / v.voice.speed / 1000; const ink = new Set(); let high = 0, low = 0, foot = -99;
+    for (const pic of b.ruler?.children || []) { const r = pic.getBoundingClientRect(), c = document.createElement("canvas"); c.width = pic.naturalWidth || pic.width; c.height = pic.naturalHeight || pic.height; const p = c.getContext("2d"); p.drawImage(pic, 0, 0); const d = p.getImageData(0, 0, c.width, c.height).data;
+      high = Math.min(high, r.top - top); low = Math.max(low, r.bottom - top); for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 90) { ink.add(Math.round(((r.left - v.lineIn.getBoundingClientRect().left + (x / c.width) * r.width) / b.px) * sec * 10)); foot = Math.max(foot, r.top + ((y + 1) / c.height) * r.height - top); } }
+    return { over: b.over, hang: b.hang, high, low, foot, at: [...ink].sort((a, z) => a - z), shown: !!b.ruler?.classList.contains("on") }; })()`);
+  const marked = (sel) => page.eval(`(() => { const v = document.querySelector(${JSON.stringify(sel)}), b = v.voice.box, r = (e) => e.getBoundingClientRect(); return { hang: b.hang, seconds: b.seconds, edge: b.edge, wall: parseFloat(getComputedStyle(v).getPropertyValue("--wall")), left: r(v.lineIn).left - r(v).left, right: r(v).right - r(v.lineIn).right, edge0: +(r(v.querySelector(".glass")).top - r(v.closest(".clip, .card")).top).toFixed(2) }; })()`);
   const onClip = await marked(".clip[data-id] .voice");
-  assert.ok(onClip.hang && onClip.seconds[0] === 1 && onClip.others === 0 && onClip.left < 0.5 && onClip.right < 0.5 && onClip.edge >= onClip.wall, "in a song room a second lies where the line of time has it, and none under its walls: " + JSON.stringify(onClip));
+  assert.ok(onClip.hang && onClip.seconds[0] === 1 && onClip.left < 0.5 && onClip.right < 0.5 && onClip.edge >= onClip.wall, "in a song room a second lies where the line of time has it, and none under its walls: " + JSON.stringify(onClip));
   // (The glass is as large as its rectangle: half a px less, and a pale line stood over its rim.)
   assert.ok(Math.abs(onClip.edge0) < 0.15, "its glass begins where the rectangle begins: " + onClip.edge0);
+  const over = (w, where) => { assert.ok(w.shown && w.over > 6 && w.high < -5 && w.foot < 0.3 && w.foot > -4, where + " the numbers stand on the label's edge, over the sand: " + JSON.stringify(w)); assert.ok(w.at.some((t) => Math.abs(t - 10) <= 1) && ![13, 14, 15, 16, 17].some((t) => w.at.includes(t)), where + " the numbers, and nothing between them: " + w.at); };
+  over(await written(".clip[data-id] .voice"), "in the song room");
   await click(page, "#back");
   await page.waitFor(`document.querySelector(".pv-clip .pv-sand.laid")`, 8000);
   await createBoard(page, { room: "모래 보드" });
@@ -17279,8 +17287,14 @@ scenario("녹음의 모래는 어디서나 같다: sand in its glass in the song
   const card = await sandOn(page, ".card.song");
   assert.ok(card.pieces > 0 && card.laid === card.pieces && card.canvases === 0, "the board's: " + JSON.stringify(card));
   const onCard = await marked(".card.song .voice");
-  assert.ok(onCard.hang && onCard.seconds[0] === 1 && onCard.others === 0 && Math.abs(onCard.left - onCard.wall) < 0.6 && Math.abs(onCard.right - onCard.wall) < 0.6, "on the board its time runs from wall to wall: " + JSON.stringify(onCard));
+  assert.ok(onCard.hang && onCard.seconds[0] === 1 && Math.abs(onCard.left - onCard.wall) < 0.6 && Math.abs(onCard.right - onCard.wall) < 0.6, "on the board its time runs from wall to wall: " + JSON.stringify(onCard));
   assert.ok(Math.abs(onCard.edge0) < 0.15, "and its glass where the card begins: " + onCard.edge0);
+  over(await written(".card.song .voice"), "on the board");
+  await click(page, "#mode-all");
+  await page.pinch([[40, 500], [350, 500]], [[120, 500], [270, 500]]);
+  await page.waitFor(`(() => { const b = document.querySelector(".card.song .voice").voice.box; return b.k < 0.56 && b.pieces.every((p) => !p.seen || p.pic); })()`, 6000);
+  const far = await written(".card.song .voice");
+  assert.ok(far.over === 0 && far.hang && !far.at.length, "from afar there is no room for them there: they are under the edge, among the ticks: " + JSON.stringify(far));
 });
 
 // "원래대로 그건 있고 변하는거는 뒤에 그런것 들이라고", "그 부분만 좀 찐해지는거지.. 왜냐 다시 모였으니까 딱!!", "다시 했던건 천천히 다시 돌아오고", "안재생할때는 안움직이고".

@@ -186,7 +186,7 @@ const AIR = 5;
 const DOTS = 5;
 const roomFor = (s, sec, font) => (s < 1 ? 7.8 * font : wideOf(markText(Math.max(s, Math.floor(sec / s) * s)), font) + AIR);
 /** px what is said takes, `font` px large. */
-const wideOf = (said, font) => [...said].reduce((w, c) => w + (c === "초" ? 0.98 : 0.64), 0) * font;
+export const wideOf = (said, font) => [...said].reduce((w, c) => w + (c === "초" ? 0.98 : 0.64), 0) * font;
 const stepsOf = (per, sec, font) => STEPS.find(([s]) => s * per >= roomFor(s, sec, font)) || STEPS[STEPS.length - 1];
 
 /** "4", from a minute on "1:05". */
